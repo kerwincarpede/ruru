@@ -15,22 +15,21 @@ it("reports anonymous stream counters once a minute and joins reconnects", async
 
   const old = openPlaybackCounter("garage");
   old.connected();
-  old.paused("start");
+  old.paused();
   old.arrived();
   old.presented(1);
   old.close();
 
   const current = openPlaybackCounter("garage");
   current.connected();
-  current.paused("late");
-  current.paused("missing");
-  current.paused("close");
   current.skipped();
   current.arrived();
+  current.arrived();
   current.presented(2);
-  current.late(0.043);
-  current.late(0.052);
-  current.lag(0.6, 0.05);
+  current.presented(0);
+  current.dropped(1);
+  current.dropped(0);
+  current.lag(1.2, 1.1, 0.1);
 
   await vi.advanceTimersByTimeAsync(REPORT_MS - 1);
   expect(report).not.toHaveBeenCalled();
@@ -38,17 +37,14 @@ it("reports anonymous stream counters once a minute and joins reconnects", async
   expect(report).toHaveBeenCalledExactlyOnceWith({
     streams: [{
       connections: 2,
-      pausesStart: 1,
-      pausesLate: 1,
-      pausesMissing: 1,
-      pausesClose: 1,
+      pauses: 1,
       skips: 1,
-      arrived: 2,
+      arrived: 3,
       presented: 3,
-      late: 2,
-      worstLateMs: 52,
-      lagS: 0.6,
+      dropped: 1,
+      lagS: 1.2,
       lagFrames: 12,
+      targetS: 1.1,
     }],
   });
 
@@ -56,8 +52,17 @@ it("reports anonymous stream counters once a minute and joins reconnects", async
   current.close();
   await vi.advanceTimersByTimeAsync(REPORT_MS);
   expect(report).toHaveBeenLastCalledWith({
-    streams: [expect.objectContaining({ connections: 0, arrived: 1, late: 0, lagS: 0.6, lagFrames: 12 })],
+    streams: [expect.objectContaining({ connections: 0, arrived: 1, dropped: 0, lagS: 1.2, lagFrames: 12, targetS: 1.1 })],
   });
   await vi.advanceTimersByTimeAsync(REPORT_MS);
   expect(report).toHaveBeenCalledTimes(2);
+});
+
+it("leaves the frame count out until the stream's frame interval is known", async () => {
+  vi.useFakeTimers();
+  const report = vi.fn(() => null);
+  mockCommands({ report_playback: report });
+  openPlaybackCounter("garage").lag(-1, 1);
+  await vi.advanceTimersByTimeAsync(REPORT_MS);
+  expect(report).toHaveBeenCalledWith({ streams: [expect.objectContaining({ lagS: 0, lagFrames: 0, targetS: 1 })] });
 });

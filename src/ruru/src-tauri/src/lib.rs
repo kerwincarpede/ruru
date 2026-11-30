@@ -43,6 +43,7 @@ pub fn app_version(package: &tauri::PackageInfo) -> String {
 /// its commands are registered here.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    webview::prepare_environment();
     tauri::Builder::default()
         .plugin(instance::plugin())
         .plugin(tauri_plugin_updater::Builder::new().build())

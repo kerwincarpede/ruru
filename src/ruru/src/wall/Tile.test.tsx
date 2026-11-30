@@ -1,7 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Camera } from "../app/frigate";
-import { forgetFailures, retryDelay, STALE_MS, STALL_CHECK_MS, STALL_MS } from "./player";
+import { forgetFailures, Go2rtcPlayer, retryDelay, STALE_MS, STALL_CHECK_MS, STALL_MS, type PlayerOptions } from "./player";
 import { AUTO_SETTLE_MS, forgetWidths } from "./streams";
 import Tile, { HANDOVER_RETIRE_MS, KEEP_FROZEN_MS, PROBLEM_AFTER_MS } from "./Tile";
 
@@ -135,6 +135,20 @@ describe("Tile", () => {
     expect(videoFor("cam")).toHaveClass("is-retiring");
     act(() => vi.advanceTimersByTime(HANDOVER_RETIRE_MS));
     expect(FakeSocket.open()).toEqual(["cam_sub"]);
+  });
+
+  it("starts a swapped-in stream as far behind as the picture in front", () => {
+    const start = vi.spyOn(Go2rtcPlayer.prototype, "start");
+    const options = (stream: string) => start.mock.contexts.map((player) => (player as unknown as { options: PlayerOptions }).options).find((own) => own.stream === stream);
+    vi.spyOn(Go2rtcPlayer.prototype, "lag").mockImplementation(function (this: Go2rtcPlayer) {
+      return (this as unknown as { options: PlayerOptions }).options.stream === "cam_sub" ? 1.7 : 0.9;
+    });
+    const { rerender } = render(<Tile base={base} camera={camera} live />);
+    // The first stream replaces nothing.
+    expect(options("cam_sub")?.replacing?.()).toBeUndefined();
+    fire(videoFor("cam_sub"), "playing");
+    rerender(<Tile base={base} camera={camera} live maximised />);
+    expect(options("cam")?.replacing?.()).toBe(1.7);
   });
 
   it("waits for two requestVideoFrameCallback frames before swapping streams and retires the outgoing video", () => {

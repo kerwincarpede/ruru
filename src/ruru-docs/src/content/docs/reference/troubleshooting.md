@@ -51,7 +51,11 @@ The stream's video doesn't play on this computer, often because of its codec. If
 
 ## Linux: video is a second or so behind
 
-Most Linux distributions build their webview without WebRTC, so Ruru plays over MSE, which buffers a little. That delay is expected. **Show stream info** shows **MSE** on each tile.
+Most Linux distributions build their webview without WebRTC, so Ruru plays over MSE, and keeps each tile at least a second behind so the picture plays smoothly. That delay is expected. **Show stream info** shows **MSE** on each tile, and how far behind it plays.
+
+## Linux: video stays black
+
+On Linux, Ruru starts WebKitGTK with `WEBKIT_GST_DMABUF_SINK_DISABLED=1`, which plays video through its GL video path. If tiles stay black or show the snapshot on your graphics card, start Ruru with `WEBKIT_GST_DMABUF_SINK_DISABLED=0` to use WebKitGTK's DMABuf path instead. Ruru leaves the variable alone when it is already set.
 
 ## Linux: high CPU use
 
