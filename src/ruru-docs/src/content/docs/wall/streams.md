@@ -9,14 +9,18 @@ Ruru plays video straight from Frigate's built-in restreamer, go2rtc, the same p
 
 ## WebRTC and MSE
 
-Each tile plays over **WebRTC** first, so what you see is close to real time. Where WebRTC isn't available, it plays over **MSE** instead, which buffers a little and runs about half a second to a second or so behind the camera.
+Each tile plays over **WebRTC** first, so what you see is close to real time. Where WebRTC isn't available, it plays over **MSE** instead, which keeps some video in hand and runs about a second behind the camera.
 
 - When a server's WebRTC does not connect, Ruru uses MSE for that server for the next 10 minutes, then tries WebRTC again.
 - On Linux, MSE is the usual case. Most distributions, Ubuntu and Debian among them, build their webview (WebKitGTK) without WebRTC.
 
-MSE plays at normal speed through short bursts of incoming frames. If the tile stays behind for a second, it can skip ahead to catch up. If it falls more than five seconds behind, it catches up immediately.
+MSE plays each stream at normal speed, a steady distance behind the newest frame, so frames that arrive unevenly still reach the screen on time. That distance is at least one second. Some computers' video decoders hold each frame back until several more have arrived, and the stream says how many that can be. On a slow stream, such as one at 5 frames a second, Ruru plays further behind by that much, with 0.6 seconds to spare. Otherwise the tile is left alone:
 
-Some computers' video decoders hold each frame back until several more have arrived. On a slow stream, such as one at 5 frames a second, that can be more than a second, and frames would reach the screen after their turn, which makes the picture jerk. When Ruru sees frames shown late, the tile pauses for a moment, once, and then plays further behind, by as much as those frames needed and at most two seconds more. Ruru remembers this for each stream for an hour, so a tile that reconnects or changes stream starts at the right distance.
+- If it stays more than 0.8 seconds further behind for a second, such as after a burst of frames or when the camera's clock runs fast, it skips ahead to its distance. If it falls more than five seconds behind, it catches up immediately.
+- If it stays 0.4 seconds closer for a second, such as after the network stalls, it pauses until it is back at its distance.
+- When a tile changes stream, the new stream starts as far behind as the old one, so the picture never steps back in time.
+
+On Linux, Ruru plays video through WebKitGTK's GL video path instead of its DMABuf one. With hardware decoding, the DMABuf path can briefly show a frame from about half a second ahead, then step back, so people on screen seem to jerk.
 
 ## Main and sub streams
 
@@ -40,12 +44,12 @@ Choose **Show stream info** in **Settings → Appearance** or in a tile’s righ
 | **fps** and state | Frames shown per second, and whether the tile is playing, stalled or reconnecting. A dash means no measurement yet. |
 | **WebRTC** or **MSE** | How the tile is connected. |
 | Stream name and size | The go2rtc stream it plays, and its picture size, such as `front_door · 1920×1080`. |
-| **dropped / sample** | Frames dropped over the last sample, about one second. |
-| **s buffered** | MSE only: the distance to the end of the video received so far. It isn't the delay since the camera captured the frame. |
+| **s behind** and **aiming for** | MSE only: how far the picture is behind the newest video received, and the distance Ruru keeps for this stream. It isn't the delay since the camera captured the frame. |
+| **Dropped** | Frames that never reached the screen, over the last 10 seconds and since the stream connected, with their share of all its frames. On MSE, a frame counts as dropped when its turn passed without the screen showing it. |
 
 Reading it:
 
-- Low fps with few drops can simply be a low-rate camera stream. Try the main stream on that tile.
+- Low fps with no drops can simply be a low-rate camera stream. Try the main stream on that tile.
 - If dropped frames climb, the computer is struggling. Try the sub stream instead.
 
 Choose **Show stream info** again to hide it.

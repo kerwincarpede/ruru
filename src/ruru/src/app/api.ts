@@ -277,17 +277,16 @@ export function reportTileProblem(camera: string, problem: boolean): Promise<voi
 /** Mirrors `StreamPlayback` in src-tauri/src/playback.rs: one stream's playback counters for the last minute. */
 export interface StreamPlayback {
   connections: number;
-  pausesStart: number;
-  pausesLate: number;
-  pausesMissing: number;
-  pausesClose: number;
+  /** Times playback fell too close to the newest frame and waited to get back to its target. */
+  pauses: number;
   skips: number;
   arrived: number;
   presented: number;
-  late: number;
-  worstLateMs: number;
+  /** Frames whose turn came without the screen showing them. */
+  dropped: number;
   lagS: number;
   lagFrames: number;
+  targetS: number;
 }
 
 /** Writes one line of playback counters to Ruru's journal. Numbers only; nothing leaves the computer. */

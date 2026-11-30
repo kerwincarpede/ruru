@@ -1,39 +1,30 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { forgetPlayback } from "./playbackLog";
 import {
-  DECAY_CLEAN_MS,
-  DECAY_STEP_S,
   DECODE_FAILURES,
   FAILURE_MEMORY_MS,
   Go2rtcPlayer,
-  HITCH_MS,
-  HITCH_WINDOW_MS,
   KEEP_S,
-  LAG_MEMORY_MS,
-  LAG_STEP_S,
-  LATE_MARGIN_S,
-  LATE_REST_MS,
-  LOW_LAG_GRACE_MS,
-  MAX_LAG_FRAMES,
   MAX_PENDING_BYTES,
+  MIN_LAG_S,
+  OVERRUN_MS,
+  OVERRUN_S,
+  RESERVE_S,
   RETRY_MAX_MS,
-  SETTLE_MS,
-  SHOWN_CHECK_MS,
-  SKIP_REST_MS,
   STALE_MS,
   STALL_CHECK_MS,
   STALL_MS,
-  TARGET_LAG_S,
-  VIEW_REST_MS,
+  UNDERRUN_MS,
+  UNDERRUN_S,
   WEBRTC_TIMEOUT_MS,
   forgetFailures,
-  forgetLags,
   isUndecodable,
-  noteViewChange,
   retryDelay,
   supportedMseCodecs,
+  targetLag,
   type PlayerState,
 } from "./player";
+import { SPS_SUB, fragment, initSegment } from "../test/fmp4";
 
 class FakeSocket {
   static OPEN = 1;
@@ -154,7 +145,10 @@ type TestVideo = HTMLVideoElement & { ready: number; paused: boolean };
 
 function video(): TestVideo {
   const element = document.createElement("video") as TestVideo;
-  element.play = vi.fn().mockResolvedValue(undefined);
+  element.play = vi.fn(() => {
+    element.paused = false;
+    return Promise.resolve();
+  });
   element.pause = vi.fn();
   element.ready = 4;
   Object.defineProperty(element, "readyState", { get: () => element.ready });
@@ -195,12 +189,8 @@ describe("Go2rtcPlayer", () => {
     FakePeer.all = [];
     FakeMediaSource.last = null;
     forgetFailures();
-    forgetLags();
     states = [];
     vi.stubGlobal("WebSocket", FakeSocket);
-    // Tests drive the shared animation tracker explicitly when they need a hitch.
-    vi.stubGlobal("requestAnimationFrame", () => 1);
-    vi.stubGlobal("cancelAnimationFrame", vi.fn());
     vi.stubGlobal(
       "MediaStream",
       class {
@@ -633,7 +623,7 @@ describe("Go2rtcPlayer", () => {
     });
     const player = make(element);
     player.start();
-    const socket = FakeSocket.all[0];
+    const socket = FakeSocket.all[FakeSocket.all.length - 1];
     const source = FakeMediaSource.last as FakeMediaSource;
     source.open();
     socket.message(JSON.stringify({ type: "mse", value: 'video/mp4; codecs="avc1.640029"' }));
@@ -680,451 +670,266 @@ describe("Go2rtcPlayer", () => {
     expect(element.cancelVideoFrameCallback).toHaveBeenCalledWith(2);
   });
 
-  it("keeps MSE near the live edge at normal speed and trims the old buffer", () => {
+  /** Sends go2rtc's init segment, then `count` frames `interval` seconds apart from `from`, as 90 kHz fragments. */
+  function stream(socket: FakeSocket, count: number, interval = 1 / 15, from = 0, sps: number[] | null = SPS_SUB) {
+    if (from === 0) socket.message(initSegment(90000, sps));
+    for (let i = 0; i < count; i++) socket.message(fragment(Math.round((from + i * interval) * 90000)));
+  }
+
+  /** The target for SPS_SUB (8 frames held back) at 15 fps. */
+  const SUB_TARGET = targetLag(8, 1 / 15);
+
+  it("sets each stream's distance behind from its decoder's hold-back and frame rate", () => {
+    expect(targetLag(4, 0.04)).toBe(MIN_LAG_S);
+    expect(targetLag(8, 1 / 15)).toBeCloseTo(8 / 15 + RESERVE_S);
+    expect(targetLag(5, 0.2)).toBeCloseTo(1 + RESERVE_S);
+    expect(targetLag(16, undefined)).toBe(MIN_LAG_S);
+  });
+
+  it("starts once it is as far behind as the stream needs, without the webview's autoplay", () => {
     const element = video();
     let range = { start: 0, end: 0.2 };
-    const { player, update, buffer } = mse(element, () => range);
+    const { player, socket, update } = mse(element, () => range);
+    expect(element.autoplay).toBe(false);
     element.paused = true;
-
-    // Playback starts once enough video has arrived to ride out late frames.
+    // The frame interval is not known yet, so even plenty of video waits.
+    socket.message(initSegment(90000));
+    socket.message(fragment(0));
+    range = { start: 0, end: 3 };
     update();
     expect(element.play).not.toHaveBeenCalled();
-    range = { start: 0, end: 30 };
-    element.currentTime = 2;
+    stream(socket, 4, 1 / 15, 1 / 15);
+    expect(player.connection().target).toBeCloseTo(SUB_TARGET);
+    range = { start: 0, end: SUB_TARGET - 0.05 };
+    update();
+    expect(element.play).not.toHaveBeenCalled();
+    range = { start: 0, end: SUB_TARGET + 0.05 };
     update();
     expect(element.play).toHaveBeenCalledTimes(1);
-    element.paused = false;
-    // Far behind: it trims to the last few seconds and skips ahead once.
-    expect(buffer.removed).toEqual([[0, 30 - KEEP_S]]);
-    expect(element.currentTime).toBe(30 - TARGET_LAG_S);
-
-    // Behind again straight after a skip: left alone until the rest is over.
-    range = { start: 27, end: 32 };
-    element.currentTime = 30;
-    update();
-    expect(element.currentTime).toBe(30);
-    vi.advanceTimersByTime(SKIP_REST_MS);
-    update();
-    expect(element.currentTime).toBe(32 - TARGET_LAG_S);
-
-    // Normal headroom: no skip, wait, trim or change in speed.
-    element.currentTime = 31.2;
-    update();
-    expect(buffer.removed).toHaveLength(1);
-    expect(element.currentTime).toBe(31.2);
-    expect(element.pause).not.toHaveBeenCalled();
+    expect(element.currentTime).toBe(0);
+    expect(player.lag()).toBeCloseTo(SUB_TARGET + 0.05);
     expect(element.playbackRate).toBe(1);
+    player.stop();
+    expect(player.lag()).toBeUndefined();
+    expect(player.connection().target).toBeUndefined();
+  });
 
-    // Too close to the newest frame: a brief dip rides out the grace, then it waits for the stream to get ahead.
-    element.currentTime = 31.9;
+  it("starts at its place when a connection arrives with more video, or away from 0", () => {
+    const element = video();
+    let range = { start: 0, end: 4 };
+    const { player, socket, update } = mse(element, () => range);
+    stream(socket, 6);
+    update();
+    expect(element.currentTime).toBeCloseTo(4 - SUB_TARGET);
+    expect(element.play).toHaveBeenCalledTimes(1);
+    player.stop();
+
+    const later = video();
+    range = { start: 50, end: 50 + SUB_TARGET };
+    const second = mse(later, () => range);
+    stream(second.socket, 6);
+    second.update();
+    expect(later.currentTime).toBeCloseTo(50);
+    second.player.stop();
+  });
+
+  it("plays a stream that says nothing about itself a second behind", () => {
+    const element = video();
+    let range = { start: 0, end: MIN_LAG_S - 0.1 };
+    const { player, socket, update } = mse(element, () => range);
+    element.paused = true;
+    socket.message(new ArrayBuffer(4));
+    update();
+    expect(element.play).not.toHaveBeenCalled();
+    range = { start: 0, end: MIN_LAG_S };
+    update();
+    expect(element.play).toHaveBeenCalledTimes(1);
+    expect(player.connection().target).toBe(MIN_LAG_S);
+    player.stop();
+  });
+
+  it("assumes the largest hold-back for a codec it cannot read", () => {
+    const element = video();
+    const { player, socket } = mse(element, () => ({ start: 0, end: 0 }));
+    stream(socket, 5, 0.04, 0, null);
+    expect(player.connection().target).toBeCloseTo(targetLag(16, 0.04));
+    player.stop();
+  });
+
+  it("skips forward only when it stays well behind, and at once when the video is gone", () => {
+    const element = video();
+    element.paused = true;
+    let range = { start: 0, end: 2 };
+    const { player, socket, update } = mse(element, () => range);
+    stream(socket, 6);
+    element.currentTime = 2 - SUB_TARGET;
+    update();
+    // A burst of frames puts it further behind for a moment: no skip.
+    range = { start: 0, end: 2 + OVERRUN_S + 0.1 };
+    update();
+    vi.advanceTimersByTime(OVERRUN_MS - 100);
+    range = { start: 0, end: 2.1 };
+    update();
+    expect(element.currentTime).toBeCloseTo(2 - SUB_TARGET);
+    // Behind for a second: one skip to the target.
+    range = { start: 0, end: 3 };
+    update();
+    vi.advanceTimersByTime(OVERRUN_MS);
+    update();
+    expect(element.currentTime).toBeCloseTo(3 - SUB_TARGET);
+    expect(element.pause).not.toHaveBeenCalled();
+    // While the webview seeks, nothing else moves it.
+    Object.defineProperty(element, "seeking", { configurable: true, value: true });
+    range = { start: 0, end: 30 };
+    update();
+    expect(element.currentTime).toBeCloseTo(3 - SUB_TARGET);
+    Object.defineProperty(element, "seeking", { configurable: true, value: false });
+    // Further behind than the video kept: it moves straight away.
+    update();
+    expect(element.currentTime).toBeCloseTo(30 - SUB_TARGET);
+    expect(element.playbackRate).toBe(1);
+    player.stop();
+  });
+
+  it("waits to get back to its target when it stays too close, as after the network stalls", () => {
+    const element = video();
+    element.paused = true;
+    let range = { start: 0, end: 2 };
+    const { player, socket, update } = mse(element, () => range);
+    stream(socket, 6);
+    element.currentTime = 2 - SUB_TARGET;
+    update();
+    expect(element.play).toHaveBeenCalledTimes(1);
+    // A late frame brings it close for a moment: no pause.
+    element.currentTime = 2 - SUB_TARGET + UNDERRUN_S + 0.05;
+    update();
+    vi.advanceTimersByTime(UNDERRUN_MS - 100);
+    element.currentTime = 2 - SUB_TARGET;
     update();
     expect(element.pause).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(LOW_LAG_GRACE_MS);
+    // Close for a second: it pauses until it is back at the target.
+    element.currentTime = 2 - SUB_TARGET + UNDERRUN_S + 0.05;
+    update();
+    vi.advanceTimersByTime(UNDERRUN_MS);
     update();
     expect(element.pause).toHaveBeenCalledTimes(1);
     element.paused = true;
-    range = { start: 27, end: 32.2 };
+    range = { start: 0, end: 2.2 };
     update();
     expect(element.play).toHaveBeenCalledTimes(1);
-    range = { start: 27, end: 32.5 };
+    range = { start: 0, end: element.currentTime + SUB_TARGET };
     update();
     expect(element.play).toHaveBeenCalledTimes(2);
-    expect(element.playbackRate).toBe(1);
+    // Resuming is not a fresh start: no jump.
+    expect(element.currentTime).toBeCloseTo(2 - SUB_TARGET + UNDERRUN_S + 0.05);
     player.stop();
   });
 
-  it("plays through recurring short bursts without jumping but catches sustained lag", () => {
+  it("carries on when the webview pauses at the live edge by itself", () => {
     const element = video();
-    let decoded = 0;
-    countFrames(element, () => ++decoded);
-    let end = 1;
-    const { player, update } = mse(element, () => ({ start: Math.max(0, end - KEEP_S), end }));
-    // Two minutes of 1x playback. Once a minute, frames arrive in a batch.
-    for (let tick = 0; tick < 1200; tick++) {
-      const position = tick / 10;
-      element.currentTime = position;
-      const phase = tick % 600;
-      if (phase === 300) end = position + 1.8;
-      end = Math.max(end, position + 0.8);
-      update();
-      expect(element.currentTime).toBe(position);
-      vi.advanceTimersByTime(100);
-    }
-    end = 122;
-    element.currentTime = 120;
+    element.paused = true;
+    const { player, socket, update } = mse(element, () => ({ start: 0, end: 2 }));
+    stream(socket, 6);
+    element.currentTime = 2 - SUB_TARGET;
     update();
-    expect(element.currentTime).toBe(120);
-    vi.advanceTimersByTime(1000);
-    end++;
-    element.currentTime++;
+    element.paused = true;
     update();
-    expect(element.currentTime).toBe(end - TARGET_LAG_S);
-    expect(element.pause).not.toHaveBeenCalled();
-    expect(element.playbackRate).toBe(1);
+    expect(element.play).toHaveBeenCalledTimes(2);
     player.stop();
   });
 
-  it("stays further behind the live edge while frames arrive but are not shown", () => {
+  it("trims old video, keeping enough to skip back to the target", () => {
     const element = video();
-    element.cancelVideoFrameCallback = vi.fn();
-    let frame: VideoFrameRequestCallback | undefined;
-    element.requestVideoFrameCallback = (callback) => {
-      frame = callback;
-      return 1;
+    element.paused = true;
+    let range = { start: 0, end: 3 };
+    const { player, socket, update, buffer } = mse(element, () => range);
+    stream(socket, 6);
+    element.currentTime = 3 - SUB_TARGET;
+    update();
+    expect(buffer.removed).toEqual([]);
+    range = { start: 0, end: KEEP_S + 2 };
+    element.currentTime = KEEP_S + 2 - SUB_TARGET;
+    update();
+    expect(buffer.removed).toEqual([[0, 2]]);
+    // A failed trim is tried again on the next update.
+    buffer.remove = () => {
+      throw new Error("busy");
     };
-    // The picture keeps moving, so the watchdog leaves the stream alone.
-    let decoded = 0;
-    countFrames(element, () => ++decoded);
-    let range = { start: 5, end: 10 };
+    expect(update).not.toThrow();
+    player.stop();
+  });
+
+  it("counts the frames whose turn came without the screen showing them", async () => {
+    const element = video();
+    element.paused = true;
+    const callbacks: ((now: number, frame?: Partial<VideoFrameCallbackMetadata>) => void)[] = [];
+    element.requestVideoFrameCallback = vi.fn((callback) => callbacks.push(callback as never));
+    element.cancelVideoFrameCallback = vi.fn();
+    countFrames(element, () => 7);
+    let range = { start: 0, end: 2 };
     const { player, socket, update } = mse(element, () => range);
-    let presentedFrames = 0;
-    const play = (arrived: number, shown: number) => {
-      for (let i = 0; i < arrived; i++) socket.message(new ArrayBuffer(4));
-      if (shown > 0) {
-        frame?.(0, { presentedFrames: ++presentedFrames } as VideoFrameCallbackMetadata);
-        presentedFrames += shown - 1;
-        frame?.(0, { presentedFrames } as VideoFrameCallbackMetadata);
-      }
-      vi.advanceTimersByTime(SHOWN_CHECK_MS);
-      update();
-    };
-    element.currentTime = 10 - TARGET_LAG_S;
+    const shown = (presentedFrames: number | undefined, mediaTime?: number) => callbacks[callbacks.length - 1](0, { presentedFrames, mediaTime });
+    // Before the first frame, the webview's own counters stand in.
+    expect(await player.frames()).toEqual({ shown: 7, dropped: 0 });
+    socket.message(initSegment(90000));
+    // go2rtc's first two fragments can be a millisecond apart: one frame on screen.
+    socket.message(fragment(0));
+    socket.message(fragment(90));
+    stream(socket, 9, 1 / 15, 1 / 15);
     update();
-    vi.advanceTimersByTime(VIEW_REST_MS);
-
-    // Every frame shown, including those between callbacks: playback stays where it is.
-    play(20, 20);
-    expect(element.pause).not.toHaveBeenCalled();
-    // A webview that reports no frames at all says nothing about late ones.
-    play(20, 0);
-    expect(element.pause).not.toHaveBeenCalled();
-
-    // Half the frames missed their turn: it waits until it is a step further behind.
-    play(20, 10);
-    expect(element.pause).toHaveBeenCalledTimes(1);
-    element.paused = true;
-    range = { start: 5, end: 10 + LAG_STEP_S / 2 };
+    shown(1, 0.001);
+    shown(2, 1 / 15);
+    expect(await player.frames()).toEqual({ shown: 2, dropped: 0 });
+    // Two frames had their turn, one was shown.
+    shown(3, 3 / 15);
+    expect(await player.frames()).toEqual({ shown: 3, dropped: 1 });
+    // Shown frames the callbacks skipped over are not dropped.
+    shown(5, 5 / 15);
+    expect(await player.frames()).toEqual({ shown: 5, dropped: 1 });
+    // A counter the webview reset, or none at all, counts as one frame.
+    shown(1, 6 / 15);
+    shown(0, 7 / 15);
+    shown(undefined, 8 / 15);
+    expect(await player.frames()).toEqual({ shown: 8, dropped: 1 });
+    // Frames a skip jumps over are not dropped either.
+    element.currentTime = 8 / 15;
+    range = { start: 0, end: 30 };
+    stream(socket, 2, 1 / 15, 28);
     update();
-    expect(element.play).not.toHaveBeenCalled();
-    range = { start: 5, end: 10.01 + LAG_STEP_S };
-    update();
-    expect(element.play).toHaveBeenCalledTimes(1);
-    element.paused = false;
-    vi.advanceTimersByTime(SETTLE_MS);
-    play(20, 10);
-    play(20, 10);
-    expect(element.pause).toHaveBeenCalledTimes(1);
+    expect(element.currentTime).toBeCloseTo(30 - SUB_TARGET);
+    // Until the next frame shows, the counts stand.
+    expect(await player.frames()).toEqual({ shown: 8, dropped: 1 });
+    shown(1, 28);
+    shown(2, 28 + 1 / 15);
+    expect(await player.frames()).toEqual({ shown: 10, dropped: 1 });
+    // A callback without a frame time cannot say what was dropped.
+    shown(3);
+    expect(await player.frames()).toEqual({ shown: 11, dropped: 1 });
     player.stop();
+    callbacks[callbacks.length - 1](0, { presentedFrames: 4, mediaTime: 29 });
+    expect(element.cancelVideoFrameCallback).toHaveBeenCalled();
   });
 
-  /** An MSE player that reports each frame it shows, `late` seconds after the frame's turn. */
-  function lateFrames(range: () => { start: number; end: number }) {
-    const element = video();
-    element.cancelVideoFrameCallback = vi.fn();
-    let frame: VideoFrameRequestCallback | null = null;
-    element.requestVideoFrameCallback = (callback) => {
-      frame = callback;
-      return 1;
-    };
-    // The picture keeps moving, so the watchdog leaves the stream alone.
-    let decoded = 0;
-    countFrames(element, () => ++decoded);
-    FakeSocket.all = [];
-    const { player, socket, update } = mse(element, range);
-    /** One check's worth of frames, every one of them shown. */
-    const play = (late: number[]) => {
-      for (const by of late) {
-        socket.message(new ArrayBuffer(4));
-        frame?.(0, { mediaTime: element.currentTime - by } as VideoFrameCallbackMetadata);
-      }
-      vi.advanceTimersByTime(SHOWN_CHECK_MS);
-      update();
-    };
-    const firstFrame = (mediaTime: number) => frame?.(0, { mediaTime } as VideoFrameCallbackMetadata);
-    return { element, player, socket, update, play, firstFrame };
-  }
-  const onTime = (count: number) => Array.from({ length: count }, () => 0.016);
-
-  it("ignores lateness while a view settles", () => {
-    const { element, player, update, play } = lateFrames(() => ({ start: 5, end: 10 }));
-    element.currentTime = 10 - TARGET_LAG_S;
-    update();
-    vi.advanceTimersByTime(VIEW_REST_MS);
-    noteViewChange();
-    const late = [...onTime(17), 0.2, 0.2, 0.2];
-    play(late);
-    expect(element.pause).not.toHaveBeenCalled();
-    play(late);
-    expect(element.pause).toHaveBeenCalledTimes(1);
-    player.stop();
-  });
-
-  it("ignores late samples in the window after an animation hitch", () => {
-    let tick: FrameRequestCallback | undefined;
-    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
-      tick = callback;
-      return 1;
-    });
-    vi.stubGlobal("cancelAnimationFrame", vi.fn());
-    const { element, player, update, play } = lateFrames(() => ({ start: 5, end: 10 }));
-    element.currentTime = 10 - TARGET_LAG_S;
-    update();
-    vi.advanceTimersByTime(VIEW_REST_MS);
-    tick?.(performance.now());
-    vi.advanceTimersByTime(HITCH_MS + 1);
-    tick?.(performance.now());
-    vi.advanceTimersByTime(HITCH_WINDOW_MS - 1);
-    play([...onTime(17), 0.2, 0.2, 0.2]);
-    expect(element.pause).not.toHaveBeenCalled();
-    player.stop();
-  });
-
-  it("caps a first-frame hold-back at twelve measured frame intervals", () => {
-    const interval = 0.1;
-    const cap = MAX_LAG_FRAMES * interval;
-    const range = { start: 0, end: 5 };
-    const { element, player, socket, firstFrame, update } = lateFrames(() => range);
-    element.currentTime = 5 - TARGET_LAG_S;
-    update();
-
-    // The decoder's first frame is more than twelve frames behind.
-    for (let n = 0; n < 10; n++) socket.message(new ArrayBuffer(4));
-    range.end = 6;
-    update();
-    element.currentTime = 5;
-    firstFrame(4.5);
-    expect(element.pause).toHaveBeenCalledTimes(1);
-    element.paused = true;
-    range.end = 5 + cap - 0.01;
-    update();
-    expect(element.play).not.toHaveBeenCalled();
-    range.end = 5 + cap + 0.01;
-    update();
-    expect(element.play).toHaveBeenCalledTimes(1);
-    expect(element.playbackRate).toBe(1);
-    player.stop();
-  });
-
-  it("aligns decoder startup lag once after a real frame without changing steady-state skip limits", () => {
-    const range = { start: 0, end: 0.6 };
-    const { element, player, socket, firstFrame, update } = lateFrames(() => range);
-    element.currentTime = 0.1;
-    update();
-    // Cadence alone is not enough: wait for an actual decoded frame.
-    for (let n = 0; n < 10; n++) socket.message(new ArrayBuffer(4));
-    range.end = 1;
-    update();
-    expect(element.currentTime).toBe(0.1);
-    firstFrame(0.1);
-    expect(element.currentTime).toBe(1 - TARGET_LAG_S);
-    expect(element.pause).not.toHaveBeenCalled();
-    expect(element.playbackRate).toBe(1);
-
-    // A later lag increase below the ordinary skip threshold is left alone.
-    range.end = 1.4;
-    element.currentTime = 0.6;
-    update();
-    firstFrame(0.6);
-    expect(element.currentTime).toBe(0.6);
-    expect(element.pause).not.toHaveBeenCalled();
-    player.stop();
-  });
-
-  it("uses incoming media cadence for the cap when playback drops every second frame", () => {
-    const range = { start: 0, end: 10 };
-    const { element, player, socket, firstFrame, update } = lateFrames(() => range);
-    element.currentTime = range.end - TARGET_LAG_S;
-    update();
-    vi.advanceTimersByTime(VIEW_REST_MS);
-
-    for (let pair = 0; pair < 50; pair++) {
-      socket.message(new ArrayBuffer(4));
-      socket.message(new ArrayBuffer(4));
-      range.end += 0.08;
-      element.currentTime = range.end - TARGET_LAG_S;
-      firstFrame(element.currentTime - 0.016);
-      vi.advanceTimersByTime(80);
-      update();
+  it("starts a swapped-in stream as far behind as the picture it replaces, within its safe range", () => {
+    const starts: number[] = [];
+    for (const replacing of [SUB_TARGET + 0.5, SUB_TARGET - 1, SUB_TARGET + 5]) {
+      const element = video();
+      vi.stubGlobal("MediaSource", FakeMediaSource);
+      Object.defineProperty(element, "buffered", { get: () => ({ length: 1, start: () => 0, end: () => 10 }) });
+      const player = new Go2rtcPlayer({ base: "https://frigate.test", stream: "garage_sub", video: element, replacing: () => replacing });
+      players.push(player);
+      player.start();
+      const socket = FakeSocket.all[FakeSocket.all.length - 1];
+      (FakeMediaSource.last as FakeMediaSource).open();
+      socket.message(JSON.stringify({ type: "mse", value: "video/mp4" }));
+      stream(socket, 6);
+      (FakeMediaSource.last as FakeMediaSource).buffers[0].buffer.dispatchEvent(new Event("updateend"));
+      starts.push(10 - element.currentTime);
+      player.stop();
     }
-
-    // The displayed cadence suggests a 0.96 s cap; the source delivers
-    // twice as many frames, so even this sustained drop must not raise lag.
-    expect(element.pause).not.toHaveBeenCalled();
-    expect(element.playbackRate).toBe(1);
-    player.stop();
-  });
-
-  it("decays extra lag after five minutes of clean frames", () => {
-    const lateBy = 0.2;
-    const range = { start: 0, end: 10 };
-    const { element, player, update, play } = lateFrames(() => range);
-    element.currentTime = 10 - TARGET_LAG_S;
-    update();
-    vi.advanceTimersByTime(VIEW_REST_MS);
-    play([...onTime(17), lateBy, lateBy, lateBy]);
-    expect(element.pause).toHaveBeenCalledTimes(1);
-    const target = TARGET_LAG_S + lateBy + LATE_MARGIN_S;
-    range.end = element.currentTime + target + 0.01;
-    update();
-    vi.advanceTimersByTime(SETTLE_MS);
-    for (let time = 0; time <= DECAY_CLEAN_MS; time += SHOWN_CHECK_MS) {
-      play(onTime(20));
-    }
-    player.stop();
-
-    const next = lateFrames(() => ({ start: 0, end: target - DECAY_STEP_S / 2 }));
-    next.element.paused = true;
-    next.update();
-    expect(next.element.play).toHaveBeenCalledTimes(1);
-    next.player.stop();
-  });
-
-  it("stays behind by as much as frames shown late needed", () => {
-    let range = { start: 5, end: 10 };
-    const { element, player, update, play } = lateFrames(() => range);
-    element.currentTime = 10 - TARGET_LAG_S;
-    update();
-    // Frames shown while the decoder catches up say nothing.
-    play([1, 1, 1, 1]);
-    expect(element.pause).not.toHaveBeenCalled();
-
-    // On time, a frame is reported a screen refresh after it is shown.
-    play(onTime(20));
-    expect(element.pause).not.toHaveBeenCalled();
-    // One late frame alone is the page being busy, not the decoder.
-    play([...onTime(9), 0.5]);
-    expect(element.pause).not.toHaveBeenCalled();
-
-    // Frames keep coming late: it waits until they would have been on time, with room to spare.
-    play([...onTime(17), 0.2, 0.15, 0.15]);
-    expect(element.pause).toHaveBeenCalledTimes(1);
-    element.paused = true;
-    range = { start: 5, end: 10 + 0.15 };
-    update();
-    expect(element.play).not.toHaveBeenCalled();
-    range = { start: 5, end: 10.01 + 0.15 + LATE_MARGIN_S };
-    update();
-    expect(element.play).toHaveBeenCalledTimes(1);
-    element.paused = false;
-
-    // From there the same frames are on time, and playback is left alone.
-    vi.advanceTimersByTime(SETTLE_MS);
-    play(onTime(20));
-    play(onTime(20));
-    expect(element.pause).toHaveBeenCalledTimes(1);
-    expect(element.playbackRate).toBe(1);
-    player.stop();
-  });
-
-  it("measures the distance behind only once the decoder has caught up", () => {
-    let range = { start: 5, end: 10 };
-    const { element, player, update, play } = lateFrames(() => range);
-    element.currentTime = 10 - TARGET_LAG_S;
-    update();
-    // The play position stood still while the first frames were decoded: playback is really 1 s behind.
-    vi.advanceTimersByTime(VIEW_REST_MS);
-    range = { start: 5, end: 10.5 };
-    update();
-    play([...onTime(17), 0.2, 0.2, 0.2]);
-    expect(element.pause).toHaveBeenCalledTimes(1);
-    element.paused = true;
-    range = { start: 5, end: 10.5 + 0.2 };
-    update();
-    expect(element.play).not.toHaveBeenCalled();
-    range = { start: 5, end: 10.51 + 0.2 + LATE_MARGIN_S };
-    update();
-    expect(element.play).toHaveBeenCalledTimes(1);
-    player.stop();
-  });
-
-  it("stops falling back when frames are as late from further behind", () => {
-    let range = { start: 5, end: 10 };
-    const { element, player, update, play } = lateFrames(() => range);
-    element.currentTime = 10 - TARGET_LAG_S;
-    update();
-    vi.advanceTimersByTime(VIEW_REST_MS);
-    const late = [...onTime(17), 0.2, 0.2, 0.2];
-    play(late);
-    expect(element.pause).toHaveBeenCalledTimes(1);
-    element.paused = true;
-    range = { start: 5, end: 10.01 + 0.2 + LATE_MARGIN_S };
-    update();
-    expect(element.play).toHaveBeenCalledTimes(1);
-    element.paused = false;
-
-    // Just as late: a busy computer, which more distance does not help.
-    vi.advanceTimersByTime(SETTLE_MS);
-    play(late);
-    play(late);
-    expect(element.pause).toHaveBeenCalledTimes(1);
-    // The distance that did not help is not kept for the next connection.
-    player.stop();
-    range = { start: 0, end: TARGET_LAG_S + 0.01 };
-    const next = lateFrames(() => range);
-    next.element.paused = true;
-    next.update();
-    expect(next.element.play).toHaveBeenCalledTimes(1);
-    next.element.paused = false;
-
-    // A new connection looks at late frames afresh.
-    vi.advanceTimersByTime(VIEW_REST_MS);
-    next.play(late);
-    expect(next.element.pause).toHaveBeenCalledTimes(1);
-    next.player.stop();
-  });
-
-  it("looks at late frames again after a rest", () => {
-    let range = { start: 5, end: 10 };
-    const { element, player, update, play } = lateFrames(() => range);
-    element.currentTime = 10 - TARGET_LAG_S;
-    update();
-    vi.advanceTimersByTime(VIEW_REST_MS);
-    const late = [...onTime(17), 0.2, 0.2, 0.2];
-    play(late);
-    element.paused = true;
-    range = { start: 5, end: 10.01 + 0.2 + LATE_MARGIN_S };
-    update();
-    element.paused = false;
-    vi.advanceTimersByTime(SETTLE_MS);
-    play(late);
-    expect(element.pause).toHaveBeenCalledTimes(1);
-
-    vi.advanceTimersByTime(LATE_REST_MS);
-    element.currentTime = range.end - TARGET_LAG_S;
-    play(late);
-    expect(element.pause).toHaveBeenCalledTimes(2);
-    player.stop();
-  });
-
-  it("starts a stream's next connection as far behind as its last one needed, for a while", () => {
-    let range = { start: 5, end: 10 };
-    const first = lateFrames(() => range);
-    first.element.currentTime = 10 - TARGET_LAG_S;
-    first.update();
-    vi.advanceTimersByTime(VIEW_REST_MS);
-    first.play([...onTime(17), 0.2, 0.2, 0.2]);
-    expect(first.element.pause).toHaveBeenCalledTimes(1);
-    first.player.stop();
-
-    // The same stream again: it starts where the late frames were on time.
-    range = { start: 0, end: TARGET_LAG_S + 0.2 };
-    const second = lateFrames(() => range);
-    second.element.paused = true;
-    second.update();
-    expect(second.element.play).not.toHaveBeenCalled();
-    range = { start: 0, end: TARGET_LAG_S + 0.21 + LATE_MARGIN_S };
-    second.update();
-    expect(second.element.play).toHaveBeenCalledTimes(1);
-    second.player.stop();
-
-    // Later it starts at the usual distance and finds out again.
-    vi.advanceTimersByTime(LAG_MEMORY_MS);
-    range = { start: 0, end: TARGET_LAG_S + 0.01 };
-    const third = lateFrames(() => range);
-    third.element.paused = true;
-    third.update();
-    expect(third.element.play).toHaveBeenCalledTimes(1);
-    third.player.stop();
+    expect(starts[0]).toBeCloseTo(SUB_TARGET + 0.5);
+    expect(starts[1]).toBeCloseTo(SUB_TARGET - UNDERRUN_S + 0.1);
+    expect(starts[2]).toBeCloseTo(SUB_TARGET + OVERRUN_S - 0.1);
   });
 
   it("gives way to MSE when WebRTC connects but never shows a frame", () => {

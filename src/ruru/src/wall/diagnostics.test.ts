@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { frameRate, inboundVideoFrames, videoFrames } from "./diagnostics";
+import { frameRate, inboundVideoFrames, recentDrops, videoFrames } from "./diagnostics";
 
 const report = (...stats: object[]) => new Map(stats.map((stat, index) => [String(index), stat])) as unknown as RTCStatsReport;
 
@@ -34,5 +34,16 @@ describe("frameRate", () => {
     expect(frameRate(undefined, { at: 1, shown: 1, dropped: 0 })).toBeUndefined();
     expect(frameRate({ at: 0, shown: 10, dropped: 0 }, { at: 1000, shown: 5, dropped: 0 })).toBeUndefined();
     expect(frameRate({ at: 0, shown: 10, dropped: 0 }, { at: 2000, shown: 30, dropped: 2 })).toEqual({ fps: 10, dropped: 2 });
+  });
+});
+
+describe("recentDrops", () => {
+  const at = (seconds: number, dropped: number) => ({ at: seconds * 1000, shown: 0, dropped });
+  it("counts drops since the oldest sample in the last ten seconds", () => {
+    expect(recentDrops([], at(0, 3))).toBeUndefined();
+    expect(recentDrops([at(0, 1), at(5, 2)], at(12, 7))).toBe(5);
+    expect(recentDrops([at(0, 1), at(5, 2)], at(10, 7))).toBe(6);
+    // A counter that went back was reset, and counts from there.
+    expect(recentDrops([at(0, 9)], at(4, 2))).toBe(2);
   });
 });

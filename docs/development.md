@@ -53,7 +53,7 @@ For each camera, Ruru takes the main and sub go2rtc streams from `live.streams` 
 
 Settings are saved as `settings.json` in the app config folder (for example `~/.config/com.kerwincarpede.ruru/` on Linux). Delete it to start again from **Connect to Frigate**.
 
-On Linux, WebKitGTK ships with WebRTC turned off, so Ruru turns it on for the main window at startup (`src-tauri/src/webview.rs`). A WebKitGTK built without WebRTC plays over MSE instead.
+On Linux, WebKitGTK ships with WebRTC turned off, so Ruru turns it on for the main window at startup (`src-tauri/src/webview.rs`). A WebKitGTK built without WebRTC plays over MSE instead. Before anything else starts, Ruru also sets `WEBKIT_GST_DMABUF_SINK_DISABLED=1`, so WebKitGTK plays video through its GL sink: its DMABuf sink lets a hardware decoder reuse a frame that is still on screen ([WebKit bug 253807](https://bugs.webkit.org/show_bug.cgi?id=253807)). Set the variable yourself, such as to `0`, and Ruru leaves it alone. [Smooth wall playback](investigations/smooth-wall-playback.md) has the measurements.
 
 The frontend tests fake the backend with `mockCommands` and stub `WebSocket`, `RTCPeerConnection` and `MediaSource`; the Rust tests parse trimmed copies of Frigate's answers in `src-tauri/src/frigate/fixtures/`. No test needs a Frigate server.
 

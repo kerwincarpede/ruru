@@ -60,15 +60,20 @@ const hasVideoFrameCallback = () =>
 /** A player state with a picture on screen. */
 const showing = (state: PlayerState) => state === "playing" || state === "stalled";
 
-/** One go2rtc player on `video`, running while `stream` is set and the window is live. */
-function usePlayer(video: RefObject<HTMLVideoElement | null>, base: string, stream: string | null, live: boolean, reconnect: number, onState: (state: PlayerState, player: Go2rtcPlayer) => void) {
+/**
+ * One go2rtc player on `video`, running while `stream` is set and the window
+ * is live. `replacing` says how far behind the picture it takes over from is.
+ */
+function usePlayer(video: RefObject<HTMLVideoElement | null>, base: string, stream: string | null, live: boolean, reconnect: number, onState: (state: PlayerState, player: Go2rtcPlayer) => void, replacing: () => number | undefined) {
   const [state, setState] = useState<PlayerState>("connecting");
   const [connection, setConnection] = useState(0);
   const connectionRef = useRef(0);
   const player = useRef<Go2rtcPlayer | null>(null);
   const report = useRef(onState);
+  const behind = useRef(replacing);
   useEffect(() => {
     report.current = onState;
+    behind.current = replacing;
   });
   useEffect(() => {
     const element = video.current;
@@ -86,6 +91,7 @@ function usePlayer(video: RefObject<HTMLVideoElement | null>, base: string, stre
         report.current(next, created);
         setState(next);
       },
+      replacing: () => behind.current(),
     });
     player.current = created;
     created.start();
@@ -165,6 +171,11 @@ function useClock(active: boolean) {
 }
 
 type Slots = { front: 0 | 1; streams: [string | null, string | null]; retiring: boolean; handover: number };
+
+/** How far behind the newest frame the picture in front is, for the player in `slot` when that slot is out of sight. */
+function lagInFront(slot: 0 | 1, front: RefObject<0 | 1>, players: RefObject<RefObject<Go2rtcPlayer | null>[]>): number | undefined {
+  return front.current === slot ? undefined : players.current[front.current]?.current?.lag();
+}
 
 /**
  * One camera: its snapshot until the video plays, then the live stream. A
@@ -247,9 +258,16 @@ export default function Tile({ base, camera, choice, live, maximised = false, ta
   }, [tick]);
 
   const [slots, setSlots] = useState<Slots>({ front: 0, streams: [null, null], retiring: false, handover: 0 });
-  const a = usePlayer(videoA, base, slots.streams[0], live, reconnect, (state, player) => onState(0, state, player));
-  const b = usePlayer(videoB, base, slots.streams[1], live, reconnect, (state, player) => onState(1, state, player));
+  // A stream swapped in starts as far behind as the one in front, so the picture never steps back in time.
+  const playerRefs = useRef<RefObject<Go2rtcPlayer | null>[]>([]);
+  const behindFrontA = useCallback(() => lagInFront(0, front, playerRefs), []);
+  const behindFrontB = useCallback(() => lagInFront(1, front, playerRefs), []);
+  const a = usePlayer(videoA, base, slots.streams[0], live, reconnect, (state, player) => onState(0, state, player), behindFrontA);
+  const b = usePlayer(videoB, base, slots.streams[1], live, reconnect, (state, player) => onState(1, state, player), behindFrontB);
   const players = [a, b] as const;
+  useEffect(() => {
+    playerRefs.current = [a.player, b.player];
+  });
   const back = slots.front === 0 ? 1 : 0;
   const frontState = players[slots.front].state;
   const frontStream = slots.streams[slots.front];

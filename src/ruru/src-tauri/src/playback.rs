@@ -1,4 +1,4 @@
-//! Local MSE playback counters for tracking stalls and late frames.
+//! Local MSE playback counters for tracking pauses, skips and dropped frames.
 
 use serde::Deserialize;
 
@@ -12,17 +12,14 @@ const JOURNAL_LINE_BYTES: usize = 48 * 1024;
 #[serde(rename_all = "camelCase")]
 pub struct StreamPlayback {
     connections: u32,
-    pauses_start: u32,
-    pauses_late: u32,
-    pauses_missing: u32,
-    pauses_close: u32,
+    pauses: u32,
     skips: u32,
     arrived: u32,
     presented: u32,
-    late: u32,
-    worst_late_ms: u32,
+    dropped: u32,
     lag_s: f64,
     lag_frames: f64,
+    target_s: f64,
 }
 
 /// Writes one local journal line for the wall, carrying only numeric stream data.
@@ -39,10 +36,9 @@ fn journal_line(streams: &[StreamPlayback]) -> Result<String, String> {
         return Err("Invalid playback stream count.".into());
     }
     if streams.iter().any(|stream| {
-        !stream.lag_s.is_finite()
-            || stream.lag_s < 0.0
-            || !stream.lag_frames.is_finite()
-            || stream.lag_frames < 0.0
+        [stream.lag_s, stream.lag_frames, stream.target_s]
+            .iter()
+            .any(|value| !value.is_finite() || *value < 0.0)
     }) {
         return Err("Invalid playback lag.".into());
     }
@@ -53,17 +49,14 @@ fn journal_line(streams: &[StreamPlayback]) -> Result<String, String> {
         .map(|stream| {
             (
                 stream.connections,
-                stream.pauses_start,
-                stream.pauses_late,
-                stream.pauses_missing,
-                stream.pauses_close,
+                stream.pauses,
                 stream.skips,
                 stream.arrived,
                 stream.presented,
-                stream.late,
-                stream.worst_late_ms,
+                stream.dropped,
                 stream.lag_s,
                 stream.lag_frames,
+                stream.target_s,
             )
         })
         .collect();
@@ -81,7 +74,7 @@ mod tests {
 
     fn counters() -> StreamPlayback {
         serde_json::from_str(
-            r#"{"connections":1,"pausesStart":2,"pausesLate":3,"pausesMissing":4,"pausesClose":5,"skips":6,"arrived":900,"presented":899,"late":7,"worstLateMs":42,"lagS":0.5,"lagFrames":12.5}"#,
+            r#"{"connections":1,"pauses":2,"skips":3,"arrived":900,"presented":899,"dropped":4,"lagS":1.2,"lagFrames":12.5,"targetS":1.1}"#,
         )
         .unwrap()
     }
@@ -93,8 +86,9 @@ mod tests {
         assert_eq!(line.lines().count(), 1);
         let data: serde_json::Value = serde_json::from_str(payload).unwrap();
         assert_eq!(data.as_array().unwrap().len(), 2);
-        assert_eq!(data[0][3], 4);
-        assert_eq!(data[1][11], 12.5);
+        assert_eq!(data[0][5], 4);
+        assert_eq!(data[1][7], 12.5);
+        assert_eq!(data[1][8], 1.1);
         assert!(data[0].as_array().unwrap().iter().all(|x| x.is_number()));
     }
 
@@ -116,6 +110,9 @@ mod tests {
         assert!(journal_line(&vec![counters(); MAX_TILES * 4 + 1]).is_err());
         let mut invalid = counters();
         invalid.lag_s = -1.0;
+        assert!(journal_line(&[invalid]).is_err());
+        let mut invalid = counters();
+        invalid.target_s = f64::NAN;
         assert!(journal_line(&[invalid]).is_err());
     }
 }

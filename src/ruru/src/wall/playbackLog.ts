@@ -9,20 +9,18 @@ import { reportPlayback, type StreamPlayback } from "../app/api";
 /** How often the counters are sent. */
 export const REPORT_MS = 60 * 1000;
 
-/** Why MSE playback paused: a first-frame hold-back, late frames, missing frames, or getting too close to the newest frame. */
-export type PauseReason = "start" | "late" | "missing" | "close";
-
 /** One stream's counters, for the player to fill in. */
 export interface PlaybackCounter {
   connected(): void;
-  paused(reason: PauseReason): void;
+  /** Playback fell too close to the newest frame and waited to get back to its target. */
+  paused(): void;
   skipped(): void;
   arrived(): void;
   presented(frames: number): void;
-  /** A frame shown `bySeconds` after its turn. */
-  late(bySeconds: number): void;
-  /** How far behind the newest frame playback is, and the stream's frame interval when known. */
-  lag(seconds: number, frameInterval?: number): void;
+  /** Frames whose turn came without the screen showing them. */
+  dropped(frames: number): void;
+  /** How far behind the newest frame playback is and means to be, and the stream's frame interval when known. */
+  lag(seconds: number, target: number, frameInterval?: number): void;
   /** The player stopped: its counters go in the next report, then it is forgotten. */
   close(): void;
 }
@@ -33,17 +31,14 @@ interface Counts extends StreamPlayback {
 
 const empty = (): Counts => ({
   connections: 0,
-  pausesStart: 0,
-  pausesLate: 0,
-  pausesMissing: 0,
-  pausesClose: 0,
+  pauses: 0,
   skips: 0,
   arrived: 0,
   presented: 0,
-  late: 0,
-  worstLateMs: 0,
+  dropped: 0,
   lagS: 0,
   lagFrames: 0,
+  targetS: 0,
   players: 0,
 });
 
@@ -56,22 +51,21 @@ export function openPlaybackCounter(key: string): PlaybackCounter {
   streams.set(key, counts);
   counts.players++;
   timer ??= setInterval(sendPlayback, REPORT_MS);
-  const pauseKeys = { start: "pausesStart", late: "pausesLate", missing: "pausesMissing", close: "pausesClose" } as const;
   return {
     connected: () => void counts.connections++,
-    paused: (reason) => void counts[pauseKeys[reason]]++,
+    paused: () => void counts.pauses++,
     skipped: () => void counts.skips++,
     arrived: () => void counts.arrived++,
     presented: (frames) => {
       if (frames > 0) counts.presented += frames;
     },
-    late: (bySeconds) => {
-      counts.late++;
-      counts.worstLateMs = Math.max(counts.worstLateMs, Math.round(bySeconds * 1000));
+    dropped: (frames) => {
+      if (frames > 0) counts.dropped += frames;
     },
-    lag: (seconds, frameInterval) => {
+    lag: (seconds, target, frameInterval) => {
       counts.lagS = round(Math.max(0, seconds));
       counts.lagFrames = frameInterval ? round(Math.max(0, seconds) / frameInterval) : 0;
+      counts.targetS = round(Math.max(0, target));
     },
     close: () => {
       counts.players--;
@@ -89,7 +83,7 @@ function sendPlayback(): void {
     const { players, ...numbers } = counts;
     report.push(numbers);
     if (players === 0) streams.delete(key);
-    else Object.assign(counts, { ...empty(), players, lagS: counts.lagS, lagFrames: counts.lagFrames });
+    else Object.assign(counts, { ...empty(), players, lagS: counts.lagS, lagFrames: counts.lagFrames, targetS: counts.targetS });
   }
   if (streams.size === 0) stopTimer();
   // The journal line is housekeeping; a failure must not disturb playback.

@@ -1,6 +1,7 @@
 import { streamSocketUrl } from "../app/frigate";
 import { inboundVideoFrames, videoFrames, type FrameCounts } from "./diagnostics";
-import { ExpiringMap, ExpiringSet } from "./memory";
+import { MAX_DPB_FRAMES, fragmentStart, parseInit } from "./fmp4";
+import { ExpiringSet } from "./memory";
 import { openPlaybackCounter } from "./playbackLog";
 
 /**
@@ -24,6 +25,12 @@ export interface PlayerOptions {
   stream: string;
   video: HTMLVideoElement;
   onState?: (state: PlayerState) => void;
+  /**
+   * How far behind the newest frame the picture this player replaces is, if
+   * it is replacing one. MSE starts as far behind, within its safe range, so
+   * the picture does not step back in time when the tile swaps streams.
+   */
+  replacing?: () => number | undefined;
 }
 
 /** How long WebRTC may take to connect before MSE is tried instead. */
@@ -31,59 +38,28 @@ export const WEBRTC_TIMEOUT_MS = 5000;
 /** The first reconnect delay; each failure doubles it up to the maximum. */
 export const RETRY_BASE_MS = 1000;
 export const RETRY_MAX_MS = 30000;
-/** MSE keeps this many seconds of video behind the newest frame. */
+/** MSE keeps at least this many seconds of video behind the newest frame. */
 export const KEEP_S = 5;
 /** Per-player backlog before the SourceBuffer: 8 MiB allows two seconds at 32 Mbit/s. */
 export const MAX_PENDING_BYTES = 8 * 1024 * 1024;
 /** Bound queue bookkeeping too, even when the server delivers tiny fragments. */
 const MAX_PENDING_FRAGMENTS = 512;
-/** MSE playback that falls this far behind the newest frame skips ahead. */
-export const MAX_LAG_S = 1.5;
-/** A brief burst of frames can put the buffered end ahead for a few updates. */
-const LAG_GRACE_MS = 1000;
-/** Minimum margin below target lag before MSE playback pauses to let the stream get ahead. */
-export const LOW_LAG_MARGIN_S = 0.15;
-/** Low-side pause margin in frame intervals, so slow streams do not pause on normal frame sawtooth. */
-export const LOW_LAG_FRAMES = 1.5;
-/** Playback must stay below the low-side pause floor this long before pausing. */
-export const LOW_LAG_GRACE_MS = 500;
-/** A skip or a wait leaves playback this far behind the newest frame, which is room for frames that arrive late. */
-export const TARGET_LAG_S = 0.5;
-/** After a skip, MSE playback is left alone this long, so a webview that lands short of the target does not skip again and again. */
-export const SKIP_REST_MS = 5000;
-/** How often MSE playback checks whether frames were shown, and shown on time. */
-export const SHOWN_CHECK_MS = 4000;
-/** After playback resumes or skips, the decoder gets this long to catch up before frames are checked. */
-export const SETTLE_MS = 1000;
-/** After a view change or stream start, frame checks rest this long. */
-export const VIEW_REST_MS = 2000;
-/** A main-thread gap longer than this between animation frames is a hitch. */
-export const HITCH_MS = 35;
-/** Lateness readings within this window of a hitch are discarded. */
-export const HITCH_WINDOW_MS = 100;
-/** The comparison needs this many frames to mean anything. */
-export const SHOWN_MIN_FRAMES = 8;
-/** When fewer than this share of the frames that arrived were shown, playback stays further behind. */
-export const SHOWN_RATIO = 0.9;
-/** A frame shown this long after its turn was late. A frame on time is reported up to two screen refreshes after it is shown. */
-export const LATE_S = 0.04;
-/** When more than this share of the frames shown were late, and more than one, playback stays further behind. */
-export const LATE_RATIO = 0.05;
-/** Room left between a late frame's turn and the newest frame, for frames that arrive unevenly. */
-export const LATE_MARGIN_S = 0.1;
-/** When frames are as late from further behind, something else holds them up, and lateness is left alone this long. */
-export const LATE_REST_MS = 10 * 60 * 1000;
-/** How much further behind when frames go missing without saying how late they were, and at most. */
-export const LAG_STEP_S = 0.2;
-export const MAX_EXTRA_LAG_S = 2;
-/** Maximum target lag in frames, keeping below vah264dec's surface-pool flash ceiling. */
-export const MAX_LAG_FRAMES = 12;
-/** Clean playback duration before extra lag steps back down. */
-export const DECAY_CLEAN_MS = 5 * 60 * 1000;
-/** How much extra lag steps down after each clean period. */
-export const DECAY_STEP_S = 0.1;
-/** How long a stream's extra distance is remembered, so its next connection starts there instead of finding it again. */
-export const LAG_MEMORY_MS = 60 * 60 * 1000;
+/** MSE plays at least this far behind the newest frame. */
+export const MIN_LAG_S = 1;
+/** MSE also plays this much further behind than its decoder holds frames back, for frames that arrive unevenly. */
+export const RESERVE_S = 0.6;
+/** Playback that stays this much closer than its target for UNDERRUN_MS waits until it is back at the target. */
+export const UNDERRUN_S = 0.4;
+export const UNDERRUN_MS = 1000;
+/** Playback that stays this much further behind than its target for OVERRUN_MS skips forward to the target. */
+export const OVERRUN_S = 0.8;
+export const OVERRUN_MS = 1000;
+/** A swapped-in stream starts at least this far inside its safe range. */
+const SWAP_MARGIN_S = 0.1;
+/** Fragment gaps kept for the frame interval: the median ignores the odd short or long one. */
+const INTERVALS_KEPT = 31;
+/** Fragments less than this apart count as one frame shown. */
+const SAME_FRAME_S = 0.005;
 
 /** A stream whose picture has not moved for this long is reconnected. */
 export const STALL_MS = 10000;
@@ -107,8 +83,6 @@ const MEDIA_ERR_DECODE = 3;
 const webrtcFailures = new ExpiringSet(FAILURE_MEMORY_MS);
 /** Streams, by base URL and name, the webview recently failed to decode. */
 const undecodable = new ExpiringSet(FAILURE_MEMORY_MS);
-/** How much further behind the newest frame each stream, by base URL and name, recently had to play. */
-const extraLags = new ExpiringMap<number>(LAG_MEMORY_MS);
 const streamKey = (base: string, stream: string) => `${base}\n${stream}`;
 
 /** Whether `stream` recently failed to decode here, so a tile should play another one. */
@@ -122,75 +96,21 @@ export function forgetFailures(): void {
   undecodable.clear();
 }
 
-/** Forgets how far behind each stream had to play. For tests. */
-export function forgetLags(): void {
-  extraLags.clear();
+/**
+ * How far behind the newest frame MSE plays a stream: far enough that its
+ * decoder has every frame ready before its turn, with RESERVE_S to spare, and
+ * at least MIN_LAG_S. `holdFrames` is how many frames the decoder holds back,
+ * `interval` the time between frames; an unknown interval gives MIN_LAG_S.
+ */
+export function targetLag(holdFrames: number, interval: number | undefined): number {
+  return interval === undefined ? MIN_LAG_S : Math.max(MIN_LAG_S, holdFrames * interval + RESERVE_S);
 }
 
-/** Active MSE players' rest callbacks; drives the shared rAF hitch tracker while non-empty. */
-const activeMse = new Set<(until: number) => void>();
-let rafId: number | null = null;
-let lastRaf: number | undefined;
-let lastHitchAt = -Infinity;
-let mseRestUntil = 0;
-let viewListeners: AbortController | null = null;
-
-function onAnimationFrame(): void {
-  rafId = null;
-  if (activeMse.size === 0) return;
-  const now = performance.now();
-  if (lastRaf !== undefined && now - lastRaf > HITCH_MS) lastHitchAt = now;
-  lastRaf = now;
-  rafId = requestAnimationFrame(onAnimationFrame);
-}
-
-/** Whether a main-thread hitch occurred within HITCH_WINDOW_MS, including one in progress before rAF fires. */
-function inHitch(now = performance.now()): boolean {
-  if (now - lastHitchAt <= HITCH_WINDOW_MS) return true;
-  if (lastRaf !== undefined && now - lastRaf > HITCH_MS) {
-    lastHitchAt = now;
-    return true;
-  }
-  return false;
-}
-
-/** Rests MSE frame-timing checks across every running player after a view change or stream start. */
-export function noteViewChange(): void {
-  if (activeMse.size === 0) return;
-  const until = Date.now() + VIEW_REST_MS;
-  if (until > mseRestUntil) mseRestUntil = until;
-  for (const rest of activeMse) rest(mseRestUntil);
-}
-
-function registerMse(rest: (until: number) => void): () => void {
-  const wasEmpty = activeMse.size === 0;
-  activeMse.add(rest);
-  if (wasEmpty) {
-    lastRaf = undefined;
-    lastHitchAt = -Infinity;
-    if (typeof requestAnimationFrame === "function") rafId = requestAnimationFrame(onAnimationFrame);
-    viewListeners = new AbortController();
-    const { signal } = viewListeners;
-    if (typeof window !== "undefined") window.addEventListener("resize", noteViewChange, { signal });
-    if (typeof document !== "undefined") {
-      document.addEventListener("visibilitychange", () => {
-        if (!document.hidden) noteViewChange();
-      }, { signal });
-    }
-  }
-  noteViewChange();
-  return () => {
-    activeMse.delete(rest);
-    if (activeMse.size === 0) {
-      if (rafId !== null && typeof cancelAnimationFrame === "function") cancelAnimationFrame(rafId);
-      rafId = null;
-      lastRaf = undefined;
-      lastHitchAt = -Infinity;
-      mseRestUntil = 0;
-      viewListeners?.abort();
-      viewListeners = null;
-    }
-  };
+/** The middle of `values`, which must not be empty. */
+function median(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
 /**
@@ -212,6 +132,15 @@ export function supportedMseCodecs(isTypeSupported: (type: string) => boolean): 
 
 type Mode = "webrtc" | "mse";
 
+/** What MSE playback is doing right now, for the stream info overlay and the tile. */
+interface MsePlayback {
+  /** How far behind the newest frame received the picture is, in seconds. */
+  lag(): number | undefined;
+  /** How far behind the player means to play. */
+  target(): number;
+  frames(): FrameCounts | undefined;
+}
+
 export class Go2rtcPlayer {
   private readonly options: PlayerOptions;
   private socket: WebSocket | null = null;
@@ -221,6 +150,7 @@ export class Go2rtcPlayer {
   private onPlaying: (() => void) | null = null;
   private firstFrame: number | null = null;
   private disposeMse: (() => void) | null = null;
+  private mse: MsePlayback | null = null;
   private onError: (() => void) | null = null;
   private attempt = 0;
   private stopped = true;
@@ -246,12 +176,17 @@ export class Go2rtcPlayer {
       transport: this.peer ? "WebRTC" : this.socket ? "MSE" : undefined,
       status: this.peer?.connectionState ?? (this.socket ? (this.socket.readyState === WebSocket.OPEN ? "connected" : "connecting") : undefined),
       fallback: this.mode === "mse" && typeof RTCPeerConnection !== "undefined",
+      /** MSE only: how far behind the newest frame the player means to play. */
+      target: this.mse?.target(),
     };
   }
 
   /**
-   * The stream's frame counters. WebRTC reads them from the connection's
-   * stats, because WebKit counts no frames on a MediaStream video element.
+   * The stream's frame counters since it connected. MSE counts the frames
+   * the screen showed against the frames whose turn came, because WebKitGTK's
+   * own counters call a frame its hardware decoder had ready too late
+   * neither shown nor dropped. WebRTC reads them from the connection's stats,
+   * because WebKit counts no frames on a MediaStream video element.
    */
   async frames(): Promise<FrameCounts | undefined> {
     const { peer } = this;
@@ -259,7 +194,12 @@ export class Go2rtcPlayer {
       const counts = await peer.getStats().then(inboundVideoFrames, () => undefined);
       if (counts) return counts;
     }
-    return videoFrames(this.options.video);
+    return this.mse?.frames() ?? videoFrames(this.options.video);
+  }
+
+  /** MSE only: how far behind the newest frame received the picture is, in seconds. */
+  lag(): number | undefined {
+    return this.mse?.lag();
   }
 
   /** When the picture last moved (as `Date.now()`), or undefined before the first frame. */
@@ -493,6 +433,16 @@ export class Go2rtcPlayer {
     };
   }
 
+  /**
+   * Plays go2rtc's fMP4 at normal speed, a steady distance behind the newest
+   * frame. The speed is never changed: WebKitGTK restarts its decoder on every
+   * change of playbackRate, which blanks the picture for a frame or two and
+   * can show a frame it has already shown. Playback starts once it is
+   * `targetLag` behind. It waits to get back there when it stays UNDERRUN_S
+   * closer, such as after the network stalls, and skips forward to it when it
+   * stays OVERRUN_S further behind, such as after a burst of frames or when
+   * the camera's clock runs fast. Nothing else moves it.
+   */
   private startMse(generation: number): void {
     const { base, stream, video } = this.options;
     if (typeof MediaSource === "undefined") {
@@ -501,109 +451,58 @@ export class Go2rtcPlayer {
     }
     const source = new MediaSource();
     video.srcObject = null;
+    // Playback starts when the player says, not when the webview has a frame or two.
+    video.autoplay = false;
     video.src = URL.createObjectURL(source);
     const socket = new WebSocket(streamSocketUrl(base, "mse", stream));
     socket.binaryType = "arraybuffer";
     this.socket = socket;
 
-    const key = streamKey(base, stream);
-    const counters = openPlaybackCounter(key);
+    const counters = openPlaybackCounter(streamKey(base, stream));
     let buffer: SourceBuffer | null = null;
     const queue: ArrayBuffer[] = [];
     let queuedBytes = 0;
-    let appendedFrames = 0;
     // The initial MP4 header supplies metadata rather than a frame.
     const isFrame = (chunk: ArrayBuffer) =>
       chunk.byteLength < 8 || new DataView(chunk).getUint32(4) !== 0x66747970; // ftyp
-    let countFrame: number | undefined;
-    const listeners = new AbortController();
-    let unregisterMse = () => {};
-    this.disposeMse = () => {
-      listeners.abort();
-      unregisterMse();
-      counters.close();
-      queue.length = 0;
-      if (countFrame !== undefined) video.cancelVideoFrameCallback(countFrame);
-    };
-    const flush = () => {
-      if (!buffer || buffer.updating || queue.length === 0) return;
-      try {
-        const chunk = queue.shift()!;
-        queuedBytes -= chunk.byteLength;
-        buffer.appendBuffer(chunk);
-        if (isFrame(chunk)) appendedFrames++;
-      } catch {
-        // The element's error, if any, says whether it was a decode error.
-        this.retry(generation);
-      }
-    };
-    // Keep only the last few seconds, and play them at normal speed between
-    // a safe distance behind the newest frame. Playback that falls
-    // further behind, as it does after the network stalls, skips ahead once.
-    // Playback that gets too close, where late frames miss their turn, waits
-    // for the stream to get ahead again. The speed is never changed instead:
-    // WebKitGTK restarts its decoder on every change of playbackRate, which
-    // blanks the picture for a frame or two, shows whatever is behind the
-    // video, and can show a frame it has already shown.
-    let skippedAt = -Infinity;
-    let behindSince: number | undefined;
-    let closeSince: number | undefined;
-    let waiting = true;
-    let started = false;
-    let startedLag: number | undefined;
-    let firstHoldBack: number | undefined;
-    let holdBackSeeded = false;
-    let startupAligned = false;
-    // A hardware decoder can hold each frame back until several more have
-    // arrived, so a frame is ready only after its turn: it is shown late,
-    // which makes the picture jerk, or not at all. Each frame shown is
-    // checked against the play position, the frames shown are counted
-    // against the frames that arrived, and playback stays `extra` seconds
-    // further behind, by as much as the late frames needed.
-    let extra = extraLags.get(key) ?? 0;
-    let frameInterval: number | undefined;
-    let previousBuffer: { end: number; frames: number } | undefined;
-    let cleanSince: number | undefined;
-    let arrived = 0;
+
+    // What the stream says about itself: its timescale and how many frames
+    // its decoder holds back (H.264's largest buffer when it does not say),
+    // and the gaps between its frames.
+    let timescale: number | undefined;
+    let holdFrames = MAX_DPB_FRAMES;
+    let lastStart: number | undefined;
+    const intervals: number[] = [];
+    const interval = () => (intervals.length >= 3 ? median(intervals) : undefined);
+    const target = () => targetLag(holdFrames, interval());
+
+    // Frames whose turn has not come yet, by start time, to tell which ones the screen never showed.
+    const due: number[] = [];
     let shown = 0;
-    let late = 0;
+    let dropped = 0;
+    // Whether the screen has shown a frame yet, and whether the frames since the last one shown count.
+    let measured = false;
+    let counting = false;
     let lastPresented: number | undefined;
-    // The two latest frames. One alone can be the page being busy, not the decoder.
-    let latest = 0;
-    let nextLatest = 0;
-    // The least distance behind the newest frame, which is when frames had the least time.
-    let closest = Infinity;
-    // What playback last fell back from for late or missing frames, until the next check shows whether that helped.
-    let tried: { extra: number; late?: number; missing?: number } | undefined;
-    let lateRestUntil = 0;
-    let countedAt = Date.now();
-    const maxTargetLag = (interval = frameInterval) =>
-      interval === undefined
-        ? TARGET_LAG_S + MAX_EXTRA_LAG_S
-        : Math.min(TARGET_LAG_S + MAX_EXTRA_LAG_S, Math.max(TARGET_LAG_S, MAX_LAG_FRAMES * interval));
-    const maxExtraLag = (interval = frameInterval) => Math.max(0, maxTargetLag(interval) - TARGET_LAG_S);
-    const clampExtra = (interval = frameInterval) => {
-      const cap = maxExtraLag(interval);
-      if (extra > cap) {
-        extra = cap;
-        extraLags.set(key, extra);
+    const countFrame = (chunk: ArrayBuffer) => {
+      counters.arrived();
+      if (timescale === undefined) return;
+      const start = fragmentStart(chunk, timescale);
+      if (start === undefined) return;
+      if (lastStart !== undefined && start - lastStart >= SAME_FRAME_S) {
+        intervals.push(start - lastStart);
+        if (intervals.length > INTERVALS_KEPT) intervals.shift();
       }
-      return cap;
+      if (lastStart === undefined || start - lastStart >= SAME_FRAME_S) {
+        due.push(start);
+        if (due.length > MAX_PENDING_FRAGMENTS) due.shift();
+      }
+      lastStart = start;
     };
-    const recount = (settle = 0) => {
-      arrived = 0;
-      shown = 0;
-      late = 0;
-      latest = 0;
-      nextLatest = 0;
-      closest = Infinity;
-      countedAt = Math.max(Date.now() + settle, mseRestUntil);
-    };
-    unregisterMse = registerMse((until) => {
-      if (until > countedAt) recount(Math.max(0, until - Date.now()));
-    });
+
     const counts = typeof video.requestVideoFrameCallback === "function";
-    const count = (_now?: number, frame?: VideoFrameCallbackMetadata) => {
+    let frameCallback: number | undefined;
+    const presented = (_now?: number, frame?: VideoFrameCallbackMetadata) => {
       if (!this.current(generation)) return;
       let delta = 1;
       if (frame && typeof frame.presentedFrames === "number") {
@@ -614,197 +513,124 @@ export class Go2rtcPlayer {
         }
         lastPresented = frame.presentedFrames;
       }
+      shown += delta;
       counters.presented(delta);
-      const mediaTime = frame && typeof frame.mediaTime === "number" && Number.isFinite(frame.mediaTime) ? frame.mediaTime : undefined;
-      // Decoder startup can add lag even when the requested target is capped.
-      // Align once after a real frame and source cadence are available; never
-      // turn this into repeated steady-state seeks or change playback speed.
-      if (!startupAligned && started && frameInterval !== undefined && mediaTime !== undefined &&
-          !video.paused && !video.seeking && video.buffered && video.buffered.length > 0) {
-        startupAligned = true;
-        const end = video.buffered.end(video.buffered.length - 1);
-        if (end - video.currentTime > maxTargetLag() + frameInterval) {
-          clampExtra();
-          video.currentTime = Math.max(video.buffered.start(video.buffered.length - 1), end - TARGET_LAG_S - extra);
-          skippedAt = performance.now();
-          counters.skipped();
-          holdBackSeeded = true;
-          recount(VIEW_REST_MS);
+      const mediaTime = frame?.mediaTime;
+      if (typeof mediaTime === "number" && Number.isFinite(mediaTime)) {
+        // Every frame up to this one has had its turn; those the screen did not show were dropped.
+        let turns = 0;
+        while (due.length > 0 && due[0] <= mediaTime + SAME_FRAME_S) {
+          due.shift();
+          turns++;
         }
-      }
-      // Measure first-frame decoder hold-back once playback starts, then seed start lag once frameInterval is known.
-      if (!holdBackSeeded && firstHoldBack === undefined && startedLag !== undefined && video.buffered && video.buffered.length > 0) {
-        const end = video.buffered.end(video.buffered.length - 1);
-        const firstLag = end - (mediaTime ?? video.currentTime);
-        if (firstLag - startedLag > LATE_S && firstLag > TARGET_LAG_S + extra + LATE_S) {
-          firstHoldBack = firstLag;
-        } else {
-          holdBackSeeded = true;
+        // The first frame after starting or skipping says only where playback is.
+        if (counting && turns > delta) {
+          dropped += turns - delta;
+          counters.dropped(turns - delta);
         }
+        counting = measured = true;
       }
-      if (!holdBackSeeded && firstHoldBack !== undefined && frameInterval !== undefined) {
-        holdBackSeeded = true;
-        const seededTarget = Math.min(maxTargetLag(), firstHoldBack + LATE_MARGIN_S);
-        const seededExtra = Math.max(extra, seededTarget - TARGET_LAG_S);
-        if (seededExtra > extra) {
-          extra = seededExtra;
-          extraLags.set(key, extra);
-          cleanSince = Date.now();
-          if (video.buffered && video.buffered.length > 0 && !waiting && !video.seeking) {
-            const lag = video.buffered.end(video.buffered.length - 1) - video.currentTime;
-            if (lag < TARGET_LAG_S + extra) {
-              waiting = true;
-              closeSince = undefined;
-              cleanSince = undefined;
-              counters.paused("start");
-              video.pause();
-            }
-          }
-        }
-      }
-      if (Date.now() >= countedAt) {
-        shown += delta;
-        // The play position has already passed a frame that is shown after its turn.
-        // Discard lateness within HITCH_WINDOW_MS of a main-thread rAF hitch.
-        const by = frame && !video.paused && !video.seeking && !inHitch() ? video.currentTime - frame.mediaTime : 0;
-        if (by > LATE_S) {
-          counters.late(by);
-          late++;
-          if (by > latest) [latest, nextLatest] = [by, latest];
-          else if (by > nextLatest) nextLatest = by;
-        }
-      }
-      countFrame = video.requestVideoFrameCallback(count);
+      frameCallback = video.requestVideoFrameCallback(presented);
     };
-    if (counts) countFrame = video.requestVideoFrameCallback(count);
+    if (counts) frameCallback = video.requestVideoFrameCallback(presented);
+
+    const lag = () => {
+      const ranges = video.buffered;
+      return ranges && ranges.length > 0 ? ranges.end(ranges.length - 1) - video.currentTime : undefined;
+    };
+    this.mse = {
+      lag,
+      target,
+      frames: () => (counts && measured ? { shown, dropped } : videoFrames(video)),
+    };
+
+    const listeners = new AbortController();
+    this.disposeMse = () => {
+      listeners.abort();
+      counters.close();
+      queue.length = 0;
+      if (frameCallback !== undefined) video.cancelVideoFrameCallback(frameCallback);
+      this.mse = null;
+    };
+    const flush = () => {
+      if (!buffer || buffer.updating || queue.length === 0) return;
+      try {
+        const chunk = queue.shift()!;
+        queuedBytes -= chunk.byteLength;
+        buffer.appendBuffer(chunk);
+      } catch {
+        // The element's error, if any, says whether it was a decode error.
+        this.retry(generation);
+      }
+    };
+
+    // Playback waits until it is at its target. The first time, that is as
+    // far behind as the picture it replaces, within the safe range, so a
+    // swap never steps back in time.
+    let waiting = true;
+    let started = false;
+    let replacing: number | undefined;
+    let underSince: number | undefined;
+    let overSince: number | undefined;
+    const startAt = (goal: number) =>
+      replacing === undefined
+        ? goal
+        : Math.min(Math.max(replacing, goal - UNDERRUN_S + SWAP_MARGIN_S), goal + OVERRUN_S - SWAP_MARGIN_S);
     const keepUp = () => {
       if (!buffer || buffer.updating || !video.buffered || video.buffered.length === 0) return;
       const end = video.buffered.end(video.buffered.length - 1);
-      // Use the source's media timeline, so dropped frames and network
-      // bursts do not make a fast stream look like a slower one.
-      if (previousBuffer && appendedFrames > previousBuffer.frames) {
-        const interval = (end - previousBuffer.end) / (appendedFrames - previousBuffer.frames);
-        if (interval >= 0.01 && interval <= 1) {
-          frameInterval = Math.min(frameInterval ?? interval, interval);
-        }
-      }
-      previousBuffer = { end, frames: appendedFrames };
-      const keepFrom = end - KEEP_S;
+      const goal = target();
+      // Keep only the last few seconds, and always enough to skip back to the target.
+      const keep = Math.max(KEEP_S, goal + OVERRUN_S + 1);
       const first = video.buffered.start(0);
-      if (keepFrom - first >= 2) {
+      if (end - keep - first >= 2) {
         try {
-          buffer.remove(first, keepFrom);
+          buffer.remove(first, end - keep);
         } catch {
           // Trimming is housekeeping; the next update tries again.
         }
       }
-      clampExtra();
-      const lag = end - video.currentTime;
-      counters.lag(lag, frameInterval);
+      const behind = end - video.currentTime;
+      counters.lag(behind, goal, interval());
       if (waiting) {
-        if (lag < TARGET_LAG_S + extra) return;
+        if (!started) {
+          replacing ??= this.options.replacing?.();
+          // The target needs the stream's frame interval, which a few frames give.
+          if (timescale !== undefined && interval() === undefined) return;
+        }
+        const at = startAt(goal);
+        if (behind < at) return;
         waiting = false;
-        const settle = started ? SETTLE_MS : VIEW_REST_MS;
-        if (!started) startedLag = lag;
+        underSince = overSince = undefined;
+        const fresh = !started;
         started = true;
-        if (extra > 0 && cleanSince === undefined) cleanSince = Date.now();
-        recount(settle);
+        replacing = undefined;
+        // A connection that arrives with more video than that, or whose
+        // first frame is not at 0, starts at its place without a skip.
+        if (fresh && (behind > at + SWAP_MARGIN_S || video.currentTime < first)) {
+          video.currentTime = end - at;
+          play(video);
+          return;
+        }
       }
       // Playback that waited, or that paused or ended at the live edge, carries on.
       if (video.paused) play(video);
       if (video.seeking) return;
-      // While the decoder catches up the play position can stand still, so the distance says nothing yet.
-      if (Date.now() >= countedAt) closest = Math.min(closest, lag);
-      if (Date.now() - countedAt >= SHOWN_CHECK_MS) {
-        const elapsedS = (Date.now() - countedAt) / 1000;
-        const incomingInterval = arrived >= SHOWN_MIN_FRAMES ? elapsedS / arrived : undefined;
-        const capExtra = clampExtra(frameInterval ?? incomingInterval);
-        holdBackSeeded = true;
-        const adaptReady = Date.now() >= lateRestUntil;
-        const missingRatio = arrived > 0 ? Math.max(0, 1 - shown / arrived) : 0;
-        // No count at all means the webview is not reporting frames, not that every one was late.
-        const missingFrames = shown > 0 && arrived >= SHOWN_MIN_FRAMES && shown < arrived * SHOWN_RATIO;
-        const genuinelyLate = late > 1 && late > shown * LATE_RATIO;
-        let missing = adaptReady && missingFrames;
-        let lateFrames = adaptReady && genuinelyLate;
-        const unhelped =
-          tried !== undefined &&
-          ((lateFrames && tried.late !== undefined && nextLatest > tried.late / 2) ||
-            (missing && tried.missing !== undefined && missingRatio > tried.missing / 2));
-        if (unhelped && tried) {
-          // As late or missing from further behind: something else holds the frames up,
-          // such as a busy computer, and more distance would not help.
-          extra = Math.min(tried.extra, capExtra);
-          extraLags.set(key, extra);
-          lateRestUntil = Date.now() + LATE_REST_MS;
-          lateFrames = false;
-          missing = false;
-          cleanSince = undefined;
-        }
-        tried = undefined;
-        if (missing || lateFrames) {
-          cleanSince = undefined;
-          const before = extra;
-          // Far enough behind that the late frames would have been on time.
-          const more = Math.max(lateFrames ? nextLatest + LATE_MARGIN_S : 0, missing ? LAG_STEP_S : 0);
-          extra = Math.min(Math.max(extra, closest + more - TARGET_LAG_S), capExtra);
-          extraLags.set(key, extra);
-          // Playback that is closer than that waits for the stream to get ahead.
-          if (lag < TARGET_LAG_S + extra && (extra > before || lag < TARGET_LAG_S + extra - LATE_S)) {
-            tried = {
-              extra: before,
-              ...(lateFrames ? { late: nextLatest } : {}),
-              ...(missing ? { missing: missingRatio } : {}),
-            };
-            waiting = true;
-            closeSince = undefined;
-            counters.paused(lateFrames ? "late" : "missing");
-            video.pause();
-            return;
-          }
-        } else if (!missingFrames && !genuinelyLate && shown > 0) {
-          if (extra > 0) {
-            if (cleanSince === undefined) cleanSince = Date.now();
-            else if (Date.now() - cleanSince >= DECAY_CLEAN_MS) {
-              extra = Math.max(0, +(extra - DECAY_STEP_S).toFixed(4));
-              extraLags.set(key, extra);
-              cleanSince = extra > 0 ? Date.now() : undefined;
-            }
-          } else {
-            cleanSince = undefined;
-          }
-        } else {
-          cleanSince = undefined;
-        }
-        recount();
-      }
       const now = performance.now();
-      const target = TARGET_LAG_S + extra;
-      const lowMargin = Math.max(LOW_LAG_MARGIN_S, LOW_LAG_FRAMES * (frameInterval ?? 0));
-      const pauseFloor = Math.max(0, target - lowMargin);
-      behindSince = lag > MAX_LAG_S + extra ? (behindSince ?? now) : undefined;
-      const sustained = behindSince !== undefined && now - behindSince >= LAG_GRACE_MS;
-      const rested = now - skippedAt >= SKIP_REST_MS;
-      // Video older than KEEP_S is gone, so playback that far back has to move.
-      if (lag > KEEP_S || (sustained && rested)) {
-        skippedAt = now;
-        behindSince = undefined;
-        closeSince = undefined;
-        cleanSince = undefined;
+      overSince = behind > goal + OVERRUN_S ? (overSince ?? now) : undefined;
+      underSince = behind < goal - UNDERRUN_S ? (underSince ?? now) : undefined;
+      // Video older than `keep` is gone, so playback that far back has to move.
+      if (behind > keep || (overSince !== undefined && now - overSince >= OVERRUN_MS)) {
+        overSince = undefined;
         counters.skipped();
-        video.currentTime = end - target;
-        recount(SETTLE_MS);
-      } else if (lag < pauseFloor) {
-        closeSince ??= now;
-        if (now - closeSince >= LOW_LAG_GRACE_MS) {
-          closeSince = undefined;
-          cleanSince = undefined;
-          waiting = true;
-          counters.paused("close");
-          video.pause();
-        }
-      } else {
-        closeSince = undefined;
+        // Frames skipped over were not dropped.
+        counting = false;
+        video.currentTime = end - goal;
+      } else if (underSince !== undefined && now - underSince >= UNDERRUN_MS) {
+        underSince = undefined;
+        waiting = true;
+        counters.paused();
+        video.pause();
       }
     };
 
@@ -847,17 +673,21 @@ export class Go2rtcPlayer {
         }
         return;
       }
-      // One frame, after the first message. Playback starts once
-      // TARGET_LAG_S of video has arrived; see keepUp.
+      // One frame, after the first message. Playback starts once it is
+      // far enough behind; see keepUp.
       const chunk = event.data as ArrayBuffer;
       if (queuedBytes + chunk.byteLength > MAX_PENDING_BYTES || queue.length >= MAX_PENDING_FRAGMENTS) {
         // A fresh connection supplies the headers and keyframe needed to resume.
         this.retry(generation);
         return;
       }
-      if (isFrame(chunk)) {
-        counters.arrived();
-        if (Date.now() >= countedAt) arrived++;
+      if (isFrame(chunk)) countFrame(chunk);
+      else {
+        const track = parseInit(chunk);
+        if (track) {
+          timescale = track.timescale;
+          holdFrames = track.holdFrames ?? MAX_DPB_FRAMES;
+        }
       }
       queuedBytes += chunk.byteLength;
       queue.push(chunk);
