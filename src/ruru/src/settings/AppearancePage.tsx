@@ -31,6 +31,7 @@ const sameCameras = (a: string[], b: string[]) => a.length === b.length && a.eve
 export default function AppearancePage({ wall, mqttEnabled, server, dynamic, cameras, objects, layout, wallSize, onSaved, onDynamicSaved, onClose }: AppearancePageProps) {
   const [activity, setActivity] = useState(wall.activity);
   const [activityStyle, setActivityStyle] = useState(wall.activityStyle);
+  const [mainWhenEnlarged, setMainWhenEnlarged] = useState(wall.mainWhenEnlarged);
   const [streamInfo, setStreamInfo] = useState(wall.streamInfo);
   // Home Assistant can turn the Dynamic wall on or off while this page is
   // open, so the checkbox follows the saved setting until it is changed here.
@@ -45,7 +46,7 @@ export default function AppearancePage({ wall, mqttEnabled, server, dynamic, cam
   const slotsValid = slots[0] === slots[1] ? slots[0] === "" : slots[0] !== "" && slots[1] !== "";
   const heroSlots = slots[0] && slots[1] ? [...slots] : [];
   const dynamicChanged = dynamicWall !== wall.dynamicWall || (server !== null && (heroSlots.join("\n") !== dynamic.heroSlots.join("\n") || !sameCameras(priority, dynamic.priorityCameras) || !sameCameras(ignored, dynamic.ignoredObjects)));
-  const changed = activity !== wall.activity || activityStyle !== wall.activityStyle || streamInfo !== wall.streamInfo || dynamicChanged;
+  const changed = activity !== wall.activity || activityStyle !== wall.activityStyle || streamInfo !== wall.streamInfo || mainWhenEnlarged !== wall.mainWhenEnlarged || dynamicChanged;
   const offerChoices = server !== null && cameras.length > 0;
   // A saved slot for a camera no longer on the wall is still offered, so it can be seen and changed.
   const slotChoices = [...cameras, ...slots.filter((slot) => slot && !cameras.includes(slot))];
@@ -56,7 +57,7 @@ export default function AppearancePage({ wall, mqttEnabled, server, dynamic, cam
     event.preventDefault();
     setSaving(true);
     setError(null);
-    const options = { ...wall, activity, activityStyle, streamInfo, dynamicWall };
+    const options = { ...wall, activity, activityStyle, streamInfo, mainWhenEnlarged, dynamicWall };
     try {
       if (dynamicChanged) onDynamicSaved(await saveDynamicWall(options, server, { heroSlots, priorityCameras: priority, ignoredObjects: ignored }));
       else {
@@ -114,6 +115,17 @@ export default function AppearancePage({ wall, mqttEnabled, server, dynamic, cam
           <h4 id="tile-details">Tile details</h4>
           <div className="field-check">
             <input
+              id="main-when-enlarged"
+              type="checkbox"
+              checked={mainWhenEnlarged}
+              aria-describedby="main-when-enlarged-hint"
+              onChange={(event) => setMainWhenEnlarged(event.target.checked)}
+            />
+            <label className="field-label" htmlFor="main-when-enlarged">Use main stream for enlarged cameras</label>
+            <span id="main-when-enlarged-hint" className="field-hint">Show the main stream when a camera fills the window or occupies a hero slot. Restore its usual stream when it returns to the wall.</span>
+          </div>
+          <div className="field-check">
+            <input
               id="show-stream-info"
               type="checkbox"
               checked={streamInfo}
@@ -136,7 +148,7 @@ export default function AppearancePage({ wall, mqttEnabled, server, dynamic, cam
             />
             <label className="field-label" htmlFor="dynamic-wall">Dynamic wall</label>
             <span id="dynamic-wall-hint" className="field-hint">
-              While Frigate sees objects, show up to two of those cameras large above the rest. Your layout is kept, and every stream stays connected.
+              While Frigate sees objects, show up to two of those cameras large above the rest. Your layout is kept, and each picture keeps playing.
             </span>
             {!mqttEnabled && (
               <span id="dynamic-wall-source" className="field-hint">Connect to Home Assistant to receive activity from Frigate.</span>

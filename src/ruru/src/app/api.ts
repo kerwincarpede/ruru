@@ -33,6 +33,7 @@ export interface SavedLayout {
 export interface WallOptions {
   lockRatio: boolean;
   fitToWindow: boolean;
+  mainWhenEnlarged: boolean;
   streamInfo: boolean;
   /** Tiles show Frigate's motion, objects and alerts. */
   activity: boolean;
@@ -59,7 +60,7 @@ export const DEFAULT_DYNAMIC_WALL: DynamicWall = { heroSlots: [], priorityCamera
 export type ActivityStyle = "ring" | "outline" | "corners" | "strip" | "caption";
 
 /** The wall options before any are saved, as Rust defaults them. */
-export const DEFAULT_WALL_OPTIONS: WallOptions = { lockRatio: true, fitToWindow: true, streamInfo: false, activity: true, activityStyle: "ring", dynamicWall: false };
+export const DEFAULT_WALL_OPTIONS: WallOptions = { lockRatio: true, fitToWindow: true, streamInfo: false, activity: true, activityStyle: "ring", mainWhenEnlarged: true, dynamicWall: false };
 
 /** Mirrors `UpdateChannel` in src-tauri/src/settings.rs: which releases Ruru updates to. */
 export type UpdateChannel = "stable" | "edge";

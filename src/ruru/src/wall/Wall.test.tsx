@@ -186,7 +186,7 @@ describe("Wall", () => {
     const names = Array.from({ length: 10 }, (_, index) => `cam${index}`);
     const automatic = new Map<string, StreamKind>();
     const onAutomatic = (name: string, stream: StreamKind) => { automatic.set(name, stream); };
-    const props = { base: "http://f", cameras: names.map(camera), live: false, editing: false, refresh: 0, onLayout: vi.fn(), onAutomatic };
+    const props = { base: "http://f", cameras: names.map(camera), live: false, editing: false, refresh: 0, onLayout: vi.fn(), mainWhenEnlarged: false, onAutomatic };
     const { rerender, unmount } = render(<Wall {...props} layout={undefined} />);
     expect(automatic.get("cam4")).toBe("sub");
 
@@ -208,6 +208,27 @@ describe("Wall", () => {
     unmount();
     render(<Wall {...props} layout={wide} />);
     expect(automatic.get("cam4")).toBe("main");
+  });
+
+  it("temporarily promotes the visible heroes or enlarged camera over a saved sub stream", () => {
+    const names = Array.from({ length: 6 }, (_, i) => `cam${i}`);
+    const layout = {
+      tiles: names.map((camera, i) => ({ camera, x: i * 4, y: 0, w: 4, h: 4, stream: "sub" as const })),
+      hidden: [],
+    };
+    const props = { base: "http://f", cameras: names.map(camera), layout, live: false, editing: false, refresh: 0, onLayout: vi.fn() };
+    const heroes = { kind: "heroes" as const, heroes: ["cam1", "cam2"] };
+    const { container, rerender } = render(<Wall {...props} dynamic={heroes} />);
+    const streams = () => Array.from(container.querySelectorAll("video.is-front"), video => video.getAttribute("data-stream"));
+    expect(streams()).toEqual(["cam0_sub", "cam1", "cam2", "cam3_sub", "cam4_sub", "cam5_sub"]);
+    rerender(<Wall {...props} dynamic={{ ...heroes, kind: "takeover", camera: "cam3" }} />);
+    expect(streams()).toEqual(["cam0_sub", "cam1_sub", "cam2_sub", "cam3", "cam4_sub", "cam5_sub"]);
+    rerender(<Wall {...props} maximised="cam4" />);
+    expect(streams()[4]).toBe("cam4");
+    rerender(<Wall {...props} maximised="cam4" mainWhenEnlarged={false} />);
+    expect(streams()[4]).toBe("cam4_sub");
+    rerender(<Wall {...props} />);
+    expect(streams()).toEqual(names.map(name => `${name}_sub`));
   });
 
   it("drags and resizes only in Edit layout mode", () => {

@@ -572,6 +572,7 @@ function App() {
           live={live}
           editing={editing}
           lockRatio={wallOptions.lockRatio}
+          mainWhenEnlarged={wallOptions.mainWhenEnlarged}
           fitToWindow={wallOptions.fitToWindow}
           streamInfo={wallOptions.streamInfo}
           activity={wallOptions.activity ? activity : undefined}

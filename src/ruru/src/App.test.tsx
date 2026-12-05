@@ -336,9 +336,9 @@ describe("App", () => {
     expect(screen.getByRole("checkbox", { name: "Fit to window" })).not.toBeChecked();
     fireEvent.click(screen.getByRole("checkbox", { name: "Lock to 16:9" }));
     await waitFor(() => expect(calls.filter((call) => call.cmd === "save_wall_options").map((call) => call.payload)).toEqual([
-      { options: { lockRatio: false, fitToWindow: true, streamInfo: true, activity: true, activityStyle: "ring", dynamicWall: false } },
-      { options: { lockRatio: false, fitToWindow: false, streamInfo: true, activity: true, activityStyle: "ring", dynamicWall: false } },
-      { options: { lockRatio: true, fitToWindow: false, streamInfo: true, activity: true, activityStyle: "ring", dynamicWall: false } },
+      { options: { lockRatio: false, fitToWindow: true, streamInfo: true, activity: true, activityStyle: "ring", mainWhenEnlarged: true, dynamicWall: false } },
+      { options: { lockRatio: false, fitToWindow: false, streamInfo: true, activity: true, activityStyle: "ring", mainWhenEnlarged: true, dynamicWall: false } },
+      { options: { lockRatio: true, fitToWindow: false, streamInfo: true, activity: true, activityStyle: "ring", mainWhenEnlarged: true, dynamicWall: false } },
     ]));
   });
 
@@ -1067,7 +1067,7 @@ describe("App streams", () => {
     await act(() => emit("camera-activity", personAt("maingate")));
     expect(maingate).toHaveClass("is-maximised");
     expect(maingate.parentElement).toHaveClass("is-takeover");
-    expect(FakeSocket.open().sort()).toEqual(["garage_sub", "maingate_sub", "yard_sub"]);
+    expect(FakeSocket.open().sort()).toEqual(["garage_sub", "maingate", "yard_sub"]);
     // Escape puts the takeover away; the camera stays a hero while Frigate sees the person.
     fireEvent.keyDown(window, { key: "Escape" });
     expect(maingate).not.toHaveClass("is-maximised");
@@ -1075,7 +1075,7 @@ describe("App streams", () => {
     expect(maingate.closest(".wall")).toHaveClass("is-dynamic");
     fireEvent.keyDown(window, { key: "Escape" });
     expect(maingate.parentElement).not.toHaveClass("is-hero");
-    // No tile reconnected through the changes of view.
+    // The unaffected camera kept its original connection.
     expect(FakeSocket.all.filter((socket) => socket.url.includes("garage_sub"))).toEqual(garage);
     expect(FakeSocket.open().sort()).toEqual(["garage_sub", "maingate_sub", "yard_sub"]);
   });

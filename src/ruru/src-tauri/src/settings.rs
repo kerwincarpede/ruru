@@ -73,6 +73,8 @@ pub struct WallOptions {
     pub lock_ratio: bool,
     /// The wall shrinks to fit the window's height as well as its width.
     pub fit_to_window: bool,
+    /// Enlarged cameras temporarily play their main stream.
+    pub main_when_enlarged: bool,
     /// Each tile shows its stream info overlay.
     pub stream_info: bool,
     /// Each tile shows Frigate's motion, objects and alerts, heard over the
@@ -133,6 +135,7 @@ impl Default for WallOptions {
         Self {
             lock_ratio: true,
             fit_to_window: true,
+            main_when_enlarged: true,
             stream_info: false,
             activity: true,
             activity_style: ActivityStyle::Ring,
@@ -828,6 +831,7 @@ mod tests {
             WallOptions {
                 lock_ratio: false,
                 fit_to_window: true,
+                main_when_enlarged: true,
                 stream_info: true,
                 activity: true,
                 activity_style: ActivityStyle::Ring,
@@ -843,6 +847,7 @@ mod tests {
         let wall = WallOptions {
             lock_ratio: false,
             fit_to_window: false,
+            main_when_enlarged: false,
             stream_info: true,
             activity: false,
             activity_style: ActivityStyle::Corners,
@@ -981,7 +986,7 @@ mod tests {
             serde_json::json!({
                 "frigateUrl": "http://a",
                 "fullScreen": true,
-                "wall": {"lockRatio": true, "fitToWindow": true, "streamInfo": false, "activity": true, "activityStyle": "ring", "dynamicWall": false},
+                "wall": {"lockRatio": true, "fitToWindow": true, "mainWhenEnlarged": true, "streamInfo": false, "activity": true, "activityStyle": "ring", "dynamicWall": false},
                 "updateChannel": "edge",
                 "autoUpdate": true,
                 "mqtt": {
