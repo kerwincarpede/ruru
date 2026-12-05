@@ -176,13 +176,13 @@ describe("Tile", () => {
     };
 
     try {
-      const { rerender } = render(<Tile base={base} camera={camera} live />);
+      const { rerender } = render(<Tile base={base} camera={camera} choice="sub" live />);
       const sub = videoFor("cam_sub");
       fire(sub, "playing");
       flushFrame(sub);
       expect(screen.getByRole("figure")).toHaveClass("is-playing");
 
-      rerender(<Tile base={base} camera={camera} live maximised />);
+      rerender(<Tile base={base} camera={camera} choice="sub" live preferMain />);
       const main = videoFor("cam");
       fire(main, "playing");
       // One frame makes the player report playing, but the handover waits for a second painted frame.
@@ -213,20 +213,20 @@ describe("Tile", () => {
       expect(FakeSocket.open()).toEqual(["cam"]);
 
       // Changing back mid-handover cancels the pending callback cleanly.
-      rerender(<Tile base={base} camera={camera} live />);
+      rerender(<Tile base={base} camera={camera} choice="sub" live />);
       flushFrame(videoFor("cam_sub"));
-      rerender(<Tile base={base} camera={camera} live maximised />);
+      rerender(<Tile base={base} camera={camera} choice="sub" live preferMain />);
       expect(cancel).toHaveBeenCalled();
       expect(main).toHaveClass("is-front");
 
       // Going hidden clears a retiring underlay immediately.
-      rerender(<Tile base={base} camera={camera} live />);
+      rerender(<Tile base={base} camera={camera} choice="sub" live />);
       const subAgain = videoFor("cam_sub");
       fire(subAgain, "playing");
       flushFrame(subAgain);
       flushFrame(subAgain);
       expect(main).toHaveClass("is-retiring");
-      rerender(<Tile base={base} camera={camera} live={false} />);
+      rerender(<Tile base={base} camera={camera} choice="sub" live={false} />);
       expect(main).not.toHaveClass("is-retiring");
     } finally {
       HTMLVideoElement.prototype.requestVideoFrameCallback = originalRequest;

@@ -132,11 +132,12 @@ describe("SettingsDialog Appearance page", () => {
     expect(style).toHaveAccessibleDescription(/four corners only/);
     fireEvent.click(activity);
     expect(style).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Use main stream for enlarged cameras" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Show stream info" }));
     expect(calls).toEqual([]);
     fireEvent.click(save);
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-    const options = { ...empty.wall, fitToWindow: false, activity: false, activityStyle: "corners", streamInfo: true };
+    const options = { ...empty.wall, fitToWindow: false, activity: false, activityStyle: "corners", mainWhenEnlarged: false, streamInfo: true };
     expect(calls).toEqual([{ cmd: "save_wall_options", payload: { options } }]);
     expect(onWallSaved).toHaveBeenCalledWith(options);
   });

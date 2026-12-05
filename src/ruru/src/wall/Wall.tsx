@@ -21,6 +21,7 @@ interface WallProps {
   lockRatio?: boolean;
   /** Shrink the grid so the whole wall fits the window's height as well as its width. */
   fitToWindow?: boolean;
+  mainWhenEnlarged?: boolean;
   streamInfo?: boolean;
   /** What Frigate says is happening on each camera; undefined draws no activity. */
   activity?: Activity;
@@ -78,6 +79,7 @@ export default function Wall({
   editing,
   lockRatio = true,
   fitToWindow = false,
+  mainWhenEnlarged = true,
   streamInfo = false,
   activity,
   activityStyle = "ring",
@@ -187,13 +189,16 @@ export default function Wall({
             const camera = byName.get(item.i) as Camera;
             // The cell carries the activity too: the Outline between tiles style draws in the gap around it.
             const seen = activity?.[camera.name];
-            const cell = ["wall-cell", item.i === full && "is-maximised", item.i === takeover && "is-takeover", heroes?.includes(item.i) && moved && "is-hero", seen?.motion && "has-motion", seen?.review === "alert" && "is-alert"].filter(Boolean).join(" ");
+            const hero = Boolean(moved && heroes?.includes(item.i));
+            const enlarged = full ? item.i === full : hero;
+            const cell = ["wall-cell", item.i === full && "is-maximised", item.i === takeover && "is-takeover", hero && "is-hero", seen?.motion && "has-motion", seen?.review === "alert" && "is-alert"].filter(Boolean).join(" ");
             return (
               <div key={item.i} className={cell}>
                 <Tile
                   base={base}
                   camera={camera}
                   choice={choiceFor(camera)}
+                  preferMain={mainWhenEnlarged && enlarged}
                   live={live}
                   maximised={item.i === full}
                   takeover={item.i === takeover}

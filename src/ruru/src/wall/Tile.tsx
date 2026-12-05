@@ -13,6 +13,7 @@ interface TileProps {
   camera: Camera;
   /** The saved stream choice; undefined plays Automatic, which follows the tile's size. */
   choice?: StreamKind;
+  preferMain?: boolean;
   /** False while the window is hidden, so no stream runs. */
   live: boolean;
   /** The tile fills the window. */
@@ -183,7 +184,7 @@ function lagInFront(slot: 0 | 1, front: RefObject<0 | 1>, players: RefObject<Ref
  * frame shows, so the picture never stops moving; a stream the webview
  * cannot decode gives way to the camera's other stream.
  */
-export default function Tile({ base, camera, choice, live, maximised = false, takeover = false, savedWidth, reconnect = 0, refresh = 0, editing = false, streamInfo = false, activity, onOpen, onHide, onAutomatic, onProblem, onPlaying, onReconnecting }: TileProps) {
+export default function Tile({ base, camera, choice, preferMain = false, live, maximised = false, takeover = false, savedWidth, reconnect = 0, refresh = 0, editing = false, streamInfo = false, activity, onOpen, onHide, onAutomatic, onProblem, onPlaying, onReconnecting }: TileProps) {
   const figure = useRef<HTMLElement>(null);
   const videoA = useRef<HTMLVideoElement>(null);
   const videoB = useRef<HTMLVideoElement>(null);
@@ -193,21 +194,22 @@ export default function Tile({ base, camera, choice, live, maximised = false, ta
   const nameOf = (kind: StreamKind) => (kind === "main" ? camera.mainStream : camera.subStream);
 
   // Automatic: main once the tile is well wider than the sub stream's picture.
-  // Heroes and takeovers keep the saved-layout stream; manual maximise uses the window width.
-  const manualMaximised = maximised && !takeover;
+  // Track the overview choice during a temporary promotion, including its size hysteresis.
+  const useWindowWidth = maximised && !takeover && !preferMain;
   const measured = useDeviceWidth(figure, savedWidth);
   const [subWidth, setSubWidth] = useState(() => knownWidth(base, camera.subStream));
-  const width = manualMaximised ? window.innerWidth * (window.devicePixelRatio || 1) : (measured ?? 0);
+  const width = useWindowWidth ? window.innerWidth * (window.devicePixelRatio || 1) : (measured ?? 0);
   const [automatic, setAutomatic] = useState<StreamKind>(() => automaticStream(width, subWidth));
   const nextAutomatic = automaticStream(width, subWidth, automatic);
   if (nextAutomatic !== automatic) setAutomatic(nextAutomatic);
-  useEffect(() => { onAutomatic?.(automatic); }, [automatic, onAutomatic]);
+  const effectiveAutomatic = preferMain ? "main" : automatic;
+  useEffect(() => { onAutomatic?.(effectiveAutomatic); }, [effectiveAutomatic, onAutomatic]);
 
-  const wanted = choice ?? automatic;
+  const wanted = preferMain ? "main" : choice ?? automatic;
   const other: StreamKind = wanted === "main" ? "sub" : "main";
   const twoStreams = camera.mainStream !== camera.subStream;
   const fallback = twoStreams && isUndecodable(base, nameOf(wanted)) && !isUndecodable(base, nameOf(other));
-  const target = measured === null && !manualMaximised ? null : nameOf(fallback ? other : wanted);
+  const target = measured === null && !useWindowWidth && !preferMain ? null : nameOf(fallback ? other : wanted);
 
   // The frozen frame of a stalled or reconnecting stream, and when it last moved.
   const [frozenAt, setFrozenAt] = useState<number | null>(null);
