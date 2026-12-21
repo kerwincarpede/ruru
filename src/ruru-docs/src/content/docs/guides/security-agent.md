@@ -27,8 +27,8 @@ Gotify cannot store pictures, so its messages link to them on this computer. The
 ## What happens in an incident
 
 - **It starts** when Frigate reports an alert on a camera you chose, or when a [request](#requests) arrives. Tick **Detections** to start on those too. There is one incident at a time.
-- **The first alert** goes to Gotify at priority 8, which sounds, with a picture when there is one. If Frigate gives no picture within about 6 seconds, the alert goes without it. **Incident picture** in Home Assistant shows the same picture.
-- **Other cameras join** the open incident. Gotify gets a silent update, at most once a minute, naming the cameras that joined. While Frigate still sees something, the agent takes a new picture of those cameras each minute.
+- **The first alert** goes to Gotify at priority 8, which sounds, with a picture from each camera, up to four. It waits up to 3 seconds for them, then goes with the ones it has. **Incident picture** in Home Assistant shows the same picture.
+- **Other cameras join** the open incident. Gotify gets a silent update, at most once a minute, naming the cameras that joined, with their pictures. Pictures that missed an earlier message come in the next update. While Frigate still sees something, the agent takes a new picture of those cameras each minute.
 - **It ends** after 2 minutes with nothing new, with a silent message.
 
 A message that cannot be sent is tried again for a day. After a restart or an update the agent carries on with the open incident, and does not send a message again. If the computer loses power just as a message is going out, that message counts as sent.

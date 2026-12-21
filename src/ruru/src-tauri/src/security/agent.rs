@@ -48,6 +48,8 @@ enum Event {
     Up(u64, AsyncClient),
     /// The connection ended: because Ruru asked, or with an error.
     Down(u64, Option<String>),
+    /// The broker took one message.
+    Acked(u64),
     Heard(u64, Publish),
     Shot(u64, Result<Vec<u8>, StillError>),
     Delivered(Result<(), String>),
@@ -61,8 +63,13 @@ struct Link {
     connection: Connection,
     wire: Wire,
     client: Option<AsyncClient>,
-    /// Disconnecting on purpose.
+    /// Messages the broker has not acknowledged.
+    unacked: usize,
+    /// Disconnecting on purpose, once everything is acknowledged: closing
+    /// the socket sooner can lose what the broker has not read.
     closing: bool,
+    /// That disconnect empties what the agent retained.
+    forgetting: bool,
     task: JoinHandle<()>,
 }
 
@@ -87,6 +94,7 @@ struct Agent {
     engine: Engine,
     store: Store,
     http: reqwest::Client,
+    gotify_http: reqwest::Client,
     events: UnboundedSender<Event>,
     layout: Option<Layout>,
     layout_due: Instant,
@@ -159,7 +167,16 @@ async fn connect(
                         Ok(MqttEvent::Incoming(Packet::Publish(publish))) => {
                             let _ = events.send(Event::Heard(generation, publish));
                         }
+                        Ok(MqttEvent::Incoming(Packet::PubAck(_))) => {
+                            let _ = events.send(Event::Acked(generation));
+                        }
                         Ok(MqttEvent::Outgoing(Sent::Disconnect)) => {
+                            // Let the broker close first, or it could miss the
+                            // goodbye and publish the last will.
+                            let _ = tokio::time::timeout(Duration::from_secs(1), async {
+                                while polled.poll().await.is_ok() {}
+                            })
+                            .await;
                             let _ = events.send(Event::Down(generation, None));
                             return;
                         }
@@ -175,10 +192,25 @@ async fn connect(
     }
 }
 
-fn publish(client: &AsyncClient, message: Message) -> bool {
-    client
-        .try_publish(message.topic, QOS, message.retain, message.payload)
-        .is_ok()
+impl Link {
+    fn publish(&mut self, topic: String, retain: bool, payload: impl Into<Vec<u8>>) -> bool {
+        let sent = self
+            .client
+            .as_ref()
+            .is_some_and(|client| client.try_publish(topic, QOS, retain, payload).is_ok());
+        self.unacked += usize::from(sent);
+        sent
+    }
+
+    /// Disconnects once the broker has everything.
+    fn finish(&mut self) {
+        if self.closing
+            && self.unacked == 0
+            && let Some(client) = &self.client
+        {
+            let _ = client.try_disconnect();
+        }
+    }
 }
 
 impl Agent {
@@ -214,6 +246,7 @@ impl Agent {
                     engine,
                     store,
                     http: crate::frigate::client().map_err(|err| err.to_string())?,
+                    gotify_http: gotify::client()?,
                     events,
                     layout_due: Instant::now(),
                     layout_busy: false,
@@ -358,7 +391,9 @@ impl Agent {
             connection,
             wire,
             client: None,
+            unacked: 0,
             closing: false,
+            forgetting: false,
             task,
         });
     }
@@ -372,9 +407,9 @@ impl Agent {
         if link.closing {
             return true;
         }
-        let Some(client) = &link.client else {
+        if link.client.is_none() {
             return false;
-        };
+        }
         let messages = if forget {
             link.wire.cleanup()
         } else {
@@ -383,8 +418,11 @@ impl Agent {
                 "offline",
             )]
         };
-        let sent = messages.into_iter().all(|message| publish(client, message));
-        link.closing = sent && client.try_disconnect().is_ok();
+        link.closing = messages
+            .into_iter()
+            .all(|message| link.publish(message.topic, message.retain, message.payload));
+        link.forgetting = link.closing && forget;
+        link.finish();
         true
     }
 
@@ -413,8 +451,15 @@ impl Agent {
             Event::Up(generation, client) => {
                 if let Some(link) = self.link.as_mut().filter(|l| l.generation == generation) {
                     link.client = Some(client);
+                    link.unacked = 0;
                     self.published.clear();
                     self.fault("broker", None);
+                }
+            }
+            Event::Acked(generation) => {
+                if let Some(link) = self.link.as_mut().filter(|l| l.generation == generation) {
+                    link.unacked = link.unacked.saturating_sub(1);
+                    link.finish();
                 }
             }
             Event::Down(generation, error) => {
@@ -429,12 +474,13 @@ impl Agent {
                             if let Some(link) = &mut self.link {
                                 link.client = None;
                                 link.closing = false;
+                                link.forgetting = false;
                             }
                             self.fault("broker", Some(error));
                         }
                         None => {
-                            self.link = None;
-                            if !self.config.enabled {
+                            let forgot = self.link.take().is_some_and(|link| link.forgetting);
+                            if forgot && !self.config.enabled {
                                 self.published.insert(CLEANED.into(), String::new());
                             }
                         }
@@ -625,7 +671,7 @@ impl Agent {
                     let links = &self.config.link_address;
                     let body =
                         gotify::payload(&message, (!links.is_empty()).then_some(links.as_str()));
-                    let (http, events) = (self.http.clone(), self.events.clone());
+                    let (http, events) = (self.gotify_http.clone(), self.events.clone());
                     async_runtime::spawn(async move {
                         let result = gotify::send(&http, &gotify, &body).await;
                         let _ = events.send(Event::Delivered(result));
@@ -689,10 +735,10 @@ impl Agent {
     }
 
     fn publish_states(&mut self) {
-        let Some(link) = &self.link else { return };
-        let (Some(client), false, true) = (&link.client, link.closing, self.config.enabled) else {
+        let Some(link) = &mut self.link else { return };
+        if link.client.is_none() || link.closing || !self.config.enabled {
             return;
-        };
+        }
         let incident = match self.engine.latest() {
             None => "none",
             Some((_, true)) => "open",
@@ -722,15 +768,19 @@ impl Agent {
                 continue;
             }
             // A full queue is tried again on the next tick.
-            if !publish(client, message.clone()) {
+            if !link.publish(
+                message.topic.clone(),
+                message.retain,
+                message.payload.clone(),
+            ) {
                 return;
             }
             self.published.insert(message.topic, message.payload);
         }
         if let Some(jpeg) = self.picture.take()
-            && let Err(err) = client.try_publish(link.wire.topic("picture"), QOS, true, jpeg)
+            && !link.publish(link.wire.topic("picture"), true, jpeg)
         {
-            eprintln!("Ruru security agent: the picture was not sent: {err}");
+            eprintln!("Ruru security agent: the picture was not sent.");
         }
     }
 
@@ -850,7 +900,7 @@ impl Agent {
             let deadline = Instant::now() + Duration::from_secs(2);
             while self.link.is_some() {
                 match tokio::time::timeout_at(deadline, events.recv()).await {
-                    Ok(Some(event @ Event::Down(..))) => self.handle(event),
+                    Ok(Some(event @ (Event::Down(..) | Event::Acked(_)))) => self.handle(event),
                     Ok(Some(_)) => {}
                     _ => break,
                 }
@@ -982,10 +1032,14 @@ mod tests {
             let agent = tokio::spawn(serve(files.clone()));
 
             let topic = |suffix: &str| format!("ruru/0123456789ab/security/{suffix}");
+            let mut retained = BTreeMap::new();
             let mut hear = async |wanted: String, payload: Option<&[u8]>| {
                 within(&wanted, async {
                     loop {
                         let (topic, seen, retain) = published.recv().await?;
+                        if retain {
+                            retained.insert(topic.clone(), seen.clone());
+                        }
                         if topic == wanted && payload.is_none_or(|payload| payload == seen) {
                             return Some((seen, retain));
                         }
@@ -1032,6 +1086,10 @@ mod tests {
             let discovery = "homeassistant/image/0123456789ab/incident_picture/config";
             hear(discovery.into(), Some(b"")).await;
             hear(topic("availability"), Some(b"")).await;
+            assert!(retained.contains_key(&topic("picture")));
+            for (topic, payload) in retained {
+                assert!(payload.is_empty(), "{topic} was left behind");
+            }
             let again = within("the end", async { agent.await.ok() }).await;
             assert_eq!(again, Ok(false));
             assert!(!files.active());

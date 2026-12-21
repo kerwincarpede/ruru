@@ -46,6 +46,15 @@ pub fn payload(message: &Outgoing, links: Option<&str>) -> Value {
     })
 }
 
+/// The client for Gotify. It follows no redirects, which would hand the token
+/// to another server.
+pub fn client() -> Result<reqwest::Client, String> {
+    crate::frigate::client_builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|err| err.to_string())
+}
+
 /// Posts one message.
 pub async fn send(client: &reqwest::Client, gotify: &Gotify, body: &Value) -> Result<(), String> {
     let response = client
@@ -56,7 +65,10 @@ pub async fn send(client: &reqwest::Client, gotify: &Gotify, body: &Value) -> Re
         .body(body.to_string())
         .send()
         .await
-        .map_err(|err| format!("Could not reach Gotify: {}", err.without_url()))?;
+        .map_err(|err| {
+            let cause = crate::frigate::describe(&err.without_url());
+            format!("Could not reach Gotify: {cause}")
+        })?;
     match response.status().as_u16() {
         200..=299 => Ok(()),
         401 | 403 => Err("Gotify refused the application token.".into()),
@@ -78,7 +90,7 @@ mod tests {
     use super::*;
     use crate::security::{
         incident::Engine,
-        testing::{answer_once, request},
+        testing::{answer_once, request, server},
     };
 
     fn message() -> Outgoing {
@@ -109,7 +121,7 @@ mod tests {
     #[test]
     fn a_message_is_posted_with_the_token_and_refusals_are_explained() {
         tauri::async_runtime::block_on(async {
-            let client = crate::frigate::client().unwrap();
+            let client = client().unwrap();
             let (url, seen) = answer_once("200 OK", b"{}").await;
             let gotify = Gotify {
                 url,
@@ -124,6 +136,43 @@ mod tests {
             let gotify = Gotify { url, ..gotify };
             let error = send(&client, &gotify, &test_payload()).await.unwrap_err();
             assert_eq!(error, "Gotify refused the application token.");
+        });
+    }
+
+    #[test]
+    fn the_token_never_follows_a_redirect() {
+        tauri::async_runtime::block_on(async {
+            let (other, mut requests) = server(|_| b"{}".to_vec()).await;
+            let status = format!("307 Temporary Redirect\r\nLocation: {other}/message");
+            let (url, _seen) = answer_once(&status, b"").await;
+            let gotify = Gotify {
+                url,
+                token: "secret".into(),
+            };
+            let error = send(&client().unwrap(), &gotify, &test_payload())
+                .await
+                .unwrap_err();
+            assert_eq!(error, "Gotify answered with HTTP 307.");
+            assert!(requests.try_recv().is_err());
+        });
+    }
+
+    #[test]
+    fn an_unreachable_gotify_is_explained() {
+        tauri::async_runtime::block_on(async {
+            let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+                .await
+                .unwrap();
+            let url = format!("http://{}", listener.local_addr().unwrap());
+            drop(listener);
+            let gotify = Gotify {
+                url,
+                token: "secret".into(),
+            };
+            let error = send(&client().unwrap(), &gotify, &test_payload())
+                .await
+                .unwrap_err();
+            assert!(error.contains("refused"), "{error}");
         });
     }
 }

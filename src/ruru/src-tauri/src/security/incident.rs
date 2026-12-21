@@ -17,8 +17,9 @@ pub const QUIET: u64 = 120;
 const UPDATE_GAP: u64 = 60;
 /// How often the cameras that still see something are looked at, in seconds.
 const LOOK_GAP: u64 = 60;
-/// How long the first alert waits for its picture, in seconds.
-const PICTURE_WAIT: u64 = 6;
+/// How long a message waits for a picture from each camera it names, in
+/// seconds.
+const PICTURE_WAIT: u64 = 3;
 /// The most stills of one camera taken in one look.
 pub const STILLS_A_LOOK: u64 = 4;
 /// Repeat looks stop once an incident has this many stills.
@@ -139,6 +140,9 @@ pub struct Incident {
     /// Why requests were made, in order.
     pub reasons: Vec<String>,
     pub cameras: Vec<String>,
+    /// When each camera joined.
+    #[serde(default)]
+    joined: BTreeMap<String, u64>,
     /// How many of `cameras` a message has named.
     announced: usize,
     severity: Option<Severity>,
@@ -184,6 +188,7 @@ impl Incident {
             last_look: now,
             reasons: Vec::new(),
             cameras: Vec::new(),
+            joined: BTreeMap::new(),
             announced: 0,
             severity: None,
             objects: BTreeSet::new(),
@@ -203,9 +208,10 @@ impl Incident {
         self.messages.iter().any(|m| m.settled.is_none())
     }
 
-    fn join(&mut self, camera: &str) {
+    fn join(&mut self, camera: &str, now: u64) {
         if self.cameras.len() < MAX_CAMERAS && !self.cameras.iter().any(|name| name == camera) {
             self.cameras.push(camera.into());
+            self.joined.insert(camera.into(), now);
             self.look(camera);
         }
     }
@@ -219,6 +225,31 @@ impl Incident {
         {
             self.shots.push(shot);
         }
+    }
+
+    /// Whether `camera`'s first picture is still on its way.
+    fn awaits_picture(&self, camera: &str) -> bool {
+        self.shots
+            .iter()
+            .any(|shot| shot.at.is_none() && shot.camera == camera)
+            && !self.stills.iter().any(|still| still.camera == camera)
+    }
+
+    /// The cameras already named whose pictures missed every message so far.
+    fn late_pictures(&self) -> Vec<String> {
+        let shown: HashSet<&str> = self
+            .messages
+            .iter()
+            .flat_map(|message| &message.pictures)
+            .filter_map(|token| self.stills.iter().find(|still| still.token == *token))
+            .map(|still| still.camera.as_str())
+            .collect();
+        self.cameras[..self.announced]
+            .iter()
+            .filter(|camera| !shown.contains(camera.as_str()))
+            .filter(|camera| self.stills.iter().any(|still| still.camera == **camera))
+            .cloned()
+            .collect()
     }
 
     /// The newest still of each of `cameras`, for one message.
@@ -284,15 +315,23 @@ impl Incident {
 
     fn write_first(&mut self, now: u64) {
         let body = format!("{}Cameras: {}.", self.seen(), plain(&names(&self.cameras)));
-        // A camera other than the first may have answered sooner.
         let pictures = self.pictures(&self.cameras);
         self.write(Kind::First, self.headline(), body, pictures, now);
     }
 
-    fn write_update(&mut self, now: u64) {
+    fn write_update(&mut self, late: Vec<String>, now: u64) {
         let joined = self.cameras[self.announced..].to_vec();
-        let body = format!("{}Now also at: {}.", self.seen(), plain(&names(&joined)));
-        let pictures = self.pictures(&joined);
+        let mut body = self.seen();
+        if !joined.is_empty() {
+            body.push_str(&format!("Now also at: {}.", plain(&names(&joined))));
+        }
+        if !late.is_empty() {
+            if !joined.is_empty() {
+                body.push_str("\n\n");
+            }
+            body.push_str(&format!("More pictures: {}.", plain(&names(&late))));
+        }
+        let pictures = self.pictures(&[joined, late].concat());
         self.write(Kind::Update, self.headline(), body, pictures, now);
     }
 
@@ -316,20 +355,27 @@ impl Incident {
         }
         let mut changed = false;
         if self.messages.is_empty() {
-            let live = self.shots.iter().any(|shot| shot.at.is_none());
-            if self.stills.is_empty() && live && now < self.started + PICTURE_WAIT {
+            let waiting = self.cameras.iter().any(|name| self.awaits_picture(name));
+            if waiting && now < self.started + PICTURE_WAIT {
                 return false;
             }
             self.write_first(now);
             changed = true;
         }
         let last = self.messages.last().and_then(|message| message.settled);
-        if self.announced < self.cameras.len()
-            && let Some(last) = last
+        if let Some(last) = last
             && now >= last + UPDATE_GAP
         {
-            self.write_update(now);
-            changed = true;
+            let joined = &self.cameras[self.announced..];
+            let waiting = joined.iter().any(|name| {
+                let since = self.joined.get(name).copied().unwrap_or_default();
+                self.awaits_picture(name) && now < since + PICTURE_WAIT
+            });
+            let late = self.late_pictures();
+            if !waiting && !(joined.is_empty() && late.is_empty()) {
+                self.write_update(late, now);
+                changed = true;
+            }
         }
         if now >= self.last_look + LOOK_GAP && self.stills.len() < MAX_STILLS {
             let active: BTreeSet<String> = self
@@ -464,7 +510,7 @@ impl Engine {
                 incident.objects.insert(object);
             }
         }
-        incident.join(&event.camera);
+        incident.join(&event.camera, now);
         incident.reviews.insert(
             event.id,
             Review {
@@ -491,7 +537,7 @@ impl Engine {
         let window = u64::from(request.minutes) * 60;
         let back = STILLS_A_LOOK - 1;
         for camera in cameras {
-            incident.join(camera);
+            incident.join(camera, now);
             if !incident.cameras.contains(camera) {
                 continue;
             }
@@ -775,10 +821,10 @@ mod tests {
     fn the_first_alert_goes_without_a_picture_when_frigate_does_not_answer() {
         let mut engine = Engine::default();
         engine.review(event("r1", "front_door", Stage::New), 1000, || "a".into());
-        engine.tick(1005, true);
-        assert!(deliver(&mut engine, 1005).is_empty());
-        engine.tick(1006, true);
-        assert!(deliver(&mut engine, 1006)[0].pictures.is_empty());
+        engine.tick(1002, true);
+        assert!(deliver(&mut engine, 1002).is_empty());
+        engine.tick(1003, true);
+        assert!(deliver(&mut engine, 1003)[0].pictures.is_empty());
 
         let mut engine = Engine::default();
         engine.review(event("r1", "front_door", Stage::New), 1000, || "a".into());
@@ -791,6 +837,79 @@ mod tests {
             1,
             "nothing left to wait for"
         );
+    }
+
+    /// Fetches only the next still, as the agent does.
+    fn take_shot(engine: &mut Engine, now: u64) {
+        let (id, shot) = engine.next_shot().unwrap();
+        engine.shot_saved(&id, &shot, still(&shot.camera, now));
+    }
+
+    #[test]
+    fn the_first_alert_waits_for_each_camera_and_late_pictures_follow() {
+        let cameras = ["front_door", "garage", "yard", "gate"].map(String::from);
+        let mut engine = Engine::default();
+        engine.request(&cameras, &request(1), 1000, || "a".into());
+        for now in [1000, 1001, 1002] {
+            engine.tick(now, true);
+            assert!(engine.start_send(now).is_none());
+            take_shot(&mut engine, now);
+        }
+        engine.tick(1002, true);
+        assert!(engine.start_send(1002).is_none(), "the gate is missing");
+        engine.tick(1003, true);
+        assert_eq!(deliver(&mut engine, 1003)[0].pictures.len(), 3);
+        take_shot(&mut engine, 1004);
+        engine.tick(1062, true);
+        assert!(deliver(&mut engine, 1062).is_empty());
+        engine.tick(1063, true);
+        let update = deliver(&mut engine, 1063);
+        assert_eq!(update[0].pictures, ["gate-1004"]);
+        assert_eq!(update[0].priority, 2);
+        assert!(update[0].body.ends_with("More pictures: Gate."));
+        engine.tick(1123, true);
+        assert!(
+            deliver(&mut engine, 1123)
+                .iter()
+                .all(|m| m.kind != Kind::Update)
+        );
+
+        let mut engine = Engine::default();
+        engine.request(&cameras, &request(1), 1000, || "a".into());
+        for _ in 0..4 {
+            take_shot(&mut engine, 1001);
+        }
+        engine.tick(1001, true);
+        assert_eq!(deliver(&mut engine, 1001)[0].pictures.len(), 4);
+    }
+
+    #[test]
+    fn a_camera_that_joins_late_is_named_with_its_picture() {
+        let start = || {
+            let mut engine = Engine::default();
+            engine.review(event("r1", "yard", Stage::New), 1000, || "a".into());
+            take_shots(&mut engine, 1001);
+            engine.tick(1001, true);
+            deliver(&mut engine, 1001);
+            engine.review(event("r2", "garage", Stage::New), 1300, || "b".into());
+            engine.tick(1300, true);
+            assert!(engine.start_send(1300).is_none(), "waits for its picture");
+            engine
+        };
+        let mut engine = start();
+        take_shots(&mut engine, 1301);
+        engine.tick(1301, true);
+        let update = deliver(&mut engine, 1301);
+        assert_eq!(update[0].pictures, ["garage-1301"]);
+        assert!(update[0].body.contains("Now also at: Garage."));
+
+        let mut engine = start();
+        engine.tick(1302, true);
+        assert!(engine.start_send(1302).is_none());
+        engine.tick(1303, true);
+        let update = deliver(&mut engine, 1303);
+        assert!(update[0].pictures.is_empty());
+        assert!(update[0].body.contains("Now also at: Garage."));
     }
 
     #[test]

@@ -1,5 +1,7 @@
 //! What the agent's tests share: a stand-in HTTP server and requests.
 
+use std::time::Duration;
+
 use bytes::BytesMut;
 use rumqttc::{QoS, mqttbytes::v4};
 use tokio::{
@@ -54,13 +56,18 @@ pub async fn broker() -> (
     tokio::spawn(async move {
         let (mut stream, _) = listener.accept().await.unwrap();
         let mut bytes = BytesMut::new();
+        let mut chunk = [0; 256];
         loop {
             let mut out = BytesMut::new();
             tokio::select! {
-                read = stream.read_buf(&mut bytes) => {
-                    if read.unwrap_or(0) == 0 {
+                // Read slowly, as a busy broker does, so messages still wait
+                // on the connection when a client hangs up early.
+                read = stream.read(&mut chunk) => {
+                    let read = read.unwrap_or(0);
+                    if read == 0 {
                         return;
                     }
+                    bytes.extend_from_slice(&chunk[..read]);
                     while let Ok(packet) = v4::Packet::read(&mut bytes, 4 * 1024 * 1024) {
                         match packet {
                             v4::Packet::Connect(_) => {
@@ -80,12 +87,14 @@ pub async fn broker() -> (
                             }
                             v4::Packet::Publish(publish) => {
                                 v4::PubAck::new(publish.pkid).write(&mut out).unwrap();
+                                tokio::time::sleep(Duration::from_millis(5)).await;
                                 let _ = seen.send((
                                     publish.topic,
                                     publish.payload.to_vec(),
                                     publish.retain,
                                 ));
                             }
+                            v4::Packet::Disconnect => return,
                             _ => {}
                         }
                     }
@@ -96,7 +105,9 @@ pub async fn broker() -> (
                     publish.write(&mut out).unwrap();
                 }
             }
-            stream.write_all(&out).await.unwrap();
+            if stream.write_all(&out).await.is_err() {
+                return;
+            }
         }
     });
     (port, published, publish)

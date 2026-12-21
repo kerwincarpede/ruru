@@ -324,7 +324,7 @@ pub fn run_test() -> Result<(), String> {
         .map_err(|err| err.to_string())?;
     let Trial { url, token } = serde_json::from_str(&input).map_err(|err| err.to_string())?;
     tauri::async_runtime::block_on(async {
-        let client = crate::frigate::client().map_err(|err| err.to_string())?;
+        let client = gotify::client()?;
         gotify::send(&client, &Gotify { url, token }, &gotify::test_payload()).await
     })
 }

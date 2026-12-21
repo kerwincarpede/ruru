@@ -116,7 +116,7 @@ Ruru is a [Tauri](https://tauri.app/) desktop app: a Rust backend and a React + 
 - **Security agent:** Ubuntu's `.deb` also offers **Settings → Security agent**, off until you turn it on. When Frigate raises an alert or Home Assistant asks, a service apart from the wall sends a picture to Home Assistant and a message to your Gotify server, then updates until the incident is over. It keeps incidents and their pictures on your computer for 30 days.
 - **Layout and settings:** the Frigate address, full screen, the wall options, the update channel, whether updates install automatically, the Home Assistant connection, and each server's tile positions and sizes are saved in `settings.json` in Ruru's config folder on your computer. The broker password goes in your computer's keychain, or in `settings.json` when there is no keychain Ruru can use.
 
-Nothing leaves your computer except requests to the Frigate server you point it at, a check of Ruru's GitHub releases for updates, and, only if you turn it on, the connection to your MQTT broker. No analytics, no telemetry, no cloud account.
+Nothing leaves your computer except requests to the Frigate server you point it at, a check of Ruru's GitHub releases for updates, and, only if you turn them on, the connection to your MQTT broker and, on Ubuntu, the security agent's messages to your Gotify server. If you give the security agent a link address, it also serves its saved pictures over HTTP on that port, for your phone to load. No analytics, no telemetry, no cloud account.
 
 ## Inspiration
 
