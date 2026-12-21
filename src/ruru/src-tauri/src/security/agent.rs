@@ -859,6 +859,11 @@ impl Agent {
         if self.reporter.wants(&incident, &shot) {
             return self.fetched_for_report(&incident, &shot, result);
         }
+        // Deleted meanwhile, it must not come back.
+        let open = self.engine.open().is_some_and(|open| open.id == incident);
+        if !open && !self.store.has(&incident) {
+            return;
+        }
         let jpeg = match result {
             Ok(jpeg) => jpeg,
             Err(err) => {
@@ -1473,8 +1478,10 @@ async fn serve(files: Files) -> Result<bool, String> {
 mod tests {
     use super::*;
     use crate::security::{
+        incident::{Delivery, Verdict},
         store::TestDir,
         testing::{broker, server},
+        wire::Answer,
     };
 
     const JPEG: &[u8] = &[0xff, 0xd8, 0xff, 0xe0];
@@ -1864,6 +1871,119 @@ mod tests {
             assert!(stand.hear("report/picture", "").await.is_empty());
             agent.abort();
             drop(stand.dir);
+        });
+    }
+
+    /// An agent that nothing drives.
+    fn still_agent(dir: &TestDir) -> (Agent, UnboundedReceiver<Event>) {
+        let (sender, events) = unbounded_channel();
+        let agent = Agent::open(Files::at(&dir.0), sender).unwrap();
+        (agent, events)
+    }
+
+    fn respond(agent: &mut Agent, id: &str, response: Verdict) {
+        agent.input(Input::Response(Answer {
+            incident: id.into(),
+            response,
+        }));
+        agent.save();
+    }
+
+    /// The finished report `id`, with every channel in `state`.
+    fn finished_report(id: &str, state: Delivery) -> Report {
+        let mut report = crate::security::report::tests::finished();
+        report.id = id.into();
+        report.stills.clear();
+        for send in &mut report.sends {
+            send.state = state;
+        }
+        report
+    }
+
+    #[test]
+    fn a_response_after_the_report_is_kept_with_the_incident() {
+        for state in [Delivery::Sent, Delivery::Waiting] {
+            let dir = TestDir::new();
+            let store = Store::open(Files::at(&dir.0).incidents()).unwrap();
+            let mut incident = crate::security::report::tests::incident();
+            incident.id = Store::new_id(now());
+            incident.stills.clear();
+            incident.responses.clear();
+            let id = incident.id.clone();
+            store.save(&incident).unwrap();
+            let mut report = finished_report(&id, state);
+            report.responses.clear();
+            store.begin_report(&report).unwrap();
+
+            let (mut agent, _events) = still_agent(&dir);
+            agent.save();
+            assert!(agent.reporter.last().unwrap().responses.is_empty());
+            respond(&mut agent, &id, Verdict::Dismissed);
+            let given = |report: &Report| -> Vec<_> {
+                let responses = report.responses.iter();
+                responses.map(|response| response.response).collect()
+            };
+            assert_eq!(given(agent.reporter.last().unwrap()), [Verdict::Dismissed]);
+            assert!(!agent.faults.contains_key("request"));
+            assert_eq!(store.load(&id).unwrap().responses.len(), 1);
+
+            // Home Assistant still shows it after a restart.
+            drop(agent);
+            let (mut agent, _events) = still_agent(&dir);
+            assert_eq!(given(agent.reporter.last().unwrap()), [Verdict::Dismissed]);
+            respond(&mut agent, &id, Verdict::Confirmed);
+            assert_eq!(
+                given(&store.load_report(&id).unwrap()),
+                [Verdict::Dismissed, Verdict::Confirmed]
+            );
+        }
+    }
+
+    #[test]
+    fn a_response_to_a_report_on_recent_events_is_kept_with_the_report() {
+        for state in [Delivery::Sent, Delivery::Waiting] {
+            let dir = TestDir::new();
+            let store = Store::open(Files::at(&dir.0).incidents()).unwrap();
+            let id = Store::new_id(now());
+            let mut report = finished_report(&id, state);
+            report.responses.clear();
+            store.begin_report(&report).unwrap();
+            let (mut agent, _events) = still_agent(&dir);
+            agent.save();
+            respond(&mut agent, &id, Verdict::Confirmed);
+            assert_eq!(agent.reporter.last().unwrap().responses.len(), 1);
+            assert_eq!(store.load_report(&id).unwrap().responses.len(), 1);
+            assert!(!agent.faults.contains_key("request"));
+
+            crate::security::library::delete(&agent.files, &id).unwrap();
+            agent.follow_deletions();
+            respond(&mut agent, &id, Verdict::Confirmed);
+            assert!(agent.faults.contains_key("request"), "it is gone");
+            assert!(!store.has(&id), "and stays gone");
+        }
+    }
+
+    #[test]
+    fn a_still_does_not_bring_back_a_deleted_report() {
+        async_runtime::block_on(async {
+            let dir = TestDir::new();
+            let (mut agent, _events) = still_agent(&dir);
+            let id = Store::new_id(now());
+            let report = Report::on_recent(id.clone(), "x", vec!["yard".into()], 10, &[], now());
+            agent.store.begin_report(&report).unwrap();
+            agent.reporter.add(report);
+            agent.reporter.events(&id, Ok(Vec::new()));
+            let (_, shot) = agent.reporter.next_shot().unwrap();
+            agent.fetch = Some(Fetch {
+                sequence: 1,
+                incident: id.clone(),
+                shot,
+                task: async_runtime::spawn(async {}),
+            });
+            crate::security::library::delete(&agent.files, &id).unwrap();
+            agent.follow_deletions();
+            agent.handle(Event::Shot(1, Ok(JPEG.into())));
+            assert!(agent.fetch.is_none() && !agent.store.has(&id));
         });
     }
 

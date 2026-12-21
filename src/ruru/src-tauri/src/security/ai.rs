@@ -3,7 +3,7 @@
 //! and no tools. The pictures go to that AI and nowhere else.
 
 use std::{
-    env,
+    env, io,
     net::{ToSocketAddrs, UdpSocket},
     os::unix::process::ExitStatusExt,
     path::{Path, PathBuf},
@@ -341,6 +341,9 @@ impl Ai {
         if !self.key.is_empty() {
             command.env("CLAUDE_CODE_OAUTH_TOKEN", &self.key);
         }
+        // SAFETY: between fork and exec this only opens, writes and closes a
+        // file, without allocating or taking a lock.
+        unsafe { command.pre_exec(killed_first) };
         let mut child = command
             .spawn()
             .map_err(|err| format!("Claude Code could not start: {err}"))?;
@@ -366,6 +369,14 @@ impl Ai {
 
 fn is_graphic(text: &str) -> bool {
     text.bytes().all(|byte| byte.is_ascii_graphic())
+}
+
+/// Makes the process, and all it starts, what the kernel ends when the memory
+/// limit is reached, not the agent. Raising it needs no privilege.
+fn killed_first() -> io::Result<()> {
+    // Without it the AI still works.
+    let _ = std::fs::write("/proc/self/oom_score_adj", "1000");
+    Ok(())
 }
 
 /// Whether a signal ended the process, or the program its script ran.
@@ -581,6 +592,37 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"","structu
         assert_eq!(read("token"), "secret\n");
         let input: Value = serde_json::from_str(&read("input")).unwrap();
         assert_eq!(input["message"]["content"][2]["source"]["data"], "/9j/");
+    }
+
+    #[test]
+    fn claude_code_and_what_it_starts_run_out_of_memory_before_the_agent() {
+        let dir = TestDir::new();
+        let program = dir.0.join("claude");
+        // `read` is the shell's own, `cat` a program it starts.
+        write_program(
+            &program,
+            r#"#!/bin/sh
+cat > /dev/null
+read -r own < /proc/self/oom_score_adj
+echo "$own" > own
+cat /proc/self/oom_score_adj > started
+echo '{"type":"result","subtype":"success","is_error":false,"result":"yes"}'
+"#,
+        );
+        let folder = dir.0.join("empty");
+        tauri::async_runtime::block_on(ai(Provider::ClaudeCode, "").claude(
+            &program,
+            &folder,
+            &question(),
+        ))
+        .unwrap();
+        let score = |path: &Path| -> i32 {
+            let text = std::fs::read_to_string(path).unwrap();
+            text.trim().parse().unwrap()
+        };
+        let agent = score(Path::new("/proc/self/oom_score_adj"));
+        assert!(score(&folder.join("own")) > agent);
+        assert!(score(&folder.join("started")) > agent);
     }
 
     #[test]

@@ -296,10 +296,14 @@ impl Reporter {
             .map(|_| id.as_str())
     }
 
-    /// Home Assistant has the newest report, which takes the place of any
-    /// before it.
+    /// Home Assistant has report `id`, which takes the place of any before it.
+    /// One written since is still to be shown.
     pub fn shown(&mut self, id: &str) {
-        for job in &mut self.jobs {
+        // They are written in this order.
+        let Some(at) = self.jobs.iter().position(|job| job.report.id == id) else {
+            return;
+        };
+        for job in &mut self.jobs[..=at] {
             let send = &mut job.report.sends[Channel::HomeAssistant as usize];
             if job.report.written.is_some() && send.state == Delivery::Waiting {
                 send.state = if job.report.id == id {
@@ -472,6 +476,29 @@ mod tests {
         assert!(reporter.forget("1000-ab", || vec![older]));
         assert_eq!(reporter.last().unwrap().id, "900-ab");
         assert!(!reporter.forget("1000-ab", Vec::new));
+    }
+
+    #[test]
+    fn showing_a_report_gives_up_only_those_before_it() {
+        let mut reporter = Reporter::default();
+        for id in ["900-ab", "1000-ab", "1100-ab"] {
+            let mut report = waiting();
+            report.id = id.into();
+            reporter.add(report);
+            // All in the same second.
+            written(&mut reporter, id);
+        }
+        reporter.shown("1000-ab");
+        let states: Vec<_> = reporter
+            .jobs
+            .iter()
+            .map(|job| job.report.sends[Channel::HomeAssistant as usize].state)
+            .collect();
+        assert_eq!(
+            states,
+            [Delivery::Dropped, Delivery::Sent, Delivery::Waiting]
+        );
+        assert_eq!(reporter.wants_picture(), Some("1100-ab"));
     }
 
     #[test]

@@ -108,12 +108,18 @@ impl Store {
         )
     }
 
+    /// A report with the owner's responses so far. Those to an incident are
+    /// kept with the incident.
     pub fn load_report(&self, id: &str) -> io::Result<Report> {
         if !valid_id(id) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let bytes = fs::read(self.folder(id).join(REPORT))?;
-        Ok(serde_json::from_slice(&bytes)?)
+        let mut report: Report = serde_json::from_slice(&bytes)?;
+        if let Ok(incident) = self.load(id) {
+            report.responses = incident.responses;
+        }
+        Ok(report)
     }
 
     /// Every report that can be read, newest first.

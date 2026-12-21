@@ -258,7 +258,11 @@ fn apply_reports(config: &mut Config, input: ReportInput) -> Result<(), String> 
         &input.instructions,
         report::INSTRUCTIONS,
     )?;
-    reports.mail.set(input.mail)?;
+    // With email off its fields are hidden, so what they hold is not checked
+    // and the saved server stays, unless its name was cleared.
+    if input.email || input.mail.host.trim().is_empty() {
+        reports.mail.set(input.mail)?;
+    }
     if input.email && !reports.mail.chosen() {
         return Err("Enter the mail server to send reports by email.".into());
     }
@@ -782,6 +786,30 @@ mod tests {
         own.report.keep_days = 30;
         own.report.mail.host = String::new();
         assert!(apply(&mut config, own).unwrap_err().contains("mail server"));
+    }
+
+    #[test]
+    fn mail_fields_hidden_with_email_off_do_not_stop_a_save() {
+        let mut config = Config::default();
+        let mut off = input();
+        off.report.email = false;
+        off.report.mail = MailInput {
+            port: 0,
+            password: None,
+            from: String::new(),
+            ..mail()
+        };
+        apply(&mut config, off.clone()).unwrap();
+        assert!(!config.reports.email && !config.reports.mail.chosen());
+
+        apply(&mut config, input()).unwrap();
+        apply(&mut config, off.clone()).unwrap();
+        assert!(!config.reports.email);
+        assert_eq!(config.reports.mail.port, 465, "the saved server stays");
+        assert_eq!(config.reports.mail.password, "mail secret");
+        off.report.mail.host = String::new();
+        apply(&mut config, off).unwrap();
+        assert!(config.reports.mail.password.is_empty(), "cleared");
     }
 
     #[test]

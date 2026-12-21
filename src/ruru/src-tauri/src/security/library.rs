@@ -25,13 +25,9 @@ fn store(files: &Files) -> Result<Store, String> {
 
 /// A report with the responses its incident has by now.
 fn load(store: &Store, id: &str) -> Result<Report, String> {
-    let mut report = store
+    store
         .load_report(id)
-        .map_err(|err| format!("Could not read that report: {err}"))?;
-    if let Ok(incident) = store.load(id) {
-        report.responses = incident.responses;
-    }
-    Ok(report)
+        .map_err(|err| format!("Could not read that report: {err}"))
 }
 
 /// Every report, newest first. Blocks.
