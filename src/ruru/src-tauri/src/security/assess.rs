@@ -241,7 +241,14 @@ fn text(texts: &Texts, evidence: &str) -> String {
 }
 
 /// The right to ask once, held until the answer is in.
-pub struct Turn(#[allow(dead_code)] fs::File);
+pub struct Turn(fs::File);
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        // Closing is not enough while a process being started still has a copy.
+        let _ = self.0.unlock();
+    }
+}
 
 /// Why the AI may not be asked now.
 #[derive(Debug, PartialEq, Eq)]
@@ -289,6 +296,7 @@ pub fn take_turn(files: &Files, now: u64) -> Result<Turn, Refused> {
         Err(fs::TryLockError::WouldBlock) => return Err(Refused::Busy),
         Err(fs::TryLockError::Error(err)) => return Err(failed(err)),
     }
+    let turn = Turn(lock);
     let mut times = times(&files.usage(), now).map_err(failed)?;
     if times.len() >= AN_HOUR {
         return Err(Refused::Spent(format!(
@@ -298,7 +306,7 @@ pub fn take_turn(files: &Files, now: u64) -> Result<Turn, Refused> {
     times.push(now);
     let bytes = serde_json::to_vec(&times).map_err(|err| failed(err.into()))?;
     write_private(&files.usage(), &bytes).map_err(failed)?;
-    Ok(Turn(lock))
+    Ok(turn)
 }
 
 /// Asks about pictures already in hand. An error says why it was not

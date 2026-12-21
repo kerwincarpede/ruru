@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import SecurityAgentPage from "./SecurityAgentPage";
 import type { Assessment, SecurityAgent } from "../app/api";
@@ -237,12 +237,34 @@ describe("SecurityAgentPage", () => {
       cmd: "try_security_incident",
       payload: { id: "2000-ab", ai: { provider: "openai", model: "eyes-1", url: "", key: null }, instructions: "Look harder.", normal: "Ruru's normal" },
     });
+    type("What is normal at home", "A cat.");
+    expect(screen.queryByRole("region", { name: "New answer" })).not.toBeInTheDocument();
+    click("button", "Try");
+    await screen.findByRole("region", { name: "New answer" });
     type("Incident", "1000-ab");
     expect(screen.queryByRole("region", { name: "New answer" })).not.toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Saved answer" })).toHaveTextContent("Not assessed");
     fail = true;
     click("button", "Try");
     expect(await screen.findByRole("alert")).toHaveTextContent("The limit of 30");
+  });
+
+  it("drops an answer that arrives after the texts were edited", async () => {
+    const answers: ((answer: Assessment) => void)[] = [];
+    await open(withAi, {
+      security_past_incidents: () => [{ id: "2000-ab", started: 2000, title: "Gate beam", saved: null }],
+      try_security_incident: () => new Promise((resolve) => answers.push(resolve)),
+    });
+    await screen.findByRole("region", { name: "Saved answer" });
+    click("button", "Try");
+    await waitFor(() => expect(answers).toHaveLength(1));
+    type("Live assessment instructions", "Look harder.");
+    click("button", "Try");
+    await waitFor(() => expect(answers).toHaveLength(2));
+    answers[1]({ ...high, seen: "For the new text." });
+    expect(await screen.findByRole("region", { name: "New answer" })).toHaveTextContent("For the new text.");
+    await act(async () => answers[0]({ ...high, seen: "For the old text." }));
+    expect(screen.getByRole("region", { name: "New answer" })).toHaveTextContent("For the new text.");
   });
 
   it("says when there is no past incident to try, or why they could not be read", async () => {

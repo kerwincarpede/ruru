@@ -5,8 +5,9 @@
 use std::{
     env,
     net::{ToSocketAddrs, UdpSocket},
+    os::unix::process::ExitStatusExt,
     path::{Path, PathBuf},
-    process::Stdio,
+    process::{ExitStatus, Stdio},
     time::Duration,
 };
 
@@ -258,6 +259,10 @@ impl Ai {
     fn refused(&self, status: u16) -> String {
         let name = self.name();
         match (status, self.provider) {
+            // Ollama has no keys. Something in front of it may ask for one.
+            (401 | 403, Provider::Ollama) => format!(
+                "Ollama’s address refused Ruru with HTTP {status}. Check the Ollama URL, and that it lets this computer in without signing in."
+            ),
             (401 | 403, _) => format!("{name} refused the key."),
             (402, _) => format!("{name} says there is no credit left."),
             (404, Provider::OpenRouter) => format!(
@@ -350,12 +355,21 @@ impl Ai {
         };
         let (_, read) = tokio::join!(write, stdout.read_to_end(&mut output));
         read.map_err(|err| format!("Claude Code’s answer was lost: {err}"))?;
-        read_claude(&output)
+        let answer = read_claude(&output);
+        if answer.is_err() && child.wait().await.is_ok_and(killed) {
+            return Err("Claude Code was stopped, probably because it ran out of memory.".into());
+        }
+        answer
     }
 }
 
 fn is_graphic(text: &str) -> bool {
     text.bytes().all(|byte| byte.is_ascii_graphic())
+}
+
+/// Whether a signal ended the process, or the program its script ran.
+fn killed(status: ExitStatus) -> bool {
+    status.signal().is_some() || status.code() == Some(128 + 9)
 }
 
 /// The answer in what Claude Code wrote: one JSON object a line, the last of
@@ -434,8 +448,6 @@ pub fn on_this_computer(url: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::PermissionsExt;
-
     use super::*;
     use crate::security::{
         store::TestDir,
@@ -504,7 +516,7 @@ mod tests {
     fn refusals_silence_and_empty_answers_are_errors() {
         tauri::async_runtime::block_on(async {
             for (status, body, error) in [
-                ("401 Unauthorized", &b""[..], "refused the key"),
+                ("401 Unauthorized", &b""[..], "refused Ruru with HTTP 401"),
                 ("404 Not Found", b"", "does not have the model eyes-1"),
                 ("307 Temporary Redirect", b"", "HTTP 307"),
                 ("200 OK", b"{}", "gave no answer"),
@@ -528,11 +540,24 @@ mod tests {
         });
     }
 
+    /// Writes a stand-in for `claude` from another process. Held open for
+    /// writing here, a test starting a program beside this one could keep it
+    /// from running.
+    fn write_program(path: &Path, script: &str) {
+        let status = std::process::Command::new("/bin/sh")
+            .args(["-c", "printf %s \"$2\" > \"$1\" && chmod 700 \"$1\"", "sh"])
+            .arg(path)
+            .arg(script)
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+
     #[test]
     fn claude_code_gets_no_tools_and_the_question_over_standard_input() {
         let dir = TestDir::new();
         let program = dir.0.join("claude");
-        std::fs::write(
+        write_program(
             &program,
             r#"#!/bin/sh
 printf '%s\n' "$@" > args
@@ -541,9 +566,7 @@ cat > input
 echo '{"type":"system"}'
 echo '{"type":"result","subtype":"success","is_error":false,"result":"","structured_output":{"a":1}}'
 "#,
-        )
-        .unwrap();
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        );
         let folder = dir.0.join("empty");
         let answer = tauri::async_runtime::block_on(ai(Provider::ClaudeCode, "").claude(
             &program,
@@ -557,6 +580,25 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"","structu
         assert_eq!(read("token"), "secret\n");
         let input: Value = serde_json::from_str(&read("input")).unwrap();
         assert_eq!(input["message"]["content"][2]["source"]["data"], "/9j/");
+    }
+
+    #[test]
+    fn a_killed_claude_code_is_told_apart_from_one_that_gave_up() {
+        let dir = TestDir::new();
+        let program = dir.0.join("claude");
+        for (script, error) in [
+            ("kill -9 $$", "ran out of memory"),
+            ("sh -c 'kill -9 $$'\nexit $?", "ran out of memory"),
+            ("exit 1", "signed in"),
+        ] {
+            write_program(&program, &format!("#!/bin/sh\ncat > /dev/null\n{script}\n"));
+            let result = tauri::async_runtime::block_on(ai(Provider::ClaudeCode, "").claude(
+                &program,
+                &dir.0.join("empty"),
+                &question(),
+            ));
+            assert!(result.unwrap_err().contains(error), "{script}");
+        }
     }
 
     #[test]

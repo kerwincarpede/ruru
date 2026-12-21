@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::frigate::{ReviewEvent, Severity, Stage};
 use super::wire::Request;
-use super::{Assessment, Threat};
+use super::{Assessment, Threat, assess::choose};
 use crate::mqtt::discovery::camera_label;
 
 /// How long nothing may happen before an incident ends, in seconds.
@@ -177,7 +177,7 @@ pub struct Incident {
     /// When the last assessment began.
     #[serde(default)]
     asked: u64,
-    /// How many of `stills` had arrived for it.
+    /// How many facts apart from the pictures it was told.
     #[serde(default)]
     considered: usize,
     /// The same for the one going on.
@@ -395,10 +395,16 @@ impl Incident {
             .unwrap_or_default()
     }
 
-    /// Whether to ask the AI now: about a new still, once those on their way
-    /// have had their chance to come, or once about having none at all.
+    /// How much is known apart from the pictures. It only grows.
+    fn facts(&self) -> usize {
+        self.cameras.len() + self.reviews.len() + self.objects.len() + self.reasons.len()
+    }
+
+    /// Whether to ask the AI now: when it would see something the last
+    /// question did not show, or to try again after a failure. Pictures on
+    /// their way first get their chance to come. Without any there is nothing
+    /// to ask, which is said once.
     fn assessment_due(&self, now: u64) -> bool {
-        let live = self.shots.iter().any(|shot| shot.at.is_none());
         let looked = self.joined.values().copied().fold(self.last_look, u64::max);
         self.is_open()
             && !self.messages.is_empty()
@@ -407,7 +413,12 @@ impl Incident {
             && if self.stills.is_empty() {
                 self.shots.is_empty() && self.assessments.is_empty()
             } else {
-                self.stills.len() > self.considered && (!live || now >= looked + PICTURE_WAIT)
+                (self.shots.is_empty() || now >= looked + PICTURE_WAIT)
+                    && self.assessments.last().is_none_or(|last| {
+                        last.result.threat.is_none()
+                            || self.facts() > self.considered
+                            || choose(self) != last.stills
+                    })
             }
     }
 
@@ -415,7 +426,7 @@ impl Incident {
     /// One that failed changes it to **Not assessed**; the level before that
     /// decides whether high is news.
     fn assessed(&mut self, new: Assessed, now: u64) {
-        self.considered = self.considering.take().unwrap_or(self.stills.len());
+        self.considered = self.considering.take().unwrap_or(self.facts());
         let last = self.assessments.last().map(|last| &last.result);
         let changed = last.is_none_or(|last| last.threat != new.result.threat);
         let known = self
@@ -580,7 +591,7 @@ impl Engine {
     pub fn assessment_begun(&mut self, id: &str, now: u64) {
         if let Some(incident) = self.get_mut(id) {
             incident.asked = now;
-            incident.considering = Some(incident.stills.len());
+            incident.considering = Some(incident.facts());
         }
     }
 
@@ -1182,9 +1193,14 @@ mod tests {
     /// Assesses the open incident as `threat` and gives back what was sent.
     fn assess(engine: &mut Engine, threat: Option<Threat>, now: u64) -> Vec<Outgoing> {
         let id = engine.assessment_due(now).expect("due").id.clone();
+        let stills = choose(engine.open().unwrap());
         engine.assessment_begun(&id, now);
         assert!(engine.assessment_due(now + 600).is_none(), "one at a time");
-        engine.assessed(&id, answered(threat, now), now);
+        let new = Assessed {
+            stills,
+            ..answered(threat, now)
+        };
+        engine.assessed(&id, new, now);
         deliver(engine, now)
     }
 
@@ -1212,6 +1228,48 @@ mod tests {
         assert!(engine.assessment_due(1200).is_none(), "a still is coming");
         take_shots(&mut engine, 1201);
         assert!(engine.assessment_due(1201).is_some());
+    }
+
+    #[test]
+    fn a_request_is_asked_about_once_unless_something_is_new() {
+        // More cameras than pictures in a question: late recordings of them
+        // would change nothing in it.
+        for count in [2, 6] {
+            let cameras: Vec<String> = (0..count).map(|n| format!("camera_{n}")).collect();
+            let mut engine = Engine::default();
+            engine.request(&cameras, &request(5), 1000, || "a".into());
+            for _ in 0..count {
+                take_shot(&mut engine, 1000);
+            }
+            engine.tick(1000, true);
+            assert_eq!(deliver(&mut engine, 1000).len(), 1);
+            assert!(engine.assessment_due(1000).is_none(), "recordings to come");
+            if count == 2 {
+                take_shots(&mut engine, 1001);
+                assess(&mut engine, Some(Threat::Low), 1001);
+            } else {
+                assess(&mut engine, Some(Threat::Low), 1003);
+                take_shots(&mut engine, 1004);
+            }
+            assert!(engine.assessment_due(1070).is_none(), "nothing new");
+            engine.review(event("r1", &cameras[0], Stage::New), 1071, || "b".into());
+            assess(&mut engine, Some(Threat::Low), 1071);
+            engine.review(event("r1", &cameras[0], Stage::Update), 1072, || "b".into());
+            assert!(engine.assessment_due(1140).is_none(), "the same event");
+        }
+    }
+
+    #[test]
+    fn a_failure_is_tried_again_each_minute_while_the_incident_is_open() {
+        let mut engine = alerted(1000);
+        engine.review(event("r1", "front_door", Stage::End), 1001, || "b".into());
+        assess(&mut engine, None, 1001);
+        assert!(engine.assessment_due(1060).is_none());
+        let sent = assess(&mut engine, Some(Threat::High), 1061);
+        assert_eq!(sent[0].priority, LOUD);
+        assert!(engine.assessment_due(1120).is_none(), "answered");
+        engine.tick(1121, true);
+        assert!(engine.open().is_none());
     }
 
     #[test]

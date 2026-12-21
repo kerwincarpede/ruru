@@ -18,6 +18,25 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/**
+ * A question to the AI about the page as it is. An edit clears the answer, and one that arrives
+ * after the edit is dropped, so an answer never sits beside texts it was not made with.
+ */
+function useAsked(draft: AiDraft) {
+  const [last, setLast] = useState<{ draft: AiDraft; asked: Asked }>({ draft, asked: { kind: "idle" } });
+  const finish = (asked: Asked) => setLast((now) => (now.draft === draft ? { draft, asked } : now));
+  const ask = async (question: () => Promise<Assessment>) => {
+    setLast({ draft, asked: { kind: "asking" } });
+    try {
+      finish({ kind: "answered", answer: await question() });
+    } catch (error) {
+      finish({ kind: "failed", message: message(error) });
+    }
+  };
+  const asked: Asked = last.draft === draft ? last.asked : { kind: "idle" };
+  return { asked, ask, clear: () => setLast({ draft, asked: { kind: "idle" } }) };
+}
+
 /** One assessment. Without a threat level it is not assessed, which never reads as safe. */
 function Answer({ title, answer }: { title: string; answer: Assessment | null }) {
   return (
@@ -62,7 +81,7 @@ interface SecurityAiProps {
 /** The AI that assesses incidents, what it is told, and trying that out. */
 export default function SecurityAi({ agent, saved, draft, onChange }: SecurityAiProps) {
   const { provider, model, url, key } = draft;
-  const [test, setTest] = useState<Asked>({ kind: "idle" });
+  const { asked: test, ask } = useAsked(draft);
   const [local, setLocal] = useState<string | null>(null);
   const keySaved = saved.aiKeySaved && provider === saved.aiProvider;
   const needsKey = provider === "openrouter" || provider === "openai";
@@ -82,22 +101,10 @@ export default function SecurityAi({ agent, saved, draft, onChange }: SecurityAi
     };
   }, [provider, url]);
 
-  const change = (part: Partial<AiDraft>) => {
-    onChange({ ...draft, ...part });
-    setTest({ kind: "idle" });
-  };
+  const change = (part: Partial<AiDraft>) => onChange({ ...draft, ...part });
   const choose = (next: AiProvider) => {
     const known = next === saved.aiProvider;
     change({ provider: next, model: known ? saved.aiModel : "", url: known ? saved.aiUrl : "", key: "" });
-  };
-
-  const runTest = async () => {
-    setTest({ kind: "asking" });
-    try {
-      setTest({ kind: "answered", answer: await testSecurityAi(aiInput(draft)) });
-    } catch (error) {
-      setTest({ kind: "failed", message: message(error) });
-    }
   };
 
   return (
@@ -186,7 +193,7 @@ export default function SecurityAi({ agent, saved, draft, onChange }: SecurityAi
               </p>
             )}
             <div className="settings-test" aria-live="polite">
-              <button type="button" aria-label="Test the AI" onClick={() => void runTest()} disabled={!ready || test.kind === "asking"}>
+              <button type="button" aria-label="Test the AI" onClick={() => void ask(() => testSecurityAi(aiInput(draft)))} disabled={!ready || test.kind === "asking"}>
                 {test.kind === "asking" ? "Testing…" : "Test"}
               </button>
               <span className="field-hint">Sends a drawn picture, not one from your cameras.</span>
@@ -236,7 +243,7 @@ function TryPast({ draft, ready }: { draft: AiDraft; ready: boolean }) {
   const [incidents, setIncidents] = useState<PastIncident[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [chosen, setChosen] = useState("");
-  const [asked, setAsked] = useState<Asked>({ kind: "idle" });
+  const { asked, ask, clear } = useAsked(draft);
 
   useEffect(() => {
     let active = true;
@@ -253,14 +260,6 @@ function TryPast({ draft, ready }: { draft: AiDraft; ready: boolean }) {
   }, []);
 
   const incident = incidents?.find((one) => one.id === chosen);
-  const attempt = async () => {
-    setAsked({ kind: "asking" });
-    try {
-      setAsked({ kind: "answered", answer: await trySecurityIncident(chosen, aiInput(draft), draft.instructions, draft.normal) });
-    } catch (error) {
-      setAsked({ kind: "failed", message: message(error) });
-    }
-  };
 
   return (
     <section className="settings-section" aria-labelledby="security-try-title">
@@ -287,7 +286,7 @@ function TryPast({ draft, ready }: { draft: AiDraft; ready: boolean }) {
               disabled={asked.kind === "asking"}
               onChange={(event) => {
                 setChosen(event.target.value);
-                setAsked({ kind: "idle" });
+                clear();
               }}
             >
               {incidents?.map((one) => (
@@ -298,7 +297,7 @@ function TryPast({ draft, ready }: { draft: AiDraft; ready: boolean }) {
             </select>
           </div>
           <div className="settings-test" aria-live="polite">
-            <button type="button" onClick={() => void attempt()} disabled={!ready || asked.kind === "asking"}>
+            <button type="button" onClick={() => void ask(() => trySecurityIncident(chosen, aiInput(draft), draft.instructions, draft.normal))} disabled={!ready || asked.kind === "asking"}>
               {asked.kind === "asking" ? "Asking…" : "Try"}
             </button>
             {!ready && <span className="field-hint">Choose an AI and its model first.</span>}

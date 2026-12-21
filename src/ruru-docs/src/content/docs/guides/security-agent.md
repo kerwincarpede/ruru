@@ -52,11 +52,11 @@ Run Ollama on another computer. On the one that shows the wall, its work is outs
 
 ### When it assesses
 
-- When an incident starts, and again when there are new pictures or a camera joins, at most once a minute.
+- When an incident starts, and again when there is a new picture, event or camera, at most once a minute. A request's pictures from the last minutes get up to 3 seconds to be part of the first question.
 - One question at a time, and at most 30 in any hour. **Test** and **Try on a past incident** count too. Settings and Home Assistant show the last hour's count.
 - Home Assistant gets every result. Gotify gets a message when the threat level changes, at priority 8 when it becomes high and silently otherwise. The last message of the incident repeats the last assessment.
 
-When the AI fails, takes longer than 60 seconds, gives an answer Ruru cannot use, or the hour's limit is reached, the result is **Not assessed**, with the reason. That never means it is safe. If the level was high before a failure, high again after it is sent silently.
+When the AI fails, takes longer than 60 seconds, gives an answer Ruru cannot use, or the hour's limit is reached, the result is **Not assessed**, with the reason. Ruru asks again a minute later while the incident is open. **Not assessed** never means it is safe. If the level was high before a failure, high again after it is sent silently.
 
 ### Tell it about your home
 
