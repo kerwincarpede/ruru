@@ -217,6 +217,11 @@
   outline-offset: 1px;
 }
 
+.report-actions .report-delete {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
 .settings-test button.primary {
   border-color: var(--accent);
   background: var(--accent);
@@ -454,4 +459,79 @@
 
 .ai-answer .field-hint {
   font-size: 0.8rem;
+}
+
+/* Security agent: the reports, and one of them open. */
+.report-list {
+  max-height: 20rem;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  list-style: none;
+}
+
+.report-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.6rem 0.75rem;
+}
+
+.report-list li + li {
+  border-top: 1px solid var(--border);
+}
+
+.report-about {
+  display: flex;
+  flex: 1 1 14rem;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.report-title {
+  font-weight: 550;
+}
+
+.report-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+}
+
+.report-recent {
+  align-items: flex-end;
+}
+
+.report-notice {
+  margin: 0;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.field .report-days {
+  align-self: flex-start;
+  width: 6rem;
+}
+
+.report-heading {
+  margin: 0 0 0.35rem;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  font-weight: 550;
+}
+
+.report-frame {
+  display: block;
+  width: 100%;
+  height: min(34rem, 65vh);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
 }

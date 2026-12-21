@@ -1,8 +1,12 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { cameraLabel } from "../app/frigate";
 import { saveSecurityAgent, securityAgent, testSecurityGotify, type SecurityAgent } from "../app/api";
-import { AI_GETS, aiInput, savedDraft } from "./aiDraft";
+import { aiGets, aiInput, reportAiGets, savedDraft } from "./aiDraft";
+import { reportInput, savedReportDraft } from "./reportDraft";
+import ReportSettings from "./ReportSettings";
 import SecurityAi from "./SecurityAi";
+import SecurityReports from "./SecurityReports";
+import { message } from "./securityText";
 
 interface SecurityAgentPageProps {
   /** Every camera on the Frigate server, in Frigate's order. */
@@ -11,11 +15,6 @@ interface SecurityAgentPageProps {
 }
 
 type Test = { kind: "idle" } | { kind: "testing" } | { kind: "ok" } | { kind: "failed"; message: string };
-
-/** The error's message for the user. Commands reject with a string. */
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 /** How the service is doing, in a few words. */
 function state(agent: SecurityAgent): string {
@@ -81,6 +80,7 @@ function SecurityAgentForm({ agent, saved, cameras, onClose }: SecurityAgentPage
   const [gotifyToken, setGotifyToken] = useState("");
   const [linkAddress, setLinkAddress] = useState(saved.linkAddress);
   const [ai, setAi] = useState(() => savedDraft(saved));
+  const [report, setReport] = useState(() => savedReportDraft(saved.report));
   const [test, setTest] = useState<Test>({ kind: "idle" });
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -117,6 +117,7 @@ function SecurityAgentForm({ agent, saved, cameras, onClose }: SecurityAgentPage
         ai: aiInput(ai),
         instructions: ai.instructions,
         normal: ai.normal,
+        report: reportInput(report),
       });
       onClose();
     } catch (error) {
@@ -142,7 +143,7 @@ function SecurityAgentForm({ agent, saved, cameras, onClose }: SecurityAgentPage
             Turn on the security agent
           </label>
           <span id="security-enabled-hint" className="field-hint">
-            Sends you a picture when Frigate raises an alert or Home Assistant asks, then updates until it is over. It runs apart from the wall, even while the wall is
+            Sends you a picture when Frigate raises an alert or Home Assistant asks, then updates until it is over and a report. It runs apart from the wall, even while the wall is
             closed, and needs the Home Assistant connection.
           </span>
         </div>
@@ -156,6 +157,7 @@ function SecurityAgentForm({ agent, saved, cameras, onClose }: SecurityAgentPage
             </p>
           )}
         </div>
+        <SecurityReports agent={agent} />
         <section className="settings-section" aria-labelledby="security-incidents-title">
           <h4 id="security-incidents-title">Incidents</h4>
           <div className="field-check">
@@ -275,17 +277,22 @@ function SecurityAgentForm({ agent, saved, cameras, onClose }: SecurityAgentPage
           </div>
         </section>
         <SecurityAi agent={agent} saved={saved} draft={ai} onChange={setAi} />
+        <ReportSettings saved={saved} live={ai} draft={report} onChange={setReport} />
         <section className="settings-section" aria-labelledby="security-sent-title">
           <h4 id="security-sent-title">What is sent where</h4>
           <dl className="security-sent">
             <dt>Home Assistant</dt>
-            <dd>The newest picture, the incident’s cameras, objects and reasons, the AI’s assessment, and any fault, through your MQTT broker.</dd>
+            <dd>The newest picture, the incident’s cameras, objects and reasons, the AI’s assessment, any fault{report.homeAssistant && ", and the last report with one picture"}, through your MQTT broker.</dd>
             <dt>Gotify</dt>
-            <dd>The cameras, objects, reason and AI’s assessment, with links to pictures when a link address is set.</dd>
+            <dd>The cameras, objects, reason, AI’s assessment{report.gotify && " and report"}, with links to pictures when a link address is set.</dd>
+            <dt>Email</dt>
+            <dd>{report.email ? "Each report with its pictures, through your mail server to the addresses you entered." : "Nothing."}</dd>
             <dt>AI</dt>
-            <dd>{AI_GETS[ai.provider]}</dd>
+            <dd>{aiGets(ai.provider)}</dd>
+            <dt>AI for reports</dt>
+            <dd>{reportAiGets((report.ai ?? ai).provider)}</dd>
             <dt>This computer</dt>
-            <dd>Every incident with its pictures and assessments, for 30 days, in files only your desktop account can read.</dd>
+            <dd>Every incident with its pictures, assessments and report, for the days you keep them, in files only your desktop account can read.</dd>
           </dl>
         </section>
         {saveError && (

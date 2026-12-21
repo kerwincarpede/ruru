@@ -50,7 +50,15 @@ pub struct Shot {
 }
 
 impl Shot {
-    fn live(camera: &str) -> Self {
+    /// The recorded picture of `camera` at `at`.
+    pub fn recorded(camera: &str, at: u64) -> Self {
+        Self {
+            at: Some(at),
+            ..Self::live(camera)
+        }
+    }
+
+    pub fn live(camera: &str) -> Self {
         Self {
             camera: camera.into(),
             at: None,
@@ -147,6 +155,15 @@ pub struct Response {
     pub at: u64,
 }
 
+/// A request that opened or joined an incident.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Asked {
+    pub at: u64,
+    /// How far it looks back.
+    pub minutes: u8,
+    pub reason: String,
+}
+
 /// One incident, as saved in its `incident.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Incident {
@@ -157,6 +174,9 @@ pub struct Incident {
     last_look: u64,
     /// Why requests were made, in order.
     pub reasons: Vec<String>,
+    /// The requests themselves, for the report.
+    #[serde(default)]
+    pub requests: Vec<Asked>,
     pub cameras: Vec<String>,
     /// When each camera joined.
     #[serde(default)]
@@ -187,7 +207,7 @@ pub struct Incident {
 
 /// Backslash-escapes what Markdown would act on, because reasons and names
 /// come from outside.
-fn plain(text: &str) -> String {
+pub(super) fn plain(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         if c.is_ascii_punctuation() && !matches!(c, '.' | ',' | ':' | ';' | '\'' | '"' | '?' | '%')
@@ -199,7 +219,7 @@ fn plain(text: &str) -> String {
     out
 }
 
-fn names(cameras: &[String]) -> String {
+pub(super) fn names(cameras: &[String]) -> String {
     cameras
         .iter()
         .map(|camera| camera_label(camera))
@@ -216,6 +236,7 @@ impl Incident {
             last_activity: now,
             last_look: now,
             reasons: Vec::new(),
+            requests: Vec::new(),
             cameras: Vec::new(),
             joined: BTreeMap::new(),
             announced: 0,
@@ -537,6 +558,8 @@ pub struct Engine {
     latest: Option<(String, bool)>,
     /// The newest incident's last assessment.
     assessment: Option<Assessment>,
+    /// Incidents that ended since [`Engine::take_ended`].
+    ended: Vec<String>,
 }
 
 impl Engine {
@@ -612,6 +635,27 @@ impl Engine {
         for incident in &mut self.incidents {
             incident.considering = None;
         }
+    }
+
+    /// The incidents that ran their course since the last call, for their
+    /// reports. One that was abandoned is not among them.
+    pub fn take_ended(&mut self) -> Vec<Incident> {
+        let ended = std::mem::take(&mut self.ended);
+        self.incidents
+            .iter()
+            .filter(|incident| ended.contains(&incident.id))
+            .cloned()
+            .collect()
+    }
+
+    /// Whether incident `id` is open or still has messages to send.
+    pub fn holds(&self, id: &str) -> bool {
+        self.incidents.iter().any(|incident| incident.id == id)
+    }
+
+    /// Drops an ended incident the owner deleted.
+    pub fn forget(&mut self, id: &str) {
+        self.incidents.retain(|incident| incident.id != id);
     }
 
     /// The incidents to save. Ended ones with nothing left to send are then
@@ -697,6 +741,13 @@ impl Engine {
         if incident.reasons.last() != Some(&request.reason) && incident.reasons.len() < 32 {
             incident.reasons.push(request.reason.clone());
         }
+        if incident.requests.len() < 32 {
+            incident.requests.push(Asked {
+                at: now,
+                minutes: request.minutes,
+                reason: request.reason.clone(),
+            });
+        }
         let window = u64::from(request.minutes) * 60;
         let back = STILLS_A_LOOK - 1;
         for camera in cameras {
@@ -757,7 +808,11 @@ impl Engine {
     /// dropped, so setting Gotify up later does not send old news.
     pub fn tick(&mut self, now: u64, gotify: bool) {
         for incident in &mut self.incidents {
+            let was_open = incident.is_open();
             let mut changed = incident.tick(now);
+            if was_open && !incident.is_open() {
+                self.ended.push(incident.id.clone());
+            }
             for message in &mut incident.messages {
                 let old = now >= message.created + MESSAGE_LIFE;
                 if message.delivery == Delivery::Waiting && (!gotify || old) {
@@ -971,6 +1026,8 @@ mod tests {
         assert_eq!(end[0].title, "Ended: Alert at Front door");
         assert_eq!(end[0].priority, 2);
         assert_eq!(engine.latest(), Some(("a", false)));
+        assert_eq!(engine.take_ended()[0].id, "a");
+        assert!(engine.take_ended().is_empty(), "one report each");
 
         // A late word about a finished review opens nothing.
         engine.take_changed();

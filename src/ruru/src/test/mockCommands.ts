@@ -2,7 +2,7 @@ import type { InvokeArgs } from "@tauri-apps/api/core";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import type { AppInfo } from "../app/api";
 import type { Camera, FrigateStatus } from "../app/frigate";
-import type { Activity, AiInput, Assessment, DynamicWall, HostControlsCredentials, HostControlsStatus, MqttInput, PastIncident, SavedLayout, SecurityAgent, SecurityInput, Settings, StreamPlayback, UpdateChannel, WallOptions, WallReport } from "../app/api";
+import type { Activity, AiInput, Assessment, DynamicWall, HostControlsCredentials, HostControlsStatus, MailInput, MqttInput, PastIncident, ReportItem, SavedLayout, SecurityAgent, SecurityInput, Settings, StreamPlayback, UpdateChannel, WallOptions, WallReport } from "../app/api";
 
 /** The Rust commands the page can call, by name, typed by hand from src-tauri/src/. */
 type Commands = {
@@ -35,10 +35,17 @@ type Commands = {
   security_agent: () => SecurityAgent;
   save_security_agent: (args: { input: SecurityInput }) => SecurityAgent;
   test_security_gotify: (args: { url: string; token: string | null }) => null;
-  test_security_ai: (args: { ai: AiInput }) => Assessment;
+  test_security_ai: (args: { ai: AiInput; reports: boolean }) => Assessment;
   security_past_incidents: () => PastIncident[];
   try_security_incident: (args: { id: string; ai: AiInput; instructions: string; normal: string }) => Assessment;
   security_on_this_computer: (args: { url: string }) => boolean;
+  security_reports: () => ReportItem[];
+  security_report: (args: { id: string }) => string;
+  export_security_report: (args: { id: string }) => string;
+  delete_security_report: (args: { id: string }) => null;
+  analyse_recent_events: (args: { target: string; minutes: number }) => null;
+  test_security_mail: (args: { mail: MailInput }) => null;
+  try_security_report: (args: { id: string; ai: AiInput; reportAi: AiInput | null; instructions: string; normal: string }) => string;
 };
 
 /** A Rust command the page can call. */

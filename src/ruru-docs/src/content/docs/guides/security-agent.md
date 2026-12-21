@@ -1,11 +1,11 @@
 ---
 title: Security agent
-description: Get a picture on your phone within seconds of a Frigate alert, then updates and an AI’s assessment until it is over.
+description: Get a picture on your phone within seconds of a Frigate alert, then updates, an AI’s assessment and a report.
 sidebar:
   order: 3
 ---
 
-The security agent sends you a picture when Frigate raises an alert or Home Assistant asks, then updates until the incident is over. An AI you choose can say how serious it looks. It is a service of its own: it runs while the wall is closed, and is limited to half a processor core and 1 GB of memory so the wall keeps playing smoothly.
+The security agent sends you a picture when Frigate raises an alert or Home Assistant asks, then updates until the incident is over. An AI you choose can say how serious it looks. Then it writes a [report](#reports). It is a service of its own: it runs while the wall is closed, and is limited to half a processor core and 1 GB of memory so the wall keeps playing smoothly.
 
 It is off until you turn it on, and only Ubuntu's `.deb` has it. Elsewhere the page is not shown in Settings. It does not trigger or disarm an alarm, recognise people or number plates, or contact emergency services.
 
@@ -29,11 +29,11 @@ Gotify cannot store pictures, so its messages link to them on this computer. The
 - **It starts** when Frigate reports an alert on a camera you chose, or when a [request](#requests) arrives. Tick **Detections** to start on those too. There is one incident at a time.
 - **The first alert** goes to Gotify at priority 8, which sounds, with a picture from each camera, up to four. It waits up to 3 seconds for them, then goes with the ones it has. **Incident picture** in Home Assistant shows the same picture.
 - **Other cameras join** the open incident. Gotify gets a silent update, at most once a minute, naming the cameras that joined, with their pictures. Pictures that missed an earlier message come in the next update. While Frigate still sees something, the agent takes a new picture of those cameras each minute.
-- **It ends** after 2 minutes with nothing new, with a silent message.
+- **It ends** after 2 minutes with nothing new, with a silent message, then a [report](#reports).
 
 A message that cannot be sent is tried again for a day. After a restart or an update the agent carries on with the open incident, and does not send a message again. If the computer loses power just as a message is going out, that message counts as sent.
 
-Incidents, their pictures, the assessments and the messages sent are kept for 30 days in the `security-agent/incidents` folder of [Ruru's config folder](/ruru/reference/settings/#where-settings-are-kept), in files only your desktop account can read.
+Incidents, their pictures, the assessments, the messages sent and the reports are kept for 30 days, or the **Days to keep** you set, in the `security-agent/incidents` folder of [Ruru's config folder](/ruru/reference/settings/#where-settings-are-kept), in files only your desktop account can read.
 
 ## Let an AI assess it
 
@@ -53,7 +53,7 @@ Run Ollama on another computer. On the one that shows the wall, its work is outs
 ### When it assesses
 
 - When an incident starts, and again when there is a new picture, event or camera, at most once a minute. A request's pictures from the last minutes get up to 3 seconds to be part of the first question.
-- One question at a time, and at most 30 in any hour. **Test** and **Try on a past incident** count too. Settings and Home Assistant show the last hour's count.
+- One question at a time, and at most 30 in any hour. Reports, **Test** and **Try on a past incident** count too. Settings and Home Assistant show the last hour's count.
 - Home Assistant gets every result. Gotify gets a message when the threat level changes, at priority 8 when it becomes high and silently otherwise. The last message of the incident repeats the last assessment.
 
 When the AI fails, takes longer than 60 seconds, gives an answer Ruru cannot use, or the hour's limit is reached, the result is **Not assessed**, with the reason. Ruru asks again a minute later while the incident is open. **Not assessed** never means it is safe. If the level was high before a failure, high again after it is sent silently.
@@ -69,7 +69,7 @@ Each can be up to 4,000 characters. **Restore default** brings Ruru's own text b
 
 ### What each AI gets
 
-Every question has up to 6 still pictures, the camera names and times, what Frigate detected, the reasons in requests, and your two texts. It never has clips, addresses, passwords or your Gotify or Home Assistant details. The AI gets no tools, so it can only answer.
+Every live question has up to 6 still pictures, the camera names and times, what Frigate detected, the reasons in requests, and your two texts. A report has up to 10 pictures, the events, earlier assessments and your responses, with **Report instructions** and **What is normal at home**. It never has clips, addresses, passwords or your Gotify or Home Assistant details. The AI gets no tools, so it can only answer.
 
 | AI | Where that goes |
 | --- | --- |
@@ -77,6 +77,38 @@ Every question has up to 6 still pictures, the camera names and times, what Frig
 | **OpenRouter** | OpenRouter, and a company it picks to run the model. Ruru asks for only companies that do not store it or learn from it, so some models, often the free ones, are refused. |
 | **OpenAI** | OpenAI, asked not to store the answer. Its own terms say how long it keeps requests. |
 | **Claude Code** | Anthropic, through the `claude` program on this computer, under the terms of the account it is signed in to. |
+
+## Reports
+
+When an incident ends, the agent writes a report. It is in **Settings → Security agent → Reports**, and goes to Gotify, Home Assistant and by email, each only if you tick it under **Send reports to**. Gotify and Home Assistant are ticked to begin with.
+
+A report has:
+
+- **Summary**, with the threat level.
+- **What the cameras recorded**, apart from **What it probably means**.
+- **Timeline** of Frigate's events, requests, pictures, live assessments and your response.
+- **Pictures**, up to 10.
+- **What is uncertain**, including cameras without a picture.
+
+Every statement in the first two cites a picture or an event. Ruru leaves out any that do not, and says how many. It can still be wrong, so look at the pictures yourself.
+
+**AI for reports** is the AI you chose above unless you pick another, which has its own model and key. It has 2 minutes to answer. Without an AI, or when it fails or the hour's limit is reached, the report has the facts Ruru collected and is marked **Not assessed**. That does not mean it is safe. A live assessment goes before a report, and can interrupt it, but only once. Then it is the report's turn.
+
+**Report instructions** say what a report should cover. **Restore default** and the fixed rules work as they do for live assessments. **Try reports on a past incident** writes a saved report again with what is on the page, beside the saved one. It sends and saves nothing.
+
+### Analyse recent events
+
+Choose the cameras and minutes under **Reports**, then **Analyse recent events**, or press the button of the same name in Home Assistant. The report uses Frigate's events in that time, up to 10 pictures (at the moment of an event, now, or looking back), and what earlier incidents found. It opens no incident and sends no alert. The security agent must be running.
+
+### Open, export and delete
+
+**Export as HTML** saves one file with its pictures in your Downloads folder. **Delete** removes the report with its incident and pictures from this computer, and from **Last report** in Home Assistant. It does not take back what was sent to Gotify or by email.
+
+### Send by email
+
+Tick **Email** and enter your **Mail server**, **Port** and **Encryption** (TLS usually on 465, STARTTLS on 587), the account, and the **From** and **To** addresses. Many providers need an app password. Choose **Test**, then **Save**. Each report arrives as one HTML file attached to the email. Ruru does not send a password without TLS or STARTTLS.
+
+A report that cannot be sent is tried again for a day, at most every 15 minutes, and each is sent once. If the computer loses power just as a report is going out, it counts as sent.
 
 ## In Home Assistant
 
@@ -87,11 +119,13 @@ The Ruru device gains:
 | **Incident analysis** | Switch. Off, Frigate's reviews start nothing and only requests run. The same setting as in Ruru. |
 | **Minutes to analyse** | How far **Analyse recent events** looks back, from 1 to 60. 10 to begin with. |
 | **Cameras to analyse** | **All cameras**, one of Frigate's camera groups, or one camera. |
-| **Analyse recent events** | Button. Sends a request for those cameras and minutes. |
+| **Analyse recent events** | Button. Writes a [report](#analyse-recent-events) on those cameras and minutes. |
 | **Incident** | `none`, `open` or `ended`. Its `id` attribute names the incident. While one is open it also has `cameras`, `objects`, `reasons` and `started`. |
 | **Incident picture** | The newest picture from the incident. |
 | **Threat level** | `none`, `low`, `medium`, `high` or `not assessed`, for the newest incident. Its attributes are `incident`, `at`, `confidence`, `seen`, `why` and `model`. Treat `not assessed` as unknown, not as safe. |
 | **Assessments in the last hour** | How often the AI was asked. |
+| **Last report** | The newest report's threat level and title, or `none`. Its attributes are `id`, `title`, `from`, `to`, `threat`, `confidence`, `summary`, `cameras`, `response` and `report`, which is the report in Markdown, shortened when it is long. |
+| **Last report picture** | The picture that best shows what the report is about. |
 | **Agent fault** | On while something is wrong, such as Frigate, Gotify or the AI not answering. Its `message` attribute says what. |
 
 ### Requests
@@ -114,7 +148,7 @@ Publish to `ruru/<device id>/security/response` to save your answer with the inc
 {"incident": "<id>", "response": "confirmed"}
 ```
 
-`response` is `confirmed` or `dismissed`. It is only saved. It does not change the incident or any message.
+`response` is `confirmed` or `dismissed`. It is only saved, and shown in the report. It does not change the incident or any message. The `id` of **Last report** works too.
 
 ## Example automations
 
@@ -171,6 +205,28 @@ actions:
         tag: ruru-incident
 ```
 
+Send the report's summary to the app:
+
+```yaml
+alias: Incident report to phone
+triggers:
+  - trigger: state
+    entity_id: image.ruru_last_report_picture
+conditions:
+  - condition: not
+    conditions:
+      - condition: state
+        entity_id: sensor.ruru_last_report
+        state: none
+actions:
+  - action: notify.mobile_app_phone
+    data:
+      title: "{{ states('sensor.ruru_last_report') }}"
+      message: "{{ state_attr('sensor.ruru_last_report', 'summary') }}"
+      data:
+        image: /api/image_proxy/image.ruru_last_report_picture
+```
+
 Turn a light on when the threat becomes high:
 
 ```yaml
@@ -207,7 +263,7 @@ The agent connects as `ruru-<device id>-security`, beside the wall. Changing the
 
 ## Turn it off
 
-Untick **Turn on the security agent** and save. The agent removes its entities from Home Assistant, then stops. If the broker cannot be reached, it waits for it and then finishes. Saved incidents stay until they are 30 days old and the agent next runs. Delete the `security-agent` folder to remove them sooner.
+Untick **Turn on the security agent** and save. The agent removes its entities from Home Assistant, then stops. If the broker cannot be reached, it waits for it and then finishes. A report that was not written or sent yet is not sent later. Saved incidents stay until their days are up and the agent next runs. Delete the `security-agent` folder to remove them sooner.
 
 ## If something is wrong
 

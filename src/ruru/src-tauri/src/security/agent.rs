@@ -1,5 +1,5 @@
 //! The service: one loop that hears MQTT, moves the incident on, and starts
-//! one still, one message and one assessment at a time. Everything slow runs in a task that
+//! one still, one message and one assessment or report at a time. Everything slow runs in a task that
 //! reports back to the loop.
 
 use std::{collections::BTreeMap, fs, time::Duration};
@@ -19,12 +19,15 @@ use tokio::{
 use super::{
     Assessment, assess,
     config::{Config, Connection, Controls, Files},
-    frigate::{self, Layout, MAX_STILL, Severity, StillError},
+    frigate::{self, Layout, MAX_STILL, PastReview, Severity, StillError},
     gotify::{self, Gotify},
     incident::{Assessed, Engine, Response, Shot, Still},
-    links, now, setup,
+    links, now, render,
+    report::{self, Channel, Report, Written},
+    reporter::Reporter,
+    setup,
     store::Store,
-    wire::{Input, Request, Wire},
+    wire::{self, Input, Request, Wire},
 };
 use crate::mqtt::{client, discovery::Message, topics::Topics};
 
@@ -37,6 +40,10 @@ const LAYOUT_EVERY: Duration = Duration::from_secs(10 * 60);
 const LAYOUT_RETRY: Duration = Duration::from_secs(30);
 /// How long a review may be silent before Frigate is asked about it.
 const REVIEW_SILENCE: u64 = 60;
+/// How many incidents a report on recent events looks at.
+const OVERLAPPING: usize = 20;
+/// How long a request from Settings waits for the agent, in seconds.
+const RECENT_LIFE: u64 = 60;
 /// How long stopping waits for a message on its way out, inside the unit's
 /// `TimeoutStopSec`.
 const STOP_WAIT: Duration = Duration::from_secs(11);
@@ -57,6 +64,9 @@ enum Event {
     Assessed(u64, Box<Assessed>),
     Layout(u64, Result<Layout, String>),
     Review(String, bool),
+    History(String, Result<Vec<PastReview>, String>),
+    Written(u64, Box<Written>),
+    Reported(Result<(), String>),
 }
 
 /// The MQTT connection for one saved [`Connection`].
@@ -114,6 +124,19 @@ struct Agent {
     sending: Option<(String, usize)>,
     asking: Option<Asking>,
     checking: bool,
+    reporter: Reporter,
+    /// Frigate is being asked for a report's events.
+    gathering: bool,
+    writing: Option<Asking>,
+    /// The report on its way to Gotify or by email.
+    reporting: Option<(String, Channel)>,
+    /// The report whose picture was published, and how many messages the
+    /// broker has yet to acknowledge up to and including it.
+    showing: Option<(String, usize)>,
+    /// Home Assistant shows another report's picture, or one it should not.
+    repicture: bool,
+    /// The last connection made.
+    linked: Option<Connection>,
     /// The live still Home Assistant should show, until it is published.
     picture: Option<Vec<u8>>,
     published: BTreeMap<String, String>,
@@ -231,9 +254,9 @@ impl Agent {
             .map_err(|err| format!("Could not open the saved incidents: {err}"))?;
         let started = now();
         store
-            .prune(started, None)
-            .and_then(|()| store.load_all())
-            .map(|saved| {
+            .prune(started, config.reports.keep_days, None)
+            .and_then(|()| Ok((store.load_all()?, store.reports()?)))
+            .map(|(saved, mut reports)| {
                 let index = links::Index::default();
                 for incident in &saved {
                     for still in &incident.stills {
@@ -241,11 +264,25 @@ impl Agent {
                         index.add(still.token.clone(), path, still.saved);
                     }
                 }
+                for report in &reports {
+                    for still in &report.stills {
+                        let path = store.still_path(&report.id, &still.token);
+                        index.add(still.token.clone(), path, still.saved);
+                    }
+                }
                 index.expire(started);
-                (Engine::resume(saved, started), index)
+                // A crash can leave a report begun before its incident was
+                // saved as ended. It begins again when the incident ends.
+                reports.retain(|report| {
+                    !saved
+                        .iter()
+                        .any(|incident| incident.id == report.id && incident.is_open())
+                });
+                let engine = Engine::resume(saved, started);
+                (engine, Reporter::resume(reports), index)
             })
             .map_err(|err| format!("Could not read the saved incidents: {err}"))
-            .and_then(|(engine, index)| {
+            .and_then(|(engine, reporter, index)| {
                 Ok(Self {
                     layout: fs::read(files.layout())
                         .ok()
@@ -266,6 +303,13 @@ impl Agent {
                     sending: None,
                     asking: None,
                     checking: false,
+                    reporter,
+                    gathering: false,
+                    writing: None,
+                    reporting: None,
+                    showing: None,
+                    repicture: false,
+                    linked: None,
                     picture: None,
                     published: BTreeMap::new(),
                     faults: BTreeMap::new(),
@@ -313,6 +357,18 @@ impl Agent {
                 if config.ai != self.config.ai {
                     self.fault("ai", None);
                 }
+                if config.report_ai() != self.config.report_ai() {
+                    self.fault("report", None);
+                }
+                if config.reports.mail != self.config.reports.mail || !config.reports.email {
+                    self.fault("mail", None);
+                }
+                if config.reports.keep_days != self.config.reports.keep_days {
+                    self.next_prune = 0;
+                }
+                if config.reports.home_assistant != self.config.reports.home_assistant {
+                    self.repicture = true;
+                }
                 self.config = config;
                 self.fault("settings", None);
             }
@@ -327,6 +383,8 @@ impl Agent {
             self.picture = None;
             self.stop_fetch();
             self.stop_asking();
+            self.stop_writing();
+            self.reporter.abandon();
             if self.link.is_none() {
                 if wanted.is_none() || self.link_cleaned() {
                     return !self.retire();
@@ -388,6 +446,14 @@ impl Agent {
         };
         self.generation += 1;
         self.published.clear();
+        if self
+            .linked
+            .as_ref()
+            .is_some_and(|last| !last.same_device(&connection))
+        {
+            self.repicture = true;
+        }
+        self.linked = Some(connection.clone());
         let wire = Wire::new(
             Topics::new(&connection.device_id, &connection.discovery_prefix),
             crate::host_controls::device(),
@@ -468,12 +534,19 @@ impl Agent {
         self.engine.assessment_dropped();
     }
 
+    fn stop_writing(&mut self) {
+        if let Some(writing) = self.writing.take() {
+            writing.task.abort();
+        }
+    }
+
     fn handle(&mut self, event: Event) {
         match event {
             Event::Up(generation, client) => {
                 if let Some(link) = self.link.as_mut().filter(|l| l.generation == generation) {
                     link.client = Some(client);
                     link.unacked = 0;
+                    self.showing = None;
                     self.published.clear();
                     self.fault("broker", None);
                 }
@@ -482,6 +555,12 @@ impl Agent {
                 if let Some(link) = self.link.as_mut().filter(|l| l.generation == generation) {
                     link.unacked = link.unacked.saturating_sub(1);
                     link.finish();
+                    if let Some((_, left)) = &mut self.showing {
+                        *left = left.saturating_sub(1);
+                    }
+                    if let Some((id, _)) = self.showing.take_if(|(_, left)| *left == 0) {
+                        self.reporter.shown(&id);
+                    }
                 }
             }
             Event::Down(generation, error) => {
@@ -491,6 +570,9 @@ impl Agent {
                     .is_some_and(|link| link.generation == generation)
                 {
                     self.published.clear();
+                    if self.showing.take().is_some() {
+                        self.repicture = true;
+                    }
                     match error {
                         Some(error) => {
                             if let Some(link) = &mut self.link {
@@ -570,6 +652,36 @@ impl Agent {
                 self.checking = false;
                 self.engine.review_checked(&review, ended, now());
             }
+            Event::History(id, result) => {
+                self.gathering = false;
+                if let Err(err) = &result {
+                    eprintln!("Ruru security agent: a report goes without events: {err}");
+                }
+                self.reporter.events(&id, result);
+            }
+            Event::Written(sequence, written) => {
+                if self
+                    .writing
+                    .as_ref()
+                    .is_some_and(|w| w.sequence == sequence)
+                    && let Some(writing) = self.writing.take()
+                {
+                    let failed = written.findings.is_none();
+                    self.fault("report", failed.then(|| written.why.clone()));
+                    self.reporter.written(&writing.incident, *written);
+                }
+            }
+            Event::Reported(result) => {
+                if let Some((id, channel)) = self.reporting.take() {
+                    self.reporter.sent(&id, channel, result.is_ok(), now());
+                    let what = if channel == Channel::Email {
+                        "mail"
+                    } else {
+                        "gotify"
+                    };
+                    self.fault(what, result.err());
+                }
+            }
         }
     }
 
@@ -596,20 +708,38 @@ impl Agent {
                 }
             }
             Input::Request(request) => self.request(&request),
-            Input::Analyse => self.request(&Request::from_controls(&self.controls)),
+            Input::Analyse => {
+                let Controls {
+                    target, minutes, ..
+                } = self.controls.clone();
+                self.report_recent(&target, minutes);
+            }
             Input::Response(answer) => {
                 let response = Response {
                     response: answer.response,
                     at: now,
                 };
+                let in_hand = self.reporter.respond(&answer.incident, &response);
                 let result = if let Some(incident) = self.engine.get_mut(&answer.incident) {
                     incident.responses.push(response);
                     Ok(())
                 } else {
-                    self.store.load(&answer.incident).and_then(|mut incident| {
-                        incident.responses.push(response);
-                        self.store.save(&incident)
-                    })
+                    match self.store.load(&answer.incident) {
+                        Ok(mut incident) => {
+                            incident.responses.push(response);
+                            self.store.save(&incident)
+                        }
+                        Err(_) if in_hand => Ok(()),
+                        // A report on recent events has no incident.
+                        Err(_) => {
+                            self.store
+                                .load_report(&answer.incident)
+                                .and_then(|mut report| {
+                                    report.responses.push(response);
+                                    self.store.save_report(&report)
+                                })
+                        }
+                    }
                 };
                 self.fault(
                     "request",
@@ -642,8 +772,93 @@ impl Agent {
         }
     }
 
+    /// Begins a report on the last `minutes` of the chosen cameras. It opens
+    /// no incident and sends no alert.
+    fn report_recent(&mut self, target: &str, minutes: u8) {
+        let result = Request::recent(target, minutes, "Recent events")
+            .resolve(self.layout.as_ref())
+            .and_then(|cameras| {
+                self.begin_recent(&wire::target_label(target), cameras, minutes)
+                    .map_err(|err| format!("A report could not be saved: {err}"))
+            });
+        self.fault("request", result.err());
+    }
+
+    fn begin_recent(
+        &mut self,
+        label: &str,
+        cameras: Vec<String>,
+        minutes: u8,
+    ) -> std::io::Result<()> {
+        let now = now();
+        let from = now.saturating_sub(u64::from(minutes) * 60);
+        let incidents = self.store.newest(OVERLAPPING, |incident| {
+            incident.ended.is_none_or(|ended| ended >= from)
+        })?;
+        let id = Store::new_id(now);
+        let mut report = Report::on_recent(id, label, cameras, minutes, &incidents, now);
+        // Pressed twice.
+        if self.reporter.busy_with(&report.title) {
+            return Ok(());
+        }
+        self.store.begin_report(&report)?;
+        // Half the pictures may come from incidents; the rest are new.
+        let earlier: Vec<Still> = incidents
+            .iter()
+            .flat_map(|incident| &incident.stills)
+            .filter(|still| still.shows >= from && report.cameras.contains(&still.camera))
+            .cloned()
+            .collect();
+        for still in report::spread(&earlier, report::PICTURES / 2) {
+            let copied = incidents
+                .iter()
+                .find(|incident| incident.stills.contains(&still))
+                .and_then(|incident| {
+                    fs::read(self.store.still_path(&incident.id, &still.token)).ok()
+                })
+                .map(|jpeg| self.store.save_still(&report.id, &jpeg))
+                .transpose()?;
+            if let Some(token) = copied {
+                let path = self.store.still_path(&report.id, &token);
+                self.index.add(token.clone(), path, now);
+                report.stills.push(Still {
+                    token,
+                    saved: now,
+                    ..still
+                });
+            }
+        }
+        self.reporter.add(report);
+        Ok(())
+    }
+
+    /// Takes in a still for a report on recent events. One that could not be
+    /// had is left out, and the report says which cameras it lacks.
+    fn fetched_for_report(&mut self, id: &str, shot: &Shot, result: Result<Vec<u8>, StillError>) {
+        let saved = now();
+        let still = result
+            .ok()
+            // Deleted meanwhile, it must not come back.
+            .filter(|_| self.store.has(id))
+            .and_then(|jpeg| self.store.save_still(id, &jpeg).ok())
+            .map(|token| Still {
+                token,
+                camera: shot.camera.clone(),
+                shows: shot.at.unwrap_or(saved),
+                saved,
+            });
+        if let Some(still) = &still {
+            let path = self.store.still_path(id, &still.token);
+            self.index.add(still.token.clone(), path, saved);
+        }
+        self.reporter.shot(id, shot, still);
+    }
+
     fn fetched(&mut self, fetch: Fetch, result: Result<Vec<u8>, StillError>) {
         let Fetch { incident, shot, .. } = fetch;
+        if self.reporter.wants(&incident, &shot) {
+            return self.fetched_for_report(&incident, &shot, result);
+        }
         let jpeg = match result {
             Ok(jpeg) => jpeg,
             Err(err) => {
@@ -713,16 +928,172 @@ impl Agent {
                     self.engine.sent(&id, index, false, now);
                 }
             }
+            self.save();
+            self.drive_reports(now);
         }
         self.save();
         self.publish_states();
         self.report();
     }
 
+    /// Moves the reports on.
+    fn drive_reports(&mut self, now: u64) {
+        if !self.gathering
+            && let Some(report) = self.reporter.wants_events()
+        {
+            self.gathering = true;
+            let (id, cameras) = (report.id.clone(), report.cameras.clone());
+            let (from, to) = (report.from, report.to);
+            let (http, events) = (self.http.clone(), self.events.clone());
+            let base = self.config.frigate_url.clone();
+            async_runtime::spawn(async move {
+                let result = match base {
+                    Some(base) => frigate::history(&http, &base, &cameras, from, to)
+                        .await
+                        .map_err(|err| err.to_string()),
+                    None => Err("There is no Frigate address.".into()),
+                };
+                let _ = events.send(Event::History(id, result));
+            });
+        }
+        self.start_writing(now);
+        let (gotify, reports) = (self.gotify(), self.config.reports.clone());
+        self.reporter.tick(now, |channel| match channel {
+            Channel::Gotify => !reports.gotify || gotify.is_none(),
+            Channel::Email => !reports.email || !reports.mail.chosen(),
+            Channel::HomeAssistant => !reports.home_assistant,
+        });
+        if self.reporting.is_some() {
+            return;
+        }
+        let engine = &self.engine;
+        let Some((channel, report)) = self.reporter.start_send(now, |id| engine.holds(id)) else {
+            return;
+        };
+        let id = report.id.clone();
+        // Written down as on its way before it can arrive.
+        if !self.save() {
+            self.reporter.sent(&id, channel, false, now);
+            return;
+        }
+        let http = self.gotify_http.clone();
+        let (events, files) = (self.events.clone(), self.files.clone());
+        let links = self.config.link_address.clone();
+        async_runtime::spawn(async move {
+            let result = match (channel, gotify) {
+                (Channel::Email, _) => match super::library::letter(&files, &report) {
+                    Ok(letter) => reports.mail.send(letter).await,
+                    Err(err) => Err(err),
+                },
+                (_, Some(gotify)) => {
+                    let links = (!links.is_empty()).then_some(links.as_str());
+                    gotify::send(&http, &gotify, &render::gotify(&report, links)).await
+                }
+                (_, None) => Err("There is no Gotify server.".into()),
+            };
+            let _ = events.send(Event::Reported(result));
+        });
+        self.reporting = Some((id, channel));
+    }
+
+    /// Has the AI write the next report, once no live assessment needs it.
+    fn start_writing(&mut self, now: u64) {
+        if self.writing.is_some() {
+            return;
+        }
+        let Some(report) = self.reporter.wants_words().cloned() else {
+            return;
+        };
+        let ai = self.config.report_ai().clone();
+        let refused = |why: &str| Written::failed(why.into(), String::new());
+        if !ai.chosen() {
+            let why = "No AI is chosen for reports.";
+            return self.reporter.written(&report.id, refused(why));
+        }
+        if report.stills.is_empty() && report.events.is_empty() {
+            let why = "There was no picture or event to assess.";
+            return self.reporter.written(&report.id, refused(why));
+        }
+        let live_first = self.config.ai.chosen()
+            && !self.reporter.is_next()
+            && self.engine.assessment_due(now).is_some();
+        if self.asking.is_some() || live_first {
+            return;
+        }
+        let turn = match assess::take_turn(&self.files, now) {
+            Ok(turn) => turn,
+            Err(assess::Refused::Busy) => return,
+            Err(assess::Refused::Spent(why)) => {
+                return self.reporter.written(&report.id, refused(&why));
+            }
+        };
+        self.generation += 1;
+        let sequence = self.generation;
+        let id = report.id.clone();
+        let (files, events) = (self.files.clone(), self.events.clone());
+        let texts = self.config.report_texts();
+        let task = async_runtime::spawn(async move {
+            let written = report::write(turn, ai, files, texts, report).await;
+            let _ = events.send(Event::Written(sequence, Box::new(written)));
+        });
+        self.writing = Some(Asking {
+            sequence,
+            incident: id,
+            task,
+        });
+    }
+
+    /// Lets go of what the owner deleted in Settings.
+    fn follow_deletions(&mut self) {
+        for id in self.reporter.ids() {
+            if !self.store.has(&id) {
+                self.forget_report(&id);
+            }
+        }
+    }
+
+    fn forget_report(&mut self, id: &str) {
+        if self.writing.as_ref().is_some_and(|w| w.incident == id) {
+            self.stop_writing();
+        }
+        let store = &self.store;
+        if self
+            .reporter
+            .forget(id, || store.reports().unwrap_or_default())
+        {
+            self.showing = None;
+            self.repicture = true;
+        }
+    }
+
     /// Saves what changed, returning whether it all was.
     fn save(&mut self) -> bool {
         let mut error = None;
+        // Before the incidents, so none is saved as ended without a report.
+        for incident in self.engine.take_ended() {
+            if !self.config.enabled || !self.store.has(&incident.id) {
+                continue;
+            }
+            let report = Report::of_incident(&incident, now());
+            match self.store.begin_report(&report) {
+                Ok(()) => self.reporter.add(report),
+                Err(err) => error = Some(format!("A report could not be saved: {err}")),
+            }
+        }
+        for report in self.reporter.take_changed() {
+            match self.store.save_report(&report) {
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                    self.forget_report(&report.id);
+                }
+                Err(err) => error = Some(format!("A report could not be saved: {err}")),
+                Ok(()) => {}
+            }
+        }
         for incident in self.engine.take_changed() {
+            if !incident.is_open() && !self.store.has(&incident.id) {
+                self.engine.forget(&incident.id);
+                continue;
+            }
             if let Err(err) = self.store.save(&incident) {
                 error = Some(format!("An incident could not be saved: {err}"));
             }
@@ -740,7 +1111,8 @@ impl Agent {
         let Some(base) = self.config.frigate_url.clone() else {
             return;
         };
-        let Some((incident, shot)) = self.engine.next_shot() else {
+        let next = self.engine.next_shot();
+        let Some((incident, shot)) = next.or_else(|| self.reporter.next_shot()) else {
             return;
         };
         if self
@@ -789,17 +1161,31 @@ impl Agent {
             self.engine.assessed(&id, refused(why), now);
             return;
         }
+        // A live assessment already went before this report. One that keeps
+        // failing would otherwise hold it up for as long as the incident is open.
+        if self.reporter.is_next() {
+            return;
+        }
         let evidence = assess::evidence(incident, now);
         let turn = match assess::take_turn(&self.files, now) {
             Ok(turn) => turn,
-            // Settings is trying something; the next tick asks again.
-            Err(assess::Refused::Busy) => return,
+            // Settings is trying something, or a report is being written and
+            // gives way; the next tick asks again.
+            Err(assess::Refused::Busy) => {
+                if let Some(writing) = &self.writing
+                    && self.reporter.interrupt(&writing.incident)
+                {
+                    self.stop_writing();
+                }
+                return;
+            }
             Err(assess::Refused::Spent(why)) => {
                 self.engine.assessed(&id, refused(why), now);
                 return;
             }
         };
         self.engine.assessment_begun(&id, now);
+        self.reporter.went_after();
         self.generation += 1;
         let sequence = self.generation;
         let (files, events, texts) = (self.files.clone(), self.events.clone(), self.config.texts());
@@ -848,6 +1234,11 @@ impl Agent {
             self.engine.assessment(),
             assess::count(&self.files, now()),
         ));
+        let last = self
+            .reporter
+            .last()
+            .filter(|_| self.config.reports.home_assistant);
+        messages.extend(link.wire.report(last));
         messages.push(Message::retained(link.wire.topic("availability"), "online"));
         for message in messages {
             if self.published.get(&message.topic) == Some(&message.payload) {
@@ -867,6 +1258,21 @@ impl Agent {
             && !link.publish(link.wire.topic("picture"), true, jpeg)
         {
             eprintln!("Ruru security agent: the picture was not sent.");
+        }
+        // Published once, because each one changes the image's time in Home
+        // Assistant. The broker's word that it has it settles the report.
+        if self.showing.is_none() && (self.repicture || self.reporter.wants_picture().is_some()) {
+            let jpeg = last
+                .and_then(|report| {
+                    let still = report.key_still()?;
+                    fs::read(self.store.still_path(&report.id, &still.token)).ok()
+                })
+                .unwrap_or_default();
+            let topic = link.wire.topic("report/picture");
+            if link.publish(topic, true, jpeg) {
+                self.repicture = false;
+                self.showing = last.map(|report| (report.id.clone(), link.unacked));
+            }
         }
     }
 
@@ -891,6 +1297,13 @@ impl Agent {
             return false;
         }
         let time = now();
+        self.follow_deletions();
+        if let Some(recent) = self.files.take_recent()
+            && self.config.enabled
+            && time < recent.at + RECENT_LIFE
+        {
+            self.report_recent(&recent.target, recent.minutes);
+        }
         if !self.layout_busy
             && self.config.enabled
             && Instant::now() >= self.layout_due
@@ -924,7 +1337,10 @@ impl Agent {
             self.next_prune = time + 3600;
             self.index.expire(time);
             let open = self.engine.open().map(|incident| incident.id.clone());
-            if let Err(err) = self.store.prune(time, open.as_deref()) {
+            if let Err(err) = self
+                .store
+                .prune(time, self.config.reports.keep_days, open.as_deref())
+            {
                 eprintln!("Ruru security agent: old incidents were not deleted: {err}");
             }
         }
@@ -975,8 +1391,9 @@ impl Agent {
     async fn stop(mut self, events: &mut UnboundedReceiver<Event>) {
         self.stop_fetch();
         self.stop_asking();
+        self.stop_writing();
         let deadline = Instant::now() + STOP_WAIT;
-        while self.sending.is_some() {
+        while self.sending.is_some() || self.reporting.is_some() {
             match tokio::time::timeout_at(deadline, events.recv()).await {
                 Ok(Some(event)) => self.handle(event),
                 _ => break,
@@ -992,6 +1409,8 @@ impl Agent {
                     _ => break,
                 }
             }
+            // A report's picture may have been acknowledged on the way out.
+            self.save();
         }
     }
 }
@@ -1270,6 +1689,314 @@ mod tests {
             let asked = asked.recv().await.unwrap();
             assert!(asked.contains("The gate squeaks.") && asked.contains("data:image/jpeg"));
             agent.abort();
+        });
+    }
+
+    /// Runs the agent with a stand-in for everything it talks to, giving back
+    /// what each was sent. `ai` answers every question.
+    struct Stand {
+        dir: TestDir,
+        files: Files,
+        published: UnboundedReceiver<(String, Vec<u8>, bool)>,
+        publish: UnboundedSender<(String, String)>,
+        messages: UnboundedReceiver<String>,
+        letters: UnboundedReceiver<String>,
+        asked: UnboundedReceiver<String>,
+    }
+
+    async fn stand(answer: Option<serde_json::Value>) -> Stand {
+        let dir = TestDir::new();
+        let files = Files::at(&dir.0);
+        let started = now() - 60;
+        let (frigate, _) = server(move |line| {
+            if line.contains("/api/config") {
+                CONFIG.into()
+            } else if line.contains("/api/review?") {
+                json!([{
+                    "id": "r", "camera": "yard", "start_time": started, "end_time": null,
+                    "severity": "alert", "data": { "objects": ["person"] },
+                }])
+                .to_string()
+                .into_bytes()
+            } else {
+                JPEG.into()
+            }
+        })
+        .await;
+        let chosen = answer.is_some();
+        let reply = json!({ "choices": [{ "message": { "content":
+            answer.map(|answer| answer.to_string()) } }] })
+        .to_string();
+        let (ai, asked) = server(move |_| reply.clone().into_bytes()).await;
+        let (gotify, messages) = server(|_| b"{}".to_vec()).await;
+        let (mail, letters) = crate::security::testing::mail_server("250 taken").await;
+        let (port, published, publish) = broker().await;
+        files
+            .save_config(&Config {
+                enabled: true,
+                connection: Some(Connection {
+                    host: "127.0.0.1".into(),
+                    port,
+                    device_id: "0123456789ab".into(),
+                    discovery_prefix: "homeassistant".into(),
+                    frigate_prefix: "frigate".into(),
+                    ..Connection::default()
+                }),
+                frigate_url: Some(frigate),
+                gotify_url: gotify,
+                gotify_token: "token".into(),
+                link_address: String::new(),
+                reports: crate::security::config::Reports {
+                    // The live AI stays off; reports have their own.
+                    ai: chosen.then(|| crate::security::ai::Ai {
+                        provider: crate::security::Provider::Ollama,
+                        model: "eyes-1".into(),
+                        url: ai,
+                        key: String::new(),
+                    }),
+                    email: true,
+                    mail: crate::security::mail::Mail {
+                        host: "127.0.0.1".into(),
+                        port: mail,
+                        security: crate::security::MailSecurity::None,
+                        from: "ruru@home.local".into(),
+                        to: vec!["me@home.local".into()],
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                ..Config::default()
+            })
+            .unwrap();
+        Stand {
+            dir,
+            files,
+            published,
+            publish,
+            messages,
+            letters,
+            asked,
+        }
+    }
+
+    impl Stand {
+        async fn hear(&mut self, suffix: &str, wanted: &str) -> Vec<u8> {
+            let topic = format!("ruru/0123456789ab/security/{suffix}");
+            within(suffix, async {
+                loop {
+                    let (heard, payload, _) = self.published.recv().await?;
+                    if heard == topic && String::from_utf8_lossy(&payload).contains(wanted) {
+                        return Some(payload);
+                    }
+                }
+            })
+            .await
+        }
+
+        /// The one report, once every channel has it.
+        async fn settled(&self) -> Report {
+            let store = Store::open(self.files.incidents()).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                let reports = store.reports().unwrap();
+                if let [report] = &reports[..]
+                    && report
+                        .sends
+                        .iter()
+                        .all(|send| send.state == super::super::incident::Delivery::Sent)
+                {
+                    return report.clone();
+                }
+                assert!(Instant::now() < deadline, "not all sent: {reports:?}");
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        }
+    }
+
+    #[test]
+    fn analyse_recent_events_reports_to_every_channel_without_an_alert() {
+        async_runtime::block_on(async {
+            let claim = json!([{ "text": "Someone walks past.", "cites": ["P1", "E1"] }]);
+            let mut stand = stand(Some(json!({
+                "threat": "low", "confidence": "high", "summary": claim,
+                "observations": claim, "conclusions": claim, "uncertainties": [],
+            })))
+            .await;
+            let agent = tokio::spawn(serve(stand.files.clone()));
+            // Offered once Frigate has listed its cameras.
+            let options = "homeassistant/select/0123456789ab/cameras_to_analyse/config";
+            within("the cameras", async {
+                loop {
+                    let (topic, payload, _) = stand.published.recv().await?;
+                    if topic == options && String::from_utf8_lossy(&payload).contains("yard") {
+                        return Some(());
+                    }
+                }
+            })
+            .await;
+            let press = || {
+                (
+                    "ruru/0123456789ab/security/command/analyse".to_string(),
+                    "PRESS".to_string(),
+                )
+            };
+            stand.publish.send(press()).unwrap();
+            stand.publish.send(press()).unwrap();
+            stand
+                .hear("report/state", "Low threat: Last 10 minutes at all cameras")
+                .await;
+            assert_eq!(stand.hear("report/picture", "").await, JPEG);
+            let message = within("the report", stand.messages.recv()).await;
+            assert!(message.contains("Report: Low threat") && message.contains("\"priority\":2"));
+            let letter = within("the email", stand.letters.recv()).await;
+            assert!(letter.contains("filename=\"report-"));
+            let asked = stand.asked.recv().await.unwrap();
+            assert!(asked.contains("Alert: Person") && asked.contains("data:image/jpeg"));
+
+            let report = stand.settled().await;
+            assert_eq!(report.stills.len(), 8, "four of each camera");
+            assert!(stand.messages.try_recv().is_err(), "one message only");
+            assert!(stand.asked.try_recv().is_err(), "asked once");
+
+            // Deleted in Settings, Home Assistant loses it too.
+            crate::security::library::delete(&stand.files, &report.id).unwrap();
+            stand.hear("report/state", "none").await;
+            assert!(stand.hear("report/picture", "").await.is_empty());
+            agent.abort();
+            drop(stand.dir);
+        });
+    }
+
+    #[test]
+    fn a_report_gets_its_turn_while_an_open_incident_retries_a_failing_ai() {
+        async_runtime::block_on(async {
+            let dir = TestDir::new();
+            let files = Files::at(&dir.0);
+            files
+                .save_config(&Config {
+                    enabled: true,
+                    ai: crate::security::ai::Ai {
+                        provider: crate::security::Provider::Ollama,
+                        model: "eyes-1".into(),
+                        // Nothing listens there.
+                        url: "http://127.0.0.1:1".into(),
+                        key: String::new(),
+                    },
+                    ..Config::default()
+                })
+                .unwrap();
+            let (sender, mut events) = unbounded_channel();
+            let mut agent = Agent::open(files, sender).unwrap();
+            let start = now();
+            let id = Store::new_id(start);
+            let request = crate::security::testing::request("Gate beam");
+            agent
+                .engine
+                .request(&["yard".into()], &request, start, || id.clone());
+            while let Some((_, shot)) = agent.engine.next_shot() {
+                let still = Still {
+                    token: agent.store.save_still(&id, JPEG).unwrap(),
+                    camera: "yard".into(),
+                    shows: shot.at.unwrap_or(start),
+                    saved: start,
+                };
+                agent.engine.shot_saved(&id, &shot, still);
+            }
+            agent.engine.tick(start, false);
+            let mut report = crate::security::report::tests::finished();
+            report.written = None;
+            report.stills.clear();
+            let waiting = report.id.clone();
+            agent.reporter.add(report);
+            agent.reporter.events(&waiting, Ok(Vec::new()));
+
+            // A live assessment that is due goes first, once.
+            agent.start_assessment(start);
+            agent.start_writing(start);
+            assert!(agent.asking.is_some() && agent.writing.is_none());
+            let failed = within("the failure", events.recv()).await;
+            agent.handle(failed);
+            assert!(agent.asking.is_none() && agent.faults.contains_key("ai"));
+
+            // Due again as soon as a slow failure is in, it lets the report go.
+            assert!(agent.engine.assessment_due(start + 60).is_some());
+            agent.start_assessment(start + 60);
+            agent.start_writing(start + 60);
+            assert!(agent.asking.is_none() && agent.writing.is_some());
+            agent.start_assessment(start + 61);
+            assert!(agent.writing.is_some(), "it is not interrupted either");
+            let written = within("the report", events.recv()).await;
+            agent.handle(written);
+            assert_eq!(agent.reporter.last().unwrap().level(), "Not assessed");
+            agent.start_assessment(start + 62);
+            assert!(agent.asking.is_some(), "then the live one again");
+        });
+    }
+
+    #[test]
+    fn an_incident_that_ends_is_reported_even_without_an_ai() {
+        async_runtime::block_on(async {
+            let mut stand = stand(None).await;
+            // Quiet for long enough, so it ends once its pictures are in.
+            let mut engine = Engine::default();
+            let request = crate::security::testing::request("Gate beam");
+            engine.request(&["yard".into()], &request, now() - 300, || {
+                Store::new_id(now() - 300)
+            });
+            let store = Store::open(stand.files.incidents()).unwrap();
+            store.save(&engine.take_changed()[0]).unwrap();
+            let agent = tokio::spawn(serve(stand.files.clone()));
+            stand.hear("report/state", "Not assessed: Gate beam").await;
+            let mut titles = Vec::new();
+            for _ in 0..3 {
+                let message = within("a message", stand.messages.recv()).await;
+                let body = message.split("\r\n\r\n").nth(1).unwrap();
+                let body: serde_json::Value = serde_json::from_str(body).unwrap();
+                titles.push(body["title"].as_str().unwrap().to_string());
+            }
+            assert_eq!(
+                titles,
+                [
+                    "Gate beam",
+                    "Ended: Gate beam",
+                    "Report: Not assessed: Gate beam"
+                ]
+            );
+            let letter = within("the email", stand.letters.recv()).await;
+            assert!(letter.contains("No AI is chosen for reports."));
+            let report = stand.settled().await;
+            assert_eq!(report.stills.len(), 4);
+            assert!(
+                report
+                    .events
+                    .iter()
+                    .any(|event| event.what == "Alert: Person")
+            );
+
+            // Turned off, it takes the report away from Home Assistant too.
+            let mut config = stand.files.config().unwrap();
+            config.enabled = false;
+            stand.files.save_config(&config).unwrap();
+            let again = within("the end", async { agent.await.ok() }).await;
+            assert_eq!(again, Ok(false));
+            let mut left = BTreeMap::new();
+            while let Ok((topic, payload, _)) = stand.published.try_recv() {
+                left.insert(topic, payload);
+            }
+            for topic in [
+                "ruru/0123456789ab/security/report/state",
+                "ruru/0123456789ab/security/report/attributes",
+                "ruru/0123456789ab/security/report/picture",
+                "homeassistant/sensor/0123456789ab/last_report/config",
+                "homeassistant/image/0123456789ab/last_report_picture/config",
+            ] {
+                assert_eq!(left.get(topic), Some(&Vec::new()), "{topic}");
+            }
+
+            // A restart sends nothing again.
+            let mut reporter = Reporter::resume(vec![report]);
+            assert!(reporter.start_send(now(), |_| false).is_none());
+            assert!(reporter.wants_picture().is_none());
         });
     }
 }

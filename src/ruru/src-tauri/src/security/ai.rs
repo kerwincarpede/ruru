@@ -135,7 +135,8 @@ impl Ai {
         self.ask_within(TIMEOUT, question, claude).await
     }
 
-    async fn ask_within(
+    /// [`Ai::ask`] with a time limit of its own.
+    pub async fn ask_within(
         &self,
         limit: Duration,
         question: &Question,

@@ -103,6 +103,13 @@ pub fn run() {
             security::security_past_incidents,
             security::try_security_incident,
             security::security_on_this_computer,
+            security::security_reports,
+            security::security_report,
+            security::export_security_report,
+            security::delete_security_report,
+            security::analyse_recent_events,
+            security::test_security_mail,
+            security::try_security_report,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Ruru");
