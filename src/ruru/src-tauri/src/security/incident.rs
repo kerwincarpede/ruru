@@ -1,0 +1,898 @@
+//! What an incident is and how it moves on: opened by a Frigate review or a
+//! request, joined by more cameras, ended once it has been quiet. No clock,
+//! network or files here; the agent passes the time in and carries out the
+//! shots and messages this asks for.
+
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+
+use serde::{Deserialize, Serialize};
+
+use super::frigate::{ReviewEvent, Severity, Stage};
+use super::wire::Request;
+use crate::mqtt::discovery::camera_label;
+
+/// How long nothing may happen before an incident ends, in seconds.
+pub const QUIET: u64 = 120;
+/// The shortest time between two messages about one incident, in seconds.
+const UPDATE_GAP: u64 = 60;
+/// How often the cameras that still see something are looked at, in seconds.
+const LOOK_GAP: u64 = 60;
+/// How long the first alert waits for its picture, in seconds.
+const PICTURE_WAIT: u64 = 6;
+/// The most stills of one camera taken in one look.
+pub const STILLS_A_LOOK: u64 = 4;
+/// Repeat looks stop once an incident has this many stills.
+const MAX_STILLS: usize = 400;
+/// The most cameras one incident follows.
+const MAX_CAMERAS: usize = crate::settings::MAX_TILES;
+/// How often a live still is tried.
+const LIVE_TRIES: u8 = 3;
+/// How long an unsent message is worth sending, in seconds.
+const MESSAGE_LIFE: u64 = 24 * 60 * 60;
+/// The most pictures one message shows.
+const MAX_PICTURES: usize = 4;
+/// Gotify priorities: the first alert sounds, the rest arrive silently.
+const LOUD: u8 = 8;
+const SILENT: u8 = 2;
+
+/// A still to fetch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Shot {
+    pub camera: String,
+    /// The recorded moment, in Unix seconds, or `None` for now.
+    pub at: Option<u64>,
+    tries: u8,
+}
+
+impl Shot {
+    fn live(camera: &str) -> Self {
+        Self {
+            camera: camera.into(),
+            at: None,
+            tries: 0,
+        }
+    }
+}
+
+/// A saved still. Its token names the file and its link.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Still {
+    pub token: String,
+    pub camera: String,
+    /// The moment it shows, in Unix seconds.
+    pub shows: u64,
+    /// When Ruru saved it, which its link's life counts from.
+    pub saved: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Kind {
+    First,
+    Update,
+    End,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Delivery {
+    Waiting,
+    /// Handed to the network. Found after a crash, it may have arrived, so it
+    /// is not sent again.
+    Sending,
+    Sent,
+    Dropped,
+}
+
+/// One message to the phones, written down before it is sent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Outgoing {
+    pub kind: Kind,
+    pub title: String,
+    /// Markdown.
+    pub body: String,
+    /// Tokens of the stills it shows.
+    pub pictures: Vec<String>,
+    pub priority: u8,
+    pub delivery: Delivery,
+    created: u64,
+    /// When it was sent, or dropped.
+    settled: Option<u64>,
+    attempts: u32,
+    retry_at: u64,
+}
+
+impl Outgoing {
+    fn settle(&mut self, delivery: Delivery, now: u64) {
+        self.delivery = delivery;
+        self.settled = Some(now);
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Review {
+    camera: String,
+    seen: u64,
+    ended: bool,
+}
+
+/// What the owner answered from Home Assistant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Verdict {
+    Confirmed,
+    Dismissed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Response {
+    pub response: Verdict,
+    pub at: u64,
+}
+
+/// One incident, as saved in its `incident.json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Incident {
+    pub id: String,
+    pub started: u64,
+    pub ended: Option<u64>,
+    last_activity: u64,
+    last_look: u64,
+    /// Why requests were made, in order.
+    pub reasons: Vec<String>,
+    pub cameras: Vec<String>,
+    /// How many of `cameras` a message has named.
+    announced: usize,
+    severity: Option<Severity>,
+    pub objects: BTreeSet<String>,
+    reviews: BTreeMap<String, Review>,
+    /// Stills still to fetch.
+    shots: Vec<Shot>,
+    pub stills: Vec<Still>,
+    pub messages: Vec<Outgoing>,
+    #[serde(default)]
+    pub responses: Vec<Response>,
+}
+
+/// Backslash-escapes what Markdown would act on, because reasons and names
+/// come from outside.
+fn plain(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c.is_ascii_punctuation() && !matches!(c, '.' | ',' | ':' | ';' | '\'' | '"' | '?' | '%')
+        {
+            out.push('\\');
+        }
+        out.push(if c.is_control() { ' ' } else { c });
+    }
+    out
+}
+
+fn names(cameras: &[String]) -> String {
+    cameras
+        .iter()
+        .map(|camera| camera_label(camera))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+impl Incident {
+    fn new(id: String, now: u64) -> Self {
+        Self {
+            id,
+            started: now,
+            ended: None,
+            last_activity: now,
+            last_look: now,
+            reasons: Vec::new(),
+            cameras: Vec::new(),
+            announced: 0,
+            severity: None,
+            objects: BTreeSet::new(),
+            reviews: BTreeMap::new(),
+            shots: Vec::new(),
+            stills: Vec::new(),
+            messages: Vec::new(),
+            responses: Vec::new(),
+        }
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.ended.is_none()
+    }
+
+    fn unsettled(&self) -> bool {
+        self.messages.iter().any(|m| m.settled.is_none())
+    }
+
+    fn join(&mut self, camera: &str) {
+        if self.cameras.len() < MAX_CAMERAS && !self.cameras.iter().any(|name| name == camera) {
+            self.cameras.push(camera.into());
+            self.look(camera);
+        }
+    }
+
+    fn look(&mut self, camera: &str) {
+        let shot = Shot::live(camera);
+        if !self
+            .shots
+            .iter()
+            .any(|s| s.at.is_none() && s.camera == camera)
+        {
+            self.shots.push(shot);
+        }
+    }
+
+    /// The newest still of each of `cameras`, for one message.
+    fn pictures(&self, cameras: &[String]) -> Vec<String> {
+        cameras
+            .iter()
+            .filter_map(|camera| {
+                self.stills
+                    .iter()
+                    .filter(|still| still.camera == *camera)
+                    .max_by_key(|still| still.shows)
+            })
+            .take(MAX_PICTURES)
+            .map(|still| still.token.clone())
+            .collect()
+    }
+
+    fn write(&mut self, kind: Kind, title: String, body: String, pictures: Vec<String>, now: u64) {
+        self.messages.push(Outgoing {
+            kind,
+            title,
+            body,
+            pictures,
+            priority: if kind == Kind::First { LOUD } else { SILENT },
+            delivery: Delivery::Waiting,
+            created: now,
+            settled: None,
+            attempts: 0,
+            retry_at: now,
+        });
+        self.announced = self.cameras.len();
+    }
+
+    fn headline(&self) -> String {
+        if let Some(reason) = self.reasons.first() {
+            return reason.clone();
+        }
+        let camera = self
+            .cameras
+            .first()
+            .map(|c| camera_label(c))
+            .unwrap_or_default();
+        match self.severity {
+            Some(Severity::Detection) => format!("Activity at {camera}"),
+            Some(Severity::Alert) => format!("Alert at {camera}"),
+            None => format!("Checking {camera}"),
+        }
+    }
+
+    fn seen(&self) -> String {
+        let objects = self
+            .objects
+            .iter()
+            .map(|object| camera_label(object))
+            .collect::<Vec<_>>()
+            .join(", ");
+        if objects.is_empty() {
+            String::new()
+        } else {
+            format!("Frigate saw: {}.\n\n", plain(&objects))
+        }
+    }
+
+    fn write_first(&mut self, now: u64) {
+        let body = format!("{}Cameras: {}.", self.seen(), plain(&names(&self.cameras)));
+        // A camera other than the first may have answered sooner.
+        let pictures = self.pictures(&self.cameras);
+        self.write(Kind::First, self.headline(), body, pictures, now);
+    }
+
+    fn write_update(&mut self, now: u64) {
+        let joined = self.cameras[self.announced..].to_vec();
+        let body = format!("{}Now also at: {}.", self.seen(), plain(&names(&joined)));
+        let pictures = self.pictures(&joined);
+        self.write(Kind::Update, self.headline(), body, pictures, now);
+    }
+
+    fn write_end(&mut self, now: u64) {
+        let minutes = (now.saturating_sub(self.started) / 60).max(1);
+        let body = format!(
+            "{}Lasted {minutes} {}. Cameras: {}.",
+            self.seen(),
+            if minutes == 1 { "minute" } else { "minutes" },
+            plain(&names(&self.cameras))
+        );
+        let pictures = self.pictures(&self.cameras);
+        let title = format!("Ended: {}", self.headline());
+        self.write(Kind::End, title, body, pictures, now);
+    }
+
+    /// Moves the incident on to `now`, returning whether it changed.
+    fn tick(&mut self, now: u64) -> bool {
+        if !self.is_open() {
+            return false;
+        }
+        let mut changed = false;
+        if self.messages.is_empty() {
+            let live = self.shots.iter().any(|shot| shot.at.is_none());
+            if self.stills.is_empty() && live && now < self.started + PICTURE_WAIT {
+                return false;
+            }
+            self.write_first(now);
+            changed = true;
+        }
+        let last = self.messages.last().and_then(|message| message.settled);
+        if self.announced < self.cameras.len()
+            && let Some(last) = last
+            && now >= last + UPDATE_GAP
+        {
+            self.write_update(now);
+            changed = true;
+        }
+        if now >= self.last_look + LOOK_GAP && self.stills.len() < MAX_STILLS {
+            let active: BTreeSet<String> = self
+                .reviews
+                .values()
+                .filter(|review| !review.ended)
+                .map(|review| review.camera.clone())
+                .collect();
+            if !active.is_empty() {
+                self.last_look = now;
+                for camera in active {
+                    self.look(&camera);
+                }
+                changed = true;
+            }
+        }
+        if self.shots.is_empty()
+            && self.reviews.values().all(|review| review.ended)
+            && now >= self.last_activity + QUIET
+        {
+            self.ended = Some(now);
+            self.write_end(now);
+            changed = true;
+        }
+        changed
+    }
+}
+
+/// The incident that is open, if any, and ended ones with messages to send.
+#[derive(Debug, Default)]
+pub struct Engine {
+    incidents: Vec<Incident>,
+    /// Reviews of ended incidents, which never open another.
+    finished: HashSet<String>,
+    /// Incidents changed since [`Engine::take_changed`].
+    changed: BTreeSet<String>,
+    latest: Option<(String, bool)>,
+}
+
+impl Engine {
+    /// Picks up the saved incidents after a restart.
+    pub fn resume(saved: Vec<Incident>, now: u64) -> Self {
+        let mut engine = Self::default();
+        let mut saved = saved;
+        saved.sort_by_key(|incident| incident.started);
+        for mut incident in saved {
+            for message in &mut incident.messages {
+                if message.delivery == Delivery::Sending {
+                    message.settle(Delivery::Sent, now);
+                    engine.changed.insert(incident.id.clone());
+                }
+            }
+            engine.latest = Some((incident.id.clone(), incident.is_open()));
+            if incident.is_open() || incident.unsettled() {
+                engine.incidents.push(incident);
+            } else {
+                engine.finished.extend(incident.reviews.into_keys());
+            }
+        }
+        engine
+    }
+
+    pub fn open(&self) -> Option<&Incident> {
+        self.incidents.iter().find(|incident| incident.is_open())
+    }
+
+    pub fn get_mut(&mut self, id: &str) -> Option<&mut Incident> {
+        self.changed.insert(id.into());
+        self.incidents.iter_mut().find(|incident| incident.id == id)
+    }
+
+    /// The newest incident's id and whether it is still open.
+    pub fn latest(&self) -> Option<(&str, bool)> {
+        self.latest.as_ref().map(|(id, open)| (id.as_str(), *open))
+    }
+
+    /// The incidents to save. Ended ones with nothing left to send are then
+    /// forgotten.
+    pub fn take_changed(&mut self) -> Vec<Incident> {
+        let changed = std::mem::take(&mut self.changed);
+        let out = self
+            .incidents
+            .iter()
+            .filter(|incident| changed.contains(&incident.id))
+            .cloned()
+            .collect();
+        for incident in &self.incidents {
+            if !incident.is_open() {
+                self.finished.extend(incident.reviews.keys().cloned());
+            }
+        }
+        self.incidents
+            .retain(|incident| incident.is_open() || incident.unsettled());
+        out
+    }
+
+    fn opened(&mut self, now: u64, id: impl FnOnce() -> String) -> &mut Incident {
+        let index = match self.incidents.iter().position(Incident::is_open) {
+            Some(index) => index,
+            None => {
+                let incident = Incident::new(id(), now);
+                self.latest = Some((incident.id.clone(), true));
+                self.incidents.push(incident);
+                self.incidents.len() - 1
+            }
+        };
+        self.changed.insert(self.incidents[index].id.clone());
+        &mut self.incidents[index]
+    }
+
+    /// Takes in a review Frigate reported on a camera the owner chose.
+    pub fn review(&mut self, event: ReviewEvent, now: u64, id: impl FnOnce() -> String) {
+        let known = self
+            .open()
+            .is_some_and(|incident| incident.reviews.contains_key(&event.id));
+        let ended = event.stage == Stage::End;
+        if !known
+            && (ended
+                || self.finished.contains(&event.id)
+                || self
+                    .incidents
+                    .iter()
+                    .any(|incident| incident.reviews.contains_key(&event.id)))
+        {
+            return;
+        }
+        let incident = self.opened(now, id);
+        incident.last_activity = now;
+        incident.severity = incident.severity.max(Some(event.severity));
+        for object in event.objects {
+            if incident.objects.len() < 16 {
+                incident.objects.insert(object);
+            }
+        }
+        incident.join(&event.camera);
+        incident.reviews.insert(
+            event.id,
+            Review {
+                camera: event.camera,
+                seen: now,
+                ended,
+            },
+        );
+    }
+
+    /// Takes in a request for `cameras`, looking back over its minutes.
+    pub fn request(
+        &mut self,
+        cameras: &[String],
+        request: &Request,
+        now: u64,
+        id: impl FnOnce() -> String,
+    ) {
+        let incident = self.opened(now, id);
+        incident.last_activity = now;
+        if incident.reasons.last() != Some(&request.reason) && incident.reasons.len() < 32 {
+            incident.reasons.push(request.reason.clone());
+        }
+        let window = u64::from(request.minutes) * 60;
+        let back = STILLS_A_LOOK - 1;
+        for camera in cameras {
+            incident.join(camera);
+            if !incident.cameras.contains(camera) {
+                continue;
+            }
+            incident.look(camera);
+            // A repeated request does not stack a second look back.
+            if incident
+                .shots
+                .iter()
+                .any(|shot| shot.at.is_some() && shot.camera == *camera)
+            {
+                continue;
+            }
+            incident.shots.extend((1..=back).map(|step| Shot {
+                camera: camera.clone(),
+                at: Some(now.saturating_sub(window * step / back)),
+                tries: 0,
+            }));
+        }
+    }
+
+    /// Stops following reviews, as when **Incident analysis** is turned off.
+    pub fn drop_reviews(&mut self, now: u64) {
+        if let Some(id) = self.open().map(|incident| incident.id.clone())
+            && let Some(incident) = self.get_mut(&id)
+        {
+            for review in incident.reviews.values_mut() {
+                if !review.ended {
+                    review.ended = true;
+                    incident.last_activity = now;
+                }
+            }
+        }
+    }
+
+    /// Ends everything without another message, as when the agent is turned
+    /// off.
+    pub fn abandon(&mut self, now: u64) {
+        for incident in &mut self.incidents {
+            incident.ended.get_or_insert(now);
+            incident.shots.clear();
+            for message in &mut incident.messages {
+                if message.delivery == Delivery::Waiting {
+                    message.settle(Delivery::Dropped, now);
+                }
+            }
+            self.changed.insert(incident.id.clone());
+        }
+        if let Some((_, open)) = &mut self.latest {
+            *open = false;
+        }
+    }
+
+    /// Moves the open incident on. Without anywhere to send messages they are
+    /// dropped, so setting Gotify up later does not send old news.
+    pub fn tick(&mut self, now: u64, gotify: bool) {
+        for incident in &mut self.incidents {
+            let mut changed = incident.tick(now);
+            for message in &mut incident.messages {
+                let old = now >= message.created + MESSAGE_LIFE;
+                if message.delivery == Delivery::Waiting && (!gotify || old) {
+                    message.settle(Delivery::Dropped, now);
+                    changed = true;
+                }
+            }
+            if changed {
+                self.changed.insert(incident.id.clone());
+            }
+            if let Some((id, open)) = &mut self.latest
+                && *id == incident.id
+            {
+                *open = incident.is_open();
+            }
+        }
+    }
+
+    /// The next still to fetch, live ones first.
+    pub fn next_shot(&self) -> Option<(String, Shot)> {
+        let incident = self.open()?;
+        let shot = incident
+            .shots
+            .iter()
+            .find(|shot| shot.at.is_none())
+            .or_else(|| incident.shots.first())?;
+        Some((incident.id.clone(), shot.clone()))
+    }
+
+    pub fn shot_saved(&mut self, id: &str, shot: &Shot, still: Still) {
+        if let Some(incident) = self.get_mut(id) {
+            incident.shots.retain(|waiting| waiting != shot);
+            incident.stills.push(still);
+        }
+    }
+
+    /// A still could not be fetched. A live one is tried again; when Frigate
+    /// is `unreachable`, looking back is given up.
+    pub fn shot_failed(&mut self, id: &str, shot: &Shot, unreachable: bool) {
+        if let Some(incident) = self.get_mut(id) {
+            incident.shots.retain(|waiting| waiting != shot);
+            if shot.at.is_some() {
+                if unreachable {
+                    incident.shots.retain(|waiting| waiting.at.is_none());
+                }
+            } else if shot.tries + 1 < LIVE_TRIES {
+                // To the back, so one dead camera does not hold up the rest.
+                incident.shots.push(Shot {
+                    tries: shot.tries + 1,
+                    ..shot.clone()
+                });
+            }
+        }
+    }
+
+    /// An open review not heard about for `age` seconds, to ask Frigate about
+    /// in case its end was missed.
+    pub fn stale_review(&self, now: u64, age: u64) -> Option<String> {
+        self.open()?
+            .reviews
+            .iter()
+            .filter(|(_, review)| !review.ended && now >= review.seen + age)
+            .min_by_key(|(_, review)| review.seen)
+            .map(|(id, _)| id.clone())
+    }
+
+    /// Frigate's answer about a review: over or still going.
+    pub fn review_checked(&mut self, review: &str, ended: bool, now: u64) {
+        let Some(id) = self.open().map(|incident| incident.id.clone()) else {
+            return;
+        };
+        if let Some(incident) = self.get_mut(&id)
+            && let Some(review) = incident.reviews.get_mut(review)
+        {
+            review.seen = now;
+            if ended && !review.ended {
+                review.ended = true;
+                incident.last_activity = now;
+            }
+        }
+    }
+
+    /// The next message to send, now marked as being sent. Save it before
+    /// sending. A first alert goes ahead of anything else, and one incident's
+    /// messages stay in order.
+    pub fn start_send(&mut self, now: u64) -> Option<(String, usize, Outgoing)> {
+        let (incident, index) = self
+            .incidents
+            .iter()
+            .enumerate()
+            .filter_map(|(incident, value)| {
+                let index = value.messages.iter().position(|m| m.settled.is_none())?;
+                let message = &value.messages[index];
+                (message.delivery == Delivery::Waiting && now >= message.retry_at).then_some((
+                    message.kind != Kind::First,
+                    incident,
+                    index,
+                ))
+            })
+            .min()
+            .map(|(_, incident, index)| (incident, index))?;
+        let incident = &mut self.incidents[incident];
+        incident.messages[index].delivery = Delivery::Sending;
+        self.changed.insert(incident.id.clone());
+        Some((incident.id.clone(), index, incident.messages[index].clone()))
+    }
+
+    /// How sending went. A failure is tried again after 2 seconds, doubling
+    /// to a minute.
+    pub fn sent(&mut self, id: &str, index: usize, delivered: bool, now: u64) {
+        let Some(message) = self
+            .get_mut(id)
+            .and_then(|incident| incident.messages.get_mut(index))
+        else {
+            return;
+        };
+        if delivered {
+            message.settle(Delivery::Sent, now);
+        } else {
+            message.attempts += 1;
+            message.delivery = Delivery::Waiting;
+            message.retry_at = now + 2u64.saturating_pow(message.attempts).min(60);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn event(id: &str, camera: &str, stage: Stage) -> ReviewEvent {
+        ReviewEvent {
+            id: id.into(),
+            camera: camera.into(),
+            severity: Severity::Alert,
+            stage,
+            objects: vec!["person".into()],
+        }
+    }
+
+    fn request(minutes: u8) -> Request {
+        Request {
+            cameras: Vec::new(),
+            group: None,
+            minutes,
+            reason: "Gate beam".into(),
+        }
+    }
+
+    fn still(camera: &str, at: u64) -> Still {
+        Still {
+            token: format!("{camera}-{at}"),
+            camera: camera.into(),
+            shows: at,
+            saved: at,
+        }
+    }
+
+    fn take_shots(engine: &mut Engine, now: u64) -> Vec<Shot> {
+        let mut taken = Vec::new();
+        while let Some((id, shot)) = engine.next_shot() {
+            engine.shot_saved(&id, &shot, still(&shot.camera, shot.at.unwrap_or(now)));
+            taken.push(shot);
+        }
+        taken
+    }
+
+    fn deliver(engine: &mut Engine, now: u64) -> Vec<Outgoing> {
+        let mut out = Vec::new();
+        while let Some((id, index, message)) = engine.start_send(now) {
+            engine.sent(&id, index, true, now);
+            out.push(message);
+        }
+        out
+    }
+
+    #[test]
+    fn an_alert_sends_a_loud_picture_then_silent_updates_and_an_end() {
+        let mut engine = Engine::default();
+        engine.review(event("r1", "front_door", Stage::New), 1000, || "a".into());
+        engine.tick(1000, true);
+        assert!(engine.start_send(1000).is_none(), "waits for its picture");
+        assert_eq!(take_shots(&mut engine, 1001).len(), 1);
+        engine.tick(1001, true);
+        let first = deliver(&mut engine, 1001);
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].title, "Alert at Front door");
+        assert_eq!(first[0].priority, 8);
+        assert_eq!(first[0].pictures, ["front_door-1001"]);
+
+        engine.review(event("r2", "garage", Stage::New), 1010, || "b".into());
+        engine.review(event("r3", "yard", Stage::New), 1020, || "b".into());
+        take_shots(&mut engine, 1020);
+        engine.tick(1060, true);
+        assert!(deliver(&mut engine, 1060).is_empty(), "once a minute");
+        engine.tick(1061, true);
+        let update = deliver(&mut engine, 1061);
+        assert_eq!(update.len(), 1);
+        assert_eq!(update[0].priority, 2);
+        assert!(update[0].body.contains("Now also at: Garage, Yard."));
+
+        for (id, camera) in [("r1", "front_door"), ("r2", "garage"), ("r3", "yard")] {
+            engine.review(event(id, camera, Stage::End), 1100, || "b".into());
+        }
+        take_shots(&mut engine, 1100);
+        engine.tick(1219, true);
+        assert!(engine.open().is_some());
+        engine.tick(1220, true);
+        assert!(engine.open().is_none());
+        let end = deliver(&mut engine, 1220);
+        assert_eq!(end[0].title, "Ended: Alert at Front door");
+        assert_eq!(end[0].priority, 2);
+        assert_eq!(engine.latest(), Some(("a", false)));
+
+        // A late word about a finished review opens nothing.
+        engine.take_changed();
+        engine.review(event("r1", "front_door", Stage::Update), 1230, || {
+            "c".into()
+        });
+        assert!(engine.open().is_none());
+    }
+
+    #[test]
+    fn the_first_alert_goes_without_a_picture_when_frigate_does_not_answer() {
+        let mut engine = Engine::default();
+        engine.review(event("r1", "front_door", Stage::New), 1000, || "a".into());
+        engine.tick(1005, true);
+        assert!(deliver(&mut engine, 1005).is_empty());
+        engine.tick(1006, true);
+        assert!(deliver(&mut engine, 1006)[0].pictures.is_empty());
+
+        let mut engine = Engine::default();
+        engine.review(event("r1", "front_door", Stage::New), 1000, || "a".into());
+        while let Some((id, shot)) = engine.next_shot() {
+            engine.shot_failed(&id, &shot, true);
+        }
+        engine.tick(1000, true);
+        assert_eq!(
+            deliver(&mut engine, 1000).len(),
+            1,
+            "nothing left to wait for"
+        );
+    }
+
+    #[test]
+    fn a_request_takes_a_live_still_then_looks_back_at_most_four_a_camera() {
+        let mut engine = Engine::default();
+        let cameras = ["front_door".to_string(), "garage".to_string()];
+        engine.request(&cameras, &request(10), 10_000, || "a".into());
+        engine.request(&cameras, &request(10), 10_001, || "b".into());
+        let shots = take_shots(&mut engine, 10_001);
+        assert_eq!(shots.len(), 8);
+        assert!(shots[..2].iter().all(|shot| shot.at.is_none()));
+        let front: Vec<_> = shots
+            .iter()
+            .filter(|shot| shot.camera == "front_door")
+            .filter_map(|shot| shot.at)
+            .collect();
+        assert_eq!(front, [9800, 9600, 9400]);
+        engine.tick(10_001, true);
+        let first = deliver(&mut engine, 10_001);
+        assert_eq!(first[0].title, "Gate beam");
+        assert_eq!(first[0].pictures.len(), 2);
+        engine.tick(10_121, true);
+        assert!(engine.open().is_none());
+    }
+
+    #[test]
+    fn a_restart_resumes_the_incident_and_sends_nothing_twice() {
+        let mut engine = Engine::default();
+        engine.review(event("r1", "front_door", Stage::New), 1000, || "a".into());
+        take_shots(&mut engine, 1000);
+        engine.tick(1000, true);
+        engine.start_send(1000).unwrap();
+        let saved = engine.take_changed();
+        let text = serde_json::to_string(&saved).unwrap();
+        let mut engine = Engine::resume(serde_json::from_str(&text).unwrap(), 1010);
+        engine.tick(1010, true);
+        assert!(deliver(&mut engine, 1010).is_empty());
+        assert_eq!(engine.open().unwrap().id, "a");
+        engine.review(event("r1", "front_door", Stage::End), 1020, || "b".into());
+        engine.tick(1140, true);
+        assert_eq!(deliver(&mut engine, 1140)[0].kind, Kind::End);
+    }
+
+    #[test]
+    fn failed_sends_are_retried_in_order_and_new_first_alerts_go_ahead() {
+        let mut engine = Engine::default();
+        engine.request(&["yard".into()], &request(1), 1000, || "a".into());
+        take_shots(&mut engine, 1000);
+        engine.tick(1000, true);
+        let (id, index, _) = engine.start_send(1000).unwrap();
+        engine.sent(&id, index, false, 1000);
+        assert!(engine.start_send(1001).is_none());
+        assert_eq!(engine.start_send(1002).unwrap().2.kind, Kind::First);
+        engine.sent(&id, index, true, 1002);
+        engine.tick(1120, true);
+        engine.request(&["yard".into()], &request(1), 1121, || "b".into());
+        take_shots(&mut engine, 1121);
+        engine.tick(1121, true);
+        let order: Vec<_> = deliver(&mut engine, 1121).iter().map(|m| m.kind).collect();
+        assert_eq!(order, [Kind::First, Kind::End]);
+    }
+
+    #[test]
+    fn a_review_whose_end_was_missed_is_asked_about() {
+        let mut engine = Engine::default();
+        engine.review(event("r1", "yard", Stage::New), 1000, || "a".into());
+        take_shots(&mut engine, 1000);
+        assert_eq!(engine.stale_review(1059, 60), None);
+        assert_eq!(engine.stale_review(1060, 60).as_deref(), Some("r1"));
+        engine.review_checked("r1", false, 1060);
+        engine.tick(5000, true);
+        assert!(engine.open().is_some());
+        take_shots(&mut engine, 5000);
+        engine.review_checked("r1", true, 5000);
+        engine.tick(5120, true);
+        assert!(engine.open().is_none());
+    }
+
+    #[test]
+    fn without_gotify_nothing_waits_to_be_sent_later() {
+        let mut engine = Engine::default();
+        engine.request(&["yard".into()], &request(1), 1000, || "a".into());
+        take_shots(&mut engine, 1000);
+        engine.tick(1000, false);
+        engine.tick(1001, true);
+        assert!(engine.start_send(1001).is_none());
+    }
+
+    #[test]
+    fn turning_analysis_off_lets_the_incident_run_out() {
+        let mut engine = Engine::default();
+        engine.review(event("r1", "yard", Stage::New), 1000, || "a".into());
+        take_shots(&mut engine, 1000);
+        engine.drop_reviews(1030);
+        engine.tick(1149, true);
+        assert!(engine.open().is_some());
+        engine.tick(1150, true);
+        assert!(engine.open().is_none());
+    }
+
+    #[test]
+    fn names_from_outside_cannot_write_markdown() {
+        assert_eq!(plain("a](http://x) *b*"), "a\\]\\(http:\\/\\/x\\) \\*b\\*");
+    }
+}

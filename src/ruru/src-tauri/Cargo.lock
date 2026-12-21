@@ -3387,6 +3387,7 @@ dependencies = [
 name = "ruru"
 version = "0.1.0"
 dependencies = [
+ "bytes",
  "gethostname",
  "keyring",
  "reqwest",
@@ -4675,6 +4676,7 @@ dependencies = [
  "libc",
  "mio",
  "pin-project-lite",
+ "signal-hook-registry",
  "socket2",
  "tokio-macros",
  "windows-sys 0.61.2",

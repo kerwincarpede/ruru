@@ -631,10 +631,13 @@ pub async fn save_frigate_url(
     state: State<'_, SharedSettings>,
     url: String,
 ) -> Result<Settings, String> {
-    lock(&state)
+    let saved = lock(&state)
         .set_frigate_url(&url)
-        .map(Settings::for_page)
-        .map_err(|err| err.to_string())
+        .cloned()
+        .map_err(|err| err.to_string())?;
+    let page = saved.for_page();
+    crate::security::follow(saved).await;
+    Ok(page)
 }
 
 /// Makes the window full screen, or not, and remembers it for next launch.

@@ -319,7 +319,7 @@ fn cameras_from(config: Config, go2rtc: Option<&HashSet<String>>) -> Vec<Camera>
 }
 
 /// An HTTP client for Frigate, with a timeout so a dead server fails fast.
-fn client() -> Result<reqwest::Client, FrigateError> {
+pub(crate) fn client() -> Result<reqwest::Client, FrigateError> {
     if rustls::crypto::CryptoProvider::get_default().is_none() {
         // Another thread may install it first; either provider is the same.
         let _ = rustls::crypto::ring::default_provider().install_default();
@@ -347,7 +347,11 @@ fn describe(err: &dyn std::error::Error) -> String {
 }
 
 /// The body of `base` + `path`.
-async fn get(client: &reqwest::Client, base: &str, path: &str) -> Result<String, FrigateError> {
+pub(crate) async fn get(
+    client: &reqwest::Client,
+    base: &str,
+    path: &str,
+) -> Result<String, FrigateError> {
     let unreachable = |err: reqwest::Error| FrigateError::Unreachable {
         url: base.to_string(),
         message: describe(&err),

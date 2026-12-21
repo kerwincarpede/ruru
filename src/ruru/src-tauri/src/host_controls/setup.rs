@@ -58,11 +58,16 @@ fn config_root() -> Result<PathBuf, String> {
         .ok_or_else(|| "Could not locate the user configuration directory.".into())
 }
 
-pub(super) fn directory() -> Result<PathBuf, String> {
-    Ok(config_root()?.join(DESKTOP_ID).join("host-controls"))
+/// Ruru's folder for settings, without needing a running app.
+pub(crate) fn app_config_dir() -> Result<PathBuf, String> {
+    Ok(config_root()?.join(DESKTOP_ID))
 }
 
-pub(super) fn installed() -> bool {
+pub(super) fn directory() -> Result<PathBuf, String> {
+    Ok(app_config_dir()?.join("host-controls"))
+}
+
+pub(crate) fn installed() -> bool {
     env::current_exe().is_ok_and(|exe| exe == Path::new("/usr/bin/ruru"))
         && Path::new(PACKAGE).is_file()
         && Path::new(UBUNTU_AGENT).is_file()
@@ -82,7 +87,7 @@ pub(super) fn read_config() -> Result<Config, String> {
     serde_json::from_slice(&bytes).map_err(|err| err.to_string())
 }
 
-pub(super) fn write_private(path: &Path, contents: &[u8]) -> io::Result<()> {
+pub(crate) fn write_private(path: &Path, contents: &[u8]) -> io::Result<()> {
     let temporary = path.with_extension("new");
     match fs::remove_file(&temporary) {
         Ok(()) => {}

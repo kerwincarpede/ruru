@@ -286,7 +286,7 @@ async fn incoming(events: &mut EventLoop) -> Result<Event, String> {
     Ok(event)
 }
 
-fn device() -> Device {
+pub(crate) fn device() -> Device {
     let version = serde_json::from_str::<Value>(include_str!("../../tauri.conf.json"))
         .ok()
         .and_then(|config| config["version"].as_str().map(str::to_owned))

@@ -1099,6 +1099,8 @@ pub async fn save_mqtt(
         .map(Settings::for_page)
         .map_err(|err| MqttError::Settings(err).to_string())?;
     restart(&app);
+    let current = settings::lock(&store).current().clone();
+    crate::security::follow(current).await;
     Ok(saved)
 }
 

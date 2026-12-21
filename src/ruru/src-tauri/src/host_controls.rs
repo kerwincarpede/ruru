@@ -226,7 +226,11 @@ pub async fn authorise_host_reboot() -> Result<HostControlsStatus, String> {
 }
 
 #[cfg(target_os = "linux")]
-pub(crate) use setup::{CHANGE, check_wall_broker};
+pub(crate) use agent::device;
+#[cfg(target_os = "linux")]
+pub(crate) use setup::{CHANGE, app_config_dir, check_wall_broker, installed, write_private};
+#[cfg(target_os = "linux")]
+pub(crate) use system::ctl;
 
 /// Restarts the wall through its user service when an update was installed there.
 pub fn restart_after_update(app: &tauri::AppHandle) -> Result<(), String> {

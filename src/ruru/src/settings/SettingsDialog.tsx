@@ -7,11 +7,12 @@ import type { WallSize } from "../wall/dynamic";
 import type { AvailableUpdate } from "../app/updates";
 import AppearancePage from "./AppearancePage";
 import HomeAssistantPage from "./HomeAssistantPage";
+import SecurityAgentPage from "./SecurityAgentPage";
 import UpdatesPage from "./UpdatesPage";
 
 interface SettingsDialogProps {
   settings: Settings;
-  /** The running version, for the Updates page. */
+  /** The running version, for the Updates page, and whether this copy brings the security agent. */
   info: AppInfo | null;
   /** The Frigate URL was saved; the wall uses the new one. */
   onSaved: (settings: Settings) => void;
@@ -25,6 +26,8 @@ interface SettingsDialogProps {
   onDynamicWallSaved?: (settings: Settings) => void;
   /** The cameras on the current server's wall, in wall order, for the Dynamic wall. */
   wallCameras?: string[];
+  /** Every camera on the current server, for the security agent. */
+  serverCameras?: string[];
   /** The object labels Frigate tracks on those cameras, for the Dynamic wall's hero objects. */
   wallObjects?: string[];
   /** The current server's saved layout. */
@@ -38,10 +41,11 @@ interface SettingsDialogProps {
   onClose: () => void;
 }
 
-type Page = "frigate" | "homeassistant" | "appearance" | "updates";
+type Page = "frigate" | "homeassistant" | "security" | "appearance" | "updates";
 const PAGES: { page: Page; title: string; icon: string }[] = [
   { page: "frigate", title: "Frigate", icon: "M3 6h12v12H3z M15 10l6-4v12l-6-4" },
   { page: "homeassistant", title: "Home Assistant", icon: "m3 11 9-8 9 8 M5 9v12h14V9 M10 21v-6h4v6" },
+  { page: "security", title: "Security agent", icon: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z M9 12l2 2 4-4" },
   { page: "appearance", title: "Appearance", icon: "M3 5h18v14H3z M3 15l5-5 4 4 3-3 6 6" },
   { page: "updates", title: "Updates", icon: "M20 10a8 8 0 1 0-1 7 M20 4v6h-6" },
 ];
@@ -54,7 +58,7 @@ function message(error: unknown): string {
 }
 
 /** Settings over the wall, with a page for each group of options. */
-export default function SettingsDialog({ settings, info, onSaved, onChannelSaved, onAutoUpdateSaved, onMqttSaved, onWallSaved, onDynamicWallSaved, wallCameras = [], wallObjects = [], wallLayout, wallSize, onUpdate, onClose }: SettingsDialogProps) {
+export default function SettingsDialog({ settings, info, onSaved, onChannelSaved, onAutoUpdateSaved, onMqttSaved, onWallSaved, onDynamicWallSaved, wallCameras = [], serverCameras = [], wallObjects = [], wallLayout, wallSize, onUpdate, onClose }: SettingsDialogProps) {
   const [page, setPage] = useState<Page>("frigate");
   const [url, setUrl] = useState(settings.frigateUrl ?? "");
   const [test, setTest] = useState<Test>({ kind: "idle" });
@@ -91,7 +95,7 @@ export default function SettingsDialog({ settings, info, onSaved, onChannelSaved
         <p className="settings-nav-title" aria-hidden="true">
           Settings
         </p>
-        {PAGES.map((item) => (
+        {PAGES.filter((item) => item.page !== "security" || info?.securityAgent).map((item) => (
           <button
             key={item.page}
             type="button"
@@ -112,6 +116,7 @@ export default function SettingsDialog({ settings, info, onSaved, onChannelSaved
         </svg>
       </button>
       {page === "homeassistant" && <HomeAssistantPage mqtt={settings.mqtt} onSaved={onMqttSaved} onClose={onClose} />}
+      {page === "security" && <SecurityAgentPage cameras={serverCameras} onClose={onClose} />}
       {page === "appearance" && (
         <AppearancePage
           wall={settings.wall}
