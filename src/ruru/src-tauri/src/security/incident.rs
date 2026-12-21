@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::frigate::{ReviewEvent, Severity, Stage};
 use super::wire::Request;
+use super::{Assessment, Threat};
 use crate::mqtt::discovery::camera_label;
 
 /// How long nothing may happen before an incident ends, in seconds.
@@ -30,9 +31,12 @@ const MAX_CAMERAS: usize = crate::settings::MAX_TILES;
 const LIVE_TRIES: u8 = 3;
 /// How long an unsent message is worth sending, in seconds.
 const MESSAGE_LIFE: u64 = 24 * 60 * 60;
+/// The shortest time between two assessments, in seconds.
+const ASSESS_GAP: u64 = 60;
 /// The most pictures one message shows.
 const MAX_PICTURES: usize = 4;
-/// Gotify priorities: the first alert sounds, the rest arrive silently.
+/// Gotify priorities: the first alert and a threat turning high sound, the
+/// rest arrive silently.
 const LOUD: u8 = 8;
 const SILENT: u8 = 2;
 
@@ -70,6 +74,7 @@ pub struct Still {
 pub enum Kind {
     First,
     Update,
+    Assessment,
     End,
 }
 
@@ -109,10 +114,23 @@ impl Outgoing {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct Review {
-    camera: String,
-    seen: u64,
-    ended: bool,
+pub(super) struct Review {
+    pub camera: String,
+    pub seen: u64,
+    pub ended: bool,
+}
+
+/// What the AI answered, with what it was shown, so the same question can be
+/// asked again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Assessed {
+    pub result: Assessment,
+    /// The words sent with the pictures.
+    #[serde(default)]
+    pub evidence: String,
+    /// The pictures sent, in order.
+    #[serde(default)]
+    pub stills: Vec<Still>,
 }
 
 /// What the owner answered from Home Assistant.
@@ -147,13 +165,24 @@ pub struct Incident {
     announced: usize,
     severity: Option<Severity>,
     pub objects: BTreeSet<String>,
-    reviews: BTreeMap<String, Review>,
+    pub(super) reviews: BTreeMap<String, Review>,
     /// Stills still to fetch.
     shots: Vec<Shot>,
     pub stills: Vec<Still>,
     pub messages: Vec<Outgoing>,
     #[serde(default)]
     pub responses: Vec<Response>,
+    #[serde(default)]
+    pub assessments: Vec<Assessed>,
+    /// When the last assessment began.
+    #[serde(default)]
+    asked: u64,
+    /// How many of `stills` had arrived for it.
+    #[serde(default)]
+    considered: usize,
+    /// The same for the one going on.
+    #[serde(skip)]
+    considering: Option<usize>,
 }
 
 /// Backslash-escapes what Markdown would act on, because reasons and names
@@ -197,6 +226,10 @@ impl Incident {
             stills: Vec::new(),
             messages: Vec::new(),
             responses: Vec::new(),
+            assessments: Vec::new(),
+            asked: 0,
+            considered: 0,
+            considering: None,
         }
     }
 
@@ -283,7 +316,7 @@ impl Incident {
         self.announced = self.cameras.len();
     }
 
-    fn headline(&self) -> String {
+    pub fn headline(&self) -> String {
         if let Some(reason) = self.reasons.first() {
             return reason.clone();
         }
@@ -338,14 +371,91 @@ impl Incident {
     fn write_end(&mut self, now: u64) {
         let minutes = (now.saturating_sub(self.started) / 60).max(1);
         let body = format!(
-            "{}Lasted {minutes} {}. Cameras: {}.",
+            "{}{}Lasted {minutes} {}. Cameras: {}.",
             self.seen(),
+            self.last_assessment(),
             if minutes == 1 { "minute" } else { "minutes" },
             plain(&names(&self.cameras))
         );
         let pictures = self.pictures(&self.cameras);
         let title = format!("Ended: {}", self.headline());
         self.write(Kind::End, title, body, pictures, now);
+    }
+
+    fn last_assessment(&self) -> String {
+        self.assessments
+            .last()
+            .map(|last| {
+                format!(
+                    "Last assessment: {}. {}\n\n",
+                    last.result.level(),
+                    plain(&last.result.why)
+                )
+            })
+            .unwrap_or_default()
+    }
+
+    /// Whether to ask the AI now: about a new still, once those on their way
+    /// have had their chance to come, or once about having none at all.
+    fn assessment_due(&self, now: u64) -> bool {
+        let live = self.shots.iter().any(|shot| shot.at.is_none());
+        let looked = self.joined.values().copied().fold(self.last_look, u64::max);
+        self.is_open()
+            && !self.messages.is_empty()
+            && self.considering.is_none()
+            && now >= self.asked + ASSESS_GAP
+            && if self.stills.is_empty() {
+                self.shots.is_empty() && self.assessments.is_empty()
+            } else {
+                self.stills.len() > self.considered && (!live || now >= looked + PICTURE_WAIT)
+            }
+    }
+
+    /// Takes in an assessment, with a message when the threat level changed.
+    /// One that failed changes it to **Not assessed**; the level before that
+    /// decides whether high is news.
+    fn assessed(&mut self, new: Assessed, now: u64) {
+        self.considered = self.considering.take().unwrap_or(self.stills.len());
+        let last = self.assessments.last().map(|last| &last.result);
+        let changed = last.is_none_or(|last| last.threat != new.result.threat);
+        let known = self
+            .assessments
+            .iter()
+            .rev()
+            .find_map(|earlier| earlier.result.threat);
+        let sounds = new.result.threat == Some(Threat::High) && known != Some(Threat::High);
+        // The same failure each minute is kept once.
+        if new.result.threat.is_none()
+            && last.is_some_and(|last| last.threat.is_none() && last.why == new.result.why)
+        {
+            self.assessments.pop();
+        }
+        if changed {
+            let result = &new.result;
+            let mut body = String::new();
+            for text in [&result.seen, &result.why] {
+                if !text.is_empty() {
+                    body.push_str(&format!("{}\n\n", plain(text)));
+                }
+            }
+            if let Some(confidence) = result.confidence {
+                body.push_str(&format!("Confidence: {}. ", confidence.name()));
+            }
+            body.push_str(&format!("Cameras: {}.", plain(&names(&self.cameras))));
+            let title = format!("{}: {}", result.level(), self.headline());
+            // It names every camera, so those not shown yet go first. One whose
+            // picture is still coming gets it in a later update.
+            let mut first = self.cameras[self.announced..].to_vec();
+            first.extend(self.late_pictures());
+            let rest = self.cameras.iter().filter(|name| !first.contains(name));
+            let order: Vec<String> = first.iter().chain(rest).cloned().collect();
+            let pictures = self.pictures(&order);
+            self.write(Kind::Assessment, title, body, pictures, now);
+            if sounds && let Some(message) = self.messages.last_mut() {
+                message.priority = LOUD;
+            }
+        }
+        self.assessments.push(new);
     }
 
     /// Moves the incident on to `now`, returning whether it changed.
@@ -393,6 +503,7 @@ impl Incident {
             }
         }
         if self.shots.is_empty()
+            && self.considering.is_none()
             && self.reviews.values().all(|review| review.ended)
             && now >= self.last_activity + QUIET
         {
@@ -413,6 +524,8 @@ pub struct Engine {
     /// Incidents changed since [`Engine::take_changed`].
     changed: BTreeSet<String>,
     latest: Option<(String, bool)>,
+    /// The newest incident's last assessment.
+    assessment: Option<Assessment>,
 }
 
 impl Engine {
@@ -429,6 +542,7 @@ impl Engine {
                 }
             }
             engine.latest = Some((incident.id.clone(), incident.is_open()));
+            engine.assessment = incident.assessments.last().map(|a| a.result.clone());
             if incident.is_open() || incident.unsettled() {
                 engine.incidents.push(incident);
             } else {
@@ -450,6 +564,43 @@ impl Engine {
     /// The newest incident's id and whether it is still open.
     pub fn latest(&self) -> Option<(&str, bool)> {
         self.latest.as_ref().map(|(id, open)| (id.as_str(), *open))
+    }
+
+    /// The newest incident's last assessment.
+    pub fn assessment(&self) -> Option<&Assessment> {
+        self.assessment.as_ref()
+    }
+
+    /// The open incident, when it is time to ask the AI about it.
+    pub fn assessment_due(&self, now: u64) -> Option<&Incident> {
+        self.open().filter(|incident| incident.assessment_due(now))
+    }
+
+    /// The AI is being asked. The incident stays open until it has answered.
+    pub fn assessment_begun(&mut self, id: &str, now: u64) {
+        if let Some(incident) = self.get_mut(id) {
+            incident.asked = now;
+            incident.considering = Some(incident.stills.len());
+        }
+    }
+
+    pub fn assessed(&mut self, id: &str, new: Assessed, now: u64) {
+        if self.latest().is_some_and(|(latest, _)| latest == id) {
+            self.assessment = Some(new.result.clone());
+        }
+        if let Some(incident) = self.get_mut(id) {
+            if incident.considering.is_none() {
+                incident.asked = now;
+            }
+            incident.assessed(new, now);
+        }
+    }
+
+    /// The AI is no longer being asked, and no answer will come.
+    pub fn assessment_dropped(&mut self) {
+        for incident in &mut self.incidents {
+            incident.considering = None;
+        }
     }
 
     /// The incidents to save. Ended ones with nothing left to send are then
@@ -478,6 +629,7 @@ impl Engine {
             None => {
                 let incident = Incident::new(id(), now);
                 self.latest = Some((incident.id.clone(), true));
+                self.assessment = None;
                 self.incidents.push(incident);
                 self.incidents.len() - 1
             }
@@ -678,8 +830,8 @@ impl Engine {
     }
 
     /// The next message to send, now marked as being sent. Save it before
-    /// sending. A first alert goes ahead of anything else, and one incident's
-    /// messages stay in order.
+    /// sending. One that sounds goes ahead of anything else, and one
+    /// incident's messages stay in order.
     pub fn start_send(&mut self, now: u64) -> Option<(String, usize, Outgoing)> {
         let (incident, index) = self
             .incidents
@@ -689,7 +841,7 @@ impl Engine {
                 let index = value.messages.iter().position(|m| m.settled.is_none())?;
                 let message = &value.messages[index];
                 (message.delivery == Delivery::Waiting && now >= message.retry_at).then_some((
-                    message.kind != Kind::First,
+                    message.priority != LOUD,
                     incident,
                     index,
                 ))
@@ -1013,5 +1165,143 @@ mod tests {
     #[test]
     fn names_from_outside_cannot_write_markdown() {
         assert_eq!(plain("a](http://x) *b*"), "a\\]\\(http:\\/\\/x\\) \\*b\\*");
+    }
+
+    fn answered(threat: Option<Threat>, at: u64) -> Assessed {
+        Assessed {
+            result: Assessment {
+                threat,
+                seen: "A *person*.".into(),
+                ..Assessment::failed(at, "They wait.".into(), "AI".into())
+            },
+            evidence: String::new(),
+            stills: Vec::new(),
+        }
+    }
+
+    /// Assesses the open incident as `threat` and gives back what was sent.
+    fn assess(engine: &mut Engine, threat: Option<Threat>, now: u64) -> Vec<Outgoing> {
+        let id = engine.assessment_due(now).expect("due").id.clone();
+        engine.assessment_begun(&id, now);
+        assert!(engine.assessment_due(now + 600).is_none(), "one at a time");
+        engine.assessed(&id, answered(threat, now), now);
+        deliver(engine, now)
+    }
+
+    /// An incident on one camera whose first alert is out.
+    fn alerted(now: u64) -> Engine {
+        let mut engine = Engine::default();
+        engine.review(event("r1", "front_door", Stage::New), now, || "a".into());
+        assert!(engine.assessment_due(now).is_none(), "the alert goes first");
+        take_shots(&mut engine, now);
+        engine.tick(now, true);
+        deliver(&mut engine, now);
+        engine
+    }
+
+    #[test]
+    fn an_incident_is_assessed_at_once_then_at_most_once_a_minute() {
+        let mut engine = alerted(1000);
+        assess(&mut engine, Some(Threat::Low), 1000);
+        engine.review(event("r2", "yard", Stage::New), 1010, || "b".into());
+        assert_eq!(take_shots(&mut engine, 1011).len(), 1);
+        assert!(engine.assessment_due(1059).is_none());
+        assess(&mut engine, Some(Threat::Low), 1060);
+        assert!(engine.assessment_due(1200).is_none(), "nothing new to see");
+        engine.tick(1200, true);
+        assert!(engine.assessment_due(1200).is_none(), "a still is coming");
+        take_shots(&mut engine, 1201);
+        assert!(engine.assessment_due(1201).is_some());
+    }
+
+    #[test]
+    fn a_changed_threat_is_sent_and_sounds_when_it_becomes_high() {
+        let mut engine = alerted(1000);
+        let mut at = 1000;
+        let mut next = |threat| {
+            let sent = assess(&mut engine, threat, at);
+            at += 60;
+            engine.tick(at, true);
+            take_shots(&mut engine, at);
+            sent.into_iter()
+                .map(|message| (message.title, message.priority, message.body))
+                .collect::<Vec<_>>()
+        };
+        let low = next(Some(Threat::Low));
+        assert_eq!(low[0].0, "Low threat: Alert at Front door");
+        assert_eq!(low[0].1, SILENT);
+        assert!(low[0].2.contains("A \\*person\\*.") && low[0].2.contains("They wait."));
+        assert!(next(Some(Threat::Low)).is_empty(), "unchanged");
+        assert_eq!(next(Some(Threat::High))[0].1, LOUD);
+        // A failure is never passed off as safe, and high is not news after it.
+        let failed = next(None);
+        assert_eq!(failed[0].0, "Not assessed: Alert at Front door");
+        assert_eq!(failed[0].1, SILENT);
+        assert!(next(None).is_empty());
+        assert_eq!(next(Some(Threat::High))[0].1, SILENT);
+        assert_eq!(
+            next(Some(Threat::None))[0].0,
+            "No threat: Alert at Front door"
+        );
+        assert_eq!(next(Some(Threat::High))[0].1, LOUD);
+        assert_eq!(engine.open().unwrap().assessments.len(), 7);
+    }
+
+    #[test]
+    fn a_picture_that_misses_a_high_threat_follows_in_an_update() {
+        let mut engine = alerted(1000);
+        engine.assessment_begun("a", 1000);
+        engine.review(event("r2", "garage", Stage::New), 1009, || "b".into());
+        engine.assessed("a", answered(Some(Threat::High), 1010), 1010);
+        engine.tick(1010, true);
+        let high = deliver(&mut engine, 1010);
+        assert_eq!(high.len(), 1);
+        assert_eq!(high[0].priority, LOUD);
+        assert!(high[0].body.contains("Garage"));
+        assert_eq!(high[0].pictures, ["front_door-1000"]);
+        take_shots(&mut engine, 1011);
+        engine.tick(1069, true);
+        assert!(deliver(&mut engine, 1069).is_empty());
+        engine.tick(1070, true);
+        let update = deliver(&mut engine, 1070);
+        assert_eq!(update[0].pictures, ["garage-1011"]);
+        assert_eq!(update[0].priority, SILENT);
+        assert!(update[0].body.contains("More pictures: Garage."));
+    }
+
+    #[test]
+    fn an_incident_waits_for_its_answer_and_ends_with_it() {
+        let mut engine = alerted(1000);
+        engine.review(event("r1", "front_door", Stage::End), 1001, || "b".into());
+        engine.assessment_begun("a", 1100);
+        engine.tick(1130, true);
+        assert!(engine.open().is_some());
+        engine.assessed("a", answered(Some(Threat::High), 1140), 1140);
+        assert_eq!(engine.assessment().unwrap().threat, Some(Threat::High));
+        engine.tick(1140, true);
+        assert!(engine.open().is_none());
+        let sent = deliver(&mut engine, 1140);
+        assert_eq!(sent[0].priority, LOUD);
+        assert!(sent[1].body.contains("Last assessment: High threat."));
+
+        // A restart keeps the answer; a new incident starts without one.
+        let text = serde_json::to_string(&engine.take_changed()).unwrap();
+        let mut engine = Engine::resume(serde_json::from_str(&text).unwrap(), 1150);
+        assert!(engine.assessment().is_some());
+        engine.review(event("r9", "yard", Stage::New), 1160, || "c".into());
+        assert!(engine.assessment().is_none());
+    }
+
+    #[test]
+    fn an_incident_without_pictures_is_not_assessed_once() {
+        let mut engine = Engine::default();
+        engine.review(event("r1", "yard", Stage::New), 1000, || "a".into());
+        while let Some((id, shot)) = engine.next_shot() {
+            engine.shot_failed(&id, &shot, true);
+        }
+        engine.tick(1000, true);
+        deliver(&mut engine, 1000);
+        assert_eq!(assess(&mut engine, None, 1000).len(), 1);
+        assert!(engine.assessment_due(1100).is_none());
     }
 }

@@ -9,7 +9,11 @@ use std::{
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-use super::store::private_dir;
+use super::{
+    ai::Ai,
+    assess::{self, Texts},
+    store::private_dir,
+};
 use crate::{
     host_controls::{app_config_dir, write_private},
     mqtt::client::Broker,
@@ -86,6 +90,12 @@ pub struct Config {
     /// Where phones reach the stills, such as `http://192.168.1.10:8790`.
     /// Empty to serve none.
     pub link_address: String,
+    pub ai: Ai,
+    /// The owner's **Live assessment instructions**. `None` for Ruru's own, so
+    /// better ones arrive with an update.
+    pub instructions: Option<String>,
+    /// **What is normal at home**, in the same way.
+    pub normal: Option<String>,
 }
 
 impl Default for Config {
@@ -100,6 +110,20 @@ impl Default for Config {
             gotify_url: String::new(),
             gotify_token: String::new(),
             link_address: String::new(),
+            ai: Ai::default(),
+            instructions: None,
+            normal: None,
+        }
+    }
+}
+
+impl Config {
+    /// The texts the AI is given.
+    pub fn texts(&self) -> Texts {
+        let or = |text: &Option<String>, own: &str| text.clone().unwrap_or_else(|| own.into());
+        Texts {
+            instructions: or(&self.instructions, assess::INSTRUCTIONS),
+            normal: or(&self.normal, assess::NORMAL),
         }
     }
 }
@@ -141,6 +165,21 @@ impl Files {
 
     pub fn incidents(&self) -> PathBuf {
         self.0.join("incidents")
+    }
+
+    /// When the AI was asked in the last hour.
+    pub fn usage(&self) -> PathBuf {
+        self.0.join("usage.json")
+    }
+
+    /// Held while the AI is asked, so there is one question at a time.
+    pub fn asking(&self) -> PathBuf {
+        self.0.join("asking.lock")
+    }
+
+    /// An empty folder for Claude Code to run in. Not created here.
+    pub fn claude(&self) -> PathBuf {
+        self.0.join("claude")
     }
 
     pub fn layout(&self) -> PathBuf {

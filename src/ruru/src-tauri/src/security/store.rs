@@ -106,6 +106,22 @@ impl Store {
         Ok(incidents)
     }
 
+    /// The newest `count` incidents that `keep` accepts, newest first.
+    pub fn newest(
+        &self,
+        count: usize,
+        keep: impl Fn(&Incident) -> bool,
+    ) -> io::Result<Vec<Incident>> {
+        Ok(self
+            .ids()?
+            .into_iter()
+            .rev()
+            .filter_map(|id| self.load(&id).ok())
+            .filter(keep)
+            .take(count)
+            .collect())
+    }
+
     fn ids(&self) -> io::Result<Vec<String>> {
         let mut ids: Vec<String> = fs::read_dir(&self.root)?
             .filter_map(|entry| entry.ok()?.file_name().into_string().ok())

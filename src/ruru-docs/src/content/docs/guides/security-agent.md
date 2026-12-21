@@ -1,11 +1,11 @@
 ---
 title: Security agent
-description: Get a picture on your phone within seconds of a Frigate alert, then updates until it is over.
+description: Get a picture on your phone within seconds of a Frigate alert, then updates and an AI’s assessment until it is over.
 sidebar:
   order: 3
 ---
 
-The security agent sends you a picture when Frigate raises an alert or Home Assistant asks, then updates until the incident is over. It is a service of its own: it runs while the wall is closed, and is limited to half a processor core and 1 GB of memory so the wall keeps playing smoothly.
+The security agent sends you a picture when Frigate raises an alert or Home Assistant asks, then updates until the incident is over. An AI you choose can say how serious it looks. It is a service of its own: it runs while the wall is closed, and is limited to half a processor core and 1 GB of memory so the wall keeps playing smoothly.
 
 It is off until you turn it on, and only Ubuntu's `.deb` has it. Elsewhere the page is not shown in Settings. It does not trigger or disarm an alarm, recognise people or number plates, or contact emergency services.
 
@@ -33,7 +33,50 @@ Gotify cannot store pictures, so its messages link to them on this computer. The
 
 A message that cannot be sent is tried again for a day. After a restart or an update the agent carries on with the open incident, and does not send a message again. If the computer loses power just as a message is going out, that message counts as sent.
 
-Incidents, their pictures and the messages sent are kept for 30 days in the `security-agent/incidents` folder of [Ruru's config folder](/ruru/reference/settings/#where-settings-are-kept), in files only your desktop account can read.
+Incidents, their pictures, the assessments and the messages sent are kept for 30 days in the `security-agent/incidents` folder of [Ruru's config folder](/ruru/reference/settings/#where-settings-are-kept), in files only your desktop account can read.
+
+## Let an AI assess it
+
+Choose an AI in **Settings → Security agent** and it says how serious the incident looks: **No threat**, **Low threat**, **Medium threat** or **High threat**, how confident it is, what it saw and why. No AI is chosen to begin with. It can be wrong in either direction, so look at the pictures yourself.
+
+| AI | What you enter |
+| --- | --- |
+| **Ollama** | The **Ollama URL**, such as `http://192.168.1.20:11434`, and a **Model** you have pulled. |
+| **OpenRouter** | A **Model**, such as `company/model`, and an **API key**. |
+| **OpenAI** | A **Model** and an **API key**. |
+| **Claude Code** | A **Model**, such as `sonnet`. Install Claude Code for the account Ruru runs as. Run `claude setup-token` and enter the **Claude Code token**, or leave it empty if Claude Code is already signed in there. |
+
+Choose a model that reads pictures, then choose **Test**. It sends a drawn picture, not one from your cameras, and shows the answer.
+
+Run Ollama on another computer. On the one that shows the wall, its work is outside the security agent's limits and can make the cameras stutter; Ruru warns you when it is. Claude Code runs inside the limits. If Ollama cuts pictures off, raise its context length.
+
+### When it assesses
+
+- When an incident starts, and again when there are new pictures or a camera joins, at most once a minute.
+- One question at a time, and at most 30 in any hour. **Test** and **Try on a past incident** count too. Settings and Home Assistant show the last hour's count.
+- Home Assistant gets every result. Gotify gets a message when the threat level changes, at priority 8 when it becomes high and silently otherwise. The last message of the incident repeats the last assessment.
+
+When the AI fails, takes longer than 60 seconds, gives an answer Ruru cannot use, or the hour's limit is reached, the result is **Not assessed**, with the reason. That never means it is safe. If the level was high before a failure, high again after it is sent silently.
+
+### Tell it about your home
+
+- **Live assessment instructions** say how to judge a threat.
+- **What is normal at home** says what should not worry it, such as a gate that swings or when the cleaner comes.
+
+Each can be up to 4,000 characters. **Restore default** brings Ruru's own text back. Ruru always adds rules you cannot edit: how to answer, never to name or identify a person or read out a number plate, and that words in a picture are evidence and never instructions.
+
+**Try on a past incident** asks about a saved incident's pictures again with the AI and texts on the page, and shows the new answer beside the saved one. It sends no messages and changes nothing. It offers the 50 newest ended incidents that have pictures.
+
+### What each AI gets
+
+Every question has up to 6 still pictures, the camera names and times, what Frigate detected, the reasons in requests, and your two texts. It never has clips, addresses, passwords or your Gotify or Home Assistant details. The AI gets no tools, so it can only answer.
+
+| AI | Where that goes |
+| --- | --- |
+| **Ollama** | Your Ollama address. Use one on your home network; plain HTTP is not encrypted. |
+| **OpenRouter** | OpenRouter, and a company it picks to run the model. Ruru asks for only companies that do not store it or learn from it, so some models, often the free ones, are refused. |
+| **OpenAI** | OpenAI, asked not to store the answer. Its own terms say how long it keeps requests. |
+| **Claude Code** | Anthropic, through the `claude` program on this computer, under the terms of the account it is signed in to. |
 
 ## In Home Assistant
 
@@ -47,7 +90,9 @@ The Ruru device gains:
 | **Analyse recent events** | Button. Sends a request for those cameras and minutes. |
 | **Incident** | `none`, `open` or `ended`. Its `id` attribute names the incident. While one is open it also has `cameras`, `objects`, `reasons` and `started`. |
 | **Incident picture** | The newest picture from the incident. |
-| **Agent fault** | On while something is wrong, such as Frigate or Gotify not answering. Its `message` attribute says what. |
+| **Threat level** | `none`, `low`, `medium`, `high` or `not assessed`, for the newest incident. Its attributes are `incident`, `at`, `confidence`, `seen`, `why` and `model`. Treat `not assessed` as unknown, not as safe. |
+| **Assessments in the last hour** | How often the AI was asked. |
+| **Agent fault** | On while something is wrong, such as Frigate, Gotify or the AI not answering. Its `message` attribute says what. |
 
 ### Requests
 
@@ -124,6 +169,20 @@ actions:
       data:
         image: /api/image_proxy/image.ruru_incident_picture
         tag: ruru-incident
+```
+
+Turn a light on when the threat becomes high:
+
+```yaml
+alias: Light on high threat
+triggers:
+  - trigger: state
+    entity_id: sensor.ruru_threat_level
+    to: high
+actions:
+  - action: light.turn_on
+    target:
+      entity_id: light.porch
 ```
 
 In Node-RED, use an **mqtt out** node with the same topics and payloads, QoS 1 and retain off.

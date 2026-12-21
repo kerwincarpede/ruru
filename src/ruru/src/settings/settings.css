@@ -137,7 +137,8 @@
   font-weight: 550;
 }
 
-.field input {
+.field input,
+.field textarea {
   padding: 0.5rem 0.7rem;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -146,7 +147,13 @@
   font: inherit;
 }
 
-.field input:focus-visible {
+.field textarea {
+  resize: vertical;
+  line-height: 1.45;
+}
+
+.field input:focus-visible,
+.field textarea:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
@@ -392,4 +399,59 @@
   .security-sent {
     grid-template-columns: 1fr;
   }
+}
+
+/* Security agent: the AI's answers, side by side when there is room. */
+.settings-section > .security-state,
+.security-warning {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.security-warning {
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--accent-soft);
+}
+
+.ai-answers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+  gap: 0.75rem;
+}
+
+.ai-answer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.settings-test > .ai-answer {
+  flex: 1 1 100%;
+}
+
+.ai-answer h5,
+.ai-answer p {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.ai-answer h5 {
+  color: var(--text-muted);
+  font-weight: 550;
+}
+
+.ai-answer .ai-level {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.ai-answer .field-hint {
+  font-size: 0.8rem;
 }

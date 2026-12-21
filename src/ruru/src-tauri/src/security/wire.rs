@@ -6,6 +6,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use super::{
+    Assessment,
     config::{ALL_CAMERAS, Controls, GROUP, MAX_MINUTES},
     frigate::{Layout, ReviewEvent, parse_review},
     incident::Verdict,
@@ -21,6 +22,8 @@ use crate::{
 
 /// The longest reason a request may give, in characters.
 const MAX_REASON: usize = 200;
+/// **Threat level** when there is no answer, which never means safe.
+const NOT_ASSESSED: &str = "not assessed";
 /// The largest message taken on the agent's own topics.
 const MAX_PAYLOAD: usize = 64 * 1024;
 
@@ -297,6 +300,28 @@ impl Wire {
                     "content_type": "image/jpeg",
                 }),
             ),
+            self.entity(
+                "sensor",
+                "threat_level",
+                "Threat level",
+                json!({
+                    "state_topic": self.topic("threat/state"),
+                    "json_attributes_topic": self.topic("threat/attributes"),
+                    "device_class": "enum",
+                    "options": ["none", "low", "medium", "high", NOT_ASSESSED],
+                    "icon": "mdi:shield-half-full",
+                }),
+            ),
+            self.entity(
+                "sensor",
+                "assessments_in_the_last_hour",
+                "Assessments in the last hour",
+                json!({
+                    "state_topic": self.topic("assessments/state"),
+                    "state_class": "measurement", "icon": "mdi:counter",
+                    "entity_category": "diagnostic",
+                }),
+            ),
             // Not `_problem`: the wall deletes problem sensors it does not know.
             self.entity(
                 "binary_sensor",
@@ -332,10 +357,39 @@ impl Wire {
         ]
     }
 
+    /// What the AI last said about the newest incident, and how often it was
+    /// asked in the last hour.
+    pub fn assessments(
+        &self,
+        incident: Option<&str>,
+        last: Option<&Assessment>,
+        count: usize,
+    ) -> Vec<Message> {
+        let state = last
+            .and_then(|last| last.threat)
+            .map_or(NOT_ASSESSED, |threat| threat.name());
+        let attributes = last.map_or(json!({}), |last| {
+            json!({
+                "incident": incident,
+                "at": last.at,
+                "confidence": last.confidence,
+                "seen": last.seen,
+                "why": last.why,
+                "model": last.model,
+            })
+        });
+        vec![
+            Message::retained(self.topic("threat/state"), state),
+            Message::retained(self.topic("threat/attributes"), attributes.to_string()),
+            Message::retained(self.topic("assessments/state"), count.to_string()),
+        ]
+    }
+
     /// Empties everything the agent retained, so Home Assistant forgets it.
     pub fn cleanup(&self) -> Vec<Message> {
         let mut messages = self.discovery(None, &Controls::default());
         messages.extend(self.states(&Controls::default(), "none", Value::Null, None));
+        messages.extend(self.assessments(None, None, 0));
         for message in &mut messages {
             message.payload.clear();
         }
@@ -515,6 +569,8 @@ mod tests {
                 "homeassistant/button/0123456789ab/analyse_recent_events/config",
                 "homeassistant/sensor/0123456789ab/incident/config",
                 "homeassistant/image/0123456789ab/incident_picture/config",
+                "homeassistant/sensor/0123456789ab/threat_level/config",
+                "homeassistant/sensor/0123456789ab/assessments_in_the_last_hour/config",
                 "homeassistant/binary_sensor/0123456789ab/agent_fault/config",
             ]
         );

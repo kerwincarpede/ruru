@@ -43,6 +43,11 @@ Only in Ubuntu's `.deb`. See [Security agent](/ruru/guides/security-agent/).
 | **Gotify URL** and **Application token** | Where messages go. Leave the token empty to keep the saved one. |
 | **Test** | Sends a test message to Gotify, and says whether it worked. |
 | **Link address** | Where your phone reaches this computer for the pictures in Gotify messages, such as `http://192.168.1.10:8790`. Empty for messages without pictures. |
+| **AI** | Who assesses incidents: **None** (the default), **Ollama**, **OpenRouter**, **OpenAI** or **Claude Code**. Below it are its **Model**, and its **Ollama URL**, **API key** or **Claude Code token**. Leave a saved key empty to keep it. |
+| **Test** (beside the AI) | Sends the AI a drawn picture and shows its answer. |
+| **Live assessment instructions** | How the AI judges a threat. **Restore default** brings Ruru's own text back. |
+| **What is normal at home** | What should not worry the AI. **Restore default** works here too. |
+| **Try on a past incident** | Asks about a saved incident again with what is on the page, beside the saved answer. It sends no messages. |
 
 ## Appearance
 
@@ -88,6 +93,6 @@ Ruru saves everything but the security agent's settings in `settings.json` in it
 
 The MQTT broker password is kept in your computer's keychain: the macOS Keychain, Windows Credential Manager, or the Secret Service (such as GNOME Keyring) on Linux. When there is no keychain Ruru can use, including a locked one that would ask for its password, the password goes in `settings.json`, and **Settings → Home Assistant** says so.
 
-The security agent keeps its settings, a copy of the broker password, the Gotify token and its incidents in the `security-agent` folder beside `settings.json`, in files only your desktop account can read.
+The security agent keeps its settings, a copy of the broker password, the Gotify token, the AI's key and its incidents in the `security-agent` folder beside `settings.json`, in files only your desktop account can read.
 
 To start again from **Connect to Frigate**, quit Ruru and delete `settings.json`.

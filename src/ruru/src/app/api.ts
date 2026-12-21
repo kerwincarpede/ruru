@@ -363,6 +363,40 @@ export function authoriseHostReboot(): Promise<HostControlsStatus> {
   return invoke<HostControlsStatus>("authorise_host_reboot");
 }
 
+/** Mirrors `Provider` in src-tauri/src/security.rs: which AI assesses incidents. */
+export type AiProvider = "none" | "ollama" | "openrouter" | "openai" | "claude-code";
+
+/** Mirrors `AiInput` in src-tauri/src/security.rs: the AI as the page sends it. */
+export interface AiInput {
+  provider: AiProvider;
+  model: string;
+  /** Where Ollama is. The others have fixed addresses. */
+  url: string;
+  /** Null keeps the saved key. */
+  key: string | null;
+}
+
+/** Mirrors `Assessment` in src-tauri/src/security.rs: an AI's answer, or why there is none. */
+export interface Assessment {
+  /** When it was made, in Unix seconds. */
+  at: number;
+  /** Null for **Not assessed**, which never means safe. */
+  threat: "none" | "low" | "medium" | "high" | null;
+  confidence: "low" | "medium" | "high" | null;
+  seen: string;
+  why: string;
+  model: string;
+}
+
+/** Mirrors `PastIncident` in src-tauri/src/security.rs: a saved incident to try the AI on. */
+export interface PastIncident {
+  id: string;
+  /** In Unix seconds. */
+  started: number;
+  title: string;
+  saved: Assessment | null;
+}
+
 /** Mirrors `SecurityAgent` in src-tauri/src/security.rs: the security agent's settings and how its service is doing. */
 export interface SecurityAgent {
   supported: boolean;
@@ -380,6 +414,17 @@ export interface SecurityAgent {
   gotifyUrl: string;
   gotifyTokenSaved: boolean;
   linkAddress: string;
+  aiProvider: AiProvider;
+  aiModel: string;
+  aiUrl: string;
+  aiKeySaved: boolean;
+  instructions: string;
+  defaultInstructions: string;
+  normal: string;
+  defaultNormal: string;
+  /** How often the AI was asked in the last hour, and the most it may be. */
+  assessments: number;
+  assessmentLimit: number;
 }
 
 /** Mirrors `SecurityInput` in src-tauri/src/security.rs: the security agent's settings as the page sends them. */
@@ -394,6 +439,9 @@ export interface SecurityInput {
   /** Null keeps the saved token. */
   gotifyToken: string | null;
   linkAddress: string;
+  ai: AiInput;
+  instructions: string;
+  normal: string;
 }
 
 /** The security agent's settings and state. */
@@ -409,4 +457,24 @@ export function saveSecurityAgent(input: SecurityInput): Promise<SecurityAgent> 
 /** Sends a test message to Gotify from outside the wall. A null `token` uses the saved one. */
 export function testSecurityGotify(url: string, token: string | null): Promise<void> {
   return invoke<void>("test_security_gotify", { url, token });
+}
+
+/** Asks the AI about a drawn picture, from outside the wall. */
+export function testSecurityAi(ai: AiInput): Promise<Assessment> {
+  return invoke<Assessment>("test_security_ai", { ai });
+}
+
+/** The newest ended incidents with pictures, newest first. */
+export function pastIncidents(): Promise<PastIncident[]> {
+  return invoke<PastIncident[]>("security_past_incidents");
+}
+
+/** Asks the AI about a saved incident again, from outside the wall. It sends no messages. */
+export function trySecurityIncident(id: string, ai: AiInput, instructions: string, normal: string): Promise<Assessment> {
+  return invoke<Assessment>("try_security_incident", { id, ai, instructions, normal });
+}
+
+/** Whether the server at `url` is the computer Ruru runs on. */
+export function onThisComputer(url: string): Promise<boolean> {
+  return invoke<boolean>("security_on_this_computer", { url });
 }

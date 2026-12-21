@@ -55,6 +55,10 @@ bytes = "1"
 # version and feature match the ones wry uses.
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = { version = "=2.0.2", features = ["v2_38"] }
+# Pictures inside the security agent's requests to an AI.
+base64 = "0.23"
+# Running Claude Code for the security agent.
+tokio = { version = "1", features = ["process"] }
 # Checks whether the Secret Service would prompt to unlock before the keyring
 # crate asks it to, which would. The version is the one keyring uses.
 zbus = { version = "4.4", default-features = false, features = ["async-io"] }
