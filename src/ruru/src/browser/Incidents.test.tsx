@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_MQTT_SETTINGS, DEFAULT_WALL_OPTIONS, type IncidentDetail, type IncidentItem } from "../app/api";
 import { resetBridge } from "../app/bridge";
-import { UNDO_MS } from "./answers";
+import { APART_MS, UNDO_MS } from "./answers";
 import BrowserApp from "./BrowserApp";
 import { dayName } from "../app/times";
 import { LIVE_MS } from "./useLive";
@@ -300,22 +300,66 @@ describe("answering from the list", () => {
     expect(given).toHaveLength(1);
   });
 
+  const swiping = (title: string) => {
+    const item = screen.getByText(title).closest("li")!;
+    const swipe = (to: number) => {
+      const touch = { pointerType: "touch", isPrimary: true, clientY: 100 };
+      fireEvent.pointerDown(item, { ...touch, clientX: 100 });
+      fireEvent.pointerMove(item, { ...touch, clientX: 100 + to / 2 });
+      fireEvent.pointerMove(item, { ...touch, clientX: 100 + to });
+      fireEvent.pointerUp(item, { ...touch, clientX: 100 + to });
+    };
+    const release = () => fireEvent.click(within(item).getByRole("link"));
+    return { item, swipe, release };
+  };
+
+  it("asks once before a high threat is marked as fine, with Cancel under the keyboard", async () => {
+    render(<BrowserApp />);
+    await listed();
+    const high = row("Person climbed the gate");
+    const fine = high.getByRole("button", { name: "All fine" });
+    fine.focus();
+    fireEvent.click(fine);
+    expect(high.getByText("Mark a high threat as fine?")).toBeInTheDocument();
+    expect(high.getByRole("button", { name: "Cancel" })).toHaveFocus();
+    fireEvent.click(high.getByRole("button", { name: "Yes, all fine" }));
+    expect(high.getByRole("button", { name: "Yes, all fine" })).toBeInTheDocument();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(high.getByRole("button", { name: "All fine" })).toHaveFocus();
+    fireEvent.click(high.getByRole("button", { name: "All fine" }));
+    await act(() => vi.advanceTimersByTimeAsync(APART_MS));
+    fireEvent.click(high.getByRole("button", { name: "Yes, all fine" }));
+    fireEvent.click(high.getByRole("button", { name: "Undo All fine: Person climbed the gate" }));
+    expect(high.queryByText("Mark a high threat as fine?")).not.toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 100));
+    expect(given).toEqual([]);
+  });
+
+  it("asks the same after a swipe on a high threat", async () => {
+    render(<BrowserApp />);
+    await listed();
+    const { item, swipe } = swiping("Person climbed the gate");
+    swipe(150);
+    expect(within(item).getByText("Mark a high threat as fine?")).toBeInTheDocument();
+    swipe(150);
+    expect(within(item).getByRole("button", { name: "Yes, all fine" })).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(APART_MS + UNDO_MS));
+    expect(given).toEqual([]);
+    fireEvent.click(within(item).getByRole("button", { name: "Yes, all fine" }));
+    await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 100));
+    expect(given).toEqual([{ id: "1000-ab", response: "dismissed" }]);
+  });
+
   it("takes a swipe to the right as All fine, and a short one as nothing", async () => {
     render(<BrowserApp />);
     await listed();
-    const item = screen.getByText("Cat on the wall").closest("li")!;
-    const swipe = (to: number, down = 0) => {
-      const touch = { pointerType: "touch", isPrimary: true };
-      fireEvent.pointerDown(item, { ...touch, clientX: 100, clientY: 100 });
-      fireEvent.pointerMove(item, { ...touch, clientX: 100 + to / 2, clientY: 100 + down });
-      fireEvent.pointerMove(item, { ...touch, clientX: 100 + to, clientY: 100 + down });
-      fireEvent.pointerUp(item, { ...touch, clientX: 100 + to, clientY: 100 + down });
-      fireEvent.click(within(item).getByRole("link"));
-    };
+    const { item, swipe, release } = swiping("Cat on the wall");
     swipe(60);
+    release();
     expect(window.location.pathname).toBe("/incidents");
     expect(within(item).getByRole("button", { name: "All fine" })).toBeInTheDocument();
     swipe(150);
+    release();
     expect(window.location.pathname).toBe("/incidents");
     expect(within(item).getByRole("button", { name: /^Undo/ })).toBeInTheDocument();
   });

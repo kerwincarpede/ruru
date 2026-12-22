@@ -4,8 +4,9 @@ import { DEFAULT_MQTT_SETTINGS, DEFAULT_WALL_OPTIONS, type IncidentItem, type Ru
 import { resetBridge } from "../app/bridge";
 import { RELEASE_MS, STATUS_MS } from "./Home";
 import { CAMERAS_RETRY_MS } from "./AdminApp";
-import { UNDO_MS } from "./answers";
+import { APART_MS, UNDO_MS } from "./answers";
 import BrowserApp from "./BrowserApp";
+import { LIVE_MS } from "./useLive";
 
 const settings = { frigateUrl: "http://f", fullScreen: true, wall: DEFAULT_WALL_OPTIONS, updateChannel: "stable", autoUpdate: false, mqtt: DEFAULT_MQTT_SETTINGS, layouts: {}, dynamicWalls: {} };
 const started = Math.floor(Date.now() / 1000) - 600;
@@ -103,6 +104,7 @@ describe("Home", () => {
     fireEvent.click(screen.getByRole("button", { name: "Mark 2 all fine" }));
     expect(screen.getByText(/^Nothing needs you/)).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Harmless incidents" })).not.toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 100));
   });
 
   it("says when an answer given here was not saved", async () => {
@@ -111,6 +113,8 @@ describe("Home", () => {
     render(<BrowserApp />);
     await heading("1 thing needs you");
     fireEvent.click(screen.getByRole("button", { name: "All fine" }));
+    await act(() => vi.advanceTimersByTimeAsync(APART_MS));
+    fireEvent.click(screen.getByRole("button", { name: "Yes, all fine" }));
     await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 100));
     expect(screen.getByRole("alert")).toHaveTextContent("Your answer was not saved: Person at the gate");
     expect(screen.getByRole("heading", { level: 1, name: "1 thing needs you" })).toBeInTheDocument();
@@ -118,6 +122,38 @@ describe("Home", () => {
     fireEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "Try again" }));
     await act(() => vi.advanceTimersByTimeAsync(100));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("keeps an answered incident in sight until it is over", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const cat: IncidentItem = { ...gate, id: "now", title: "Cat on the wall", threat: "low", ended: null };
+    answers["command/security_incidents"] = () => [cat, answered("a")];
+    render(<BrowserApp />);
+    await heading("Something is happening now");
+    expect(screen.queryByRole("list", { name: "Still going on" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "All fine" }));
+    expect(screen.getByRole("heading", { level: 1, name: "Something is still going on" })).toHaveFocus();
+    const live = within(screen.getByRole("list", { name: "Still going on" })).getByRole("link");
+    expect(live).toHaveAttribute("href", "/incidents/now");
+    for (const part of ["Cat on the wall", "Now", "Low threat", "All fine"]) expect(live).toHaveTextContent(part);
+    expect(within(screen.getByRole("list", { name: "Earlier" })).getAllByRole("listitem")).toHaveLength(1);
+    answers["command/security_incidents"] = () => [{ ...cat, ended: started + 500, response: "dismissed" }, answered("a")];
+    await act(() => vi.advanceTimersByTimeAsync(LIVE_MS + 100));
+    expect(screen.getByRole("heading", { level: 1, name: "All quiet" })).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Still going on" })).not.toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(UNDO_MS));
+  });
+
+  it("asks once before a high threat is marked as fine", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    answers["command/security_incidents"] = () => [gate];
+    render(<BrowserApp />);
+    await heading("1 thing needs you");
+    fireEvent.click(screen.getByRole("button", { name: "All fine" }));
+    expect(screen.getByRole("group", { name: "Mark a high threat as fine? Person at the gate" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("button", { name: "Real concern" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "1 thing needs you" })).toBeInTheDocument();
   });
 
   it("does not call it quiet while the security agent is off", async () => {

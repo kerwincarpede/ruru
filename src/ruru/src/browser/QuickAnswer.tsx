@@ -1,10 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, type FocusEvent, type ReactNode } from "react";
 import type { IncidentItem, Verdict } from "../app/api";
-import { useAnswers, type Answers, type Given } from "./answers";
+import { announce } from "./announce";
+import { APART_MS, useAnswers, type Answers, type Given } from "./answers";
 import { gesture } from "./gaze";
 import Icon from "./Icon";
 import { VERDICTS, waits } from "./incidentData";
-import { counted } from "./triage";
+import { counted, grave } from "./triage";
+
+const SURE = "Mark a high threat as fine?";
 
 const ringed = (target: Element) => {
   try {
@@ -54,19 +57,28 @@ function Given({ item, given }: { item: IncidentItem; given: Given | undefined }
 
 interface AnswerProps {
   item: IncidentItem;
+  asking: boolean;
+  onAsking: (asking: boolean) => void;
   main?: boolean;
   together?: boolean;
   children?: ReactNode;
   onGiven?: () => void;
 }
 
-export default function Answer({ item, main = false, together = main, children, onGiven }: AnswerProps) {
+export default function Answer({ item, asking, onAsking, main = false, together = main, children, onGiven }: AnswerProps) {
   const { answers, given } = useAnswers();
   const box = useRef<HTMLDivElement>(null);
   const inside = useRef(false);
+  const askedAt = useRef(0);
   const mine = given.get(item.id);
   const open = waits(item) && !mine;
-  const state = mine?.state ?? (open ? "open" : "answered");
+  const sure = open && asking;
+  const state = mine?.state ?? (sure ? "asking" : open ? "open" : "answered");
+  useEffect(() => {
+    if (!sure) return;
+    askedAt.current = Date.now();
+    announce(SURE);
+  }, [sure]);
   useLayoutEffect(() => {
     if (!inside.current || box.current?.contains(document.activeElement)) return;
     const next = box.current?.querySelector<HTMLElement>("[data-first]") ?? box.current?.querySelector<HTMLElement>("button") ?? box.current?.closest("li")?.querySelector("a");
@@ -75,28 +87,51 @@ export default function Answer({ item, main = false, together = main, children, 
   const give = (verdict: Verdict) => {
     if (!answers.give([item], verdict, together)) return;
     gesture(true);
+    onAsking(false);
     onGiven?.();
+  };
+  const fine = () => {
+    if (!grave(item)) give("dismissed");
+    else if (!sure) onAsking(true);
+    else if (Date.now() - askedAt.current >= APART_MS) give("dismissed");
   };
   return (
     <div
       ref={box}
       className={`answers${main ? " is-main" : ""} is-${state}${mine || !open ? ` has-${mine?.verdict ?? item.response}` : ""}`}
       role="group"
-      aria-label={open ? `Was this all fine? ${item.title}` : `Your answer: ${item.title}`}
+      aria-label={sure ? `${SURE} ${item.title}` : open ? `Was this all fine? ${item.title}` : `Your answer: ${item.title}`}
       onFocus={() => {
         inside.current = true;
       }}
       onBlur={(event) => {
         if (event.relatedTarget) inside.current = false;
       }}
+      onKeyDown={(event) => {
+        if (!sure || event.key !== "Escape") return;
+        event.preventDefault();
+        onAsking(false);
+      }}
     >
-      {open ? (
+      {sure ? (
+        <>
+          <p className="answer-sure">{SURE}</p>
+          <button key="back" type="button" className="browser-button answer-back" data-first onClick={() => onAsking(false)}>
+            Cancel
+          </button>
+          <button key="sure" type="button" className="browser-button answer-fine" onClick={fine}>
+            <Icon name="tick" />
+            Yes, all fine
+          </button>
+        </>
+      ) : open ? (
         <>
           {children}
-          <button type="button" className="browser-button answer-real" onClick={() => give("confirmed")}>
+          <button key="real" type="button" className="browser-button answer-real" onClick={() => give("confirmed")}>
+            {grave(item) && <Icon name="concern" />}
             {VERDICTS.confirmed}
           </button>
-          <button type="button" className="browser-button answer-fine" data-first onClick={() => give("dismissed")}>
+          <button key="fine" type="button" className="browser-button answer-fine" data-first onClick={fine}>
             <Icon name="tick" />
             {VERDICTS.dismissed}
           </button>

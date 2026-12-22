@@ -8,6 +8,10 @@ import { dayName } from "../app/times";
 
 const HOURS = [0, 6, 12, 18, 24];
 const weekday = new Intl.DateTimeFormat("en-GB", { weekday: "short" });
+const nameOf = (at: number) => {
+  const name = weekday.format(at * 1000);
+  return [name.slice(0, 1), name.slice(1)];
+};
 const share = (part: number) => `${(part * 100).toFixed(3)}%`;
 const placed = (at: number) => ({ "--at": share(at) }) as CSSProperties;
 
@@ -42,10 +46,15 @@ export default function WeekChart({ items, shown, now, back, onBack, date, onDat
         {week(items, back, now).map((day) => {
           const at = (time: number) => (Math.max(time, day.from) - day.from) / (day.to - day.from);
           const chosen = date === day.date;
+          const [initial, rest] = nameOf(day.from);
           return (
             <div key={day.date} className={`day-row${chosen ? " is-on" : ""}${date && !chosen ? " is-off" : ""}`}>
               <button type="button" aria-pressed={chosen} aria-label={`${dayName(day.from, now)}, ${day.items.length === 0 ? counted(0, "incident") : tally(day.items)}`} onClick={() => onDate(chosen ? "" : day.date)}>
-                <b>{weekday.format(day.from * 1000)}</b> {new Date(day.from * 1000).getDate()}
+                <b>
+                  {initial}
+                  <span>{rest}</span>
+                </b>{" "}
+                {new Date(day.from * 1000).getDate()}
               </button>
               <div className="day-line">
                 {day.items.map((item) => (

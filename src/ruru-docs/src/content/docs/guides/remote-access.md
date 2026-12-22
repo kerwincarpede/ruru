@@ -57,7 +57,7 @@ After 5 wrong passwords, signing in pauses for a minute.
 
 ### See how Ruru is doing
 
-With the security agent on, **Home** starts with the state of your home: **Something is happening now**, how many things need you, or **All quiet**. Below that is the incident that matters most, what else waits for your answer, the last 24 hours, and the incidents you already answered. You can [answer from there](#answer-incidents).
+With the security agent on, **Home** starts with the state of your home: **Something is happening now**, how many things need you, or **All quiet**. Below that is the incident that matters most, with what else waits for your answer below or beside it. An incident that already has an answer stays there too until it is over. Then come the last 24 hours and the incidents you already answered. You can [answer from there](#answer-incidents).
 
 **Status**, at the bottom, opens the state of each part of Ruru. When something is wrong, Home lists it further up and marks that line red. The heading says **Ruru needs attention**, unless an incident needs you more:
 
@@ -89,6 +89,7 @@ While you scroll, a new incident does not move the list. A button at the top nam
 
 **All fine** and **Real concern** are beside each incident without an answer, on **Home** and in the list. On a phone, you can also swipe a row to the right for **All fine**.
 
+- For a high threat, Ruru asks **Mark a high threat as fine?** first, also after a swipe. Choose **Yes, all fine** or **Cancel**.
 - **Undo** is there for 10 seconds, and `Ctrl+Z` does the same. Ruru saves the answer after that, or at once when you leave the page. If it can't be saved, the page says so and offers **Try again**.
 - **Review** shows the incidents that are over, have no answer, and that the AI judged no threat or low. Untick any you want to look at first, then mark the rest all fine together. It never includes one that is medium, high, not assessed or still going on.
 

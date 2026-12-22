@@ -10,16 +10,19 @@ import { clock, dayName } from "../app/times";
 
 const HOUR = 60 * 60;
 const WIDE = 700;
+const textScale = () => (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16;
 
 function hours(from: number, to: number, width: number, x: (at: number) => number) {
-  const step = width < 500 ? 6 : width < 1000 ? 3 : 2;
+  const scale = textScale();
+  const room = width / scale;
+  const step = room < 250 ? 12 : room < 500 ? 6 : room < 1000 ? 3 : 2;
   const found = [];
   for (let at = Math.ceil(from / HOUR) * HOUR; at <= to; at += HOUR) {
     const hour = new Date(at * 1000).getHours();
     const left = x(at);
-    const named = hour % step === 0 && left > 20 && left < width - 50;
+    const named = hour % step === 0 && left > 20 * scale && left < width - 50 * scale;
     const day = hour === 0;
-    found.push({ at, left, day, label: named ? `${day && width >= 500 ? `${dayName(at, to)} ` : ""}${clock(at)}` : "" });
+    found.push({ at, left, day, label: named ? `${day && room >= 500 ? `${dayName(at, to)} ` : ""}${clock(at)}` : "" });
   }
   return found;
 }

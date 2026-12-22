@@ -723,6 +723,7 @@ p.browser-expired {
     position: absolute;
     top: 5px;
     left: calc(50% + 6px);
+    font-size: min(0.8125rem, 15px);
   }
 
   .browser-main {
