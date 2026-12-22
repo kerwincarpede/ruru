@@ -51,7 +51,7 @@ With another proxy, do the same: pass on the `Host` header, connect to Ruru over
 
 ## Use it
 
-Open the address and enter the password. It opens **Home**. On a phone, choose a page from **Settings**; on a computer, the pages stay beside the open one. Each page has its own address, such as `https://ruru.example.net/settings/appearance`, so you can bookmark it. If you need to sign in first, it opens afterwards.
+Open the address and enter the password. That signs the browser in as you, the owner. To let someone else in, or to skip typing the password on a phone, [add a device](#add-people-and-their-devices). Ruru opens at **Home**. On a phone, choose a page from **Settings**; on a computer, the pages stay beside the open one. Each page has its own address, such as `https://ruru.example.net/settings/appearance`, so you can bookmark it. If you need to sign in first, it opens afterwards.
 
 After 5 wrong passwords, signing in pauses for a minute.
 
@@ -89,25 +89,50 @@ An incident has its pictures and clips, **Report** and **Timeline**, and below t
 - **Play through** plays the incident's clips one after another. **Speed** makes them faster.
 - The lanes leave out long stretches in which nothing happened. On a computer, **Show quiet time** puts them back, and the plus and minus buttons zoom.
 - **On a keyboard**, press the left and right arrow keys for the picture or event before and after, `Shift` with them to move by a second, and the space bar to play or pause.
-- **Confirm** and **Dismiss** save your answer with the incident, like a [response](/ruru/guides/security-agent/#responses) from Home Assistant.
+- **Confirm** and **Dismiss** save your answer with the incident, like a [response](/ruru/guides/security-agent/#responses) from Home Assistant. The incident then shows who answered. An answer from Home Assistant has no name.
 - **Export**, under **More** on a phone, downloads one HTML file with the report and its pictures.
 - **Delete** asks first, then removes the incident with its pictures and report from Ruru's computer. It does not take back messages already sent.
 
-The security agent's Gotify messages [become short](/ruru/guides/security-agent/#short-messages-that-open-the-incident) and open the incident here. Anyone who signs in can see the pictures and clips.
+The security agent's Gotify messages [become short](/ruru/guides/security-agent/#short-messages-that-open-the-incident) and open the incident here, [without a password](#open-an-alert-without-a-password).
+
+### Add people and their devices
+
+**Settings → People** lists who may open Ruru. You are there as the owner, who is always an admin and can't be removed. Choose **Add a person** for anyone else, up to 16 people in all, and pick their access:
+
+- **Incidents only:** they see all incidents, confirm or dismiss them, and download reports. They can't delete an incident, and have no other page.
+- **Admin:** they can do everything you can in a browser.
+
+To sign in their phone or computer:
+
+1. Choose **Add a device** beside their name.
+2. Scan the QR code with the device's camera, or open the link on it.
+3. Choose **Sign in** on the device.
+
+The code works once, within 10 minutes. Whoever uses it is signed in as that person, so show it only to them. The device then opens Ruru without a password.
+
+A changed access counts from the next thing they do. **Remove** signs a person's devices out, stops their alert links and drops messages still waiting for them.
+
+With the security agent, each person can also have [their own Gotify](/ruru/guides/security-agent/#send-alerts-to-several-people).
+
+### Open an alert without a password
+
+Tapping a Gotify message from the security agent opens its incident, even on a phone that isn't signed in. There you can look at that incident, confirm or dismiss it, and download its report, but not delete it or open anything else. On a device that is signed in, the link opens Ruru with that device's own access.
+
+A link works until 24 hours after its incident ends, or until the remote access password changes, or the person or incident is removed. After that, the page says **This link has expired** and asks for the password. Whoever has the link can open the incident, so don't forward the message.
 
 ### Stay signed in
 
-A browser stays signed in for 12 hours, or until Ruru restarts. Tick **Keep me signed in** as you sign in, and it stays signed in for 30 days, even when Ruru restarts. Only tick it on a phone or computer that is yours.
+A device you added stays signed in, and so does a browser where **Keep me signed in** was ticked, as it is to begin with. Each visit renews it, so it ends only after 400 days without one. Untick **Keep me signed in** on a computer that isn't yours: the browser is then signed out after 12 hours, or when Ruru restarts.
 
-**Settings → Remote access** in the browser lists every browser signed in and when it was last used. Choose **Sign out** beside any of them. If you lose a phone, sign it out there.
+**Settings → People** lists each person's devices and when they were last used. Choose **Sign out** beside any of them. If you lose a phone, sign it out there. At most 32 browsers stay signed in; one more signs out the one used longest ago. Alert links do not count.
 
-To sign every browser out at once, choose a new **Password** in **Settings → Remote access**, in the browser or on Ruru's computer, or turn remote access off.
+To sign everyone out at once, choose a new **Password** in **Settings → Remote access**, in the browser or on Ruru's computer. That also stops every alert link and every device code not yet used. Turning remote access off signs everyone out too.
 
 ### Enter the password again
 
-A browser left signed in is not enough for the changes that matter most. Ruru asks for the remote access password again before it:
+A browser left signed in is not enough for the changes that matter most. Ruru asks an admin for the remote access password again before it:
 
-- turns host controls or host reboot on or off, or tests host controls
+- adds, changes or removes a person, or adds a device
 - approves reboot
 - changes anything on **Remote access**
 
@@ -127,12 +152,12 @@ You can change the address, proxy, port and password on **Settings → Remote ac
 
 - **Changing the broker:** to change the MQTT broker, its port, or turn off TLS from a browser, enter the MQTT password again. Ruru never sends the saved one somewhere new.
 - **Changing Gotify, email or the AI:** a saved token, password or key also goes only where it was saved for. Enter it again when you change the Gotify URL, the mail server, its port, encryption or username, or the AI.
-- **Turning on host controls:** Ruru closes and opens again. The page waits, or asks you to sign in if you didn't tick **Keep me signed in**.
+- **Turning on host controls:** Ruru closes and opens again. The page waits, or asks you to sign in if you unticked **Keep me signed in**.
 - **Reports:** **Download** saves a report on the phone or computer you are using. Its pictures come from your cameras, so take care where you keep it.
-- **Installing an update:** the page waits while Ruru installs it and restarts, then opens the new version, or asks you to sign in if you didn't tick **Keep me signed in**. Where the system asks for an administrator password, such as for the Linux `.deb`, it asks on Ruru's computer.
+- **Installing an update:** the page waits while Ruru installs it and restarts, then opens the new version, or asks you to sign in if you unticked **Keep me signed in**. Where the system asks for an administrator password, such as for the Linux `.deb`, it asks on Ruru's computer.
 
 ## If it doesn't work
 
 - **The proxy shows an error such as 502:** Ruru isn't running, remote access is off, **Allowed proxy** isn't the address the proxy connects from, or the proxy doesn't trust the certificate. **Settings → Remote access** says whether Ruru is waiting for the proxy.
 - **This is not the address saved in Settings → Remote access:** open the address you saved, and check that the proxy passes on the `Host` header.
-- **A new certificate:** quit Ruru, delete the `remote-access` folder beside [`settings.json`](/ruru/reference/settings/#where-settings-are-kept) and start Ruru again. Then give the proxy the new certificate. Every browser must sign in again.
+- **A new certificate:** quit Ruru, delete the `remote-access` folder beside [`settings.json`](/ruru/reference/settings/#where-settings-are-kept) and start Ruru again. Then give the proxy the new certificate. Everyone must sign in again, and alert links already sent stop working.

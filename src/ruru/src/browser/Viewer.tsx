@@ -6,7 +6,7 @@ import Owl from "../app/Owl";
 import { message } from "../settings/securityText";
 import Icon from "./Icon";
 import { clipAddress, pictureAddress } from "./incidentData";
-import { exactClock } from "./times";
+import { exactClock } from "../app/times";
 import type { Play, Watching } from "./watching";
 
 interface ClipProps {

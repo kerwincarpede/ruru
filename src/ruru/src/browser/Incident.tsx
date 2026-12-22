@@ -4,6 +4,7 @@ import { deleteSecurityReport, respondToIncident, securityIncident, type Inciden
 import { SignedOut } from "../app/bridge";
 import Dialog from "../app/Dialog";
 import { message } from "../settings/securityText";
+import { useAccess } from "./access";
 import { INCIDENTS, incidentAt, openPath } from "./address";
 import { announce } from "./announce";
 import { news, unfinished } from "./following";
@@ -18,7 +19,7 @@ import PageLink from "./PageLink";
 import Progress from "./Progress";
 import Report from "./Report";
 import { ItemThreat } from "./Threat";
-import { lasting, moment, span } from "./times";
+import { lasting, moment, span } from "../app/times";
 import Transport, { Readout, Then } from "./Transport";
 import { LIVE_MS, useLive } from "./useLive";
 import Viewer from "./Viewer";
@@ -26,15 +27,19 @@ import { useWatching, type Watching } from "./watching";
 
 const SETTLED_MS = 15_000;
 
-const back = (
-  <PageLink to={INCIDENTS} className="incident-back">
-    <Icon name="previous" />
-    <span>Incidents</span>
-  </PageLink>
-);
+function Back() {
+  if (useAccess() === "incident") return null;
+  return (
+    <PageLink to={INCIDENTS} className="incident-back">
+      <Icon name="previous" />
+      <span>Incidents</span>
+    </PageLink>
+  );
+}
 
 function Actions({ incident, replace, onDeleted, onFailure }: { incident: IncidentDetail; replace: (incident: IncidentDetail) => void; onDeleted: () => void; onFailure: (text: string | null) => void }) {
   const { id } = incident;
+  const admin = useAccess() === "admin";
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [more, setMore] = useState(false);
@@ -87,7 +92,7 @@ function Actions({ incident, replace, onDeleted, onFailure }: { incident: Incide
   };
   return (
     <div className="incident-actions">
-      <div className="incident-answer" role="group" aria-label="Your answer">
+      <div className="incident-answer" role="group" aria-label="Answer">
         {verdict("confirmed", "Confirm")}
         {verdict("dismissed", "Dismiss")}
       </div>
@@ -99,7 +104,7 @@ function Actions({ incident, replace, onDeleted, onFailure }: { incident: Incide
           <a className="browser-button" href={reportAddress(id)} download>
             Export
           </a>
-          {incident.ended !== null && (
+          {admin && incident.ended !== null && (
             <button type="button" className="browser-button is-danger" disabled={busy} onClick={() => setDeleting(true)}>
               Delete
             </button>
@@ -163,6 +168,7 @@ interface PageProps {
 
 function Page({ incident, read, error, replace, onDeleted }: PageProps) {
   const { started, ended } = incident;
+  const answer = incident.responses[incident.responses.length - 1];
   const coming = unfinished(incident);
   const now = useNow(coming);
   const narrow = useMedia(NARROW);
@@ -188,7 +194,7 @@ function Page({ incident, read, error, replace, onDeleted }: PageProps) {
   return (
     <article className={`incident${incident.pictures.length === 0 && !coming ? " has-no-pictures" : ""}${watching.playing || watching.through ? " is-playing" : ""}`}>
       <header className="incident-head">
-        {back}
+        <Back />
         <div className="incident-title">
           <h1>{incident.title}</h1>
           <ItemThreat item={incident} />
@@ -196,6 +202,11 @@ function Page({ incident, read, error, replace, onDeleted }: PageProps) {
             {when}
             <span>. {cameraNames(incident.cameras) || "No camera"}</span>
           </p>
+          {answer?.by && (
+            <p className="muted">
+              {VERDICTS[answer.response]} by {answer.by}
+            </p>
+          )}
         </div>
         <Actions incident={incident} replace={replace} onDeleted={onDeleted} onFailure={setFailure} />
       </header>
@@ -279,7 +290,7 @@ export default function Incident({ id, onDeleted }: { id: string; onDeleted: () 
   if (incident) return <Page incident={incident} read={at} error={error} replace={replace} onDeleted={onDeleted} />;
   return (
     <div className="page">
-      {back}
+      <Back />
       <h1>Incident</h1>
       {error ? (
         <p className="test-failed" role="alert">

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { IncidentItem } from "../app/api";
 import { CARD, cards, DAY, lastDay, week, weeks } from "./bands";
-import { midnight } from "./times";
+import { midnight } from "../app/times";
 
 const now = new Date(2026, 0, 21, 12).getTime() / 1000;
 const item = (id: string, started: number, more: Partial<IncidentItem> = {}): IncidentItem => ({ id, title: "", started, ended: started + 60, recent: false, cameras: [], threat: "low", picture: null, summary: "", response: "dismissed", doing: null, ...more });

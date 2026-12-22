@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { cameraLabel } from "../app/frigate";
-import { saveSecurityAgent, securityAgent, testSecurityGotify, type SecurityAgent } from "../app/api";
+import { saveSecurityAgent, securityAgent, type SecurityAgent } from "../app/api";
 import { aiGets, aiInput, reportAiGets, savedDraft } from "./aiDraft";
 import { reportInput, savedReportDraft } from "./reportDraft";
 import ReportSettings, { type Test } from "./ReportSettings";
@@ -75,28 +75,14 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
   const [chosen, setChosen] = useState(saved.cameras);
   const [alerts, setAlerts] = useState(saved.alerts);
   const [detections, setDetections] = useState(saved.detections);
-  const [gotifyUrl, setGotifyUrl] = useState(saved.gotifyUrl);
-  const [gotifyToken, setGotifyToken] = useState("");
   const [linkAddress, setLinkAddress] = useState(saved.linkAddress);
   const [ai, setAi] = useState(() => savedDraft(saved));
   const [report, setReport] = useState(() => savedReportDraft(saved.report));
-  const [test, setTest] = useState<Test>({ kind: "idle" });
   const [mailTest, setMailTest] = useState<Test>({ kind: "idle" });
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const choices = [...cameras, ...saved.cameras.filter((name) => !cameras.includes(name))];
-  const tokenSaved = saved.gotifyTokenSaved && gotifyUrl.trim().replace(/\/+$/, "") === saved.gotifyUrl;
-
-  const runTest = async () => {
-    setTest({ kind: "testing" });
-    try {
-      await testSecurityGotify(gotifyUrl, gotifyToken || null);
-      setTest({ kind: "ok" });
-    } catch (error) {
-      setTest({ kind: "failed", message: message(error) });
-    }
-  };
 
   const testMail = (next: Test) => {
     setMailTest(next);
@@ -116,8 +102,6 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
         cameras: everyCamera ? [] : chosen,
         alerts,
         detections,
-        gotifyUrl,
-        gotifyToken: gotifyToken || null,
         linkAddress,
         ai: aiInput(ai),
         instructions: ai.instructions,
@@ -213,58 +197,7 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
         </section>
         <section className="settings-section" aria-labelledby="security-gotify-title">
           <Section id="security-gotify-title">Gotify</Section>
-          <div className="field-row">
-            <div className="field field-grow">
-              <label className="field-label" htmlFor="security-gotify-url">
-                Gotify URL
-              </label>
-              <input
-                id="security-gotify-url"
-                type="text"
-                inputMode="url"
-                value={gotifyUrl}
-                placeholder="https://gotify.local"
-                autoComplete="off"
-                spellCheck={false}
-                onChange={(event) => {
-                  setGotifyUrl(event.target.value);
-                  setTest({ kind: "idle" });
-                }}
-              />
-            </div>
-            <div className="field field-grow">
-              <label className="field-label" htmlFor="security-gotify-token">
-                Application token
-              </label>
-              <input
-                id="security-gotify-token"
-                type="password"
-                value={gotifyToken}
-                placeholder={tokenSaved ? "Saved" : ""}
-                autoComplete="off"
-                aria-describedby="security-gotify-token-hint"
-                onChange={(event) => {
-                  setGotifyToken(event.target.value);
-                  setTest({ kind: "idle" });
-                }}
-              />
-            </div>
-          </div>
-          <span id="security-gotify-token-hint" className="field-hint">
-            {saved.gotifyTokenSaved && !tokenSaved && gotifyUrl.trim() !== "" && "Enter the token again: Ruru never sends the saved one to another URL. "}
-            Ruru keeps the token in a file only your desktop account can read. Leave the URL empty to send nothing to Gotify.
-          </span>
-          <div className="settings-test" aria-live="polite">
-            <button type="button" onClick={() => void runTest()} disabled={!gotifyUrl.trim() || (!gotifyToken && !tokenSaved) || test.kind === "testing"}>
-              {test.kind === "testing" ? "Testing…" : "Test"}
-            </button>
-            {test.kind === "ok" && <p className="test-ok">Sent. Check your phone.</p>}
-            {test.kind === "failed" && (
-              <p className="test-failed" role="alert">
-                {test.message}
-              </p>
-            )}
-          </div>
+          <p className="field-hint">Alerts go to everyone with a Gotify server under Settings → People.</p>
           <div className="field">
             <label className="field-label" htmlFor="security-link-address">
               Link address
@@ -294,7 +227,7 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
             <dt>Home Assistant</dt>
             <dd>The newest picture, the incident’s cameras, objects and reasons, the AI’s assessment, any fault{report.homeAssistant && ", and the last report with one picture"}, through your MQTT broker.</dd>
             <dt>Gotify</dt>
-            <dd>The cameras, objects, reason, AI’s assessment{report.gotify && " and report"}, with links to pictures when a link address is set.</dd>
+            <dd>The cameras, objects, reason, AI’s assessment{report.gotify && " and report"}, to each person’s server, with links to pictures when a link address is set.</dd>
             <dt>Email</dt>
             <dd>{report.email ? "Each report with its pictures, through your mail server to the addresses you entered." : "Nothing."}</dd>
             <dt>AI</dt>

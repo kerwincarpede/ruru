@@ -10,7 +10,7 @@ import IncidentRow from "./IncidentRow";
 import { useLit } from "./lit";
 import { useSaved } from "./saved";
 import { Meter } from "./Threat";
-import { dayName } from "./times";
+import { dayName } from "../app/times";
 import WeekChart from "./WeekChart";
 
 function Filters({ items, filter, onChange }: { items: IncidentItem[]; filter: Filter; onChange: (filter: Filter) => void }) {

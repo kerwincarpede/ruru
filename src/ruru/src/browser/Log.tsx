@@ -5,7 +5,7 @@ import { calm } from "./gaze";
 import { CONFIDENCE, eventNumbers, eventText, pictureAddress, timeline, VERDICTS, type Entry } from "./incidentData";
 import { eventOf } from "./lanes";
 import { Threat } from "./Threat";
-import { exactClock, lasting } from "./times";
+import { exactClock, lasting } from "../app/times";
 
 interface LogProps extends Omit<CitesProps, "cites"> {
   narrow: boolean;
@@ -80,9 +80,10 @@ export default function Log({ narrow, ...props }: LogProps) {
     if (kind === "event") return <EventLine incident={incident} watching={watching} index={index} />;
     if (kind === "assessment") return <AnswerLine {...props} index={index} />;
     if (kind === "end") return <p>Nothing new, incident ended</p>;
+    const { response, by } = incident.responses[index];
     return (
       <p>
-        You answered: <b>{VERDICTS[incident.responses[index].response].toLowerCase()}</b>
+        {by ? `${by} answered` : "Answered"}: <b>{VERDICTS[response].toLowerCase()}</b>
       </p>
     );
   };

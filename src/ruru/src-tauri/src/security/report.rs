@@ -14,8 +14,9 @@ use super::{
     assess::{Texts, Turn, clock, line, text},
     config::Files,
     frigate::{PastReview, Severity},
-    incident::{Delivery, Incident, Response, Shot, Still},
+    incident::{Incident, Response, Shot, Still},
     now, partial,
+    post::{Post, Send},
     store::Store,
 };
 use crate::mqtt::discovery::camera_label;
@@ -48,17 +49,6 @@ pub enum Channel {
     Gotify,
     Email,
     HomeAssistant,
-}
-
-impl Channel {
-    pub const ALL: [Self; 3] = [Self::Gotify, Self::Email, Self::HomeAssistant];
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Send {
-    pub state: Delivery,
-    pub attempts: u32,
-    pub retry_at: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -133,6 +123,8 @@ pub struct Report {
     pub responses: Vec<Response>,
     pub written: Option<Written>,
     pub sends: [Send; 3],
+    #[serde(default)]
+    pub people: Option<Post>,
 }
 
 pub fn spread(stills: &[Still], count: usize) -> Vec<Still> {
@@ -172,11 +164,6 @@ pub fn spread(stills: &[Still], count: usize) -> Vec<Still> {
 
 impl Report {
     fn new(id: String, title: String, now: u64) -> Self {
-        let send = Send {
-            state: Delivery::Waiting,
-            attempts: 0,
-            retry_at: 0,
-        };
         Self {
             id,
             title,
@@ -193,7 +180,8 @@ impl Report {
             assessments: Vec::new(),
             responses: Vec::new(),
             written: None,
-            sends: [send.clone(), send.clone(), send],
+            sends: [Send::new(), Send::new(), Send::new()],
+            people: None,
         }
     }
 
@@ -405,7 +393,7 @@ impl Report {
         out
     }
 
-    fn evidence(&self) -> String {
+    pub(super) fn evidence(&self) -> String {
         json!({
             "time_now": clock(now()),
             "period": { "from": clock(self.from), "to": clock(self.to) },
@@ -677,6 +665,7 @@ pub mod tests {
         incident.responses.push(Response {
             response: Verdict::Confirmed,
             at: 1100,
+            by: Some("Sam".into()),
         });
         incident
     }

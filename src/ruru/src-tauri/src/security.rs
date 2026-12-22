@@ -29,6 +29,8 @@ mod partial;
 #[cfg(target_os = "linux")]
 mod past;
 #[cfg(target_os = "linux")]
+mod post;
+#[cfg(target_os = "linux")]
 mod render;
 #[cfg(target_os = "linux")]
 mod report;
@@ -43,10 +45,12 @@ mod testing;
 #[cfg(target_os = "linux")]
 mod wire;
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
-use crate::settings::SharedSettings;
+use crate::{people::Gotify, remote::RemoteState, settings::SharedSettings};
 
 #[cfg(not(target_os = "linux"))]
 const UNSUPPORTED: &str = "The security agent needs Ruru’s Ubuntu .deb.";
@@ -273,6 +277,7 @@ pub struct IncidentAssessment {
 pub struct IncidentResponse {
     pub response: Verdict,
     pub at: u64,
+    pub by: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -332,8 +337,6 @@ pub struct SecurityAgent {
     cameras: Vec<String>,
     alerts: bool,
     detections: bool,
-    gotify_url: String,
-    gotify_token_saved: bool,
     link_address: String,
     ai_provider: Provider,
     ai_model: String,
@@ -357,8 +360,6 @@ pub struct SecurityInput {
     cameras: Vec<String>,
     alerts: bool,
     detections: bool,
-    gotify_url: String,
-    gotify_token: Option<String>,
     link_address: String,
     ai: AiInput,
     instructions: String,
@@ -417,34 +418,68 @@ pub async fn health() -> Option<AgentHealth> {
 #[tauri::command]
 pub async fn save_security_agent(
     store: State<'_, SharedSettings>,
+    remote: State<'_, RemoteState>,
     input: SecurityInput,
 ) -> Result<SecurityAgent, String> {
     #[cfg(target_os = "linux")]
     {
+        let remote = remote.hold().await;
+        let link_key = remote.link_key();
         let settings = crate::settings::lock(&store).current().clone();
         blocking(move |files| {
-            setup::save(&files, &settings, input)?;
+            setup::save(&files, &settings, link_key, input)?;
             setup::describe(&files)
         })
         .await
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = (store, input);
+        let _ = (store, remote, input);
         Err(UNSUPPORTED.into())
     }
 }
 
-#[tauri::command]
-pub async fn test_security_gotify(url: String, token: Option<String>) -> Result<(), String> {
+pub async fn test_gotify(gotify: Gotify) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {
-        blocking(move |files| setup::test_gotify(&files, &url, token)).await
+        blocking(move |_| setup::test_gotify(gotify)).await
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = (url, token);
+        let _ = gotify;
         Err(UNSUPPORTED.into())
+    }
+}
+
+pub async fn gotify_errors() -> BTreeMap<String, String> {
+    #[cfg(target_os = "linux")]
+    {
+        blocking(|_| Ok(setup::gotify_errors()))
+            .await
+            .unwrap_or_default()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        BTreeMap::new()
+    }
+}
+
+pub fn old_gotify() -> Result<Option<Gotify>, String> {
+    #[cfg(target_os = "linux")]
+    {
+        let config = config::Files::locate()?.config()?;
+        Ok(config.old_gotify())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Ok(None)
+    }
+}
+
+pub fn forget_old_gotify() {
+    #[cfg(target_os = "linux")]
+    if let Err(err) = config::Files::locate().and_then(|files| setup::forget_old_gotify(&files)) {
+        eprintln!("Ruru: the security agent keeps its old Gotify server: {err}");
     }
 }
 
@@ -618,13 +653,27 @@ pub async fn follow(settings: crate::settings::Settings) {
     let _ = settings;
 }
 
-pub async fn follow_remote(remote: crate::settings::RemoteSettings) {
+pub async fn follow_remote(remote: crate::settings::RemoteSettings, link_key: String) {
     #[cfg(target_os = "linux")]
-    if let Err(err) = blocking(move |files| setup::follow_remote(&files, &remote)).await {
+    if let Err(err) = blocking(move |files| setup::follow_remote(&files, &remote, link_key)).await {
         eprintln!("Ruru: the security agent keeps its old remote address: {err}");
     }
     #[cfg(not(target_os = "linux"))]
-    let _ = remote;
+    let _ = (remote, link_key);
+}
+
+pub async fn incident_link_ends(id: String) -> Option<u64> {
+    #[cfg(target_os = "linux")]
+    {
+        blocking(move |files| Ok(incidents::link_ends(&files, &id)))
+            .await
+            .ok()?
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = id;
+        None
+    }
 }
 
 pub async fn security_incidents() -> Result<Vec<IncidentItem>, String> {
@@ -663,14 +712,18 @@ pub async fn security_incident(id: String) -> Result<IncidentDetail, String> {
     }
 }
 
-pub async fn respond_to_incident(id: String, response: Verdict) -> Result<IncidentDetail, String> {
+pub async fn respond_to_incident(
+    id: String,
+    response: Verdict,
+    by: Option<String>,
+) -> Result<IncidentDetail, String> {
     #[cfg(target_os = "linux")]
     {
-        blocking(move |files| incidents::respond(&files, &id, response)).await
+        blocking(move |files| incidents::respond(&files, &id, response, by)).await
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = (id, response);
+        let _ = (id, response, by);
         Err(UNSUPPORTED.into())
     }
 }

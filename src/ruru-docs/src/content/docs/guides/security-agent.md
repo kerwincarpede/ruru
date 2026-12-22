@@ -13,16 +13,24 @@ It is off until you turn it on, and only Ubuntu's `.deb` has it. Elsewhere the p
 
 1. Save your Frigate URL, and connect Ruru in **Settings → Home Assistant**. Frigate must publish to the same MQTT broker. The agent signs in with the same account, so check its [broker permissions](#broker-permissions).
 2. In Gotify, create an application and copy its token.
-3. Open **Settings → Security agent** and tick **Turn on the security agent**.
-4. Enter the **Gotify URL** and **Application token**, and choose **Test**. A message should reach your phone.
+3. Open **Settings → People** and choose **Edit** beside your name. Enter the **Gotify URL** and **Application token**, and choose **Test**. A message should reach your phone. Choose **Save**.
+4. Open **Settings → Security agent** and tick **Turn on the security agent**.
 5. To see pictures in Gotify, set a **Link address**: this computer's address as your phone reaches it, with a free port from 1024, such as `http://192.168.1.10:8790`.
 6. Choose **Save**. Open the page again and look for **Security agent is connected**.
 
 The service starts when you sign in. To start it with the computer, before anyone signs in, run `sudo loginctl enable-linger $USER` once.
 
+### Send alerts to several people
+
+**Settings → People** has a **Gotify URL** and **Application token** for each person, on the same Gotify server or their own. Everyone with one gets the same alerts, and the same reports when **Gotify** is ticked under **Send reports to**.
+
+Gotify gives a message only to the user who owns the application. On a shared server, give each person their own Gotify user, sign in as that user to create the application, and use its token.
+
+Each person's messages go out on their own, in order, so a server that is down holds up nobody else. **Settings → People** and **Agent fault** in Home Assistant then say whose messages do not arrive.
+
 ### Short messages that open the incident
 
-Turn on [remote access](/ruru/guides/remote-access/) and each Gotify message becomes two to four short sentences, at most 300 characters, with one picture. Tap it to open the incident in your browser, with the other pictures, clips, timeline and report. You may need to sign in first.
+Turn on [remote access](/ruru/guides/remote-access/) and each Gotify message becomes two to four short sentences, at most 300 characters, with one picture. Tap it to open the incident in your browser, with the other pictures, clips, timeline and report. It opens [without a password](/ruru/guides/remote-access/#open-an-alert-without-a-password), until 24 hours after the incident ends.
 
 - **The first alert** says what was seen, when and on which camera.
 - **A camera joins:** the message names it and the time.
@@ -80,7 +88,7 @@ Each can be up to 4,000 characters. **Restore default** brings Ruru's own text b
 
 ### What each AI gets
 
-Every live question has up to 6 still pictures, the camera names and times, what Frigate detected, the reasons in requests, and your two texts. A report has up to 10 pictures, the events, earlier assessments and your responses, with **Report instructions** and **What is normal at home**. It never has clips, addresses, passwords or your Gotify or Home Assistant details. The AI gets no tools, so it can only answer.
+Every live question has up to 6 still pictures, the camera names and times, what Frigate detected, the reasons in requests, and your two texts. A report has up to 10 pictures, the events, earlier assessments and your responses, with **Report instructions** and **What is normal at home**. It never has clips, addresses, passwords, the names in **Settings → People** or your Gotify or Home Assistant details. The AI gets no tools, so it can only answer.
 
 | AI | Where that goes |
 | --- | --- |
@@ -91,7 +99,7 @@ Every live question has up to 6 still pictures, the camera names and times, what
 
 ## Reports
 
-When an incident ends, the agent writes a report. It is in **Settings → Security agent → Reports**, and goes to Gotify, Home Assistant and by email, each only if you tick it under **Send reports to**. Gotify and Home Assistant are ticked to begin with.
+When an incident ends, the agent writes a report. It is in **Settings → Security agent → Reports**, and goes to everyone's Gotify, Home Assistant and by email, each only if you tick it under **Send reports to**. Gotify and Home Assistant are ticked to begin with.
 
 A report has:
 
@@ -137,7 +145,7 @@ The Ruru device gains:
 | **Assessments in the last hour** | How often the AI was asked. |
 | **Last report** | The newest report's threat level and title, or `none`. Its attributes are `id`, `title`, `from`, `to`, `threat`, `confidence`, `summary`, `cameras`, `response` and `report`, which is the report in Markdown, shortened when it is long. |
 | **Last report picture** | The picture that best shows what the report is about. |
-| **Agent fault** | On while something is wrong, such as Frigate, Gotify or the AI not answering. Its `message` attribute says what. |
+| **Agent fault** | On while something is wrong, such as Frigate, Gotify or the AI not answering. Its `message` attribute says what, and whose Gotify it is. |
 
 ### Requests
 

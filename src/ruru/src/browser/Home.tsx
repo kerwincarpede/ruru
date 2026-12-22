@@ -15,7 +15,7 @@ import { useLit } from "./lit";
 import PageLink from "./PageLink";
 import { useSaved } from "./saved";
 import { Busy, ItemThreat } from "./Threat";
-import { moment, span } from "./times";
+import { moment, span } from "../app/times";
 import { useLive } from "./useLive";
 
 export const STATUS_MS = 5000;

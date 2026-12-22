@@ -14,13 +14,6 @@ import { message } from "./securityText";
 
 type Action = "test" | "enable" | "disable" | "toggle-reboot" | "authorise-reboot";
 
-const CONFIRM: Record<Exclude<Action, "toggle-reboot">, { title: string; action: string; about?: string }> = {
-  test: { title: "Test host controls", action: "Test" },
-  enable: { title: "Turn on host controls", action: "Turn on and restart", about: "The wall closes and opens again, so the cameras are away for a moment. Without Keep me signed in, you sign in again." },
-  disable: { title: "Turn off host controls", action: "Turn off", about: "Home Assistant loses the display, restart and reboot controls." },
-  "authorise-reboot": { title: "Approve reboot", action: "Approve", about: "Lets Ruru’s account restart the computer whenever Home Assistant asks, from now on." },
-};
-
 interface HostControlsProps {
   mqttEnabled: boolean;
   remote?: boolean;
@@ -28,7 +21,7 @@ interface HostControlsProps {
 }
 
 export default function HostControls({ mqttEnabled, remote = false, onStatus }: HostControlsProps) {
-  const [confirming, setConfirming] = useState<Action>();
+  const [approving, setApproving] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [status, showStatus] = useState<HostControlsStatus>();
   const setStatus = useCallback(
@@ -81,7 +74,7 @@ export default function HostControls({ mqttEnabled, remote = false, onStatus }: 
 
   const ready = busy === undefined && (shared || (username.trim() !== "" && password !== ""));
 
-  const run = async (action: Action, confirmed?: string, administratorPassword = "") => {
+  const run = async (action: Action) => {
     setBusy(action);
     setError(undefined);
     setTested(false);
@@ -89,22 +82,22 @@ export default function HostControls({ mqttEnabled, remote = false, onStatus }: 
     try {
       switch (action) {
         case "test":
-          await testHostControls(credentials, confirmed);
+          await testHostControls(credentials);
           setTested(true);
           break;
         case "enable":
-          await enableHostControls(credentials, consent, confirmed);
+          await enableHostControls(credentials, consent);
           setPassword("");
           setRestarting(true);
           break;
         case "toggle-reboot":
-          setStatus(await setHostReboot(!status.rebootEnabled, confirmed));
+          setStatus(await setHostReboot(!status.rebootEnabled));
           break;
         case "authorise-reboot":
-          setStatus(await (confirmed === undefined ? authoriseHostReboot() : approveHostReboot(administratorPassword, confirmed)));
+          setStatus(await authoriseHostReboot());
           break;
         case "disable": {
-          const next = await disableHostControls(confirmed);
+          const next = await disableHostControls();
           setStatus(next);
           setError(next.message ?? undefined);
           setSetup(false);
@@ -118,7 +111,7 @@ export default function HostControls({ mqttEnabled, remote = false, onStatus }: 
     }
   };
   const perform = async (action: Action) => {
-    if (remote) return setConfirming(action);
+    if (remote && action === "authorise-reboot") return setApproving(true);
     try {
       await run(action);
     } catch (failure) {
@@ -302,23 +295,21 @@ export default function HostControls({ mqttEnabled, remote = false, onStatus }: 
       </section>
     );
   }
-  const turn = status.rebootEnabled ? "Turn off" : "Turn on";
-  const asked = confirming === "toggle-reboot" ? { title: `${turn} host reboot`, action: turn, about: undefined } : confirming && CONFIRM[confirming];
   return (
     <section className="settings-body" aria-labelledby="host-controls-title">
       <h1 id="host-controls-title" className="settings-title">
         Host controls
       </h1>
       <div className="settings-content">{controls}</div>
-      {confirming && asked && (
+      {approving && (
         <PasswordDialog
-          title={asked.title}
-          action={asked.action}
-          administrator={confirming === "authorise-reboot"}
-          onConfirm={(confirmed, administratorPassword) => run(confirming, confirmed, administratorPassword)}
-          onClose={() => setConfirming(undefined)}
+          title="Approve reboot"
+          action="Approve"
+          administrator
+          onConfirm={async (password, administratorPassword) => setStatus(await approveHostReboot(administratorPassword, password))}
+          onClose={() => setApproving(false)}
         >
-          {asked.about && <p>{asked.about}</p>}
+          <p>Lets Ruru’s account restart the computer whenever Home Assistant asks, from now on.</p>
         </PasswordDialog>
       )}
     </section>

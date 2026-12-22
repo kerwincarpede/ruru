@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { IncidentDetail, IncidentItem } from "../app/api";
 import { camerasIn, clipAddress, eventFor, eventNumbers, eventText, matching, NO_FILTER, playOf, timeline } from "./incidentData";
-import { dateValue } from "./times";
+import { dateValue } from "../app/times";
 
 const at = (day: number, hour = 12) => new Date(2026, 0, day, hour).getTime() / 1000;
 const item = (id: string, more: Partial<IncidentItem> = {}): IncidentItem => ({ id, title: "Person at the gate", started: at(5), ended: at(5) + 300, recent: false, cameras: ["front_gate"], threat: "high", picture: null, summary: "", response: null, doing: null, ...more });
@@ -47,7 +47,7 @@ const incident: IncidentDetail = {
   pictures: [{ token: "p", camera: "yard", at: 90 }],
   events: [{ at: 100, until: null, camera: "", what: "Request: Beam" }, yard, { at: 150, until: null, camera: "gate", what: "Car" }],
   assessments: [{ at: 110, threat: "low", confidence: "low", seen: "", why: "", model: "", pictures: [] }],
-  responses: [{ response: "confirmed", at: 300 }],
+  responses: [{ response: "confirmed", at: 300, by: null }],
   report: null,
 };
 

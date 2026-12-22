@@ -538,3 +538,102 @@
   border-radius: 8px;
   background: var(--surface);
 }
+
+.people-intro,
+.people-line,
+.people-person > .test-failed {
+  margin: 0;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.people-line {
+  color: var(--text-muted);
+}
+
+.people-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.people-devices {
+  margin: 0;
+  padding: 0;
+  border-block: 1px solid var(--border);
+  font-size: 0.9rem;
+  list-style: none;
+}
+
+.people-devices li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.5rem 0;
+}
+
+.people-devices li + li {
+  border-top: 1px solid var(--border);
+}
+
+.people-devices .report-about {
+  flex: 1 1 0;
+}
+
+.people-devices .report-actions {
+  flex: none;
+}
+
+.people-tag {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0.05rem 0.5rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.people-add {
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--border);
+}
+
+.dialog.person-dialog {
+  width: min(28rem, 100%);
+  overflow-y: auto;
+}
+
+.person-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 14px 24px 20px;
+}
+
+.person-form p {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.person-form .dialog-foot {
+  padding: 4px 0 0;
+  border: 0;
+  background: none;
+}
+
+.person-form .field-check .field-hint {
+  margin-bottom: 0.25rem;
+}
+
+.qr-code {
+  align-self: center;
+  width: min(100%, 260px);
+  border-radius: 8px;
+  background: #ffffff;
+  fill: #000000;
+}

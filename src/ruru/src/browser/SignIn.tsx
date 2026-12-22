@@ -6,9 +6,9 @@ import { calm, gesture, lookAt } from "./gaze";
 const WAKE_MS = 650;
 const LEAVE_MS = 520;
 
-export default function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
+export default function SignIn({ onSignedIn, expired = false }: { onSignedIn: () => void; expired?: boolean }) {
   const [password, setPassword] = useState("");
-  const [keep, setKeep] = useState(false);
+  const [keep, setKeep] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [mood, setMood] = useState<OwlMood>("asleep");
@@ -54,7 +54,12 @@ export default function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
   return (
     <main className={`browser browser-alone${leaving ? " is-leaving" : ""}`}>
       <Owl mood={mood} className="browser-owl" />
-      <h1>Ruru</h1>
+      <h1>{expired ? "This link has expired" : "Ruru"}</h1>
+      {expired && (
+        <p className="browser-expired muted">
+          Alert links stop working 24 hours after their incident ends, or sooner after a new remote access password or when the person or incident is removed. Sign in to open Ruru.
+        </p>
+      )}
       <form className="browser-sign-in" onSubmit={submit}>
         <div className="field">
           <label className="field-label" htmlFor="sign-in-password">
@@ -79,7 +84,7 @@ export default function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
           Keep me signed in
         </label>
         <p id="sign-in-keep-hint" className="field-hint">
-          For 30 days in this browser. Otherwise for 12 hours.
+          Until you have not opened Ruru here for 400 days. Otherwise for 12 hours.
         </p>
         {error && (
           <p className="test-failed" role="alert" id="sign-in-error">

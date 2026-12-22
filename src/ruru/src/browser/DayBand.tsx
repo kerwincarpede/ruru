@@ -6,7 +6,7 @@ import { waits } from "./incidentData";
 import { Picture } from "./IncidentRow";
 import Mark from "./Mark";
 import PageLink from "./PageLink";
-import { clock, dayName } from "./times";
+import { clock, dayName } from "../app/times";
 
 const HOUR = 60 * 60;
 const WIDE = 700;

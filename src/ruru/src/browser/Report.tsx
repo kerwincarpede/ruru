@@ -3,7 +3,7 @@ import Cites, { type CitesProps } from "./Cites";
 import { CONFIDENCE, eventText } from "./incidentData";
 import { eventOf } from "./lanes";
 import { Meter } from "./Threat";
-import { exactClock } from "./times";
+import { exactClock } from "../app/times";
 
 type ReportProps = Omit<CitesProps, "cites">;
 

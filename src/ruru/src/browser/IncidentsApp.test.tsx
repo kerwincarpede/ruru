@@ -1,0 +1,123 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { IncidentDetail } from "../app/api";
+import { resetBridge } from "../app/bridge";
+import BrowserApp from "./BrowserApp";
+import { LIVE_MS } from "./useLive";
+
+const started = Math.floor(Date.now() / 1000) - 600;
+const detail: IncidentDetail = { id: "1000-ab", title: "Person at the gate", started, ended: started + 300, recent: false, cameras: ["gate"], threat: "low", picture: null, summary: "", response: null, doing: null, pictures: [], events: [], assessments: [], responses: [], report: null };
+
+class Failure {
+  constructor(readonly status: number, readonly text: string) {}
+}
+let answers: Record<string, (body: never) => unknown>;
+let calls: { path: string; body: unknown }[];
+
+beforeEach(() => {
+  calls = [];
+  answers = {
+    session: () => ({ name: "Sam", access: "incidents" }),
+    "sign-out": () => null,
+    "command/security_incidents": () => [detail],
+    "command/security_incident": () => detail,
+  };
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    const path = url.replace("/api/", "");
+    const body = JSON.parse(init.body as string) as never;
+    calls.push({ path, body });
+    const result = answers[path] ? await answers[path](body) : new Failure(403, "You don’t have access to this.");
+    return result instanceof Failure ? new Response(result.text, { status: result.status }) : new Response(JSON.stringify(result));
+  });
+});
+afterEach(() => {
+  resetBridge();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+const at = (address: string) => window.history.replaceState(null, "", address);
+const asked = () => new Set(calls.map(({ path }) => path));
+
+describe("someone with incidents only", () => {
+  it("gets the incidents wherever they go, and nothing else", async () => {
+    at("/settings/people");
+    render(<BrowserApp />);
+    expect(await screen.findByRole("heading", { level: 1, name: "Incidents" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/incidents");
+    const links = within(screen.getByRole("navigation", { name: "Ruru" })).getAllByRole("link");
+    expect(links.map((link) => link.getAttribute("href"))).toEqual(["/incidents"]);
+    fireEvent.click(await screen.findByRole("link", { name: /Person at the gate/ }));
+    expect(await screen.findByRole("button", { name: "Confirm" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Export" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+    expect(asked()).toEqual(new Set(["session", "command/security_incidents", "command/security_incident"]));
+  });
+
+  it("can sign out", async () => {
+    at("/incidents");
+    render(<BrowserApp />);
+    expect(await screen.findByText("Signed in as Sam")).toBeInTheDocument();
+    answers["sign-out"] = () => new Failure(502, "");
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Ruru can’t be reached.");
+    answers["sign-out"] = () => null;
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(await screen.findByLabelText("Remote access password")).toBeInTheDocument();
+    expect(screen.queryByText(/expired/)).not.toBeInTheDocument();
+  });
+});
+
+describe("an alert link", () => {
+  beforeEach(() => {
+    answers.session = () => ({ name: "Sam", access: "incident" });
+    at("/incidents/1000-ab#abc");
+  });
+
+  it("opens its incident alone, and leaves no code in the address", async () => {
+    render(<BrowserApp />);
+    expect(await screen.findByRole("heading", { level: 1, name: "Person at the gate" })).toBeInTheDocument();
+    expect(calls[0]).toEqual({ path: "session", body: { incident: "1000-ab", code: "abc" } });
+    expect(window.location.hash).toBe("");
+    expect(screen.queryByRole("link", { name: /Incidents|Home|Settings|Ruru/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+    answers["command/respond_to_incident"] = () => ({ ...detail, response: "confirmed", responses: [{ response: "confirmed", at: started + 400, by: "Sam" }] });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(await screen.findByText("Confirmed by Sam")).toBeInTheDocument();
+    expect(asked()).not.toContain("command/security_incidents");
+  });
+
+  it("says when it has expired, and opens with a newer one", async () => {
+    answers.session = () => new Failure(410, "This link has expired.");
+    render(<BrowserApp />);
+    expect(await screen.findByRole("heading", { level: 1, name: "This link has expired" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Remote access password")).toBeInTheDocument();
+    expect(window.location.hash).toBe("");
+    answers.session = () => ({ name: "Sam", access: "incident" });
+    at("/incidents/1000-ab#def");
+    act(() => void window.dispatchEvent(new HashChangeEvent("hashchange")));
+    expect(await screen.findByRole("heading", { level: 1, name: "Person at the gate" })).toBeInTheDocument();
+    expect(calls).toContainEqual({ path: "session", body: { incident: "1000-ab", code: "def" } });
+  });
+
+  it("says so too when it ends while the incident is open", async () => {
+    vi.useFakeTimers();
+    answers["command/security_incident"] = () => ({ ...detail, ended: null });
+    render(<BrowserApp />);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    answers["command/security_incident"] = () => new Failure(401, "Sign in first.");
+    await act(() => vi.advanceTimersByTimeAsync(LIVE_MS));
+    expect(screen.getByRole("heading", { level: 1, name: "This link has expired" })).toBeInTheDocument();
+  });
+
+  it("keeps the code until Ruru can be reached", async () => {
+    answers.session = () => new Failure(502, "");
+    render(<BrowserApp />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Ruru can’t be reached.");
+    expect(window.location.hash).toBe("#abc");
+    answers.session = () => ({ name: "Sam", access: "incident" });
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(window.location.hash).toBe(""));
+    expect(calls.filter(({ path }) => path === "session").at(-1)?.body).toEqual({ incident: "1000-ab", code: "abc" });
+  });
+});

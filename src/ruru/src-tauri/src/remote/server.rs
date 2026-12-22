@@ -26,17 +26,26 @@ use tokio::{
 use tokio_rustls::TlsAcceptor;
 
 use super::{
-    auth::{self, Sessions},
+    auth::{self, Held, Sessions},
     browser,
     files::{self, Contents, File, Wanted},
 };
+use crate::people::{self, Access as May, OWNER, Person, SharedPeople};
 
 const COOKIE: &str = "__Host-ruru";
+const LINK_COOKIE: &str = "__Host-ruru-link-";
+const LINK_COOKIE_LIFE: u64 = 2 * 24 * 60 * 60;
+pub const DEVICE: &str = "/device";
 const MAX_BODY: usize = 64 * 1024;
 const CONNECTIONS: usize = 64;
 const FOLLOWERS: usize = 16;
 const LOOK_EVERY: Duration = Duration::from_millis(300);
 const QUIET: Duration = Duration::from_secs(15);
+const LINK_CHECK: Duration = if cfg!(test) {
+    LOOK_EVERY
+} else {
+    Duration::from_secs(15)
+};
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(180);
 const BODY_TIMEOUT: Duration = Duration::from_secs(30);
@@ -53,10 +62,32 @@ pub const CONTENT_POLICY: &str = "default-src 'none'; script-src 'self'; style-s
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refused {
     Unknown,
+    Forbidden,
     Gone,
     NotYet,
     Unconfirmed,
     Failed(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Scope {
+    Admin,
+    Incidents,
+    Incident(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Visitor {
+    pub person: String,
+    pub name: String,
+    pub scope: Scope,
+    pub device: Option<String>,
+}
+
+impl Visitor {
+    fn same_as(&self, other: &Self) -> bool {
+        (&self.person, &self.scope, &self.device) == (&other.person, &other.scope, &other.device)
+    }
 }
 
 pub trait Backend: Send + Sync + 'static {
@@ -65,8 +96,10 @@ pub trait Backend: Send + Sync + 'static {
         &self,
         name: &str,
         args: Value,
+        visitor: Visitor,
         confirmed: bool,
     ) -> impl Future<Output = Result<Value, Refused>> + Send;
+    fn link_ends(&self, incident: &str) -> impl Future<Output = Option<u64>> + Send;
     fn changed(&self) -> impl Future<Output = u64> + Send;
     fn file(&self, wanted: Wanted) -> impl Future<Output = Result<File, Refused>> + Send;
 }
@@ -83,8 +116,9 @@ struct Shared<B> {
     access: Access,
     backend: B,
     sessions: SharedSessions,
+    people: SharedPeople,
     signing_in: tokio::sync::Mutex<()>,
-    work: Mutex<HashMap<String, (Instant, Work)>>,
+    work: Mutex<HashMap<String, (Instant, Visitor, Work)>>,
     followers: Arc<Semaphore>,
 }
 
@@ -101,18 +135,79 @@ impl<B> Shared<B> {
         lock(&self.sessions)
     }
 
-    fn work(&self) -> MutexGuard<'_, HashMap<String, (Instant, Work)>> {
+    fn work(&self) -> MutexGuard<'_, HashMap<String, (Instant, Visitor, Work)>> {
         let now = Instant::now();
         let mut kept = self.work.lock().unwrap_or_else(PoisonError::into_inner);
-        kept.retain(|_, (since, _)| now.duration_since(*since) < KEEP_WORK);
+        kept.retain(|_, (since, ..)| now.duration_since(*since) < KEEP_WORK);
         kept
     }
 
-    fn asked_again(&self, id: &str) -> Option<Work> {
+    fn asked_again(&self, id: &str, visitors: &[Visitor]) -> Option<(Visitor, Work)> {
         let mut kept = self.work();
-        let (since, work) = kept.get_mut(id)?;
+        let (since, whose, work) = kept.get_mut(id)?;
+        if !visitors.iter().any(|visitor| visitor.same_as(whose)) {
+            return None;
+        }
         *since = Instant::now();
-        Some(work.clone())
+        Some((whose.clone(), work.clone()))
+    }
+
+    fn person(&self, id: &str) -> Option<Person> {
+        people::lock(&self.people).get(id).cloned()
+    }
+
+    fn signed_in(&self, token: &str) -> Option<(Visitor, Held)> {
+        let held = self.sessions().touch(token, auth::now())?;
+        let person = self.person(&held.person)?;
+        let visitor = Visitor {
+            scope: match person.access {
+                May::Admin => Scope::Admin,
+                May::Incidents => Scope::Incidents,
+            },
+            person: person.id,
+            name: person.name,
+            device: Some(held.id.clone()),
+        };
+        Some((visitor, held))
+    }
+
+    fn link_of(&self, incident: &str, code: &str) -> Option<Person> {
+        let key = self.sessions().links().to_string();
+        if key.is_empty() {
+            return None;
+        }
+        let given = auth::key(code);
+        let people = people::lock(&self.people);
+        let mut people = people.all().iter();
+        people
+            .find(|person| auth::key(&people::link_code(&key, &person.id, incident)) == given)
+            .cloned()
+    }
+}
+
+impl<B: Backend> Shared<B> {
+    async fn linked(&self, incident: &str, code: &str) -> Option<Visitor> {
+        let person = self.link_of(incident, code)?;
+        let ends = self.backend.link_ends(incident).await?;
+        (auth::now() < ends).then(|| Visitor {
+            person: person.id,
+            name: person.name,
+            scope: Scope::Incident(incident.into()),
+            device: None,
+        })
+    }
+
+    async fn visitors(&self, headers: &HeaderMap, about: Option<&str>) -> Vec<Visitor> {
+        if let Some((visitor, _)) = self.signed_in(token(headers).unwrap_or_default()) {
+            return vec![visitor];
+        }
+        let mut visitors = Vec::new();
+        for (incident, code) in links(headers) {
+            if about.is_none_or(|about| about == incident) {
+                visitors.extend(self.linked(incident, code).await);
+            }
+        }
+        visitors
     }
 }
 
@@ -131,6 +226,7 @@ pub async fn serve<B: Backend>(
     tls: Arc<rustls::ServerConfig>,
     access: Access,
     sessions: SharedSessions,
+    people: SharedPeople,
     backend: B,
 ) {
     let acceptor = TlsAcceptor::from(tls);
@@ -139,6 +235,7 @@ pub async fn serve<B: Backend>(
         access,
         backend,
         sessions,
+        people,
         signing_in: tokio::sync::Mutex::default(),
         work: Mutex::default(),
         followers: Arc::new(Semaphore::new(FOLLOWERS)),
@@ -210,28 +307,41 @@ fn refused(refused: Refused, unknown: &str) -> Answer {
             StatusCode::FORBIDDEN,
             "Enter the remote access password again.",
         ),
+        Refused::Forbidden => message(StatusCode::FORBIDDEN, NOT_YOURS),
         Refused::Unknown => message(StatusCode::NOT_FOUND, unknown),
     }
 }
+
+const NOT_YOURS: &str = "You don’t have access to this.";
+const SIGN_IN: &str = "Sign in first.";
+const NOT_VALID: &str = "The request is not valid.";
 
 fn ok(value: &Value) -> Answer {
     answer(StatusCode::OK, "application/json", value.to_string())
 }
 
-fn cookie(token: &str, seconds: u64) -> Option<HeaderValue> {
+fn cookie(name: &str, value: &str, seconds: u64) -> Option<HeaderValue> {
     HeaderValue::from_str(&format!(
-        "{COOKIE}={token}; Path=/; Max-Age={seconds}; Secure; HttpOnly; SameSite=Strict"
+        "{name}={value}; Path=/; Max-Age={seconds}; Secure; HttpOnly; SameSite=Strict"
     ))
     .ok()
 }
 
-fn token(headers: &HeaderMap) -> Option<&str> {
+fn cookies(headers: &HeaderMap) -> impl Iterator<Item = (&str, &str)> {
     headers
         .get_all(header::COOKIE)
         .iter()
         .filter_map(|value| value.to_str().ok())
         .flat_map(|value| value.split(';'))
-        .find_map(|pair| pair.trim().strip_prefix(COOKIE)?.strip_prefix('='))
+        .filter_map(|pair| pair.trim().split_once('='))
+}
+
+fn token(headers: &HeaderMap) -> Option<&str> {
+    cookies(headers).find_map(|(name, value)| (name == COOKIE).then_some(value))
+}
+
+fn links(headers: &HeaderMap) -> impl Iterator<Item = (&str, &str)> {
+    cookies(headers).filter_map(|(name, code)| Some((name.strip_prefix(LINK_COOKIE)?, code)))
 }
 
 fn asked_host(headers: &HeaderMap) -> Option<&str> {
@@ -290,7 +400,7 @@ async fn route<B: Backend>(shared: &Arc<Shared<B>>, request: &Parts, body: &[u8]
         return file(shared, request, name).await;
     }
     if path == "/changes" {
-        return changes(shared, request);
+        return changes(shared, request).await;
     }
     let Some(action) = path.strip_prefix("/api/") else {
         return page(shared, &request.method, path);
@@ -299,75 +409,137 @@ async fn route<B: Backend>(shared: &Arc<Shared<B>>, request: &Parts, body: &[u8]
         return message(StatusCode::METHOD_NOT_ALLOWED, "Not allowed.");
     }
     let origin = request.headers.get(header::ORIGIN);
-    if !origin.is_some_and(|origin| origin == shared.access.origin.as_str()) {
+    if origin.is_none_or(|origin| origin != shared.access.origin.as_str()) {
         return message(
             StatusCode::FORBIDDEN,
             "This request came from another address.",
         );
     }
-    let token = token(&request.headers).unwrap_or_default();
-    let signed_in = shared.sessions().touch(token, auth::now());
-    if action != "sign-in" && !signed_in {
-        return message(StatusCode::UNAUTHORIZED, "Sign in first.");
-    }
-    let browser = request
-        .headers
+    let headers = &request.headers;
+    let browser = headers
         .get(header::USER_AGENT)
         .and_then(|agent| agent.to_str().ok())
         .map_or_else(|| browser::name(""), browser::name);
+    match action {
+        "sign-in" => return sign_in(shared, body, browser, headers).await,
+        "use-code" => return use_code(shared, body, browser, headers),
+        "session" => return session(shared, body, headers).await,
+        _ => {}
+    }
+    if let Some(name) = action.strip_prefix("command/") {
+        let args: Option<Value> = serde_json::from_slice(body).ok();
+        let about = args.as_ref().and_then(|args| args["id"].as_str());
+        let visitors = shared.visitors(headers, about).await;
+        let Some(visitor) = visitors.into_iter().next() else {
+            return message(StatusCode::UNAUTHORIZED, SIGN_IN);
+        };
+        return match args {
+            Some(args) => command(shared, name, args, visitor, false).await,
+            None => message(StatusCode::BAD_REQUEST, NOT_VALID),
+        };
+    }
+    if action == "work" {
+        let visitors = shared.visitors(headers, None).await;
+        if visitors.is_empty() {
+            return message(StatusCode::UNAUTHORIZED, SIGN_IN);
+        }
+        let Ok(Asked { id }) = serde_json::from_slice(body) else {
+            return message(StatusCode::BAD_REQUEST, NOT_VALID);
+        };
+        let work = shared.asked_again(&id, &visitors);
+        return match work {
+            Some((visitor, work)) => wait(shared, work, visitor, Some(id)).await,
+            None => message(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "Ruru lost track of this. Check whether it was done before you try again.",
+            ),
+        };
+    }
+    let token = token(headers).unwrap_or_default();
+    let Some((visitor, _)) = shared.signed_in(token) else {
+        return message(StatusCode::UNAUTHORIZED, SIGN_IN);
+    };
     if let Some(name) = action.strip_prefix("confirmed/") {
+        if visitor.scope != Scope::Admin {
+            return message(StatusCode::FORBIDDEN, NOT_YOURS);
+        }
         let Ok(Confirmed { password, args }) = serde_json::from_slice(body) else {
-            return message(StatusCode::BAD_REQUEST, "The request is not valid.");
+            return message(StatusCode::BAD_REQUEST, NOT_VALID);
         };
         if let Some(refusal) = check_password(shared, password, StatusCode::FORBIDDEN).await {
             return refusal;
         }
-        return command(shared, name, args, true).await;
+        return command(shared, name, args, visitor, true).await;
     }
-    match action.strip_prefix("command/") {
-        Some(name) => {
-            let Ok(args) = serde_json::from_slice(body) else {
-                return message(StatusCode::BAD_REQUEST, "The request is not valid.");
-            };
-            command(shared, name, args, false).await
-        }
-        None if action == "work" => {
-            let Ok(Asked { id }) = serde_json::from_slice(body) else {
-                return message(StatusCode::BAD_REQUEST, "The request is not valid.");
-            };
-            let work = shared.asked_again(&id);
-            match work {
-                Some(work) => wait(shared, work, Some(id)).await,
-                None => message(
-                    StatusCode::UNPROCESSABLE_ENTITY,
-                    "Ruru lost track of this. Check whether it was done before you try again.",
-                ),
-            }
-        }
-        None if action == "sign-in" => sign_in(shared, body, browser, token).await,
-        None if action == "browsers" => browsers(shared, token),
-        None if action == "sign-out-browser" => {
-            let Ok(SignOutBrowser { id }) = serde_json::from_slice(body) else {
-                return message(StatusCode::BAD_REQUEST, "The request is not valid.");
-            };
-            let closed = shared.sessions().close_id(&id, auth::now());
-            match closed {
-                Ok(()) => browsers(shared, token),
-                Err(err) => message(StatusCode::INTERNAL_SERVER_ERROR, &err),
-            }
-        }
-        None if action == "sign-out" => {
-            let closed = shared.sessions().close(token, auth::now());
-            let mut answer = match closed {
-                Ok(()) => ok(&Value::Null),
-                Err(err) => message(StatusCode::INTERNAL_SERVER_ERROR, &err),
-            };
-            if let Some(cookie) = cookie("", 0) {
-                answer.headers_mut().insert(header::SET_COOKIE, cookie);
-            }
-            answer
-        }
-        None => message(StatusCode::NOT_FOUND, "Not found."),
+    if action == "sign-out" {
+        let closed = shared.sessions().close(token, auth::now());
+        let answer = match closed {
+            Ok(()) => ok(&Value::Null),
+            Err(err) => message(StatusCode::INTERNAL_SERVER_ERROR, &err),
+        };
+        return with_cookie(answer, cookie(COOKIE, "", 0));
+    }
+    message(StatusCode::NOT_FOUND, "Not found.")
+}
+
+fn with_cookie(mut answer: Answer, cookie: Option<HeaderValue>) -> Answer {
+    if let Some(cookie) = cookie {
+        answer.headers_mut().append(header::SET_COOKIE, cookie);
+    }
+    answer
+}
+
+fn describe(visitor: &Visitor) -> Answer {
+    let access = match visitor.scope {
+        Scope::Admin => "admin",
+        Scope::Incidents => "incidents",
+        Scope::Incident(_) => "incident",
+    };
+    ok(&json!({ "name": visitor.name, "access": access }))
+}
+
+async fn session<B: Backend>(shared: &Shared<B>, body: &[u8], headers: &HeaderMap) -> Answer {
+    let Ok(Opened { incident, code }) = serde_json::from_slice(body) else {
+        return message(StatusCode::BAD_REQUEST, NOT_VALID);
+    };
+    let token = token(headers).unwrap_or_default();
+    if let Some((visitor, held)) = shared.signed_in(token) {
+        let life = auth::life(true).as_secs();
+        let renewed = held.kept.then(|| cookie(COOKIE, token, life)).flatten();
+        return with_cookie(describe(&visitor), renewed);
+    }
+    let Some(incident) = incident.filter(|id| files::is_incident(id)) else {
+        return message(StatusCode::UNAUTHORIZED, SIGN_IN);
+    };
+    let opened = links(headers).find_map(|(id, code)| (id == incident).then_some(code));
+    if code.is_none() && opened.is_none() {
+        return message(StatusCode::UNAUTHORIZED, SIGN_IN);
+    }
+    if let Some(code) = code
+        && let Some(visitor) = shared.linked(&incident, &code).await
+    {
+        let name = format!("{LINK_COOKIE}{incident}");
+        return with_cookie(describe(&visitor), cookie(&name, &code, LINK_COOKIE_LIFE));
+    }
+    if let Some(code) = opened
+        && let Some(visitor) = shared.linked(&incident, code).await
+    {
+        return with_cookie(describe(&visitor), None);
+    }
+    message(StatusCode::GONE, "This link has expired.")
+}
+
+fn use_code<B>(shared: &Shared<B>, body: &[u8], browser: String, headers: &HeaderMap) -> Answer {
+    let Ok(NewDevice { code }) = serde_json::from_slice(body) else {
+        return message(StatusCode::BAD_REQUEST, NOT_VALID);
+    };
+    let used = shared.sessions().use_code(&code, auth::now());
+    match used.and_then(|person| shared.person(&person)) {
+        Some(person) => open(shared, &person.id, browser, true, headers),
+        None => message(
+            StatusCode::GONE,
+            "This code has been used or has expired. Ask for a new one.",
+        ),
     }
 }
 
@@ -375,18 +547,24 @@ async fn command<B: Backend>(
     shared: &Arc<Shared<B>>,
     name: &str,
     args: Value,
+    visitor: Visitor,
     confirmed: bool,
 ) -> Answer {
-    let (backend, name) = (shared.clone(), name.to_string());
+    let (backend, name, whose) = (shared.clone(), name.to_string(), visitor.clone());
     let (done, work) = watch::channel(None);
     tokio::spawn(async move {
-        let result = backend.backend.run(&name, args, confirmed).await;
+        let result = backend.backend.run(&name, args, visitor, confirmed).await;
         done.send_replace(Some(result));
     });
-    wait(shared, work, None).await
+    wait(shared, work, whose, None).await
 }
 
-async fn wait<B>(shared: &Shared<B>, mut work: Work, id: Option<String>) -> Answer {
+async fn wait<B>(
+    shared: &Shared<B>,
+    mut work: Work,
+    visitor: Visitor,
+    id: Option<String>,
+) -> Answer {
     let done = tokio::time::timeout(PATIENCE, work.wait_for(Option::is_some))
         .await
         .map(|done| done.map(|result| result.clone()));
@@ -402,7 +580,9 @@ async fn wait<B>(shared: &Shared<B>, mut work: Work, id: Option<String>) -> Answ
         Some(Err(err)) => refused(err, "This can only be done on Ruru’s computer."),
         None => match id.map_or_else(auth::random_id, Ok) {
             Ok(id) => {
-                shared.work().insert(id.clone(), (Instant::now(), work));
+                shared
+                    .work()
+                    .insert(id.clone(), (Instant::now(), visitor, work));
                 let body = json!({ "work": id }).to_string();
                 answer(StatusCode::ACCEPTED, "application/json", body)
             }
@@ -411,13 +591,11 @@ async fn wait<B>(shared: &Shared<B>, mut work: Work, id: Option<String>) -> Answ
     }
 }
 
-fn browsers<B>(shared: &Shared<B>, token: &str) -> Answer {
-    ok(&json!(shared.sessions().browsers(token, auth::now())))
-}
-
 fn is_page(path: &str) -> bool {
     let name = match path {
-        "/" | "/wall" | "/wall/" | "/settings" | "/incidents" | "/incidents/" => return true,
+        "/" | DEVICE | "/wall" | "/wall/" | "/settings" | "/incidents" | "/incidents/" => {
+            return true;
+        }
         _ => path.strip_prefix("/settings/"),
     };
     if let Some(id) = path.strip_prefix("/incidents/") {
@@ -429,14 +607,23 @@ fn is_page(path: &str) -> bool {
     })
 }
 
-fn changes<B: Backend>(shared: &Arc<Shared<B>>, request: &Parts) -> Answer {
+async fn changes<B: Backend>(shared: &Arc<Shared<B>>, request: &Parts) -> Answer {
     if request.method != Method::GET {
         return message(StatusCode::METHOD_NOT_ALLOWED, "Not allowed.");
     }
-    let token = token(&request.headers).unwrap_or_default();
-    if !shared.sessions().touch(token, auth::now()) {
-        return message(StatusCode::UNAUTHORIZED, "Sign in first.");
-    }
+    let headers = &request.headers;
+    let visitors = shared.visitors(headers, None).await;
+    let listener = match visitors.first() {
+        None => return message(StatusCode::UNAUTHORIZED, SIGN_IN),
+        Some(Visitor {
+            device: Some(_), ..
+        }) => Listener::Browser(token(headers).unwrap_or_default().to_string()),
+        Some(_) => Listener::Links(
+            links(headers)
+                .map(|(incident, code)| (incident.into(), code.into()))
+                .collect(),
+        ),
+    };
     let Ok(place) = shared.followers.clone().try_acquire_owned() else {
         return message(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -444,7 +631,7 @@ fn changes<B: Backend>(shared: &Arc<Shared<B>>, request: &Parts) -> Answer {
         );
     };
     let (send, blocks) = mpsc::channel(1);
-    tokio::spawn(follow(shared.clone(), token.to_string(), send, place));
+    tokio::spawn(follow(shared.clone(), listener, send, place));
     let mut answer = answer(StatusCode::OK, "text/event-stream", Bytes::new());
     *answer.body_mut() = Contents::Endless(blocks);
     let buffering = header::HeaderName::from_static("x-accel-buffering");
@@ -453,15 +640,42 @@ fn changes<B: Backend>(shared: &Arc<Shared<B>>, request: &Parts) -> Answer {
     answer
 }
 
+enum Listener {
+    Browser(String),
+    Links(Vec<(String, String)>),
+}
+
+impl Listener {
+    async fn may<B: Backend>(&self, shared: &Shared<B>, checked: &mut Option<Instant>) -> bool {
+        match self {
+            Self::Browser(token) => {
+                let person = shared.sessions().person(token, auth::now());
+                person.is_some_and(|person| shared.person(&person).is_some())
+            }
+            Self::Links(_) if checked.is_some_and(|at| at.elapsed() < LINK_CHECK) => true,
+            Self::Links(links) => {
+                *checked = Some(Instant::now());
+                for (incident, code) in links {
+                    if shared.linked(incident, code).await.is_some() {
+                        return true;
+                    }
+                }
+                false
+            }
+        }
+    }
+}
+
 async fn follow<B: Backend>(
     shared: Arc<Shared<B>>,
-    token: String,
+    listener: Listener,
     send: mpsc::Sender<Bytes>,
     _place: OwnedSemaphorePermit,
 ) {
     let mut seen = None;
     let mut said = Instant::now();
-    while shared.sessions().holds(&token, auth::now()) {
+    let mut checked = None;
+    while listener.may(&shared, &mut checked).await {
         let stamp = Some(shared.backend.changed().await);
         let words = match seen {
             None => "retry: 3000\ndata: changed\n\n",
@@ -492,11 +706,12 @@ async fn file<B: Backend>(shared: &Shared<B>, request: &Parts, name: &str) -> An
         return message(StatusCode::METHOD_NOT_ALLOWED, "Not allowed.");
     }
     let headers = &request.headers;
-    let token = token(headers).unwrap_or_default();
-    if !shared.sessions().touch(token, auth::now()) {
-        return message(StatusCode::UNAUTHORIZED, "Sign in first.");
+    let wanted = Wanted::parse(name);
+    let about = wanted.as_ref().map(Wanted::incident);
+    if shared.visitors(headers, about).await.is_empty() {
+        return message(StatusCode::UNAUTHORIZED, SIGN_IN);
     }
-    let Some(wanted) = Wanted::parse(name) else {
+    let Some(wanted) = wanted else {
         return message(StatusCode::NOT_FOUND, "Not found.");
     };
     let range = headers
@@ -602,8 +817,14 @@ struct Asked {
 }
 
 #[derive(Deserialize)]
-struct SignOutBrowser {
-    id: String,
+struct Opened {
+    incident: Option<String>,
+    code: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct NewDevice {
+    code: String,
 }
 
 async fn check_password<B>(
@@ -636,29 +857,35 @@ async fn sign_in<B: Backend>(
     shared: &Shared<B>,
     body: &[u8],
     browser: String,
-    before: &str,
+    headers: &HeaderMap,
 ) -> Answer {
     let Ok(SignIn { password, keep }) = serde_json::from_slice(body) else {
-        return message(StatusCode::BAD_REQUEST, "The request is not valid.");
+        return message(StatusCode::BAD_REQUEST, NOT_VALID);
     };
     if let Some(refusal) = check_password(shared, password, StatusCode::UNAUTHORIZED).await {
         return refusal;
     }
+    open(shared, OWNER, browser, keep, headers)
+}
+
+fn open<B>(
+    shared: &Shared<B>,
+    person: &str,
+    browser: String,
+    keep: bool,
+    headers: &HeaderMap,
+) -> Answer {
     let opened = {
         let mut sessions = shared.sessions();
         let now = auth::now();
         sessions
-            .close(before, now)
-            .and_then(|()| sessions.open(browser, keep, now))
+            .close(token(headers).unwrap_or_default(), now)
+            .and_then(|()| sessions.open(person, browser, keep, now))
     };
-    let cookie = opened.and_then(|token| {
-        cookie(&token, auth::life(keep).as_secs()).ok_or("The cookie is not valid.".into())
-    });
-    match cookie {
-        Ok(cookie) => {
-            let mut answer = ok(&json!(null));
-            answer.headers_mut().insert(header::SET_COOKIE, cookie);
-            answer
+    match opened {
+        Ok(token) => {
+            let cookie = cookie(COOKIE, &token, auth::life(keep).as_secs());
+            with_cookie(ok(&Value::Null), cookie)
         }
         Err(err) => message(StatusCode::INTERNAL_SERVER_ERROR, &err),
     }
@@ -669,8 +896,10 @@ mod tests {
     use super::super::{
         cert::{self, tests::TempDir},
         clips::Clip,
+        commands::Request,
     };
     use super::*;
+    use crate::people::{FILE, People, link_code, tests::input};
     use std::sync::atomic::{AtomicU64, Ordering};
 
     use rustls::pki_types::{CertificateDer, pem::PemObject};
@@ -687,6 +916,7 @@ mod tests {
     struct Fake {
         clip: Arc<Clip>,
         stamp: Arc<AtomicU64>,
+        ends: Arc<AtomicU64>,
     }
 
     impl Backend for Fake {
@@ -701,7 +931,25 @@ mod tests {
             self.stamp.load(Ordering::Relaxed)
         }
 
-        async fn run(&self, name: &str, args: Value, confirmed: bool) -> Result<Value, Refused> {
+        async fn link_ends(&self, incident: &str) -> Option<u64> {
+            (incident != "9000-ab").then(|| self.ends.load(Ordering::Relaxed))
+        }
+
+        async fn run(
+            &self,
+            name: &str,
+            args: Value,
+            visitor: Visitor,
+            confirmed: bool,
+        ) -> Result<Value, Refused> {
+            if let Some(request) = Request::parse(name, args.clone()) {
+                let who = json!([visitor.name, visitor.device.is_some()]);
+                return if request.allowed(&visitor.scope) {
+                    Ok(who)
+                } else {
+                    Err(Refused::Forbidden)
+                };
+            }
             match name {
                 "echo" => Ok(args),
                 "guarded" if !confirmed => Err(Refused::Unconfirmed),
@@ -736,6 +984,9 @@ mod tests {
         _task: JoinSet<()>,
         dir: TempDir,
         stamp: Arc<AtomicU64>,
+        ends: Arc<AtomicU64>,
+        sessions: SharedSessions,
+        people: SharedPeople,
     }
 
     async fn start(proxy: &str) -> Running {
@@ -761,11 +1012,22 @@ mod tests {
         let size = CLIP.len() as u64;
         let clip = Arc::new(Clip { path, size });
         let stamp = Arc::new(AtomicU64::new(0));
+        let ends = Arc::new(AtomicU64::new(auth::now() + 1000));
         let fake = Fake {
             clip,
             stamp: stamp.clone(),
+            ends: ends.clone(),
         };
-        task.spawn(serve(listener, tls, access, sessions, fake));
+        let people = Arc::new(Mutex::new(People::load(dir.0.join(FILE), || Ok(None))));
+        let serving = serve(
+            listener,
+            tls,
+            access,
+            sessions.clone(),
+            people.clone(),
+            fake,
+        );
+        task.spawn(serving);
         let root = reqwest::Certificate::from_pem(identity.certificate.as_bytes()).unwrap();
         let client = reqwest::Client::builder()
             .no_proxy()
@@ -779,6 +1041,9 @@ mod tests {
             _task: task,
             dir,
             stamp,
+            ends,
+            sessions,
+            people,
         }
     }
 
@@ -823,6 +1088,35 @@ mod tests {
             request.send().await.unwrap()
         }
 
+        fn add(&self, name: &str, access: May) -> String {
+            let mut people = people::lock(&self.people);
+            people.set(input(None, name, access)).unwrap();
+            people.all().last().unwrap().id.clone()
+        }
+
+        async fn device(&self, person: &str) -> String {
+            let (code, _) = lock(&self.sessions).add_code(person, auth::now()).unwrap();
+            let answer = self
+                .ask("", "/api/use-code", &json!({ "code": code }))
+                .await;
+            assert_eq!(answer.status(), 200);
+            set_cookie(&answer)
+        }
+
+        fn code(&self, person: &str, incident: &str) -> String {
+            link_code(lock(&self.sessions).links(), person, incident)
+        }
+
+        async fn open(
+            &self,
+            cookie: &str,
+            incident: &str,
+            code: Option<&str>,
+        ) -> reqwest::Response {
+            let body = json!({ "incident": incident, "code": code });
+            self.ask(cookie, "/api/session", &body).await
+        }
+
         async fn cookie(&self) -> String {
             self.cookie_for(false, "Max-Age=43200").await
         }
@@ -839,6 +1133,16 @@ mod tests {
             }
             cookie.split(';').next().unwrap().to_string()
         }
+    }
+
+    fn set_cookie(answer: &reqwest::Response) -> String {
+        let cookie = answer.headers()["set-cookie"].to_str().unwrap();
+        cookie.split(';').next().unwrap().to_string()
+    }
+
+    async fn read(answer: reqwest::Response) -> Value {
+        assert_eq!(answer.status(), 200);
+        serde_json::from_str(&answer.text().await.unwrap()).unwrap()
     }
 
     #[tokio::test]
@@ -870,6 +1174,7 @@ mod tests {
         }
         for address in [
             "/",
+            "/device",
             "/wall",
             "/settings",
             "/settings/",
@@ -939,7 +1244,7 @@ mod tests {
         let echo = "/api/command/echo";
         let server = start_in(TempDir::new(), "127.0.0.1", &hash).await;
         let short = server.cookie().await;
-        let kept = server.cookie_for(true, "Max-Age=2592000").await;
+        let kept = server.cookie_for(true, "Max-Age=34560000").await;
 
         let server = start_in(server.dir, "127.0.0.1", &hash).await;
         assert_eq!(server.ask(&kept, echo, &json!({})).await.status(), 200);
@@ -1035,31 +1340,181 @@ mod tests {
         assert!(answer.contains("connection: close"), "{answer}");
     }
 
-    #[tokio::test]
-    async fn browsers_are_listed_and_any_can_be_signed_out() {
-        let server = start("127.0.0.1").await;
-        let nothing = json!({});
-        let request = server.post("/api/browsers", &nothing).send().await.unwrap();
-        assert_eq!(request.status(), 401);
-        let (mine, other) = (server.cookie().await, server.cookie().await);
-        let read = async |answer: reqwest::Response| -> Value {
-            assert_eq!(answer.status(), 200);
-            serde_json::from_str(&answer.text().await.unwrap()).unwrap()
-        };
-        let listed = read(server.ask(&mine, "/api/browsers", &nothing).await).await;
-        assert_eq!(listed.as_array().unwrap().len(), 2);
-        assert_eq!(listed[0]["current"], true);
-        assert_eq!(listed[1]["current"], false);
-        assert_eq!(listed[1]["name"], "Firefox on Windows");
-        assert!(!listed.to_string().contains(&mine["__Host-ruru=".len()..]));
+    const INCIDENT: &str = "/api/command/security_incident";
 
-        let gone = json!({ "id": listed[1]["id"] });
-        let left = read(server.ask(&mine, "/api/sign-out-browser", &gone).await).await;
-        assert_eq!(left.as_array().unwrap().len(), 1);
-        let answer = server.ask(&other, "/api/browsers", &nothing).await;
-        assert_eq!(answer.status(), 401);
-        let bad = server.ask(&mine, "/api/sign-out-browser", &nothing).await;
-        assert_eq!(bad.status(), 400);
+    #[tokio::test]
+    async fn a_device_code_signs_in_once_as_its_person() {
+        let server = start("127.0.0.1").await;
+        let sam = server.add("Sam", May::Incidents);
+        let (code, _) = lock(&server.sessions).add_code(&sam, auth::now()).unwrap();
+        let body = json!({ "code": code });
+        let before = server.cookie().await;
+        let answer = server.ask(&before, "/api/use-code", &body).await;
+        assert_eq!(answer.status(), 200);
+        let kept = answer.headers()["set-cookie"].to_str().unwrap();
+        assert!(kept.contains("Max-Age=34560000") && !kept.contains(&code));
+        let cookie = set_cookie(&answer);
+        let who = read(server.ask(&cookie, "/api/session", &json!({})).await).await;
+        assert_eq!(who, json!({ "name": "Sam", "access": "incidents" }));
+        let old = server.ask(&before, "/api/session", &json!({})).await;
+        assert_eq!(old.status(), 401, "replaced");
+        let again = server.ask("", "/api/use-code", &body).await;
+        assert_eq!(again.status(), 410);
+        assert!(again.headers().get("set-cookie").is_none());
+        assert_eq!(
+            server.ask("", "/api/use-code", &json!({})).await.status(),
+            400
+        );
+    }
+
+    #[tokio::test]
+    async fn access_is_looked_up_for_every_request() {
+        let server = start("127.0.0.1").await;
+        let sam = server.add("Sam", May::Incidents);
+        let cookie = server.device(&sam).await;
+        let settings = "/api/command/get_settings";
+        let about = json!({ "id": "1000-ab" });
+        let ask = async |path: &str, body: &Value| server.ask(&cookie, path, body).await.status();
+        assert_eq!(ask(INCIDENT, &about).await, 200);
+        assert_eq!(server.fetch(&cookie, PICTURE, None).await.status(), 200);
+        assert_eq!(ask(settings, &json!({})).await, 403);
+        assert_eq!(
+            ask("/api/command/delete_security_report", &about).await,
+            403
+        );
+        let confirmed = json!({ "password": PASSWORD, "args": {} });
+        assert_eq!(ask("/api/confirmed/get_settings", &confirmed).await, 403);
+
+        let change = |access| people::lock(&server.people).set(input(Some(&sam), "Sam", access));
+        change(May::Admin).unwrap();
+        assert_eq!(ask(settings, &json!({})).await, 200);
+        change(May::Incidents).unwrap();
+        assert_eq!(ask(settings, &json!({})).await, 403);
+
+        let mut listening = server.fetch(&cookie, "/changes", None).await;
+        next(&mut listening).await.unwrap();
+        people::lock(&server.people).remove(&sam).unwrap();
+        assert_eq!(ask(INCIDENT, &about).await, 401);
+        assert_eq!(server.fetch(&cookie, PICTURE, None).await.status(), 401);
+        assert_eq!(next(&mut listening).await, None);
+    }
+
+    #[tokio::test]
+    async fn an_alert_link_opens_its_own_incident_and_nothing_else() {
+        let server = start("127.0.0.1").await;
+        let sam = server.add("Sam", May::Admin);
+        let code = server.code(&sam, "1000-ab");
+        let answer = server.open("", "1000-ab", Some(&code)).await;
+        let cookie = set_cookie(&answer);
+        for part in ["Secure", "HttpOnly", "SameSite=Strict", "Path=/"] {
+            assert!(
+                answer.headers()["set-cookie"]
+                    .to_str()
+                    .unwrap()
+                    .contains(part)
+            );
+        }
+        assert_eq!(
+            read(answer).await,
+            json!({ "name": "Sam", "access": "incident" })
+        );
+        assert_eq!(server.open(&cookie, "1000-ab", None).await.status(), 200);
+        let about = |id: &str| json!({ "id": id });
+        let seen = server.ask(&cookie, INCIDENT, &about("1000-ab")).await;
+        assert_eq!(read(seen).await, json!(["Sam", false]));
+        let answered = json!({ "id": "1000-ab", "response": "confirmed" });
+        let answered = server.ask(&cookie, "/api/command/respond_to_incident", &answered);
+        assert_eq!(answered.await.status(), 200);
+        for path in [PICTURE, RECORDING, "/files/1000-ab/report.html"] {
+            assert_eq!(
+                server.fetch(&cookie, path, None).await.status(),
+                200,
+                "{path}"
+            );
+            let other = path.replace("1000-ab", "2000-ab");
+            assert_eq!(server.fetch(&cookie, &other, None).await.status(), 401);
+        }
+        assert_eq!(server.fetch(&cookie, "/changes", None).await.status(), 200);
+        for (path, body, status) in [
+            (INCIDENT, about("2000-ab"), 401),
+            ("/api/command/security_incidents", json!({}), 403),
+            ("/api/command/get_settings", json!({}), 403),
+            ("/api/command/app_info", json!({}), 403),
+            ("/api/command/delete_security_report", about("1000-ab"), 403),
+            ("/api/confirmed/people", json!({}), 401),
+            ("/api/sign-out", json!({}), 401),
+        ] {
+            assert_eq!(
+                server.ask(&cookie, path, &body).await.status(),
+                status,
+                "{path}"
+            );
+        }
+        for (incident, code) in [("2000-ab", code.as_str()), ("1000-ab", "guess")] {
+            let refused = server.open("", incident, Some(code)).await;
+            assert_eq!(refused.status(), 410, "{incident}");
+            assert!(refused.headers().get("set-cookie").is_none());
+        }
+        assert_eq!(server.open("", "1000-ab", None).await.status(), 401);
+        let still = server.open(&cookie, "1000-ab", Some("guess")).await;
+        assert_eq!(still.status(), 200);
+        assert!(still.headers().get("set-cookie").is_none());
+        assert!(
+            lock(&server.sessions)
+                .devices(&sam, None, auth::now())
+                .is_empty()
+        );
+    }
+
+    #[tokio::test]
+    async fn an_alert_link_ends_with_its_time_its_person_and_the_password() {
+        let server = start("127.0.0.1").await;
+        let sam = server.add("Sam", May::Incidents);
+        let code = server.code(&sam, "1000-ab");
+        let cookie = set_cookie(&server.open("", "1000-ab", Some(&code)).await);
+        let about = json!({ "id": "1000-ab" });
+        let mut listening = server.fetch(&cookie, "/changes", None).await;
+        next(&mut listening).await.unwrap();
+
+        let ends = server.ends.swap(auth::now(), Ordering::Relaxed);
+        assert_eq!(server.open(&cookie, "1000-ab", None).await.status(), 410);
+        assert_eq!(server.ask(&cookie, INCIDENT, &about).await.status(), 401);
+        assert_eq!(server.fetch(&cookie, PICTURE, None).await.status(), 401);
+        assert_eq!(next(&mut listening).await, None);
+        server.ends.store(ends, Ordering::Relaxed);
+        assert_eq!(server.ask(&cookie, INCIDENT, &about).await.status(), 200);
+        let deleted = server.code(&sam, "9000-ab");
+        let deleted = server.open("", "9000-ab", Some(&deleted)).await;
+        assert_eq!(deleted.status(), 410, "the incident is gone");
+
+        people::lock(&server.people).remove(&sam).unwrap();
+        assert_eq!(server.ask(&cookie, INCIDENT, &about).await.status(), 401);
+        assert_eq!(server.open("", "1000-ab", Some(&code)).await.status(), 410);
+
+        let hash = auth::hash(PASSWORD).unwrap();
+        let server = start_in(server.dir, "127.0.0.1", &hash).await;
+        let code = server.code(OWNER, "1000-ab");
+        let server = start_in(server.dir, "127.0.0.1", &hash).await;
+        assert_eq!(server.open("", "1000-ab", Some(&code)).await.status(), 200);
+        let changed = auth::hash("another long password").unwrap();
+        let server = start_in(server.dir, "127.0.0.1", &changed).await;
+        assert_eq!(server.open("", "1000-ab", Some(&code)).await.status(), 410);
+    }
+
+    #[tokio::test]
+    async fn an_alert_link_leaves_a_signed_in_browser_as_it_is() {
+        let server = start("127.0.0.1").await;
+        let sam = server.add("Sam", May::Incidents);
+        let cookie = server.device(&sam).await;
+        for code in [server.code(OWNER, "1000-ab"), "expired".into()] {
+            let answer = server.open(&cookie, "1000-ab", Some(&code)).await;
+            assert_eq!(set_cookie(&answer), cookie, "only renewed");
+            assert_eq!(read(answer).await["access"], "incidents");
+        }
+        let every = server
+            .ask(&cookie, "/api/command/security_incidents", &json!({}))
+            .await;
+        assert_eq!(every.status(), 200);
     }
 
     #[tokio::test]
@@ -1069,7 +1524,7 @@ mod tests {
         let body = json!({ "password": PASSWORD });
         let again = server.ask(&before, "/api/sign-in", &body).await;
         assert_eq!(again.status(), 200);
-        let answer = server.ask(&before, "/api/browsers", &json!({})).await;
+        let answer = server.ask(&before, "/api/session", &json!({})).await;
         assert_eq!(answer.status(), 401);
     }
 
@@ -1199,12 +1654,18 @@ mod tests {
     async fn slow_work_is_asked_for_again_until_it_is_done() {
         let server = start("127.0.0.1").await;
         let cookie = server.cookie().await;
+        let other = server.cookie().await;
         let args = json!({ "a": 1 });
         let first = server.ask(&cookie, "/api/command/slow", &args).await;
         assert_eq!(first.status(), 202);
         let named: Value = serde_json::from_str(&first.text().await.unwrap()).unwrap();
         let again = json!({ "id": named["work"] });
         assert_eq!(server.ask("", "/api/work", &again).await.status(), 401);
+        let other = server.ask(&other, "/api/work", &again).await;
+        assert_eq!(other.status(), 422, "someone else's");
+        people::lock(&server.people)
+            .set(input(Some(people::OWNER), "Kim", May::Admin))
+            .unwrap();
         let dropped = server.ask(&cookie, "/api/work", &again);
         assert!(
             tokio::time::timeout(PATIENCE / 10, dropped).await.is_err(),

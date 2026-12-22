@@ -40,11 +40,9 @@ Only in Ubuntu's `.deb`. See [Security agent](/ruru/guides/security-agent/).
 | **Incident analysis** | Starts an incident when Frigate reports one. Turned off, only requests run. Home Assistant's **Incident analysis** switch changes it too. |
 | **Start on** | Which of Frigate's reviews start an incident: **Alerts** (ticked by default), **Detections** or both. |
 | **Cameras** | **All cameras**, or the ones you tick. |
-| **Gotify URL** and **Application token** | Where messages go. Leave the token empty to keep the saved one. A new URL needs the token again. |
-| **Test** | Sends a test message to Gotify, and says whether it worked. |
-| **Link address** | Where your phone reaches this computer for the pictures in Gotify messages, such as `http://192.168.1.10:8790`. Empty for messages without pictures. With [remote access](/ruru/guides/remote-access/) on, messages also open the incident in your browser. |
+| **Link address** | Where your phone reaches this computer for the pictures in Gotify messages, such as `http://192.168.1.10:8790`. Empty for messages without pictures. With [remote access](/ruru/guides/remote-access/) on, messages also open the incident in a browser. Whose Gotify gets them is in [**People**](#people). |
 | **AI** | Who assesses incidents: **None** (the default), **Ollama**, **OpenRouter**, **OpenAI** or **Claude Code**. Below it are its **Model**, and its **Ollama URL**, **API key** or **Claude Code token**. Leave a saved key empty to keep it. |
-| **Test** (beside the AI) | Sends the AI a drawn picture and shows its answer. |
+| **Test** | Sends the AI a drawn picture and shows its answer. |
 | **Live assessment instructions** | How the AI judges a threat. **Restore default** brings Ruru's own text back. |
 | **What is normal at home** | What should not worry the AI. **Restore default** works here too. |
 | **Try on a past incident** | Asks about a saved incident again with what is on the page, beside the saved answer. It sends no messages. |
@@ -78,12 +76,28 @@ Choose **Save** to apply these settings. Card highlighting and the Dynamic wall 
 | --- | --- |
 | **Change settings from a browser** | Lets a browser change Ruru's settings, arrange the wall and open the security agent's incidents, through your reverse proxy. Off until you turn it on. |
 | **Address** | The `https://` address your proxy gives Ruru, such as `https://ruru.example.net`. |
-| **Password** | What the browser asks for, at least 12 characters. Leave it empty to keep the saved one. |
+| **Password** | What signs a browser in as the owner, at least 12 characters. Leave it empty to keep the saved one. |
 | **Allowed proxy** | The proxy's IP address, the only one Ruru takes connections from. `127.0.0.1` when it runs on this computer. |
 | **Port** | Where Ruru listens for the proxy. 8791 by default. |
 | **Certificate** | What the proxy must trust, for the name `ruru.internal`. Shown once remote access has been turned on. |
 
-A new password, or turning remote access off, signs every browser out. A browser asks for the password again before it saves these settings, and also lists the signed-in browsers there, each with **Sign out**. A wrong address, port or proxy can only be put right on Ruru's computer. In a browser, host controls have a page of their own, **Settings → Host controls**. See [Remote access](/ruru/guides/remote-access/).
+A new password signs everyone out, and stops every alert link and unused device code. Turning remote access off signs everyone out too. A browser asks for the password again before it saves these settings. The signed-in browsers are in [**People**](#people). A wrong address, port or proxy can only be put right on Ruru's computer. In a browser, host controls have a page of their own, **Settings → Host controls**. See [Remote access](/ruru/guides/remote-access/).
+
+## People
+
+Who may open Ruru in a browser, and where their alerts go. Each has an **Edit** button, and everyone but the owner a **Remove** button.
+
+| Setting | What it does |
+| --- | --- |
+| **Add a person** | Adds someone, up to 16 people with the owner. |
+| **Name** | Shown in Ruru, up to 40 characters. When this person's Gotify fails, **Agent fault** also gives Home Assistant their name. |
+| **Access** | **Incidents only** (the default) or **Admin**. The owner is always an admin. |
+| **Gotify URL** and **Application token** | Where this person's alerts and reports go, in Ubuntu's `.deb` only. Leave the URL empty to send them none. Leave the token empty to keep the saved one. A new URL needs the token again. |
+| **Test** | Sends a test message to that Gotify, and says whether it worked. |
+| **Add a device** | Shows a QR code and link that sign one device in as this person, once, within 10 minutes. Needs remote access on. |
+| **Sign out** | Signs one of their devices out. |
+
+In a browser, saving or removing a person and adding a device need the remote access password. See [Add people and their devices](/ruru/guides/remote-access/#add-people-and-their-devices) and [Send alerts to several people](/ruru/guides/security-agent/#send-alerts-to-several-people).
 
 ## Updates
 
@@ -105,12 +119,14 @@ These are set on the wall itself and remembered for next time:
 
 ## Where settings are kept
 
-Ruru saves everything but the security agent's settings in `settings.json` in its config folder, `~/.config/com.kerwincarpede.ruru/`.
+Ruru saves everything but the people and the security agent's settings in `settings.json` in its config folder, `~/.config/com.kerwincarpede.ruru/`.
 
 The MQTT broker password is kept in your computer's keychain, through the Secret Service (such as GNOME Keyring). When there is no keychain Ruru can use, including a locked one that would ask for its password, the password goes in `settings.json`, and **Settings → Home Assistant** says so.
 
-The remote access password is kept in `settings.json` as a salted hash, which can't be turned back into the password. Its certificate and private key are in the `remote-access` folder beside it. So is `sessions.json`, with the browsers that chose **Keep me signed in**: a name such as "Safari on iPhone", when each was last used and when it ends, and a hash of its session, which can't be used to sign in.
+The remote access password is kept in `settings.json` as a salted hash, which can't be turned back into the password. Its certificate and private key are in the `remote-access` folder beside it. So is `sessions.json`, with the browsers that stay signed in: whose each is, a name such as "Safari on iPhone", when it was last used and when it ends, and a hash of its session, which can't be used to sign in. The key that alert links are made with is there too.
 
-The security agent keeps its settings, a copy of the broker password, the Gotify token, the AIs' keys, the mail password, and its incidents and reports in the `security-agent` folder beside `settings.json`, in files only your desktop account can read.
+People, with their access, Gotify URLs and tokens, are in `people.json` beside `settings.json`, in a file only your desktop account can read.
+
+The security agent keeps its settings, a copy of the broker password, the AIs' keys, the mail password, and its incidents and reports in the `security-agent` folder beside `settings.json`, in files only your desktop account can read.
 
 To start again from **Connect to Frigate**, quit Ruru and delete `settings.json`.

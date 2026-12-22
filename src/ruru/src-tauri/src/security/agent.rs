@@ -17,7 +17,7 @@ use super::{
     brief::{self, Brief},
     config::{Config, Connection, Controls, Files},
     frigate::{self, Layout, MAX_STILL, PastReview, Severity, StillError},
-    gotify::{self, Gotify},
+    gotify,
     incident::{Assessed, Delivery, Engine, Response, Shot, Still},
     links,
     live::Live,
@@ -28,7 +28,10 @@ use super::{
     store::Store,
     wire::{self, Input, Request, Wire},
 };
-use crate::mqtt::{client, discovery::Message, topics::Topics};
+use crate::{
+    mqtt::{client, discovery::Message, topics::Topics},
+    people::{Gotify, Person, link_code},
+};
 
 const QOS: QoS = QoS::AtLeastOnce;
 const MAX_INCOMING: usize = 1024 * 1024;
@@ -47,14 +50,15 @@ enum Event {
     Acked(u64),
     Heard(u64, Publish),
     Shot(u64, Result<Vec<u8>, StillError>),
-    Delivered(Result<(), String>),
+    Delivered(String, Result<(), String>),
     Assessed(u64, Box<Assessed>),
     Layout(u64, Result<Layout, String>),
     Review(String, bool),
     History(String, Result<Vec<PastReview>, String>),
     Drafted(u64, Box<Draft>),
     Written(u64, Box<Written>),
-    Reported(Result<(), String>),
+    Reported(String, Result<(), String>),
+    Mailed(Result<(), String>),
 }
 
 struct Link {
@@ -92,6 +96,8 @@ struct Agent {
     files: Files,
     config: Config,
     controls: Controls,
+    people: Vec<Person>,
+    people_known: bool,
     engine: Engine,
     store: Store,
     http: reqwest::Client,
@@ -103,28 +109,32 @@ struct Agent {
     link: Option<Link>,
     generation: u64,
     fetch: Option<Fetch>,
-    sending: Option<(String, usize)>,
+    sending: BTreeMap<String, (String, usize)>,
     asking: Option<Asking>,
     checking: bool,
     reporter: Reporter,
     gathering: bool,
     writing: Option<Asking>,
     draft: Option<(String, Draft)>,
-    reporting: Option<(String, Channel)>,
+    reporting: BTreeMap<String, String>,
+    mailing: Option<String>,
     showing: Option<(String, usize)>,
     repicture: bool,
     linked: Option<Connection>,
     picture: Option<Vec<u8>>,
     published: BTreeMap<String, String>,
     faults: BTreeMap<&'static str, String>,
+    gotify_faults: BTreeMap<String, String>,
     index: links::Index,
     links: Option<(String, JoinHandle<()>)>,
     links_retry: Instant,
     next_prune: u64,
-    status: Option<(bool, Option<String>)>,
+    status: Option<Status>,
     live: Live,
     saved: bool,
 }
+
+type Status = (bool, Option<String>, BTreeMap<String, String>);
 
 async fn connect(
     generation: u64,
@@ -222,6 +232,9 @@ impl Agent {
     fn open(files: Files, events: UnboundedSender<Event>) -> Result<Self, String> {
         let config = files.config()?;
         let controls = files.controls().unwrap_or_default();
+        let people = files.people(&config);
+        let people_known = people.is_ok();
+        let people = people.unwrap_or_default();
         let store = Store::open(files.incidents())
             .map_err(|err| format!("Could not open the saved incidents: {err}"))?;
         let started = now();
@@ -260,6 +273,8 @@ impl Agent {
                     files,
                     config,
                     controls,
+                    people,
+                    people_known,
                     engine,
                     store,
                     http: crate::frigate::client().map_err(|err| err.to_string())?,
@@ -270,20 +285,22 @@ impl Agent {
                     link: None,
                     generation: 0,
                     fetch: None,
-                    sending: None,
+                    sending: BTreeMap::new(),
                     asking: None,
                     checking: false,
                     reporter,
                     gathering: false,
                     writing: None,
                     draft: None,
-                    reporting: None,
+                    reporting: BTreeMap::new(),
+                    mailing: None,
                     showing: None,
                     repicture: false,
                     linked: None,
                     picture: None,
                     published: BTreeMap::new(),
                     faults: BTreeMap::new(),
+                    gotify_faults: BTreeMap::new(),
                     index,
                     links: None,
                     links_retry: Instant::now(),
@@ -295,13 +312,53 @@ impl Agent {
             })
     }
 
-    fn gotify(&self) -> Option<Gotify> {
-        (!self.config.gotify_url.is_empty() && !self.config.gotify_token.is_empty()).then(|| {
-            Gotify {
-                url: self.config.gotify_url.clone(),
-                token: self.config.gotify_token.clone(),
+    fn receivers(&self) -> Vec<(String, Gotify)> {
+        let people = self.people.iter();
+        people
+            .filter_map(|person| Some((person.id.clone(), person.gotify.clone()?)))
+            .collect()
+    }
+
+    fn follow_people(&mut self) {
+        match self.files.people(&self.config) {
+            Ok(people) => {
+                let before = std::mem::replace(&mut self.people, people);
+                let gotify = |people: &[Person], id: &str| {
+                    let person = people.iter().find(|person| person.id == *id);
+                    person.and_then(|person| person.gotify.clone())
+                };
+                self.gotify_faults.retain(|id, _| {
+                    let now = gotify(&self.people, id);
+                    now.is_some() && now == gotify(&before, id)
+                });
+                self.people_known = true;
+                self.fault("people", None);
             }
-        })
+            Err(err) => self.fault("people", Some(err)),
+        }
+    }
+
+    fn gotify_fault(&mut self, person: &str, error: Option<String>) {
+        let has_gotify = |known: &Person| known.id == person && known.gotify.is_some();
+        match error.filter(|_| self.people.iter().any(has_gotify)) {
+            Some(error) => {
+                if self.gotify_faults.get(person) != Some(&error) {
+                    eprintln!("Ruru security agent: {error}");
+                }
+                self.gotify_faults.insert(person.into(), error);
+            }
+            None => {
+                self.gotify_faults.remove(person);
+            }
+        }
+    }
+
+    fn problems(&self) -> Vec<String> {
+        let gotify = self.people.iter().filter_map(|person| {
+            let error = self.gotify_faults.get(&person.id)?;
+            Some(format!("Messages do not reach {}. {error}", person.name))
+        });
+        self.faults.values().cloned().chain(gotify).collect()
     }
 
     fn fault(&mut self, what: &'static str, error: Option<String>) {
@@ -345,6 +402,7 @@ impl Agent {
             }
             Err(err) => self.fault("settings", Some(err)),
         }
+        self.follow_people();
         if let Ok(controls) = self.files.controls() {
             self.set_controls(controls);
         }
@@ -575,10 +633,10 @@ impl Agent {
                     self.fetched(fetch, result);
                 }
             }
-            Event::Delivered(result) => {
-                if let Some((id, index)) = self.sending.take() {
-                    self.engine.sent(&id, index, result.is_ok(), now());
-                    self.fault("gotify", result.err());
+            Event::Delivered(person, result) => {
+                if let Some((id, index)) = self.sending.remove(&person) {
+                    self.engine.sent(&person, &id, index, result.is_ok(), now());
+                    self.gotify_fault(&person, result.err());
                 }
             }
             Event::Assessed(sequence, assessed) => {
@@ -642,15 +700,16 @@ impl Agent {
                     self.reporter.written(&writing.incident, *written);
                 }
             }
-            Event::Reported(result) => {
-                if let Some((id, channel)) = self.reporting.take() {
-                    self.reporter.sent(&id, channel, result.is_ok(), now());
-                    let what = if channel == Channel::Email {
-                        "mail"
-                    } else {
-                        "gotify"
-                    };
-                    self.fault(what, result.err());
+            Event::Reported(person, result) => {
+                if let Some(id) = self.reporting.remove(&person) {
+                    self.reporter.sent(&person, &id, result.is_ok(), now());
+                    self.gotify_fault(&person, result.err());
+                }
+            }
+            Event::Mailed(result) => {
+                if let Some(id) = self.mailing.take() {
+                    self.reporter.mailed(&id, result.is_ok(), now());
+                    self.fault("mail", result.err());
                 }
             }
         }
@@ -689,6 +748,7 @@ impl Agent {
                 let response = Response {
                     response: answer.response,
                     at: now,
+                    by: None,
                 };
                 self.respond(&answer.incident, response);
             }
@@ -869,7 +929,8 @@ impl Agent {
     fn drive(&mut self) {
         let now = now();
         if self.config.enabled {
-            let gotify = self.gotify();
+            let receivers = self.receivers();
+            let ids: Vec<_> = receivers.iter().map(|(id, _)| id.clone()).collect();
             self.engine.brief = (!self.config.remote_address.is_empty()).then(|| Brief {
                 cameras: self
                     .layout
@@ -878,38 +939,48 @@ impl Agent {
                 ai: self.config.ai.chosen(),
                 report: self.config.reports.gotify,
             });
-            self.engine.tick(now, gotify.is_some());
+            self.engine.holding = !self.people_known;
+            self.reporter.holding = !self.people_known;
+            self.engine.tick(now, &ids);
             self.start_fetch();
             self.start_assessment(now);
             self.join_report();
-            if self.sending.is_none()
-                && let Some(gotify) = gotify
-                && let Some((id, index, message)) = self.engine.start_send(now)
-            {
-                if self.save() {
-                    let links = &self.config.link_address;
-                    let body = gotify::payload(
-                        &message,
-                        (!links.is_empty()).then_some(links.as_str()),
-                        self.page(&id).as_deref(),
-                    );
-                    let (http, events) = (self.gotify_http.clone(), self.events.clone());
-                    async_runtime::spawn(async move {
-                        let result = gotify::send(&http, &gotify, &body).await;
-                        let _ = events.send(Event::Delivered(result));
-                    });
-                    self.sending = Some((id, index));
-                } else {
-                    self.engine.sent(&id, index, false, now);
-                }
+            for (person, gotify) in &receivers {
+                self.send_message(person, gotify, now);
             }
             self.save();
-            self.drive_reports(now);
+            self.drive_reports(now, &receivers, &ids);
         }
         self.save();
         self.tell(now);
         self.publish_states();
         self.report();
+    }
+
+    fn send_message(&mut self, person: &str, gotify: &Gotify, now: u64) {
+        if self.sending.contains_key(person) {
+            return;
+        }
+        let Some((id, index, message)) = self.engine.start_send(person, now) else {
+            return;
+        };
+        if !self.save() {
+            self.engine.sent(person, &id, index, false, now);
+            return;
+        }
+        let links = &self.config.link_address;
+        let body = gotify::payload(
+            &message,
+            (!links.is_empty()).then_some(links.as_str()),
+            self.page(&id, person).as_deref(),
+        );
+        let (http, events) = (self.gotify_http.clone(), self.events.clone());
+        let (whose, gotify) = (person.to_string(), gotify.clone());
+        async_runtime::spawn(async move {
+            let result = gotify::send(&http, &gotify, &body).await;
+            let _ = events.send(Event::Delivered(whose, result));
+        });
+        self.sending.insert(person.into(), (id, index));
     }
 
     fn doing(&self) -> BTreeMap<String, (What, usize)> {
@@ -955,9 +1026,16 @@ impl Agent {
         let _ = self.files.save_live(&Live::begin(now()));
     }
 
-    fn page(&self, id: &str) -> Option<String> {
-        let address = &self.config.remote_address;
-        (!address.is_empty()).then(|| format!("{address}/incidents/{id}"))
+    fn page(&self, id: &str, person: &str) -> Option<String> {
+        let (address, key) = (&self.config.remote_address, &self.config.link_key);
+        (!address.is_empty()).then(|| {
+            let page = format!("{address}/incidents/{id}");
+            if key.is_empty() {
+                page
+            } else {
+                format!("{page}#{}", link_code(key, person, id))
+            }
+        })
     }
 
     fn join_report(&mut self) {
@@ -971,7 +1049,7 @@ impl Agent {
         }
     }
 
-    fn drive_reports(&mut self, now: u64) {
+    fn drive_reports(&mut self, now: u64, receivers: &[(String, Gotify)], ids: &[String]) {
         if !self.gathering
             && let Some(report) = self.reporter.wants_events()
         {
@@ -991,49 +1069,70 @@ impl Agent {
             });
         }
         self.start_writing(now);
-        let (gotify, reports) = (self.gotify(), self.config.reports.clone());
-        self.reporter.tick(now, |channel| match channel {
-            Channel::Gotify => !reports.gotify || gotify.is_none(),
+        let reports = self.config.reports.clone();
+        let off = |channel| match channel {
+            Channel::Gotify => !reports.gotify,
             Channel::Email => !reports.email || !reports.mail.chosen(),
             Channel::HomeAssistant => !reports.home_assistant,
-        });
-        if self.reporting.is_some() {
+        };
+        self.reporter.tick(now, off, ids);
+        for (person, gotify) in receivers {
+            self.send_report(person, gotify, now);
+        }
+        self.mail_report(now);
+    }
+
+    fn send_report(&mut self, person: &str, gotify: &Gotify, now: u64) {
+        if self.reporting.contains_key(person) {
             return;
         }
         let engine = &self.engine;
-        let Some((channel, report)) = self.reporter.start_send(now, |id| engine.holds(id)) else {
+        let held = |id: &str| engine.holds(id, person);
+        let Some(report) = self.reporter.start_send(person, now, held) else {
             return;
         };
         let id = report.id.clone();
         if !self.save() {
-            self.reporter.sent(&id, channel, false, now);
+            self.reporter.sent(person, &id, false, now);
             return;
         }
-        let http = self.gotify_http.clone();
-        let (events, files) = (self.events.clone(), self.files.clone());
-        let links = self.config.link_address.clone();
-        let page = self.page(&id);
+        let links = &self.config.link_address;
+        let links = (!links.is_empty()).then_some(links.as_str());
+        let body = match self.page(&id, person) {
+            Some(page) => gotify::brief(&brief::reported(&report), 2, links, Some(&page)),
+            None => render::gotify(&report, links),
+        };
+        let (http, events) = (self.gotify_http.clone(), self.events.clone());
+        let (whose, gotify) = (person.to_string(), gotify.clone());
         async_runtime::spawn(async move {
-            let result = match (channel, gotify) {
-                (Channel::Email, _) => match super::library::letter(&files, &report) {
-                    Ok(letter) => reports.mail.send(letter).await,
-                    Err(err) => Err(err),
-                },
-                (_, Some(gotify)) => {
-                    let links = (!links.is_empty()).then_some(links.as_str());
-                    let body = match page {
-                        Some(page) => {
-                            gotify::brief(&brief::reported(&report), 2, links, Some(&page))
-                        }
-                        None => render::gotify(&report, links),
-                    };
-                    gotify::send(&http, &gotify, &body).await
-                }
-                (_, None) => Err("There is no Gotify server.".into()),
-            };
-            let _ = events.send(Event::Reported(result));
+            let result = gotify::send(&http, &gotify, &body).await;
+            let _ = events.send(Event::Reported(whose, result));
         });
-        self.reporting = Some((id, channel));
+        self.reporting.insert(person.into(), id);
+    }
+
+    fn mail_report(&mut self, now: u64) {
+        if self.mailing.is_some() {
+            return;
+        }
+        let Some(report) = self.reporter.start_mail(now) else {
+            return;
+        };
+        let id = report.id.clone();
+        if !self.save() {
+            self.reporter.mailed(&id, false, now);
+            return;
+        }
+        let (events, files) = (self.events.clone(), self.files.clone());
+        let mail = self.config.reports.mail.clone();
+        async_runtime::spawn(async move {
+            let result = match super::library::letter(&files, &report) {
+                Ok(letter) => mail.send(letter).await,
+                Err(err) => Err(err),
+            };
+            let _ = events.send(Event::Mailed(result));
+        });
+        self.mailing = Some(id);
     }
 
     fn start_writing(&mut self, now: u64) {
@@ -1242,6 +1341,7 @@ impl Agent {
     }
 
     fn publish_states(&mut self) {
+        let problems = self.problems();
         let Some(link) = &mut self.link else { return };
         if link.client.is_none() || link.closing || !self.config.enabled {
             return;
@@ -1262,8 +1362,7 @@ impl Agent {
             (Some((id, _)), None) => json!({ "id": id }),
             (None, None) => json!({}),
         };
-        let fault = (!self.faults.is_empty())
-            .then(|| self.faults.values().cloned().collect::<Vec<_>>().join(" "));
+        let fault = (!problems.is_empty()).then(|| problems.join(" "));
         let mut messages = link.wire.discovery(self.layout.as_ref(), &self.controls);
         messages.extend(
             link.wire
@@ -1316,13 +1415,13 @@ impl Agent {
     fn report(&mut self) {
         let connected = self.link.as_ref().is_some_and(|link| link.client.is_some());
         let message = if self.config.enabled {
-            self.faults.values().next().cloned()
+            self.problems().into_iter().next()
         } else {
             Some("Waiting for the broker, to remove the agent from Home Assistant.".into())
         };
-        let status = (connected, message);
+        let status = (connected, message, self.gotify_faults.clone());
         if self.status.as_ref() != Some(&status) {
-            setup::write_status(status.0, status.1.as_deref());
+            setup::write_status(status.0, status.1.as_deref(), &status.2);
             self.status = Some(status);
         }
     }
@@ -1428,7 +1527,7 @@ impl Agent {
         self.stop_writing();
         self.fall_silent();
         let deadline = Instant::now() + STOP_WAIT;
-        while self.sending.is_some() || self.reporting.is_some() {
+        while !self.sending.is_empty() || !self.reporting.is_empty() || self.mailing.is_some() {
             match tokio::time::timeout_at(deadline, events.recv()).await {
                 Ok(Some(event)) => self.handle(event),
                 _ => break,
@@ -1501,6 +1600,7 @@ async fn serve(files: Files) -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::people::{Access, OWNER, Person};
     use crate::security::{
         incident::Verdict,
         store::TestDir,
@@ -1605,8 +1705,9 @@ mod tests {
                 tokio::time::sleep(Duration::from_millis(50)).await;
             };
             let mut resumed = Engine::resume(vec![saved], now());
-            resumed.tick(now(), true);
-            assert!(resumed.open().is_some() && resumed.start_send(now()).is_none());
+            resumed.tick(now(), &[OWNER.into()]);
+            assert!(resumed.open().is_some());
+            assert!(resumed.start_send(OWNER, now()).is_none());
 
             publish
                 .send((topic("command/analysis"), "OFF".into()))
@@ -2032,7 +2133,7 @@ mod tests {
                 };
                 agent.engine.shot_saved(&id, &shot, still);
             }
-            agent.engine.tick(start, false);
+            agent.engine.tick(start, &[]);
             let mut report = crate::security::report::tests::finished();
             report.written = None;
             report.stills.clear();
@@ -2173,6 +2274,7 @@ mod tests {
             .await;
             let mut config = stand.files.config().unwrap();
             config.remote_address = "https://ruru.example.net".into();
+            config.link_key = "key".into();
             stand.files.save_config(&config).unwrap();
             let mut engine = Engine::default();
             let request = crate::security::testing::request("Gate beam");
@@ -2188,7 +2290,10 @@ mod tests {
                 let body: serde_json::Value = serde_json::from_str(body).unwrap();
                 assert_eq!(
                     body["extras"]["client::notification"]["click"]["url"],
-                    format!("https://ruru.example.net/incidents/{id}")
+                    format!(
+                        "https://ruru.example.net/incidents/{id}#{}",
+                        link_code("key", OWNER, &id)
+                    )
                 );
                 sent.push(body);
             }
@@ -2215,6 +2320,7 @@ mod tests {
                     response: Response {
                         response: Verdict::Dismissed,
                         at: now(),
+                        by: Some("Sam".into()),
                     },
                 })
                 .unwrap();
@@ -2223,6 +2329,7 @@ mod tests {
             let earlier = Response {
                 response: Verdict::Confirmed,
                 at: now() - 60,
+                by: None,
             };
             let left = crate::security::config::Given {
                 incident: id.clone(),
@@ -2239,6 +2346,151 @@ mod tests {
             let kept = store.load(&id).unwrap().responses;
             assert_eq!(kept[1].response, Verdict::Dismissed);
             agent.abort();
+        });
+    }
+
+    fn person(id: &str, name: &str, url: &str) -> Person {
+        Person {
+            id: id.into(),
+            name: name.into(),
+            access: Access::Incidents,
+            gotify: Some(Gotify {
+                url: url.into(),
+                token: "token".into(),
+            }),
+        }
+    }
+
+    fn save_people(dir: &TestDir, people: &[Person]) {
+        let text = serde_json::to_string(people).unwrap();
+        fs::write(dir.0.join(crate::people::FILE), text).unwrap();
+    }
+
+    #[test]
+    fn one_gotify_failing_delays_nobody_else_and_is_named() {
+        async_runtime::block_on(async {
+            let mut stand = stand(None).await;
+            let mut config = stand.files.config().unwrap();
+            config.remote_address = "https://ruru.example.net".into();
+            config.link_key = "key".into();
+            stand.files.save_config(&config).unwrap();
+            let silent = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+                .await
+                .unwrap();
+            let silent = format!("http://{}", silent.local_addr().unwrap());
+            let dead = "http://127.0.0.1:1";
+            save_people(
+                &stand.dir,
+                &[
+                    person("kim", "Kim", dead),
+                    person("lee", "Lee", &silent),
+                    person("sam", "Sam", &config.gotify_url),
+                ],
+            );
+            let agent = tokio::spawn(serve(stand.files.clone()));
+            stand.hear("availability", "online").await;
+            stand
+                .publish
+                .send(("frigate/reviews".into(), review("new")))
+                .unwrap();
+            let message = within("Sam's alert", stand.messages.recv()).await;
+            let store = Store::open(stand.files.incidents()).unwrap();
+            let id = store.load_all().unwrap().remove(0).id;
+            assert!(message.contains(&link_code("key", "sam", &id)));
+            assert!(!message.contains(&link_code("key", "kim", &id)));
+            assert!(!message.contains("Sam"), "no names");
+            stand
+                .hear("fault/attributes", "Messages do not reach Kim.")
+                .await;
+            agent.abort();
+        });
+    }
+
+    #[test]
+    fn someone_removed_loses_what_waits_and_their_fault() {
+        let dir = TestDir::new();
+        let dead = "http://127.0.0.1:1";
+        let both = [person("kim", "Kim", dead), person("sam", "Sam", dead)];
+        save_people(&dir, &both);
+        let (mut agent, _events) = still_agent(&dir);
+        let request = crate::security::testing::request("Gate beam");
+        agent
+            .engine
+            .request(&["yard".into()], &request, 1000, || "1000-ab".into());
+        let ids = |agent: &Agent| -> Vec<_> {
+            let receivers = agent.receivers().into_iter();
+            receivers.map(|(id, _)| id).collect()
+        };
+        agent.engine.tick(1010, &ids(&agent));
+        for person in ["kim", "sam"] {
+            let (id, index, _) = agent.engine.start_send(person, 1010).unwrap();
+            agent.sending.insert(person.into(), (id, index));
+            agent.handle(Event::Delivered(person.into(), Err("No answer.".into())));
+        }
+        assert_eq!(
+            agent.problems(),
+            [
+                "Messages do not reach Kim. No answer.",
+                "Messages do not reach Sam. No answer."
+            ]
+        );
+        save_people(&dir, &both[1..]);
+        agent.follow_people();
+        assert_eq!(ids(&agent), ["sam"]);
+        assert_eq!(agent.problems().len(), 1);
+        agent.engine.tick(1011, &ids(&agent));
+        assert!(agent.engine.start_send("kim", now() + 60).is_none());
+        assert!(agent.engine.start_send("sam", now() + 60).is_some());
+
+        save_people(&dir, &[person("sam", "Sam", "http://127.0.0.1:2")]);
+        agent.follow_people();
+        assert!(agent.problems().is_empty());
+        fs::write(dir.0.join(crate::people::FILE), "nonsense").unwrap();
+        agent.follow_people();
+        assert_eq!(ids(&agent), ["sam"]);
+        assert!(agent.faults.contains_key("people"));
+    }
+
+    #[test]
+    fn what_waits_is_held_while_the_people_cannot_be_read() {
+        let dir = TestDir::new();
+        let files = Files::at(&dir.0);
+        let config = Config {
+            enabled: true,
+            ..Config::default()
+        };
+        files.save_config(&config).unwrap();
+        let sam = [person("sam", "Sam", "http://127.0.0.1:1")];
+        let start = now();
+        let mut engine = Engine::default();
+        let request = crate::security::testing::request("Gate beam");
+        engine.request(&["yard".into()], &request, start - 10, || {
+            Store::new_id(start - 10)
+        });
+        engine.tick(start, &["sam".into()]);
+        let store = Store::open(files.incidents()).unwrap();
+        store.save(&engine.take_changed()[0]).unwrap();
+        let id = Store::new_id(start);
+        let mut report = finished_report(&id, Delivery::Dropped);
+        report.created = start;
+        report.sends[Channel::Gotify as usize].state = Delivery::Waiting;
+        report.people = Some(crate::security::post::Post::to(&["sam".into()]));
+        store.begin_report(&report).unwrap();
+
+        fs::write(dir.0.join(crate::people::FILE), "nonsense").unwrap();
+        async_runtime::block_on(async {
+            let (mut agent, _events) = still_agent(&dir);
+            agent.follow_people();
+            agent.drive();
+            assert!(agent.faults.contains_key("people"));
+            assert!(agent.sending.is_empty() && agent.reporting.is_empty());
+            let saved = store.load_report(&id).unwrap();
+            assert!(saved.people.unwrap().waits_for("sam"));
+            save_people(&dir, &sam);
+            agent.follow_people();
+            agent.drive();
+            assert!(agent.sending.contains_key("sam"));
+            assert!(agent.reporting.contains_key("sam"));
         });
     }
 
@@ -2301,7 +2553,8 @@ mod tests {
             }
 
             let mut reporter = Reporter::resume(vec![report]);
-            assert!(reporter.start_send(now(), |_| false).is_none());
+            reporter.tick(now(), |_| false, &[OWNER.into()]);
+            assert!(reporter.start_send(OWNER, now(), |_| false).is_none());
             assert!(reporter.wants_picture().is_none());
         });
     }

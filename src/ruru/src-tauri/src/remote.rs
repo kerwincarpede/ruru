@@ -4,6 +4,7 @@ mod cert;
 mod clips;
 mod commands;
 mod files;
+pub(crate) mod people;
 pub(crate) mod server;
 mod status;
 
@@ -18,13 +19,17 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{AppHandle, Manager, State, async_runtime::JoinHandle};
 
+pub(crate) use auth::random_id;
+pub(crate) use cert::replace_private;
+
 use crate::{
+    people::{self as home, People, SharedPeople},
     security,
     settings::{self, RemoteSettings, SharedSettings},
 };
 use clips::{Clips, Missing};
 use files::{File, Wanted};
-use server::{Access, Backend, Refused, SharedSessions};
+use server::{Access, Backend, Refused, SharedSessions, Visitor};
 
 #[derive(Default)]
 struct Running {
@@ -35,6 +40,23 @@ struct Running {
 
 #[derive(Default)]
 pub struct RemoteState(tokio::sync::Mutex<Running>);
+
+impl RemoteState {
+    pub async fn hold(&self) -> Held<'_> {
+        Held(self.0.lock().await)
+    }
+}
+
+pub struct Held<'a>(tokio::sync::MutexGuard<'a, Running>);
+
+impl Held<'_> {
+    pub fn link_key(&self) -> String {
+        let sessions = self.0.sessions.as_ref();
+        sessions
+            .map(|sessions| server::lock(sessions).links().to_string())
+            .unwrap_or_default()
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -135,18 +157,31 @@ impl Backend for Ruru {
         Some((asset.bytes, asset.mime_type))
     }
 
-    async fn run(&self, name: &str, args: Value, confirmed: bool) -> Result<Value, Refused> {
+    async fn run(
+        &self,
+        name: &str,
+        args: Value,
+        visitor: Visitor,
+        confirmed: bool,
+    ) -> Result<Value, Refused> {
         let request = commands::Request::parse(name, args).ok_or(Refused::Unknown)?;
+        if !request.allowed(&visitor.scope) {
+            return Err(Refused::Forbidden);
+        }
         if request.needs_password() && !confirmed {
             return Err(Refused::Unconfirmed);
         }
-        commands::run(&self.app, request)
+        commands::run(&self.app, request, &visitor)
             .await
             .map_err(Refused::Failed)
     }
 
     async fn changed(&self) -> u64 {
         security::incidents_changed().await
+    }
+
+    async fn link_ends(&self, incident: &str) -> Option<u64> {
+        security::incident_link_ends(incident.into()).await
     }
 
     async fn file(&self, wanted: Wanted) -> Result<File, Refused> {
@@ -203,7 +238,21 @@ fn folder(app: &AppHandle) -> Result<PathBuf, String> {
         .map_err(|err| err.to_string())
 }
 
+fn load_people(app: &tauri::App) -> SharedPeople {
+    let file = app
+        .path()
+        .app_config_dir()
+        .map(|dir| dir.join(home::FILE))
+        .unwrap_or_default();
+    let people = People::load(file, security::old_gotify);
+    if people.saved() {
+        security::forget_old_gotify();
+    }
+    Arc::new(Mutex::new(people))
+}
+
 pub fn manage(app: &tauri::App) {
+    app.manage(load_people(app));
     app.manage(RemoteState::default());
     app.manage(commands::Install::default());
     app.manage(status::Started::now());
@@ -221,9 +270,9 @@ async fn restart(app: &AppHandle, running: &mut Running) {
     }
     running.error = None;
     let remote = saved(app);
-    security::follow_remote(remote.clone()).await;
     if !remote.enabled {
         running.sessions = None;
+        security::follow_remote(remote, String::new()).await;
         let forgotten =
             folder(app).and_then(|folder| auth::forget(&folder).map_err(|err| err.to_string()));
         if let Err(err) = forgotten {
@@ -231,7 +280,18 @@ async fn restart(app: &AppHandle, running: &mut Running) {
         }
         return;
     }
-    match start(app, &remote, &mut running.sessions).await {
+    let sessions = folder(app)
+        .map(|folder| sessions_for(running.sessions.take(), &folder, &remote.password_hash));
+    let started = match sessions {
+        Ok(sessions) => {
+            let links = server::lock(&sessions).links().to_string();
+            running.sessions = Some(sessions.clone());
+            security::follow_remote(remote.clone(), links).await;
+            start(app, &remote, sessions).await
+        }
+        Err(err) => Err(err),
+    };
+    match started {
         Ok(task) => running.task = Some(task),
         Err(err) => {
             eprintln!("Ruru: remote access is not running: {err}");
@@ -253,14 +313,10 @@ fn sessions_for(
 async fn start(
     app: &AppHandle,
     remote: &RemoteSettings,
-    sessions: &mut Option<SharedSessions>,
+    sessions: SharedSessions,
 ) -> Result<JoinHandle<()>, String> {
     let access = access(remote)?;
     let folder = folder(app)?;
-    let before = sessions.take();
-    let sessions = sessions
-        .insert(sessions_for(before, &folder, &access.password_hash))
-        .clone();
     let tls = tauri::async_runtime::spawn_blocking(move || {
         cert::load_or_create(&folder).and_then(|identity| cert::tls(&identity))
     })
@@ -274,8 +330,9 @@ async fn start(
         app: app.clone(),
         clips: Clips::new(cache.join(clips::FOLDER))?,
     };
+    let people = app.state::<SharedPeople>().inner().clone();
     Ok(tauri::async_runtime::spawn(server::serve(
-        listener, tls, access, sessions, backend,
+        listener, tls, access, sessions, people, backend,
     )))
 }
 
@@ -352,8 +409,9 @@ async fn save_from_browser(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    pub use cert::tests::TempDir;
 
     fn input() -> RemoteAccessInput {
         RemoteAccessInput {
@@ -398,12 +456,32 @@ mod tests {
         let dir = cert::tests::TempDir::new();
         let first = sessions_for(None, &dir.0, "one");
         let now = auth::now();
-        let opened = server::lock(&first).open("A browser".into(), false, now);
+        let opened = server::lock(&first).open("sam", "A browser".into(), true, now);
         let token = opened.unwrap();
+        let (code, _) = server::lock(&first).add_code("sam", now).unwrap();
         let same = sessions_for(Some(first), &dir.0, "one");
-        assert!(server::lock(&same).touch(&token, now));
+        assert!(server::lock(&same).touch(&token, now).is_some());
+        let links = server::lock(&same).links().to_string();
         let changed = sessions_for(Some(same), &dir.0, "two");
-        assert!(!server::lock(&changed).touch(&token, now));
+        let mut changed = server::lock(&changed);
+        assert!(changed.touch(&token, now).is_none());
+        assert_eq!(changed.use_code(&code, now), None);
+        assert_ne!(changed.links(), links);
+    }
+
+    #[test]
+    fn the_key_of_links_cannot_change_while_it_is_held() {
+        let dir = cert::tests::TempDir::new();
+        let sessions = sessions_for(None, &dir.0, "one");
+        let key = server::lock(&sessions).links().to_string();
+        let state = RemoteState::default();
+        tauri::async_runtime::block_on(async {
+            assert_eq!(state.hold().await.link_key(), "", "it is off");
+            state.0.lock().await.sessions = Some(sessions);
+            let held = state.hold().await;
+            assert_eq!(held.link_key(), key);
+            assert!(state.0.try_lock().is_err());
+        });
     }
 
     #[test]

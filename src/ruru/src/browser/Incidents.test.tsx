@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_MQTT_SETTINGS, DEFAULT_WALL_OPTIONS, type IncidentDetail, type IncidentItem } from "../app/api";
 import { resetBridge } from "../app/bridge";
 import BrowserApp from "./BrowserApp";
-import { dayName } from "./times";
+import { dayName } from "../app/times";
 import { LIVE_MS } from "./useLive";
 
 const settings = { frigateUrl: null, fullScreen: true, wall: DEFAULT_WALL_OPTIONS, updateChannel: "stable", autoUpdate: false, mqtt: DEFAULT_MQTT_SETTINGS, layouts: {}, dynamicWalls: {} };
@@ -50,7 +50,7 @@ let answers: Record<string, (body: never) => unknown>;
 beforeEach(() => {
   window.history.replaceState(null, "", "/incidents");
   answers = {
-    browsers: () => [],
+    session: () => ({ name: "Alex", access: "admin" }),
     "sign-in": () => null,
     "command/get_settings": () => settings,
     "command/app_info": () => ({ name: "Ruru", version: "1.2.3", securityAgent: true }),

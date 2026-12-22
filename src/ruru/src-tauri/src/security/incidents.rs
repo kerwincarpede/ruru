@@ -126,6 +126,7 @@ impl Saved {
             .map(|response| IncidentResponse {
                 response: response.response,
                 at: response.at,
+                by: response.by.clone(),
             })
             .collect();
         all.sort_by_key(|response| response.at);
@@ -335,14 +336,31 @@ pub fn open(files: &Files, id: &str) -> Result<IncidentDetail, String> {
     Ok(saved.detail())
 }
 
-pub fn respond(files: &Files, id: &str, response: Verdict) -> Result<IncidentDetail, String> {
-    answer(files, id, response, setup::running().is_some())
+const LINK_LIFE: u64 = 24 * 60 * 60;
+
+pub fn link_ends(files: &Files, id: &str) -> Option<u64> {
+    let saved = load(files, &store(files).ok()?, id, &[]).ok()?;
+    let ended = match (&saved.incident, &saved.report) {
+        (Some(incident), _) => incident.ended,
+        (None, report) => Some(report.as_ref()?.created),
+    };
+    Some(ended.map_or(u64::MAX, |ended| ended.saturating_add(LINK_LIFE)))
+}
+
+pub fn respond(
+    files: &Files,
+    id: &str,
+    response: Verdict,
+    by: Option<String>,
+) -> Result<IncidentDetail, String> {
+    answer(files, id, response, by, setup::running().is_some())
 }
 
 fn answer(
     files: &Files,
     id: &str,
     response: Verdict,
+    by: Option<String>,
     running: bool,
 ) -> Result<IncidentDetail, String> {
     let store = store(files)?;
@@ -350,6 +368,7 @@ fn answer(
     let response = Response {
         response,
         at: now(),
+        by,
     };
     if running {
         files.leave_response(Given {
@@ -608,10 +627,45 @@ mod tests {
     }
 
     #[test]
+    fn an_alert_link_ends_a_day_after_its_incident() {
+        let dir = TestDir::new();
+        let (files, store, mut report) = saved(&dir);
+        let mut open = incident();
+        open.id = "2000-ab".into();
+        open.ended = None;
+        store.save(&open).unwrap();
+        report.created = 1500;
+        store.save_report(&report).unwrap();
+        assert_eq!(link_ends(&files, "2000-ab"), Some(u64::MAX), "still open");
+        assert_eq!(link_ends(&files, "1000-ab"), Some(1200 + 86_400));
+
+        report.id = "3000-ab".into();
+        report.created = 3300;
+        store.begin_report(&report).unwrap();
+        assert_eq!(
+            link_ends(&files, "3000-ab"),
+            Some(3300 + 86_400),
+            "a report without an incident"
+        );
+
+        store.delete("1000-ab").unwrap();
+        for gone in ["1000-ab", "9999-ab", "../x", ""] {
+            assert_eq!(link_ends(&files, gone), None, "{gone}");
+        }
+    }
+
+    #[test]
     fn an_answer_is_shown_at_once_and_left_to_a_running_agent() {
         let dir = TestDir::new();
         let (files, store, report) = saved(&dir);
-        let shown = answer(&files, &report.id, Verdict::Dismissed, true).unwrap();
+        let shown = answer(
+            &files,
+            &report.id,
+            Verdict::Dismissed,
+            Some("Kim".into()),
+            true,
+        )
+        .unwrap();
         assert_eq!(shown.item.response, Some(Verdict::Dismissed));
         assert_eq!(
             list(&files).unwrap()[0].response,
@@ -624,9 +678,9 @@ mod tests {
         assert_eq!(left[0].response.response, Verdict::Dismissed);
         assert!(files.take_responses().is_empty(), "taken once");
 
-        answer(&files, &report.id, Verdict::Dismissed, false).unwrap();
+        answer(&files, &report.id, Verdict::Dismissed, None, false).unwrap();
         assert_eq!(store.load(&report.id).unwrap().responses.len(), 2);
-        assert!(answer(&files, "9999-ab", Verdict::Confirmed, true).is_err());
+        assert!(answer(&files, "9999-ab", Verdict::Confirmed, None, true).is_err());
     }
 
     #[test]
@@ -635,12 +689,16 @@ mod tests {
         let (files, _, report) = saved(&dir);
         let given = |response, at| Given {
             incident: report.id.clone(),
-            response: Response { response, at },
+            response: Response {
+                response,
+                at,
+                by: Some("Sam".into()),
+            },
         };
         files
             .leave_response(given(Verdict::Dismissed, now() - 60))
             .unwrap();
-        let shown = answer(&files, &report.id, Verdict::Confirmed, false).unwrap();
+        let shown = answer(&files, &report.id, Verdict::Confirmed, None, false).unwrap();
         assert_eq!(shown.item.response, Some(Verdict::Confirmed));
         assert_eq!(shown.responses.len(), 3);
         assert!(shown.responses.is_sorted_by_key(|response| response.at));

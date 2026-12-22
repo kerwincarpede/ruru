@@ -8,7 +8,7 @@ import { NARROW, useMedia, useWidth } from "./hooks";
 import Icon from "./Icon";
 import { levelLabel, pictureAddress, VERDICTS } from "./incidentData";
 import { clamp, lane, makeScale, nearest, ticks, untilOf, type Pointed, type Scale } from "./lanes";
-import { clock, exactClock, lasting, roughly } from "./times";
+import { clock, exactClock, lasting, roughly } from "../app/times";
 import type { Watching } from "./watching";
 
 const NAMES = 124;

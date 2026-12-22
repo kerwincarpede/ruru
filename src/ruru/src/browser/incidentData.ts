@@ -1,7 +1,7 @@
 import type { Assessment, IncidentDetail, IncidentEvent, IncidentItem, IncidentPicture, Verdict } from "../app/api";
 import { cameraLabel } from "../app/frigate";
 import { LEVELS } from "../settings/securityText";
-import { dateValue } from "./times";
+import { dateValue } from "../app/times";
 
 export type ThreatFilter = NonNullable<Assessment["threat"]> | "unknown";
 

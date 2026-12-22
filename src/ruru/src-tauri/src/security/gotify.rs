@@ -7,14 +7,9 @@ use super::{
     incident::{Outgoing, plain},
     links::address,
 };
+use crate::people::Gotify;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
-
-#[derive(Clone, PartialEq, Eq)]
-pub struct Gotify {
-    pub url: String,
-    pub token: String,
-}
 
 pub fn brief(words: &Words, priority: u8, links: Option<&str>, page: Option<&str>) -> Value {
     let picture = links
@@ -128,8 +123,8 @@ mod tests {
     fn message() -> Outgoing {
         let mut engine = Engine::default();
         engine.request(&["yard".into()], &request("Gate beam"), 1000, || "a".into());
-        engine.tick(1006, true);
-        let mut message = engine.start_send(1006).unwrap().2;
+        engine.tick(1006, &["me".into()]);
+        let mut message = engine.start_send("me", 1006).unwrap().2;
         message.pictures = vec!["t1".into(), "t2".into()];
         message
     }

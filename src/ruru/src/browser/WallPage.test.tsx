@@ -38,7 +38,7 @@ beforeEach(() => {
   now = saved;
   calls = [];
   answers = {
-    browsers: () => [],
+    session: () => ({ name: "Alex", access: "admin" }),
     "command/get_settings": () => now,
     "command/app_info": () => ({ name: "Ruru", version: "1.2.3", securityAgent: false }),
     "command/frigate_cameras": () => ["front", "garage", "pool"].map((name) => ({ name, enabled: true, mainStream: name, subStream: name })),

@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeMap,
     env, fs,
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -12,8 +13,7 @@ use super::{
     ai::Ai,
     assess::{self, Texts},
     config::{Config, Connection, Files, MAX_MINUTES, Recent},
-    gotify::{self, Gotify},
-    library, links,
+    gotify, library, links,
     mail::{self, Mail},
     now, past,
     report::{self, Written},
@@ -22,9 +22,8 @@ use super::{
 };
 use crate::{
     host_controls::{self, ctl, write_private},
-    settings::{
-        MAX_TILES, MqttSettings, RemoteSettings, Settings, normalise_frigate_url, valid_camera_name,
-    },
+    people::Gotify,
+    settings::{MAX_TILES, MqttSettings, RemoteSettings, Settings, valid_camera_name},
 };
 
 const UNIT: &str = "ruru-security-agent.service";
@@ -42,9 +41,6 @@ const LIMITS: [&str; 8] = [
 
 const MAX_DAYS: u16 = 365;
 
-const TOKEN_AGAIN: &str =
-    "Enter the Gotify application token again. It is needed when you change the Gotify URL.";
-
 pub fn supported() -> bool {
     host_controls::installed() && Path::new(PACKAGED).is_file()
 }
@@ -58,9 +54,16 @@ struct Status {
     pid: u32,
     connected: bool,
     message: Option<String>,
+    #[serde(default)]
+    gotify: BTreeMap<String, String>,
 }
 
-pub fn write_status(connected: bool, message: Option<&str>) {
+fn read_status(pid: u32) -> Option<Status> {
+    let status: Status = serde_json::from_slice(&fs::read(status_path()?).ok()?).ok()?;
+    (status.pid == pid).then_some(status)
+}
+
+pub fn write_status(connected: bool, message: Option<&str>, gotify: &BTreeMap<String, String>) {
     if cfg!(test) {
         return;
     }
@@ -68,6 +71,7 @@ pub fn write_status(connected: bool, message: Option<&str>) {
         pid: process::id(),
         connected,
         message: message.map(str::to_owned),
+        gotify: gotify.clone(),
     };
     if let (Some(path), Ok(bytes)) = (status_path(), serde_json::to_vec(&status)) {
         let _ = write_private(&path, &bytes);
@@ -107,12 +111,7 @@ pub fn describe(files: &Files) -> Result<SecurityAgent, String> {
     let supported = supported();
     let active = supported && files.active();
     let pid = active.then(running).flatten();
-    let status = pid
-        .and_then(|pid| {
-            let status: Status = serde_json::from_slice(&fs::read(status_path()?).ok()?).ok()?;
-            (status.pid == pid).then_some(status)
-        })
-        .unwrap_or_default();
+    let status = pid.and_then(read_status).unwrap_or_default();
     let message = if active && pid.is_none() {
         Some("The security agent is not running. Choose Save to start it.".into())
     } else {
@@ -130,8 +129,6 @@ pub fn describe(files: &Files) -> Result<SecurityAgent, String> {
         cameras: config.cameras,
         alerts: config.alerts,
         detections: config.detections,
-        gotify_url: config.gotify_url,
-        gotify_token_saved: !config.gotify_token.is_empty(),
         link_address: config.link_address,
         ai_provider: config.ai.provider,
         ai_model: config.ai.model,
@@ -179,24 +176,6 @@ fn describe_reports(files: &Files, config: &Config) -> ReportSettings {
     }
 }
 
-fn normalise_gotify(input: &str) -> Result<String, String> {
-    if input.trim().is_empty() {
-        return Ok(String::new());
-    }
-    normalise_frigate_url(input)
-        .map_err(|_| "Enter a Gotify URL starting with http:// or https://.".into())
-}
-
-fn checked_token(token: Option<String>) -> Result<Option<String>, String> {
-    let token = token.map(|token| token.trim().to_string());
-    match token {
-        Some(token) if token.len() > 256 || !token.bytes().all(|b| b.is_ascii_graphic()) => {
-            Err("That Gotify token is not valid.".into())
-        }
-        token => Ok(token.filter(|token| !token.is_empty())),
-    }
-}
-
 fn apply(config: &mut Config, input: SecurityInput) -> Result<(), String> {
     if input.cameras.len() > MAX_TILES || !input.cameras.iter().all(|name| valid_camera_name(name))
     {
@@ -205,38 +184,15 @@ fn apply(config: &mut Config, input: SecurityInput) -> Result<(), String> {
     if !input.alerts && !input.detections {
         return Err("Choose Alerts, Detections or both.".into());
     }
-    let url = normalise_gotify(&input.gotify_url)?;
-    let token = checked_token(input.gotify_token)?;
-    let moved = url != config.gotify_url && !config.gotify_token.is_empty();
-    if moved {
-        config.gotify_token.clear();
-    }
-    if let Some(token) = token {
-        config.gotify_token = token;
-    }
-    if url.is_empty() {
-        config.gotify_token.clear();
-    } else if config.gotify_token.is_empty() {
-        return Err(missing_token(moved));
-    }
     config.ai.set(input.ai)?;
     set_texts(config, &input.instructions, &input.normal)?;
     apply_reports(config, input.report)?;
-    config.gotify_url = url;
     config.link_address = links::normalise(&input.link_address)?;
     config.enabled = input.enabled;
     config.cameras = input.cameras;
     config.alerts = input.alerts;
     config.detections = input.detections;
     Ok(())
-}
-
-fn missing_token(moved: bool) -> String {
-    if moved {
-        TOKEN_AGAIN.into()
-    } else {
-        "Enter the Gotify application token.".into()
-    }
 }
 
 fn apply_reports(config: &mut Config, input: ReportInput) -> Result<(), String> {
@@ -298,13 +254,24 @@ fn connection(mqtt: &MqttSettings) -> Result<Option<Connection>, String> {
     }))
 }
 
-fn set(config: &mut Config, settings: &Settings, input: SecurityInput) -> Result<(), String> {
+fn set(
+    config: &mut Config,
+    settings: &Settings,
+    link_key: String,
+    input: SecurityInput,
+) -> Result<(), String> {
     apply(config, input)?;
     config.remote_address = remote_address(settings.remote.as_ref());
+    config.link_key = link_key;
     Ok(())
 }
 
-pub fn save(files: &Files, settings: &Settings, input: SecurityInput) -> Result<(), String> {
+pub fn save(
+    files: &Files,
+    settings: &Settings,
+    link_key: String,
+    input: SecurityInput,
+) -> Result<(), String> {
     if !supported() {
         return Err("The security agent needs Ruru’s Ubuntu .deb.".into());
     }
@@ -312,7 +279,7 @@ pub fn save(files: &Files, settings: &Settings, input: SecurityInput) -> Result<
     {
         let _lock = files.lock()?;
         let mut config = files.config()?;
-        set(&mut config, settings, input)?;
+        set(&mut config, settings, link_key, input)?;
         if config.enabled {
             config.connection = connection(&settings.mqtt)?;
             if config.connection.is_none() {
@@ -363,27 +330,29 @@ fn remote_address(remote: Option<&RemoteSettings>) -> String {
         .unwrap_or_default()
 }
 
-pub fn follow_remote(files: &Files, remote: &RemoteSettings) -> Result<(), String> {
+pub fn follow_remote(
+    files: &Files,
+    remote: &RemoteSettings,
+    link_key: String,
+) -> Result<(), String> {
     if !files.exists() {
         return Ok(());
     }
     let _lock = files.lock()?;
     let mut config = files.config()?;
     let address = remote_address(Some(remote));
-    if config.remote_address == address {
+    if config.remote_address == address && config.link_key == link_key {
         return Ok(());
     }
     config.remote_address = address;
+    config.link_key = link_key;
     files.save_config(&config)
 }
 
 #[derive(Serialize, Deserialize)]
 #[cfg_attr(test, derive(Debug, PartialEq))]
 enum Job {
-    Gotify {
-        url: String,
-        token: String,
-    },
+    Gotify(Gotify),
     Ai(Ai),
     Past {
         incident: String,
@@ -435,8 +404,29 @@ fn run_apart(job: &Job, seconds: u8) -> Result<Vec<u8>, String> {
     })
 }
 
-pub fn test_gotify(files: &Files, url: &str, token: Option<String>) -> Result<(), String> {
-    run_apart(&gotify_job(&files.config()?, url, token)?, 20).map(|_| ())
+pub fn test_gotify(gotify: Gotify) -> Result<(), String> {
+    run_apart(&Job::Gotify(gotify), 20).map(|_| ())
+}
+
+pub fn forget_old_gotify(files: &Files) -> Result<(), String> {
+    if !files.exists() {
+        return Ok(());
+    }
+    let _lock = files.lock()?;
+    let mut config = files.config()?;
+    if config.gotify_url.is_empty() && config.gotify_token.is_empty() {
+        return Ok(());
+    }
+    config.gotify_url.clear();
+    config.gotify_token.clear();
+    files.save_config(&config)
+}
+
+pub fn gotify_errors() -> BTreeMap<String, String> {
+    running()
+        .and_then(read_status)
+        .map(|status| status.gotify)
+        .unwrap_or_default()
 }
 
 const AI_SECONDS: u8 = 80;
@@ -569,19 +559,6 @@ fn read_answer(output: &[u8]) -> Result<Assessment, String> {
     serde_json::from_slice(output).map_err(|_| "The test did not finish.".into())
 }
 
-fn gotify_job(config: &Config, url: &str, token: Option<String>) -> Result<Job, String> {
-    let url = normalise_gotify(url)?;
-    if url.is_empty() {
-        return Err("Enter the Gotify URL.".into());
-    }
-    let saved = (url == config.gotify_url && !config.gotify_token.is_empty())
-        .then(|| config.gotify_token.clone());
-    let token = checked_token(token)?
-        .or(saved)
-        .ok_or_else(|| missing_token(!config.gotify_token.is_empty()))?;
-    Ok(Job::Gotify { url, token })
-}
-
 pub fn run_test() -> Result<(), String> {
     let mut input = String::new();
     std::io::stdin()
@@ -597,9 +574,8 @@ pub fn run_test() -> Result<(), String> {
     }
     let answer = tauri::async_runtime::block_on(async {
         match job {
-            Job::Gotify { url, token } => {
+            Job::Gotify(gotify) => {
                 let client = gotify::client()?;
-                let gotify = Gotify { url, token };
                 gotify::send(&client, &gotify, &gotify::test_payload())
                     .await
                     .map(|()| None)
@@ -640,8 +616,6 @@ mod tests {
             cameras: vec!["yard".into()],
             alerts: true,
             detections: false,
-            gotify_url: "https://gotify.local/".into(),
-            gotify_token: Some("token".into()),
             link_address: "http://wall.local:8790/".into(),
             ai: AiInput {
                 provider: Provider::OpenAi,
@@ -682,36 +656,6 @@ mod tests {
         }
         assert!(!PACKAGE.contains("graphical-session"));
         assert!(!PACKAGE.contains("ruru.service"));
-    }
-
-    #[test]
-    fn a_saved_token_is_kept_only_for_its_own_server() {
-        let mut config = Config::default();
-        apply(&mut config, input()).unwrap();
-        assert_eq!(config.gotify_url, "https://gotify.local");
-        assert_eq!(config.link_address, "http://wall.local:8790");
-        let again = SecurityInput {
-            gotify_token: None,
-            ..input()
-        };
-        apply(&mut config, again).unwrap();
-        assert_eq!(config.gotify_token, "token");
-        assert_eq!(
-            gotify_job(&config, "https://gotify.local", None).unwrap(),
-            Job::Gotify {
-                url: "https://gotify.local".into(),
-                token: "token".into(),
-            }
-        );
-        for other in ["https://other.local", "http://gotify.local"] {
-            assert_eq!(gotify_job(&config, other, None), Err(TOKEN_AGAIN.into()));
-        }
-        let moved = SecurityInput {
-            gotify_url: "https://other.local".into(),
-            gotify_token: None,
-            ..input()
-        };
-        assert_eq!(apply(&mut config, moved), Err(TOKEN_AGAIN.into()));
     }
 
     #[test]
@@ -888,17 +832,10 @@ mod tests {
         );
         assert!(
             refused(SecurityInput {
-                gotify_token: Some("a\nb".into()),
+                link_address: "wall".into(),
                 ..input()
             })
-            .contains("token")
-        );
-        assert!(
-            refused(SecurityInput {
-                gotify_url: "gotify".into(),
-                ..input()
-            })
-            .contains("Gotify URL")
+            .contains("http")
         );
     }
 
@@ -942,15 +879,41 @@ mod tests {
             address: "https://ruru.example.net".into(),
             ..RemoteSettings::default()
         };
-        follow_remote(&files, &remote).unwrap();
+        follow_remote(&files, &remote, "one".into()).unwrap();
         assert!(!files.exists(), "never set up");
         files.save_config(&Config::default()).unwrap();
-        let known = || files.config().unwrap().remote_address;
-        follow_remote(&files, &remote).unwrap();
-        assert_eq!(known(), "https://ruru.example.net");
+        let known = || {
+            let config = files.config().unwrap();
+            (config.remote_address, config.link_key)
+        };
+        follow_remote(&files, &remote, "one".into()).unwrap();
+        assert_eq!(known(), ("https://ruru.example.net".into(), "one".into()));
+        follow_remote(&files, &remote, "two".into()).unwrap();
+        assert_eq!(known().1, "two", "after a new password");
         remote.enabled = false;
-        follow_remote(&files, &remote).unwrap();
-        assert_eq!(known(), "");
+        follow_remote(&files, &remote, String::new()).unwrap();
+        assert_eq!(known(), (String::new(), String::new()));
+    }
+
+    #[test]
+    fn the_gotify_server_of_an_older_ruru_is_the_owner_s_and_then_forgotten() {
+        let dir = TestDir::new();
+        let files = Files::at(&dir.0);
+        forget_old_gotify(&files).unwrap();
+        assert!(!files.exists(), "never set up");
+        let old = Config {
+            gotify_url: "https://gotify.local".into(),
+            gotify_token: "token".into(),
+            ..Config::default()
+        };
+        files.save_config(&old).unwrap();
+        let people = files.people(&files.config().unwrap()).unwrap();
+        assert_eq!(people[0].gotify, old.old_gotify());
+        assert_eq!(people[0].id, crate::people::OWNER);
+        forget_old_gotify(&files).unwrap();
+        assert_eq!(files.config().unwrap().old_gotify(), None);
+        let saved = fs::read_to_string(dir.0.join("agent.json")).unwrap();
+        assert!(!saved.contains("token\":\"token"), "{saved}");
     }
 
     #[test]
@@ -964,10 +927,11 @@ mod tests {
             ..Settings::default()
         };
         let mut config = Config::default();
-        set(&mut config, &settings, input()).unwrap();
+        set(&mut config, &settings, "key".into(), input()).unwrap();
         assert!(config.enabled);
         assert_eq!(config.remote_address, "https://ruru.example.net");
-        set(&mut config, &Settings::default(), input()).unwrap();
+        assert_eq!(config.link_key, "key");
+        set(&mut config, &Settings::default(), String::new(), input()).unwrap();
         assert_eq!(config.remote_address, "");
     }
 }

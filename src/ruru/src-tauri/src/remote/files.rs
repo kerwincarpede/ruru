@@ -32,6 +32,14 @@ pub enum Wanted {
 }
 
 impl Wanted {
+    pub fn incident(&self) -> &str {
+        match self {
+            Self::Picture { incident, .. }
+            | Self::Clip { incident, .. }
+            | Self::Report { incident } => incident,
+        }
+    }
+
     pub fn parse(path: &str) -> Option<Self> {
         let (incident, file) = path.split_once('/')?;
         if !is_incident(incident) {

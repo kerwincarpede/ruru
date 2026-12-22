@@ -1,6 +1,6 @@
 import type { IncidentDetail, IncidentEvent, IncidentPicture } from "../app/api";
 import { eventFor } from "./incidentData";
-import { clock, exactClock } from "./times";
+import { clock, exactClock } from "../app/times";
 
 export interface Stretch {
   from: number;
