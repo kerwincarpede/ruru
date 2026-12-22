@@ -22,13 +22,17 @@ interface AppearancePageProps {
   onSaved: (options: WallOptions) => void;
   /** Saved with the Dynamic wall's choices, which return every setting. */
   onDynamicSaved: (settings: Settings) => void;
-  onClose: () => void;
+  /** Closes Settings, in Ruru's window. */
+  onClose?: () => void;
+  /** The page is open in a browser, in the browser's design. */
+  remote?: boolean;
 }
 
 /** The same cameras, in any order. */
 const sameCameras = (a: string[], b: string[]) => a.length === b.length && a.every((camera) => b.includes(camera));
 
-export default function AppearancePage({ wall, mqttEnabled, server, dynamic, cameras, objects, layout, wallSize, onSaved, onDynamicSaved, onClose }: AppearancePageProps) {
+export default function AppearancePage({ wall, mqttEnabled, server, dynamic, cameras, objects, layout, wallSize, onSaved, onDynamicSaved, onClose, remote = false }: AppearancePageProps) {
+  const [Title, Section] = remote ? (["h1", "h2"] as const) : (["h3", "h4"] as const);
   const [activity, setActivity] = useState(wall.activity);
   const [activityStyle, setActivityStyle] = useState(wall.activityStyle);
   const [mainWhenEnlarged, setMainWhenEnlarged] = useState(wall.mainWhenEnlarged);
@@ -64,7 +68,7 @@ export default function AppearancePage({ wall, mqttEnabled, server, dynamic, cam
         await saveWallOptions(options);
         onSaved(options);
       }
-      onClose();
+      onClose?.();
     } catch (error) {
       setError(error instanceof Error ? error.message : String(error));
       setSaving(false);
@@ -73,10 +77,10 @@ export default function AppearancePage({ wall, mqttEnabled, server, dynamic, cam
 
   return (
     <form className="settings-body" onSubmit={save}>
-      <h3 className="settings-title">Appearance</h3>
+      <Title className="settings-title">Appearance</Title>
       <div className="settings-content">
         <section className="settings-section" aria-labelledby="card-highlighting">
-          <h4 id="card-highlighting">Card highlighting</h4>
+          <Section id="card-highlighting">Card highlighting</Section>
           <div className="field-check">
             <input
               id="show-activity"
@@ -112,7 +116,7 @@ export default function AppearancePage({ wall, mqttEnabled, server, dynamic, cam
           </div>
         </section>
         <section className="settings-section" aria-labelledby="tile-details">
-          <h4 id="tile-details">Tile details</h4>
+          <Section id="tile-details">Tile details</Section>
           <div className="field-check">
             <input
               id="main-when-enlarged"
@@ -137,7 +141,7 @@ export default function AppearancePage({ wall, mqttEnabled, server, dynamic, cam
           </div>
         </section>
         <section className="settings-section" aria-labelledby="dynamic-wall-title">
-          <h4 id="dynamic-wall-title">Dynamic wall</h4>
+          <Section id="dynamic-wall-title">Dynamic wall</Section>
           <div className="field-check">
             <input
               id="dynamic-wall"
@@ -222,7 +226,9 @@ export default function AppearancePage({ wall, mqttEnabled, server, dynamic, cam
         {error && <p className="test-failed" role="alert">{error}</p>}
       </div>
       <footer className="dialog-foot">
-        <button type="button" onClick={onClose}>Cancel</button>
+        {!remote && (
+          <button type="button" onClick={onClose}>Cancel</button>
+        )}
         <button type="submit" className="primary" disabled={!changed || !slotsValid || saving}>Save</button>
       </footer>
     </form>

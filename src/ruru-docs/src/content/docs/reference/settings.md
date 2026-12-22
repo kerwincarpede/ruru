@@ -82,7 +82,7 @@ Choose **Save** to apply these settings. Card highlighting and the Dynamic wall 
 | **Port** | Where Ruru listens for the proxy. 8791 by default. |
 | **Certificate** | What the proxy must trust, for the name `ruru.internal`. Shown once remote access has been turned on. |
 
-Saving this page signs every browser out. It can only be changed on Ruru's computer. See [Remote access](/ruru/guides/remote-access/).
+A new password, or turning remote access off, signs every browser out. These settings can only be changed on Ruru's computer. In a browser, **Settings → Remote access** lists the signed-in browsers instead, each with **Sign out**. See [Remote access](/ruru/guides/remote-access/).
 
 ## Updates
 
@@ -114,7 +114,7 @@ Ruru saves everything but the security agent's settings in `settings.json` in it
 
 The MQTT broker password is kept in your computer's keychain: the macOS Keychain, Windows Credential Manager, or the Secret Service (such as GNOME Keyring) on Linux. When there is no keychain Ruru can use, including a locked one that would ask for its password, the password goes in `settings.json`, and **Settings → Home Assistant** says so.
 
-The remote access password is kept in `settings.json` as a salted hash, which can't be turned back into the password. Its certificate and private key are in the `remote-access` folder beside it.
+The remote access password is kept in `settings.json` as a salted hash, which can't be turned back into the password. Its certificate and private key are in the `remote-access` folder beside it. So is `sessions.json`, with the browsers that chose **Keep me signed in**: a name such as "Safari on iPhone", when each was last used and when it ends, and a hash of its session, which can't be used to sign in.
 
 The security agent keeps its settings, a copy of the broker password, the Gotify token, the AIs' keys, the mail password, and its incidents and reports in the `security-agent` folder beside `settings.json`, in files only your desktop account can read.
 

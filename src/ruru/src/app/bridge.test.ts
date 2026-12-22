@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { connectBrowser, inBrowser, invoke, resetBridge, signIn, signOut, SignedOut, Unreachable } from "./bridge";
+import { connectBrowser, inBrowser, invoke, resetBridge, signedInBrowsers, signIn, signOut, signOutBrowser, SignedOut, Unreachable } from "./bridge";
 import { mockCommands } from "../test/mockCommands";
 
 const answer = (body: string, status = 200) => new Response(body, { status });
@@ -55,10 +55,28 @@ describe("the bridge in a browser", () => {
 
   it("signs in and out, with the reason when the password is wrong", async () => {
     fetching.mockResolvedValueOnce(answer("The password is not right.", 401));
-    await expect(signIn("no")).rejects.toThrow("The password is not right.");
+    await expect(signIn("no", false)).rejects.toThrow("The password is not right.");
     fetching.mockResolvedValue(answer("null"));
-    await signIn("yes");
+    await signIn("yes", true);
     await signOut();
     expect(fetching.mock.calls.map(([path]) => path)).toEqual(["/api/sign-in", "/api/sign-in", "/api/sign-out"]);
+    expect(fetching.mock.calls[1][1]?.body).toBe('{"password":"yes","keep":true}');
+  });
+
+  it("is signed out when its session had already ended, but not when signing out failed", async () => {
+    fetching.mockResolvedValueOnce(answer("Sign in first.", 401));
+    await signOut();
+    fetching.mockResolvedValueOnce(answer("Ruru couldn’t save this.", 500));
+    await expect(signOut()).rejects.toThrow("Ruru couldn’t save this.");
+  });
+
+  it("lists the browsers and signs another out", async () => {
+    fetching.mockImplementation(async () => answer("[]"));
+    expect(await signedInBrowsers()).toEqual([]);
+    expect(await signOutBrowser("abc")).toEqual([]);
+    expect(fetching.mock.calls.map(([path, init]) => [path, init?.body])).toEqual([
+      ["/api/browsers", "{}"],
+      ["/api/sign-out-browser", '{"id":"abc"}'],
+    ]);
   });
 });

@@ -6,8 +6,9 @@ interface HomeAssistantPageProps {
   mqtt: MqttSettings;
   /** The connection was saved; the window uses the new settings. */
   onSaved: (settings: Settings) => void;
-  onClose: () => void;
-  /** The page is open in a browser, where host controls can't be set up. */
+  /** Closes Settings, in Ruru's window. */
+  onClose?: () => void;
+  /** The page is open in a browser, in its design and without host controls. */
   remote?: boolean;
 }
 
@@ -31,6 +32,7 @@ function parsePort(text: string): number | null {
 
 /** Settings › Home Assistant: the MQTT broker in Home Assistant that Ruru connects to. */
 export default function HomeAssistantPage({ mqtt, onSaved, onClose, remote = false }: HomeAssistantPageProps) {
+  const [Title, Section] = remote ? (["h1", "h2"] as const) : (["h3", "h4"] as const);
   const [enabled, setEnabled] = useState(mqtt.enabled);
   const [host, setHost] = useState(mqtt.host);
   const [port, setPort] = useState(String(mqtt.port));
@@ -83,7 +85,7 @@ export default function HomeAssistantPage({ mqtt, onSaved, onClose, remote = fal
     setSaveError(null);
     try {
       onSaved(await saveMqtt(value, password || null));
-      onClose();
+      onClose?.();
     } catch (error) {
       setSaveError(message(error));
       setSaving(false);
@@ -99,7 +101,7 @@ export default function HomeAssistantPage({ mqtt, onSaved, onClose, remote = fal
 
   return (
     <form className="settings-body" onSubmit={save}>
-      <h3 className="settings-title">Home Assistant</h3>
+      <Title className="settings-title">Home Assistant</Title>
       <div className="settings-content">
         <label className="check">
           <input
@@ -117,7 +119,7 @@ export default function HomeAssistantPage({ mqtt, onSaved, onClose, remote = fal
           Ruru shows up in Home Assistant as a device, through the MQTT broker that Home Assistant uses.
         </p>
         <section className="settings-section" aria-labelledby="mqtt-broker-title">
-          <h4 id="mqtt-broker-title">MQTT broker</h4>
+          <Section id="mqtt-broker-title">MQTT broker</Section>
           <div className="field-row">
             <div className="field field-grow">
               <label className="field-label" htmlFor="mqtt-host">
@@ -198,7 +200,7 @@ export default function HomeAssistantPage({ mqtt, onSaved, onClose, remote = fal
           </span>
         </section>
         <section className="settings-section" aria-labelledby="mqtt-topics-title">
-          <h4 id="mqtt-topics-title">MQTT topics</h4>
+          <Section id="mqtt-topics-title">MQTT topics</Section>
           <div className="field-row">
             <div className="field field-grow">
               <label className="field-label" htmlFor="mqtt-discovery">
@@ -255,9 +257,11 @@ export default function HomeAssistantPage({ mqtt, onSaved, onClose, remote = fal
         {!remote && <HostControls mqttEnabled={mqtt.enabled} />}
       </div>
       <footer className="dialog-foot">
-        <button type="button" onClick={onClose}>
-          Cancel
-        </button>
+        {!remote && (
+          <button type="button" onClick={onClose}>
+            Cancel
+          </button>
+        )}
         <button type="submit" className="primary" disabled={saving || (enabled && !host.trim())}>
           Save
         </button>

@@ -93,7 +93,7 @@ export default function RemoteAccessPage({ onClose }: { onClose: () => void }) {
                 </label>
                 <input id="remote-password" type="password" value={draft.password} placeholder={saved.passwordSet ? "Saved" : ""} autoComplete="new-password" aria-describedby="remote-password-hint" onChange={(event) => change({ password: event.target.value })} />
                 <span id="remote-password-hint" className="field-hint">
-                  At least 12 characters. Saving this page signs every browser out.
+                  At least 12 characters. A new password signs every browser out.
                 </span>
               </div>
             </section>

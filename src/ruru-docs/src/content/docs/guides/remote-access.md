@@ -7,7 +7,7 @@ sidebar:
 
 Ruru often runs on a wall display without a keyboard. Remote access opens its settings in a browser on another computer or your phone. It is off until you turn it on.
 
-In the browser you can change the **Frigate**, **Home Assistant**, **Appearance** and **Updates** settings, and the wall follows at once. It never shows your cameras. Arranging the wall, host controls, the security agent and remote access itself stay on Ruru's computer.
+In the browser you can change the **Frigate**, **Home Assistant**, **Appearance** and **Updates** settings, and the wall follows at once. **Remote access** there lists the browsers signed in. It never shows your cameras. Arranging the wall, host controls, the security agent and remote access itself stay on Ruru's computer.
 
 ## Before you start
 
@@ -51,13 +51,25 @@ With another proxy, do the same: pass on the `Host` header, connect to Ruru over
 
 ## Use it
 
-Open the address and enter the password. A browser stays signed in for 12 hours, or until you choose **Sign out**, save **Settings → Remote access**, or restart Ruru. After 5 wrong passwords, signing in pauses for a minute.
+Open the address and enter the password. On a phone, choose a page from **Settings**; on a computer, the pages stay beside the open one. Each page has its own address, such as `https://ruru.example.net/settings/appearance`, so you can bookmark it. If you need to sign in first, it opens afterwards.
+
+After 5 wrong passwords, signing in pauses for a minute.
+
+### Stay signed in
+
+A browser stays signed in for 12 hours, or until Ruru restarts. Tick **Keep me signed in** as you sign in, and it stays signed in for 30 days, even when Ruru restarts. Only tick it on a phone or computer that is yours.
+
+**Settings → Remote access** in the browser lists every browser signed in and when it was last used. Choose **Sign out** beside any of them. If you lose a phone, sign it out there.
+
+To sign every browser out at once, choose a new **Password** in **Settings → Remote access** on Ruru's computer, or turn remote access off.
+
+### Good to know
 
 - **Changing the broker:** to change the MQTT broker, its port, or turn off TLS from a browser, enter the MQTT password again. Ruru never sends the saved one somewhere new.
-- **Installing an update:** the page waits while Ruru installs it and restarts, then asks you to sign in. Where the system asks for an administrator password, such as for the Linux `.deb`, it asks on Ruru's computer.
+- **Installing an update:** the page waits while Ruru installs it and restarts, then opens the new version, or asks you to sign in if you didn't tick **Keep me signed in**. Where the system asks for an administrator password, such as for the Linux `.deb`, it asks on Ruru's computer.
 
 ## If it doesn't work
 
 - **The proxy shows an error such as 502:** Ruru isn't running, remote access is off, **Allowed proxy** isn't the address the proxy connects from, or the proxy doesn't trust the certificate. **Settings → Remote access** says whether Ruru is waiting for the proxy.
 - **This is not the address saved in Settings → Remote access:** open the address you saved, and check that the proxy passes on the `Host` header.
-- **A new certificate:** quit Ruru, delete the `remote-access` folder beside [`settings.json`](/ruru/reference/settings/#where-settings-are-kept) and start Ruru again. Then give the proxy the new certificate.
+- **A new certificate:** quit Ruru, delete the `remote-access` folder beside [`settings.json`](/ruru/reference/settings/#where-settings-are-kept) and start Ruru again. Then give the proxy the new certificate. Every browser must sign in again.

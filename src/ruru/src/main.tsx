@@ -3,10 +3,10 @@ import ReactDOM from "react-dom/client";
 import "@fontsource-variable/instrument-sans";
 import { isTauri } from "@tauri-apps/api/core";
 import App from "./App";
-import RemoteApp from "./RemoteApp";
+import BrowserApp from "./browser/BrowserApp";
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    {isTauri() ? <App /> : <RemoteApp />}
+    {isTauri() ? <App /> : <BrowserApp />}
   </React.StrictMode>,
 );

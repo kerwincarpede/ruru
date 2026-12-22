@@ -96,9 +96,9 @@ The `.deb` also packages the standard reboot approval helper and its polkit acti
 
 ### Remote access
 
-`src-tauri/src/remote/` serves Ruru's Settings to a browser behind the user's reverse proxy. `server.rs` is the HTTPS server: it drops connections from any address but the proxy's, and checks the `Host`, the `Origin` and the session. `commands.rs` lists every command a browser may call; anything not in its `Request` stays on Ruru's computer, so add a command there only when it is safe to run from away. A saved change reaches the wall as the `settings-changed` event.
+`src-tauri/src/remote/` serves Ruru's Settings to a browser behind the user's reverse proxy. `server.rs` is the HTTPS server: it drops connections from any address but the proxy's, and checks the `Host`, the `Origin` and the session. `auth.rs` holds the sessions and keeps the ones to remember in `remote-access/sessions.json`, as hashes. `commands.rs` lists every command a browser may call; anything not in its `Request` stays on Ruru's computer, so add a command there only when it is safe to run from away. A saved change reaches the wall as the `settings-changed` event.
 
-The page is the same bundle: `main.tsx` shows `App` in Ruru's window and `RemoteApp` in a browser, and `app/bridge.ts` sends commands over HTTPS there. In `npm run tauri dev`, the server reads the page from `dist/`, so run `npm run build` first.
+The page is the same bundle: `main.tsx` shows `App` in Ruru's window and `browser/BrowserApp` in a browser, and `app/bridge.ts` sends commands over HTTPS there. The browser app has its own frame and styles in `browser/`, around the same settings pages as the window, which take `remote` there. Its addresses are in `browser/address.ts`; `is_page` in `server.rs` must answer each of them with the page, or a reload fails. In `npm run tauri dev`, the server reads the page from `dist/`, so run `npm run build` first.
 
 To try it, run Caddy on the same computer with the example in the [remote access guide](https://kerwincarpede.github.io/ruru/guides/remote-access/), `tls internal`, and **Address** set to `https://ruru.localhost:8443`.
 
