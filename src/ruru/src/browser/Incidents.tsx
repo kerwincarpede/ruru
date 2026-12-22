@@ -13,7 +13,7 @@ export function ThreatTag({ threat }: { threat: Assessment["threat"] }) {
   return <span className={`threat-tag is-${threat ?? "unknown"}`}>{levelLabel(threat)}</span>;
 }
 
-function Item({ item }: { item: IncidentItem }) {
+export function Item({ item }: { item: IncidentItem }) {
   return (
     <li>
       <PageLink to={incidentAddress(item.id)} className="incident-item">

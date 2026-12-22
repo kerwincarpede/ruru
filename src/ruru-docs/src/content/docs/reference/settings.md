@@ -75,7 +75,7 @@ Choose **Save** to apply these settings. Card highlighting and the Dynamic wall 
 
 | Setting | What it does |
 | --- | --- |
-| **Change settings from a browser** | Lets a browser change Ruru's settings and open the security agent's incidents, through your reverse proxy. Off until you turn it on. |
+| **Change settings from a browser** | Lets a browser change Ruru's settings, arrange the wall and open the security agent's incidents, through your reverse proxy. Off until you turn it on. |
 | **Address** | The `https://` address your proxy gives Ruru, such as `https://ruru.example.net`. |
 | **Password** | What the browser asks for, at least 12 characters. Leave it empty to keep the saved one. |
 | **Allowed proxy** | The proxy's IP address, the only one Ruru takes connections from. `127.0.0.1` when it runs on this computer. |

@@ -12,6 +12,7 @@ mod clips;
 mod commands;
 mod files;
 mod server;
+mod status;
 
 use std::{
     net::IpAddr,
@@ -226,6 +227,7 @@ fn folder(app: &AppHandle) -> Result<PathBuf, String> {
 pub fn manage(app: &tauri::App) {
     app.manage(RemoteState::default());
     app.manage(commands::Install::default());
+    app.manage(status::Started::now());
     let app = app.handle().clone();
     tauri::async_runtime::spawn(async move {
         let state = app.state::<RemoteState>();

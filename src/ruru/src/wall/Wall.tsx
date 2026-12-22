@@ -35,8 +35,8 @@ interface WallProps {
   reconnects?: Record<string, number>;
   /** Told what Automatic plays on each camera's tile. */
   onAutomatic?: (camera: string, stream: StreamKind) => void;
-  /** Told whether each camera's tile has a problem, while the window is shown. */
-  onProblem?: (camera: string, problem: boolean) => void;
+  /** Told whether each camera's tile has a problem and whether its video moves, while the window is shown. */
+  onProblem?: (camera: string, problem: boolean, playing: boolean) => void;
   /** Told each time a camera's tile starts playing video. */
   onPlaying?: (camera: string) => void;
   /** Told whether each camera's tile is reconnecting or frozen right now. */
@@ -211,7 +211,7 @@ export default function Wall({
                   onOpen={() => onMaximise?.(item.i === open ? null : camera.name)}
                   onHide={() => onLayout(hideCamera(fromGridItems(items, hidden, layout), camera.name))}
                   onAutomatic={onAutomatic && ((stream) => onAutomatic(camera.name, stream))}
-                  onProblem={onProblem && ((problem) => onProblem(camera.name, problem))}
+                  onProblem={onProblem && ((problem, playing) => onProblem(camera.name, problem, playing))}
                   onPlaying={onPlaying && (() => onPlaying(camera.name))}
                   onReconnecting={onReconnecting && ((reconnecting) => onReconnecting(camera.name, reconnecting))}
                 />

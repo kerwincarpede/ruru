@@ -1,6 +1,6 @@
-//! What a browser may ask for. Only these: the wall, host controls, reboot
-//! approval, the security agent's settings and remote access itself stay on
-//! Ruru's computer.
+//! What a browser may ask for. Only these: host controls, reboot approval,
+//! the security agent's settings and remote access itself stay on Ruru's
+//! computer.
 
 use std::sync::{Mutex, PoisonError};
 
@@ -8,19 +8,31 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager};
 
+use super::status;
 use crate::{
     frigate,
     mqtt::{self, MqttInput},
     security::{self, Verdict},
-    settings::{self, DynamicWall, SharedSettings, UpdateChannel, WallOptions},
+    settings::{self, DynamicWall, SavedLayout, SharedSettings, UpdateChannel, WallOptions},
     update,
 };
 
 /// The event the wall hears, with the settings, after a browser changed them.
 pub const SETTINGS_EVENT: &str = "settings-changed";
+/// The event the wall hears, with a [`LayoutChange`], after a browser
+/// arranged it. Apart from the settings, so no other save can put back a
+/// layout the wall has just changed itself.
+pub const LAYOUT_EVENT: &str = "layout-changed";
 
 const PASSWORD_AGAIN: &str =
     "Enter the MQTT password again. It is needed when you change the broker, port or TLS remotely.";
+
+/// Mirrored by `LayoutChange` in `src/app/api.ts`.
+#[derive(Clone, Serialize)]
+struct LayoutChange {
+    server: String,
+    layout: SavedLayout,
+}
 
 /// One request, by the name and arguments the page would use in Ruru's own
 /// window. Mirrored by the calls `src/app/bridge.ts` makes.
@@ -54,6 +66,17 @@ pub enum Request {
         server: Option<String>,
         dynamic: DynamicWall,
     },
+    /// `before` is the saved layout the browser started from.
+    ReplaceLayout {
+        server: String,
+        before: Option<SavedLayout>,
+        layout: SavedLayout,
+    },
+    #[serde(rename_all = "camelCase")]
+    SetFullScreen {
+        full_screen: bool,
+    },
+    RuruStatus,
     SetUpdateChannel {
         channel: UpdateChannel,
     },
@@ -186,6 +209,23 @@ async fn answer(app: &AppHandle, request: Request) -> Result<Value, String> {
             server,
             dynamic,
         } => json(settings::save_dynamic_wall(app.state(), options, server, dynamic).await?),
+        Request::ReplaceLayout {
+            server,
+            before,
+            layout,
+        } => replace_layout(app, server, before.as_ref(), layout),
+        Request::SetFullScreen { full_screen } => {
+            let window = app
+                .get_webview_window("main")
+                .ok_or("Ruru’s window is not open.")?;
+            settings::set_full_screen(window, app.state(), full_screen).await?;
+            // The window only tells the page about changes not yet saved.
+            if let Err(err) = app.emit(settings::FULL_SCREEN_EVENT, full_screen) {
+                eprintln!("Ruru: full screen could not reach the wall: {err}");
+            }
+            Ok(Value::Null)
+        }
+        Request::RuruStatus => json(status::read(app).await),
         Request::SetUpdateChannel { channel } => {
             json(settings::set_update_channel(app.state(), channel).await?)
         }
@@ -213,6 +253,31 @@ async fn answer(app: &AppHandle, request: Request) -> Result<Value, String> {
         }
         Request::DeleteSecurityReport { id } => json(security::delete_security_report(id).await?),
     }
+}
+
+/// Saves the layout a browser arranged and shows it on the wall. When the
+/// wall's has changed since, it is left alone. Either way the browser gets
+/// the settings as they are now.
+///
+/// Mirrored by `LayoutAnswer` in `src/app/api.ts`.
+fn replace_layout(
+    app: &AppHandle,
+    server: String,
+    before: Option<&SavedLayout>,
+    layout: SavedLayout,
+) -> Result<Value, String> {
+    let state = app.state::<SharedSettings>();
+    let (saved, settings) = {
+        let mut store = settings::lock(&state);
+        let saved = store
+            .replace_layout(&server, before, layout.clone())
+            .map_err(|err| err.to_string())?;
+        (saved, store.current().for_page())
+    };
+    if saved && let Err(err) = app.emit(LAYOUT_EVENT, LayoutChange { server, layout }) {
+        eprintln!("Ruru: the new layout could not reach the wall: {err}");
+    }
+    Ok(serde_json::json!({ "saved": saved, "settings": settings }))
 }
 
 /// Refuses to send the saved broker password somewhere new.
@@ -250,6 +315,22 @@ mod tests {
                 ..
             })
         ));
+        let layout = json!({ "tiles": [{ "camera": "a", "x": 0, "y": 0, "w": 6, "h": 6 }], "hidden": ["b"] });
+        assert!(matches!(
+            Request::parse(
+                "replace_layout",
+                json!({ "server": "http://f", "before": null, "layout": layout })
+            ),
+            Some(Request::ReplaceLayout { before: None, layout, .. }) if layout.tiles.len() == 1
+        ));
+        assert!(matches!(
+            Request::parse("set_full_screen", json!({ "fullScreen": true })),
+            Some(Request::SetFullScreen { full_screen: true })
+        ));
+        assert!(matches!(
+            Request::parse("ruru_status", json!({})),
+            Some(Request::RuruStatus)
+        ));
         let mqtt = json!({ "input": { "enabled": true, "host": "ha", "port": 1883, "tls": false, "username": "u", "discoveryPrefix": "homeassistant", "frigatePrefix": "frigate" }, "password": null });
         assert!(matches!(
             Request::parse("save_mqtt", mqtt),
@@ -268,7 +349,7 @@ mod tests {
             "export_security_report",
             "remote_access",
             "save_remote_access",
-            "set_full_screen",
+            "save_layout",
             "report_wall_state",
             "nonsense",
         ] {

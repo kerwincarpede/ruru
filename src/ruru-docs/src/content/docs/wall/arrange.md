@@ -15,6 +15,8 @@ Make the front door big and the side gate small. Ruru remembers the layout for e
 
 While you edit, the toolbar also shows the version of Ruru you have.
 
+With [remote access](/ruru/guides/remote-access/#arrange-the-wall) on, you can also arrange the wall from a browser on your phone or another computer.
+
 ## Editing options
 
 | Option | What it does |

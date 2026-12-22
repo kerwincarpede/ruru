@@ -12,11 +12,14 @@ import FrigatePage from "../settings/FrigatePage";
 import HomeAssistantPage from "../settings/HomeAssistantPage";
 import UpdatesPage from "../settings/UpdatesPage";
 import { wallPlacements } from "../wall/layout";
-import { INCIDENTS, incidentAt, SETTINGS, SETTINGS_PAGES, settingsAddress, settingsPageAt, usePath, type SettingsPage } from "./address";
+import { HOME, INCIDENTS, incidentAt, sectionAt, SETTINGS, SETTINGS_PAGES, settingsAddress, settingsPageAt, usePath, WALL, type Section, type SettingsPage } from "./address";
 import BrowsersPage from "./BrowsersPage";
+import type { Release } from "./health";
+import Home from "./Home";
 import Incidents from "./Incidents";
 import PageLink from "./PageLink";
 import SignIn from "./SignIn";
+import WallPage from "./WallPage";
 
 /** The wall's size for the Dynamic wall preview; the browser can't know the real one. */
 const PREVIEW_SIZE = { width: 1920, height: 1080 };
@@ -65,42 +68,48 @@ function summary(page: SettingsPage, { settings, info, browsers }: Loaded, camer
   }
 }
 
-function SettingsIcon() {
-  return (
-    <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M4 7h10M18 7h2M4 17h2M10 17h10" />
-      <circle cx="16" cy="7" r="2" />
-      <circle cx="8" cy="17" r="2" />
-    </svg>
-  );
-}
-
-function IncidentsIcon() {
-  return (
-    <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M12 3l8 3v6c0 5-3.500 7.500-8 9-4.500-1.500-8-4-8-9V6z" />
-    </svg>
-  );
-}
+const SECTIONS: { section: Section; title: string; icon: ReactNode }[] = [
+  { section: HOME, title: "Home", icon: <path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z" /> },
+  { section: INCIDENTS, title: "Incidents", icon: <path d="M12 3l8 3v6c0 5-3.500 7.500-8 9-4.500-1.500-8-4-8-9V6z" /> },
+  {
+    section: WALL,
+    title: "Wall",
+    icon: (
+      <>
+        <rect x="3" y="4" width="11" height="9" rx="1" />
+        <path d="M17 4h4v4h-4zM17 11h4v9h-4zM3 16h11v4H3z" />
+      </>
+    ),
+  },
+  {
+    section: SETTINGS,
+    title: "Settings",
+    icon: (
+      <>
+        <path d="M4 7h10M18 7h2M4 17h2M10 17h10" />
+        <circle cx="16" cy="7" r="2" />
+        <circle cx="8" cy="17" r="2" />
+      </>
+    ),
+  },
+];
 
 /** The app's sections, down the side or along the bottom of a phone, around the open one. */
-function Frame({ section, incidents, children }: { section: typeof SETTINGS | typeof INCIDENTS; incidents: boolean; children: ReactNode }) {
+function Frame({ section, incidents, children }: { section: Section; incidents: boolean; children: ReactNode }) {
   return (
     <div className="browser browser-frame">
       <nav className="browser-nav" aria-label="Ruru">
         <span className="browser-brand" aria-hidden="true">
           Ruru
         </span>
-        {incidents && (
-          <PageLink to={INCIDENTS} className="browser-section" current={section === INCIDENTS ? "true" : undefined}>
-            <IncidentsIcon />
-            Incidents
+        {SECTIONS.filter((item) => incidents || item.section !== INCIDENTS).map((item) => (
+          <PageLink key={item.section} to={item.section} className="browser-section" current={section === item.section ? "true" : undefined}>
+            <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+              {item.icon}
+            </svg>
+            {item.title}
           </PageLink>
-        )}
-        <PageLink to={SETTINGS} className="browser-section" current={section === SETTINGS ? "true" : undefined}>
-          <SettingsIcon />
-          Settings
-        </PageLink>
+        ))}
       </nav>
       <main className="browser-main">{children}</main>
     </div>
@@ -115,9 +124,14 @@ export default function BrowserApp({ reload = () => window.location.reload() }: 
   const [failure, setFailure] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [cameras, setCameras] = useState<Cameras | null>(null);
+  // Counts the times the cameras alone are asked for again.
+  const [look, setLook] = useState(0);
   const visits = useRef(0);
   // Changes saved while a page loads, whose settings may be from before them.
   const missed = useRef<((settings: Settings) => Settings)[]>([]);
+  // What Home's last update check found, kept so opening it again asks less.
+  // A check on the Updates page may know better, so Home then asks again.
+  const [release, setRelease] = useState<Release | null>(null);
   const url = loaded?.settings.frigateUrl ?? null;
 
   const leave = useCallback(() => {
@@ -166,11 +180,12 @@ export default function BrowserApp({ reload = () => window.location.reload() }: 
       current = false;
       clearTimeout(retry);
     };
-  }, [url, path]);
+  }, [url, path, attempt, look]);
 
   const page = settingsPageAt(path);
   const incident = incidentAt(path);
-  const title = SETTINGS_PAGES.find((item) => item.page === page)?.title ?? "Settings";
+  const section = sectionAt(path);
+  const title = SETTINGS_PAGES.find((item) => item.page === page)?.title ?? SECTIONS.find((item) => item.section === section)?.title;
   useEffect(() => {
     // An incident names itself.
     if (signedOut) document.title = "Sign in · Ruru";
@@ -219,6 +234,21 @@ export default function BrowserApp({ reload = () => window.location.reload() }: 
     setLoaded((now) => now && { ...now, settings: next(now.settings), ...(now.visit === loaded.visit ? done : undefined) });
   };
   const update = (settings: Settings) => change(() => settings);
+
+  const known = url && cameras?.url === url ? cameras.found : undefined;
+  if (section === HOME || section === WALL) {
+    const open = loaded.path === path;
+    return (
+      <Frame section={section} incidents={loaded.info.securityAgent}>
+        {failed}
+        {!failed && open && section === HOME && <Home settings={loaded.settings} info={loaded.info} reachable={known !== null} release={release} onRelease={setRelease} />}
+        {!failed && open && section === WALL && (
+          <WallPage key={loaded.visit} settings={loaded.settings} cameras={known && known.map((camera) => camera.name)} onSettings={update} onRetry={() => setLook((now) => now + 1)} />
+        )}
+      </Frame>
+    );
+  }
+
   // The page starts again from what was saved, unless another has opened since.
   const savedAs = (next: (settings: Settings) => Settings) => change(next, { revision: loaded.revision + 1, saved: true });
   const saved = (settings: Settings) => savedAs(() => settings);
@@ -263,7 +293,7 @@ export default function BrowserApp({ reload = () => window.location.reload() }: 
         return <BrowsersPage browsers={browsers} onChanged={(next) => setLoaded((now) => now && { ...now, browsers: next })} onSignedOut={leave} />;
       case "updates":
         // The new version brings its own page.
-        return <UpdatesPage remote info={info} channel={settings.updateChannel} autoUpdate={settings.autoUpdate} onChannelSaved={update} onAutoUpdateSaved={update} onInstalled={reload} />;
+        return <UpdatesPage remote info={info} channel={settings.updateChannel} autoUpdate={settings.autoUpdate} onChannelSaved={update} onAutoUpdateSaved={update} onUpdate={() => setRelease(null)} onInstalled={reload} />;
     }
   };
 
