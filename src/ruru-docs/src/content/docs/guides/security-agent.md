@@ -15,7 +15,7 @@ It is off until you turn it on, and only Ubuntu's `.deb` has it. Elsewhere the p
 2. In Gotify, create an application and copy its token.
 3. Open **Settings → People** and choose **Edit** beside your name. Enter the **Gotify URL** and **Application token**, and choose **Test**. A message should reach your phone. Choose **Save**.
 4. Open **Settings → Security agent** and tick **Turn on the security agent**.
-5. To see pictures in Gotify, set a **Link address**: this computer's address as your phone reaches it, with a free port from 1024, such as `http://192.168.1.10:8790`.
+5. To see pictures in Gotify, open **Alerts and reports** and set a **Link address**: this computer's address as your phone reaches it, with a free port from 1024, such as `http://192.168.1.10:8790`.
 6. Choose **Save**. Open the page again and look for **Security agent is connected**.
 
 The service starts when you sign in. To start it with the computer, before anyone signs in, run `sudo loginctl enable-linger $USER` once.
@@ -56,7 +56,7 @@ Incidents, their pictures, the assessments, the messages sent and the reports ar
 
 ## Let an AI assess it
 
-Choose an AI in **Settings → Security agent** and it says how serious the incident looks: **No threat**, **Low threat**, **Medium threat** or **High threat**, how confident it is, what it saw and why. No AI is chosen to begin with. It can be wrong in either direction, so look at the pictures yourself.
+Choose an AI in **Settings → Security agent → The AI** and it says how serious the incident looks: **No threat**, **Low threat**, **Medium threat** or **High threat**, how confident it is, what it saw and why. No AI is chosen to begin with. It can be wrong in either direction, so look at the pictures yourself.
 
 | AI | What you enter |
 | --- | --- |
@@ -79,6 +79,8 @@ When the AI fails, takes longer than 60 seconds, gives an answer Ruru cannot use
 
 ### Tell it about your home
 
+Both texts are under **What the AI is told**.
+
 - **Live assessment instructions** say how to judge a threat.
 - **What is normal at home** says what should not worry it, such as a gate that swings or when the cleaner comes.
 
@@ -99,7 +101,7 @@ Every live question has up to 6 still pictures, the camera names and times, what
 
 ## Reports
 
-When an incident ends, the agent writes a report. It is in **Settings → Security agent → Reports**, and goes to everyone's Gotify, Home Assistant and by email, each only if you tick it under **Send reports to**. Gotify and Home Assistant are ticked to begin with.
+When an incident ends, the agent writes a report. It is in **Settings → Security agent → Saved reports**, and goes to everyone's Gotify, Home Assistant and by email, each only if you tick it under **Alerts and reports → Send reports to**. Gotify and Home Assistant are ticked to begin with.
 
 A report has:
 
@@ -120,11 +122,11 @@ One AI writes the report. A second then compares it with the same pictures, corr
 
 With **Claude Code** this is on to begin with, and uses `claude-opus-5-6`, so a cheaper model such as `claude-sonnet-5-6` can do most of the work. **Reviewer model** picks another model of the same AI. With the other AIs it is off until you turn on **Have a second AI check each report** and enter one. The second AI has 2 minutes too. When it fails, or the hour's limit is reached, you get the first AI's report without a diagram, and **What is uncertain** says it was not checked.
 
-**Report instructions** say what a report should cover. **Restore default** and the fixed rules work as they do for live assessments. **Try reports on a past incident** writes a saved report again with what is on the page, beside the saved one. It sends and saves nothing.
+**Report instructions** say what a report should cover. **Restore default** and the fixed rules work as they do for live assessments. **Try on a saved report** writes a saved report again with what is on the page, beside the saved one. It sends and saves nothing.
 
 ### Analyse recent events
 
-Choose the cameras and minutes under **Reports**, then **Analyse recent events**, or press the button of the same name in Home Assistant. The report uses Frigate's events in that time, up to 10 pictures (at the moment of an event, now, or looking back), and what earlier incidents found. It opens no incident and sends no alert. The security agent must be running.
+Choose the cameras and minutes under **Saved reports**, then **Analyse recent events**, or press the button of the same name in Home Assistant. The report uses Frigate's events in that time, up to 10 pictures (at the moment of an event, now, or looking back), and what earlier incidents found. It opens no incident and sends no alert. The security agent must be running.
 
 ### Open, export and delete
 

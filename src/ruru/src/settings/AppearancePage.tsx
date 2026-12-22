@@ -4,6 +4,7 @@ import { cameraLabel } from "../app/frigate";
 import { ACTIVITY_STYLES } from "../wall/activity";
 import type { WallSize } from "../wall/dynamic";
 import DynamicWallPreview from "./DynamicWallPreview";
+import SaveBar from "./SaveBar";
 
 interface AppearancePageProps {
   wall: WallOptions;
@@ -66,7 +67,7 @@ export default function AppearancePage({ wall, mqttEnabled, server, dynamic, cam
       <Title className="settings-title">Appearance</Title>
       <div className="settings-content">
         <section className="settings-section" aria-labelledby="card-highlighting">
-          <Section id="card-highlighting">Card highlighting</Section>
+          <Section id="card-highlighting">Activity</Section>
           <div className="field-check">
             <input
               id="show-activity"
@@ -112,7 +113,7 @@ export default function AppearancePage({ wall, mqttEnabled, server, dynamic, cam
               onChange={(event) => setMainWhenEnlarged(event.target.checked)}
             />
             <label className="field-label" htmlFor="main-when-enlarged">Use main stream for enlarged cameras</label>
-            <span id="main-when-enlarged-hint" className="field-hint">Show the main stream when a camera fills the window or occupies a hero slot. Restore its usual stream when it returns to the wall.</span>
+            <span id="main-when-enlarged-hint" className="field-hint">A sharper picture while a camera is shown large.</span>
           </div>
           <div className="field-check">
             <input
@@ -138,15 +139,15 @@ export default function AppearancePage({ wall, mqttEnabled, server, dynamic, cam
             />
             <label className="field-label" htmlFor="dynamic-wall">Dynamic wall</label>
             <span id="dynamic-wall-hint" className="field-hint">
-              While Frigate sees objects, show up to two of those cameras large above the rest. Your layout is kept, and each picture keeps playing.
+              While Frigate sees something, shows up to two of those cameras large. Your layout comes back afterwards.
             </span>
             {!mqttEnabled && (
               <span id="dynamic-wall-source" className="field-hint">Connect to Home Assistant to receive activity from Frigate.</span>
             )}
           </div>
-          {!offerChoices && <p className="field-hint">Connect to Frigate to choose hero slots and priority cameras for its wall.</p>}
+          {dynamicWall && !offerChoices && <p className="field-hint">Connect to Frigate to choose hero slots and priority cameras for its wall.</p>}
           {offerChoices && (
-            <>
+            <div className="settings-part" hidden={!dynamicWall}>
               <DynamicWallPreview cameras={cameras} layout={layout} heroSlots={heroSlots} priority={priority} size={wallSize} />
               <div className="dynamic-slots">
                 {(["First hero slot", "Second hero slot"] as const).map((label, index) => (
@@ -156,7 +157,6 @@ export default function AppearancePage({ wall, mqttEnabled, server, dynamic, cam
                       id={`hero-slot-${index}`}
                       aria-describedby="hero-slot-hint"
                       value={slots[index]}
-                      disabled={!dynamicWall}
                       onChange={(event) => setSlots((now) => (index === 0 ? [event.target.value, now[1]] : [now[0], event.target.value]))}
                     >
                       <option value="">Automatic</option>
@@ -169,54 +169,52 @@ export default function AppearancePage({ wall, mqttEnabled, server, dynamic, cam
               </div>
               <span id="hero-slot-hint" className="field-hint">
                 {slotsValid
-                  ? "Automatic puts active cameras in a row above the others. Pick two tiles of your layout to swap active cameras into them instead; the cameras they show move to the active cameras’ places for a while."
+                  ? "Automatic puts active cameras in a row above the others. Or pick two tiles of your layout for them to swap places with."
                   : "Pick two different cameras, or leave both on Automatic."}
               </span>
               {objectChoices.length > 0 && (
-                <fieldset className="dynamic-priority" disabled={!dynamicWall} aria-describedby="hero-objects-hint">
+                <fieldset className="dynamic-priority" aria-describedby="hero-objects-hint">
                   <legend className="field-label">Hero objects</legend>
                   <span id="hero-objects-hint" className="field-hint">
-                    A camera becomes a hero when Frigate sees one of these. Untick an object, such as a dog, to leave its cameras where they are.
+                    What makes a camera large. Untick a dog, say, to leave its cameras where they are.
                   </span>
-                  {objectChoices.map((label) => (
-                    <label key={label} className="field-check">
-                      <input
-                        type="checkbox"
-                        checked={!ignored.includes(label)}
-                        onChange={(event) => setIgnored((now) => (event.target.checked ? now.filter((name) => name !== label) : [...now, label]))}
-                      />
-                      <span>{cameraLabel(label)}</span>
-                    </label>
-                  ))}
+                  <div className="choices">
+                    {objectChoices.map((label) => (
+                      <label key={label} className="field-check">
+                        <input
+                          type="checkbox"
+                          checked={!ignored.includes(label)}
+                          onChange={(event) => setIgnored((now) => (event.target.checked ? now.filter((name) => name !== label) : [...now, label]))}
+                        />
+                        <span>{cameraLabel(label)}</span>
+                      </label>
+                    ))}
+                  </div>
                 </fieldset>
               )}
-              <fieldset className="dynamic-priority" disabled={!dynamicWall} aria-describedby="priority-hint">
+              <fieldset className="dynamic-priority" aria-describedby="priority-hint">
                 <legend className="field-label">Priority cameras</legend>
                 <span id="priority-hint" className="field-hint">
-                  When Frigate sees a person at one of these cameras, it fills the wall until the person leaves. Press Esc to go back to the wall.
+                  With a person in view, one of these fills the wall until they leave. Esc goes back.
                 </span>
-                {cameras.map((camera) => (
-                  <label key={camera} className="field-check">
-                    <input
-                      type="checkbox"
-                      checked={priority.includes(camera)}
-                      onChange={(event) => setPriority((now) => (event.target.checked ? [...now, camera] : now.filter((name) => name !== camera)))}
-                    />
-                    <span>{cameraLabel(camera)}</span>
-                  </label>
-                ))}
+                <div className="choices">
+                  {cameras.map((camera) => (
+                    <label key={camera} className="field-check">
+                      <input
+                        type="checkbox"
+                        checked={priority.includes(camera)}
+                        onChange={(event) => setPriority((now) => (event.target.checked ? [...now, camera] : now.filter((name) => name !== camera)))}
+                      />
+                      <span>{cameraLabel(camera)}</span>
+                    </label>
+                  ))}
+                </div>
               </fieldset>
-            </>
+            </div>
           )}
         </section>
-        {error && <p className="test-failed" role="alert">{error}</p>}
       </div>
-      <footer className="dialog-foot">
-        {!remote && (
-          <button type="button" onClick={onClose}>Cancel</button>
-        )}
-        <button type="submit" className="primary" disabled={!changed || !slotsValid || saving}>Save</button>
-      </footer>
+      <SaveBar unsaved={changed} error={error} saving={saving} disabled={!changed || !slotsValid} remote={remote} onClose={onClose} />
     </form>
   );
 }

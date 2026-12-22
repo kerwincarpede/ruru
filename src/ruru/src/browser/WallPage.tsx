@@ -1,20 +1,24 @@
 import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";
 import "./arrange.css";
-import { useCallback, useEffect, useId, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useState, type KeyboardEvent } from "react";
 import GridLayout from "react-grid-layout";
 import { getSettings, replaceLayout, saveWallOptions, setFullScreen, type SavedLayout, type Settings, type WallOptions } from "../app/api";
 import Dialog from "../app/Dialog";
 import { cameraLabel } from "../app/frigate";
+import LeaveGuard from "../settings/LeaveGuard";
 import { message } from "../settings/securityText";
 import { COLUMNS, fromGridItems, GAP, hideCamera, ROW_RATIO, rowHeight, showCamera, toGridItems, type GridItem } from "../wall/layout";
-import { settingsAddress, useGuard } from "./address";
-import { arranged, MAX_ROWS, move, resize, sameLayout, type Direction } from "./arrange";
+import { settingsAddress } from "./address";
+import { announce } from "./announce";
+import { arranged, MAX_ROWS, move, resize, sameLayout, scale, type Direction } from "./arrange";
 import { lookAt } from "./gaze";
-import { useWidth } from "./hooks";
+import { useMedia, useWidth } from "./hooks";
 import PageLink from "./PageLink";
 
 const ARROWS: Record<string, Direction> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
+
+const STEP = 2;
 
 interface EditorProps {
   server: string;
@@ -31,18 +35,13 @@ function Editor({ server, cameras, settings, onSettings }: EditorProps) {
   const [layout, setLayout] = useState(() => arranged(cameras, settings.layouts[server]));
   const [past, setPast] = useState<SavedLayout[]>([]);
   const [chosen, setChosen] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [spoken, setSpoken] = useState("");
   const [clash, setClash] = useState<Settings | null>(null);
 
-  const [leaving, setLeaving] = useState<{ go: () => void } | null>(null);
-  useGuard(
-    past.length > 0,
-    useCallback((go: () => void) => setLeaving({ go }), []),
-  );
+  const touch = useMedia("(pointer: coarse)");
+  const unsaved = past.length > 0;
 
   const items = toGridItems(layout.tiles);
   const hidden = layout.hidden.filter((camera) => cameras.includes(camera));
@@ -63,15 +62,25 @@ function Editor({ server, cameras, settings, onSettings }: EditorProps) {
   const undo = () => {
     setLayout(past[past.length - 1]);
     setPast(past.slice(0, -1));
+    announce(past.length === 1 ? "Undone. The layout is as saved." : "Undone.");
   };
   const hide = (camera: string) => {
     change(arranged(cameras, hideCamera(layout, camera)));
-    setSpoken(`${cameraLabel(camera)} is hidden.`);
+    announce(`${cameraLabel(camera)} is hidden.`);
   };
   const add = (camera: string) => {
     change(arranged(cameras, showCamera(layout, camera)));
     setChosen(camera);
-    if (hidden.length === 1) setAdding(false);
+    announce(`${cameraLabel(camera)} is on the wall.`);
+  };
+  const tell = (next: GridItem[], camera: string) => {
+    const tile = next.find((item) => item.i === camera) as GridItem;
+    announce(`${cameraLabel(camera)}: column ${tile.x + 1}, row ${tile.y + 1}, ${tile.w} wide, ${tile.h} tall.`);
+  };
+  const grow = (camera: string, by: number) => {
+    const next = scale(items, camera, by, lock);
+    place(next);
+    tell(next, camera);
   };
 
   const onKey = (event: KeyboardEvent, camera: string) => {
@@ -87,8 +96,7 @@ function Editor({ server, cameras, settings, onSettings }: EditorProps) {
     event.preventDefault();
     const next = event.shiftKey ? resize(items, camera, direction, lock) : move(items, camera, direction);
     place(next);
-    const tile = next.find((item) => item.i === camera) as GridItem;
-    setSpoken(`${cameraLabel(camera)}: column ${tile.x + 1}, row ${tile.y + 1}, ${tile.w} wide, ${tile.h} tall.`);
+    tell(next, camera);
   };
 
   const save = async (over: SavedLayout | null) => {
@@ -116,15 +124,17 @@ function Editor({ server, cameras, settings, onSettings }: EditorProps) {
     onSettings(now);
   };
 
+  const wide = items.find((item) => item.i === picked)?.w ?? 0;
+
   return (
     <section aria-label="Layout">
       <p className="arrange-hint" id={hint}>
-        Drag a camera to move it, or its corner to resize. The wall follows when you save.
-        <span className="arrange-keys"> On a keyboard, use the arrow keys to move the chosen camera, Shift and the arrow keys to resize it, and Delete to hide it.</span>
+        {touch ? "Tap a camera, then drag it, or drag its corner to resize." : "Drag a camera to move it, or its corner to resize."}
+        <span className="arrange-keys"> On a keyboard, the arrow keys move the chosen camera, Shift and the arrow keys resize it, and Delete hides it.</span>
       </p>
       <div className="arrange" role="group" aria-label="Cameras on the wall" aria-describedby={hint}>
         <div ref={box}>
-          {items.length === 0 && <p className="arrange-empty">Every camera is hidden. Choose Add camera to put one on the wall.</p>}
+          {items.length === 0 && <p className="arrange-empty">Every camera is hidden. Show one below to put it on the wall.</p>}
           <GridLayout
             className={lock ? "lock-ratio" : undefined}
             width={width}
@@ -132,7 +142,7 @@ function Editor({ server, cameras, settings, onSettings }: EditorProps) {
             rowHeight={rowHeight(width)}
             margin={[GAP, GAP * ROW_RATIO]}
             containerPadding={[GAP, GAP]}
-            layout={items.map((item) => ({ ...item, maxH: MAX_ROWS }))}
+            layout={items.map((item) => ({ ...item, maxH: MAX_ROWS, ...(touch && item.i !== picked && { isDraggable: false, isResizable: false }) }))}
             compactType="vertical"
             isDraggable={!saving}
             isResizable={!saving}
@@ -149,32 +159,16 @@ function Editor({ server, cameras, settings, onSettings }: EditorProps) {
             {items.map(({ i: camera }) => (
               <div key={camera} className={`arrange-cell${camera === picked ? " is-chosen" : ""}`}>
                 <button type="button" className="arrange-box" aria-pressed={camera === picked} onFocus={() => setChosen(camera)} onClick={() => setChosen(camera)} onKeyDown={(event) => onKey(event, camera)}>
-                  {cameraLabel(camera)}
+                  <span>{cameraLabel(camera)}</span>
                 </button>
               </div>
             ))}
           </GridLayout>
         </div>
       </div>
-      <p className="visually-hidden" aria-live="polite">
-        {spoken}
-      </p>
-      <div className="arrange-actions">
-        <button type="button" className="browser-button is-primary" disabled={past.length === 0 || saving} onClick={() => void save(before)}>
-          Save to wall
-        </button>
-        <button type="button" className="browser-button" disabled={past.length === 0 || saving} onClick={undo}>
-          Undo
-        </button>
-        <button type="button" className="browser-button" aria-expanded={adding && hidden.length > 0} disabled={hidden.length === 0 || saving} onClick={() => setAdding((now) => !now)}>
-          Add camera
-        </button>
-        <button type="button" className="browser-button" disabled={!picked || saving} onClick={() => picked && hide(picked)}>
-          Hide camera
-        </button>
-      </div>
-      {adding && hidden.length > 0 && (
-        <div className="arrange-actions" role="group" aria-label="Hidden cameras">
+      {hidden.length > 0 && (
+        <div className="arrange-hidden" role="group" aria-label="Hidden cameras">
+          <p>Hidden</p>
           {hidden.map((camera) => (
             <button key={camera} type="button" className="browser-button" disabled={saving} onClick={() => add(camera)}>
               Show {cameraLabel(camera)}
@@ -182,35 +176,45 @@ function Editor({ server, cameras, settings, onSettings }: EditorProps) {
           ))}
         </div>
       )}
-      {error && (
-        <p className="test-failed" role="alert">
-          {error}
-        </p>
-      )}
-      <p className="browser-saved" role="status">
-        {saved && "Saved. The wall has the new layout."}
-      </p>
-      {leaving && (
-        <Dialog title="Leave without saving?" className="arrange-clash" onClose={() => setLeaving(null)}>
-          <p>Your changes to the layout have not been saved to the wall, and will be lost.</p>
-          <div className="arrange-actions">
-            <button type="button" className="browser-button" data-autofocus onClick={() => setLeaving(null)}>
-              Stay
-            </button>
-            <button type="button" className="browser-button is-danger" onClick={leaving.go}>
-              Leave
-            </button>
-          </div>
-        </Dialog>
-      )}
+      <div className={`arrange-bar${picked || unsaved || error || saved ? " is-needed" : ""}`}>
+        <div className="arrange-chosen" role="group" aria-label="Chosen camera">
+          <p>{picked ? cameraLabel(picked) : <span className="muted">No camera chosen</span>}</p>
+          <button type="button" className="browser-button is-square" aria-label="Smaller" disabled={!picked || saving || wide <= STEP} onClick={() => picked && grow(picked, -STEP)}>
+            <span aria-hidden="true">−</span>
+          </button>
+          <button type="button" className="browser-button is-square" aria-label="Larger" disabled={!picked || saving || wide >= COLUMNS} onClick={() => picked && grow(picked, STEP)}>
+            <span aria-hidden="true">+</span>
+          </button>
+          <button type="button" className="browser-button" disabled={!picked || saving} onClick={() => picked && hide(picked)}>
+            Hide
+          </button>
+        </div>
+        <div className="arrange-save">
+          {error && (
+            <p className="test-failed" role="alert">
+              {error}
+            </p>
+          )}
+          <p className="arrange-state" role="status">
+            {saved && !unsaved ? <span className="is-saved">Saved. The wall has the new layout.</span> : unsaved ? "Unsaved. The wall still has its old layout." : <span className="muted">As it is on the wall now.</span>}
+          </p>
+          <button type="button" className="browser-button" disabled={!unsaved || saving} onClick={undo}>
+            Undo
+          </button>
+          <button type="button" className={`browser-button${unsaved ? " is-primary" : ""}`} disabled={!unsaved || saving} onClick={() => void save(before)}>
+            {saving ? "Saving…" : "Save to wall"}
+          </button>
+        </div>
+      </div>
+      <LeaveGuard unsaved={unsaved}>Your changes to the layout have not been saved to the wall, and will be lost.</LeaveGuard>
       {clash && (
-        <Dialog title="The wall has changed" className="arrange-clash" onClose={() => setClash(null)}>
+        <Dialog title="The wall has changed" className="ask-dialog" onClose={() => setClash(null)}>
           <p>Its layout was changed after you opened this page. Saving yours replaces it.</p>
-          <div className="arrange-actions">
-            <button type="button" className="browser-button" data-autofocus onClick={() => takeWall(clash)}>
+          <div className="dialog-foot">
+            <button type="button" data-autofocus onClick={() => takeWall(clash)}>
               Use the wall’s layout
             </button>
-            <button type="button" className="browser-button is-primary" onClick={() => void save(clash.layouts[server] ?? null)}>
+            <button type="button" className="primary" onClick={() => void save(clash.layouts[server] ?? null)}>
               Replace it
             </button>
           </div>
@@ -235,51 +239,50 @@ function Display({ settings, onSettings }: { settings: Settings; onSettings: (se
     }
     setBusy(false);
   };
-  const option = (key: "dynamicWall" | "lockRatio" | "fitToWindow", label: string) => (
-    <label className="check">
+  const option = (id: string, label: string, hint: string, checked: boolean, apply: (now: Settings, on: boolean) => Promise<Settings>) => (
+    <div className="field-check">
       <input
+        id={id}
         type="checkbox"
-        checked={settings.wall[key]}
+        aria-describedby={`${id}-hint`}
+        checked={checked}
         onChange={(event) => {
           const on = event.target.checked;
-          void change(async (now) => {
-            const wall: WallOptions = { ...now.wall, [key]: on };
-            await saveWallOptions(wall);
-            return { ...now, wall };
-          });
+          void change((now) => apply(now, on));
         }}
       />
-      {label}
-    </label>
+      <label className="field-label" htmlFor={id}>
+        {label}
+      </label>
+      <span id={`${id}-hint`} className="field-hint">
+        {hint}
+      </span>
+    </div>
   );
+  const wall = (key: "dynamicWall" | "lockRatio" | "fitToWindow", label: string, hint: string) =>
+    option(`wall-${key}`, label, hint, settings.wall[key], async (now, on) => {
+      const next: WallOptions = { ...now.wall, [key]: on };
+      await saveWallOptions(next);
+      return { ...now, wall: next };
+    });
 
   return (
     <section className="arrange-display" aria-labelledby="wall-display" aria-busy={busy}>
       <h2 id="wall-display">Display</h2>
-      {option("dynamicWall", "Dynamic wall")}
-      {option("lockRatio", "Keep tiles 16:9")}
-      {option("fitToWindow", "Fit to window")}
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={settings.fullScreen}
-          onChange={(event) => {
-            const fullScreen = event.target.checked;
-            void change(async (now) => {
-              await setFullScreen(fullScreen);
-              return { ...now, fullScreen };
-            });
-          }}
-        />
-        Full screen
-      </label>
+      <p className="arrange-hint">These change the wall straight away.</p>
+      {wall("dynamicWall", "Dynamic wall", settings.mqtt.enabled ? "Cameras that see something grow." : "Cameras that see something grow. Needs Home Assistant, in Settings.")}
+      {wall("lockRatio", "Keep tiles 16:9", "Every camera keeps the shape of its picture.")}
+      {wall("fitToWindow", "Fit to window", "Shrinks the wall until every camera is in view.")}
+      {option("wall-full-screen", "Full screen", "Hides everything else on Ruru’s screen.", settings.fullScreen, async (now, fullScreen) => {
+        await setFullScreen(fullScreen);
+        return { ...now, fullScreen };
+      })}
       {error && (
         <p className="test-failed" role="alert">
           {error}
         </p>
       )}
       <p className="arrange-hint">
-        These change the wall straight away. {!settings.mqtt.enabled && "Dynamic wall also needs Home Assistant turned on in Settings. "}
         More are in <PageLink to={settingsAddress("appearance")}>Appearance</PageLink>.
       </p>
     </section>

@@ -287,7 +287,7 @@ export default function AdminApp({ reload, onSignedOut }: { reload: () => void; 
             onStatus={showAgent}
             onSaved={(next) => {
               showAgent(next);
-              savedAs((now) => now);
+              change((now) => now, { saved: true });
             }}
           />
         );

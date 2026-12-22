@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { GridItem } from "../wall/layout";
-import { arranged, move, resize, sameLayout, settle } from "./arrange";
+import { arranged, move, resize, sameLayout, scale, settle } from "./arrange";
 
 const box = (i: string, x: number, y: number, w = 6, h = w): GridItem => ({ i, x, y, w, h });
 const text = (items: GridItem[]) => items.map(({ i, x, y, w, h }) => `${i} ${x},${y} ${w}x${h}`);
@@ -13,6 +13,20 @@ describe("settling", () => {
 
   it("puts the one just moved first in its row", () => {
     expect(text(settle([box("a", 0, 0), box("b", 0, 0)], "b"))).toEqual(["a 0,6 6x6", "b 0,0 6x6"]);
+  });
+});
+
+describe("making larger or smaller", () => {
+  it("keeps the shape and stays on the wall", () => {
+    expect(text(scale([box("a", 18, 0)], "a", 2, true))).toEqual(["a 16,0 8x8"]);
+    expect(text(scale([box("a", 0, 0, 12, 6)], "a", 4, false))).toEqual(["a 0,0 16x8"]);
+    expect(text(scale([box("a", 0, 0, 2)], "a", -2, true))).toEqual(["a 0,0 1x1"]);
+  });
+
+  it("changes nothing at the limits, or without the camera", () => {
+    const whole = [box("a", 0, 0, 24)];
+    expect(scale(whole, "a", 2, true)).toBe(whole);
+    expect(scale(whole, "b", 2, true)).toBe(whole);
   });
 });
 

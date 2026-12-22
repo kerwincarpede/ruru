@@ -56,6 +56,14 @@ export function resize(items: GridItem[], camera: string, direction: Direction, 
   return w === tile.w && h === tile.h ? items : change(items, camera, { w, h });
 }
 
+export function scale(items: GridItem[], camera: string, by: number, lock: boolean): GridItem[] {
+  const tile = items.find((item) => item.i === camera);
+  if (!tile) return items;
+  const w = Math.max(1, Math.min(COLUMNS, tile.w + by));
+  const h = lock ? w : Math.max(1, Math.min(MAX_ROWS, Math.round((tile.h * w) / tile.w)));
+  return w === tile.w && h === tile.h ? items : change(items, camera, { w, h, x: Math.min(tile.x, COLUMNS - w) });
+}
+
 export function arranged(cameras: string[], layout: SavedLayout | undefined): SavedLayout {
   const tiles = wallPlacements(cameras, layout);
   return fromGridItems(settle(toGridItems(tiles)), layout?.hidden ?? [], layout);

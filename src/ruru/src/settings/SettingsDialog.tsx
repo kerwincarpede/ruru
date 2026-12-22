@@ -1,5 +1,5 @@
 import "./settings.css";
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import Dialog from "../app/Dialog";
 import { DEFAULT_DYNAMIC_WALL, type AppInfo, type SavedLayout, type Settings, type WallOptions } from "../app/api";
 import type { WallSize } from "../wall/dynamic";
@@ -7,9 +7,11 @@ import type { AvailableUpdate } from "../app/updates";
 import AppearancePage from "./AppearancePage";
 import FrigatePage from "./FrigatePage";
 import HomeAssistantPage from "./HomeAssistantPage";
+import LeaveDialog from "./LeaveDialog";
 import PeoplePage from "./PeoplePage";
 import RemoteAccessPage from "./RemoteAccessPage";
 import SecurityAgentPage from "./SecurityAgentPage";
+import { Unsaved } from "./unsaved";
 import UpdatesPage from "./UpdatesPage";
 
 interface SettingsDialogProps {
@@ -44,9 +46,16 @@ const PAGES: { page: Page; title: string; icon: string }[] = [
 export default function SettingsDialog({ settings, info, onSaved, onChannelSaved, onAutoUpdateSaved, onMqttSaved, onWallSaved, onDynamicWallSaved, wallCameras = [], serverCameras = [], wallObjects = [], wallLayout, wallSize, onUpdate, onClose }: SettingsDialogProps) {
   const [page, setPage] = useState<Page>("frigate");
   const [frigateDraft, setFrigateDraft] = useState<string | null>(null);
+  const unsaved = useRef(false);
+  const hold = useCallback((now: boolean) => {
+    unsaved.current = now;
+  }, []);
+  const [leaving, setLeaving] = useState<{ go: () => void } | null>(null);
+  const leave = (go: () => void) => (unsaved.current ? setLeaving({ go }) : go());
+  const open = (next: Page) => next !== page && leave(() => setPage(next));
 
   return (
-    <Dialog title="Settings" hideTitle className="settings-dialog" onClose={onClose}>
+    <Dialog title="Settings" hideTitle className="settings-dialog" onClose={() => leave(onClose)}>
       <nav className="settings-nav" aria-label="Settings pages">
         <p className="settings-nav-title" aria-hidden="true">
           Settings
@@ -57,7 +66,7 @@ export default function SettingsDialog({ settings, info, onSaved, onChannelSaved
             type="button"
             className={`nav-item${page === item.page ? " is-current" : ""}`}
             aria-current={page === item.page ? "page" : undefined}
-            onClick={() => setPage(item.page)}
+            onClick={() => open(item.page)}
           >
             <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
               <path d={item.icon} />
@@ -66,42 +75,53 @@ export default function SettingsDialog({ settings, info, onSaved, onChannelSaved
           </button>
         ))}
       </nav>
-      <button type="button" className="settings-close" aria-label="Close Settings" onClick={onClose}>
+      <button type="button" className="settings-close" aria-label="Close Settings" onClick={() => leave(onClose)}>
         <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
           <path d="m6 6 12 12M18 6 6 18" />
         </svg>
       </button>
-      {page === "homeassistant" && <HomeAssistantPage mqtt={settings.mqtt} onSaved={onMqttSaved} onClose={onClose} />}
-      {page === "people" && <PeoplePage onClose={onClose} />}
-      {page === "remote" && <RemoteAccessPage onClose={onClose} />}
-      {page === "security" && <SecurityAgentPage cameras={serverCameras} onClose={onClose} />}
-      {page === "appearance" && (
-        <AppearancePage
-          wall={settings.wall}
-          mqttEnabled={settings.mqtt.enabled}
-          server={settings.frigateUrl}
-          dynamic={(settings.frigateUrl ? settings.dynamicWalls[settings.frigateUrl] : undefined) ?? DEFAULT_DYNAMIC_WALL}
-          cameras={wallCameras}
-          objects={wallObjects}
-          layout={wallLayout}
-          wallSize={wallSize ?? { width: window.innerWidth, height: window.innerHeight }}
-          onSaved={onWallSaved}
-          onDynamicSaved={(saved) => (onDynamicWallSaved ? onDynamicWallSaved(saved) : onWallSaved(saved.wall))}
-          onClose={onClose}
+      <Unsaved value={hold}>
+        {page === "homeassistant" && <HomeAssistantPage mqtt={settings.mqtt} onSaved={onMqttSaved} onClose={onClose} />}
+        {page === "people" && <PeoplePage onClose={onClose} />}
+        {page === "remote" && <RemoteAccessPage onClose={onClose} />}
+        {page === "security" && <SecurityAgentPage cameras={serverCameras} onClose={onClose} />}
+        {page === "appearance" && (
+          <AppearancePage
+            wall={settings.wall}
+            mqttEnabled={settings.mqtt.enabled}
+            server={settings.frigateUrl}
+            dynamic={(settings.frigateUrl ? settings.dynamicWalls[settings.frigateUrl] : undefined) ?? DEFAULT_DYNAMIC_WALL}
+            cameras={wallCameras}
+            objects={wallObjects}
+            layout={wallLayout}
+            wallSize={wallSize ?? { width: window.innerWidth, height: window.innerHeight }}
+            onSaved={onWallSaved}
+            onDynamicSaved={(saved) => (onDynamicWallSaved ? onDynamicWallSaved(saved) : onWallSaved(saved.wall))}
+            onClose={onClose}
+          />
+        )}
+        {page === "updates" && (
+          <UpdatesPage
+            info={info}
+            channel={settings.updateChannel}
+            autoUpdate={settings.autoUpdate}
+            onChannelSaved={onChannelSaved}
+            onAutoUpdateSaved={onAutoUpdateSaved}
+            onUpdate={onUpdate}
+            onClose={onClose}
+          />
+        )}
+        {page === "frigate" && <FrigatePage url={settings.frigateUrl} draft={frigateDraft} onDraft={setFrigateDraft} onSaved={onSaved} onClose={onClose} />}
+      </Unsaved>
+      {leaving && (
+        <LeaveDialog
+          onStay={() => setLeaving(null)}
+          onLeave={() => {
+            setLeaving(null);
+            leaving.go();
+          }}
         />
       )}
-      {page === "updates" && (
-        <UpdatesPage
-          info={info}
-          channel={settings.updateChannel}
-          autoUpdate={settings.autoUpdate}
-          onChannelSaved={onChannelSaved}
-          onAutoUpdateSaved={onAutoUpdateSaved}
-          onUpdate={onUpdate}
-          onClose={onClose}
-        />
-      )}
-      {page === "frigate" && <FrigatePage url={settings.frigateUrl} draft={frigateDraft} onDraft={setFrigateDraft} onSaved={onSaved} onClose={onClose} />}
     </Dialog>
   );
 }

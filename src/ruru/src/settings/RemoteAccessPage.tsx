@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { remoteAccess, saveRemoteAccess, type RemoteAccess, type RemoteAccessInput } from "../app/api";
 import PasswordDialog from "./PasswordDialog";
+import SaveBar from "./SaveBar";
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -91,6 +92,7 @@ export default function RemoteAccessPage({ onClose, remote = false }: RemoteAcce
     setSaving(false);
   };
 
+  const unsaved = draft !== null && saved !== null && JSON.stringify(draft) !== JSON.stringify(draftOf(saved));
   const form = (
     <form className="settings-body" onSubmit={save}>
       <Title className="settings-title">Remote access</Title>
@@ -102,8 +104,17 @@ export default function RemoteAccessPage({ onClose, remote = false }: RemoteAcce
               Change settings from a browser
             </label>
             <p className="field-hint">
-              Lets a browser change Ruru’s settings, arrange the wall and open saved incidents, through a reverse proxy you run, such as Caddy. It never shows your cameras live.
+              Opens settings, the wall’s layout and saved incidents in a browser, through a reverse proxy you run, such as Caddy. Never your cameras live.
             </p>
+            <div className="settings-results" aria-live="polite">
+              {notice && <p className="test-ok">{notice}</p>}
+              {!notice && saved.running && <p className="security-state is-line is-well">Remote access is on. Ruru is waiting for the proxy on port {saved.port}.</p>}
+              {saved.error && (
+                <p className="test-failed" role="alert">
+                  {saved.error}
+                </p>
+              )}
+            </div>
             {remote && (
               <p className="security-warning" role="note">
                 {WARNING}
@@ -161,33 +172,10 @@ export default function RemoteAccessPage({ onClose, remote = false }: RemoteAcce
                 </div>
               )}
             </section>
-            <div className="settings-test" aria-live="polite">
-              {notice && <p className="test-ok">{notice}</p>}
-              {!notice && saved.running && <p className="test-ok">Remote access is on. Ruru is waiting for the proxy on port {saved.port}.</p>}
-              {saved.error && (
-                <p className="test-failed" role="alert">
-                  {saved.error}
-                </p>
-              )}
-            </div>
           </>
         )}
-        {error && (
-          <p className="test-failed" role="alert">
-            {error}
-          </p>
-        )}
       </div>
-      <footer className="dialog-foot">
-        {!remote && (
-          <button type="button" onClick={onClose}>
-            Close
-          </button>
-        )}
-        <button type="submit" className="primary" disabled={!draft || saving}>
-          {saving ? "Saving…" : "Save"}
-        </button>
-      </footer>
+      <SaveBar unsaved={unsaved} error={error} saving={saving} disabled={!draft} remote={remote} closing="Close" onClose={onClose} />
     </form>
   );
   const moves = confirming && saved && (confirming.address.trim() !== saved.address || confirming.port !== saved.port || confirming.proxy.trim() !== saved.proxy);

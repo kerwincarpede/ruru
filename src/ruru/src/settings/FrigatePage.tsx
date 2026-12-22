@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { saveFrigateUrl, testFrigate, type Settings } from "../app/api";
 import type { FrigateStatus } from "../app/frigate";
+import SaveBar from "./SaveBar";
 
 interface FrigatePageProps {
   url: string | null;
@@ -92,22 +93,8 @@ export default function FrigatePage({ url: saved, draft, onDraft, onSaved, onClo
             </p>
           )}
         </div>
-        {saveError && (
-          <p className="test-failed" role="alert">
-            {saveError}
-          </p>
-        )}
       </div>
-      <footer className="dialog-foot">
-        {!remote && (
-          <button type="button" onClick={onClose}>
-            Cancel
-          </button>
-        )}
-        <button type="submit" className="primary" disabled={!url.trim() || saving}>
-          Save
-        </button>
-      </footer>
+      <SaveBar unsaved={url !== (saved ?? "")} error={saveError} saving={saving} disabled={!url.trim()} kept={!remote} remote={remote} onClose={onClose} />
     </form>
   );
 }
