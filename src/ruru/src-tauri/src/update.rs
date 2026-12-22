@@ -2,12 +2,12 @@
 //! Settings › Updates.
 //!
 //! Stable reads the `latest.json` of the release GitHub marks as latest (the
-//! endpoint in `plugins.updater` in tauri.conf.json). Edge asks GitHub's
-//! releases API for the highest published version with a `latest.json`,
-//! Stable ones included, and reads that release's manifest. Each manifest's
-//! packages are signed with the key in tauri.conf.json, and the updater
-//! refuses anything else. Only a newer version counts as an update, so a copy
-//! moved from Edge back to Stable keeps its version until Stable passes it.
+//! endpoint in `plugins.updater` in tauri.conf.json). Edge reads
+//! `edge.json` on the repository's `updates` branch, a copy of the newest
+//! release's manifest. Each manifest's packages are signed with the key in
+//! tauri.conf.json, and the updater refuses anything else. Only a newer
+//! version counts as an update, so a copy moved from Edge back to Stable keeps
+//! its version until Stable passes it.
 //!
 //! With Install updates automatically turned on, a background thread checks
 //! at startup, every [`AUTO_CHECK_INTERVAL`] and whenever the setting is
@@ -25,8 +25,7 @@ use std::{
     time::Duration,
 };
 
-use semver::Version;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State, Url};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
@@ -35,100 +34,17 @@ use crate::settings::{self, Settings, SharedSettings, UpdateChannel};
 /// Stable's manifest: the one on the release GitHub marks as latest.
 pub const STABLE_ENDPOINT: &str =
     "https://github.com/kerwincarpede/ruru/releases/latest/download/latest.json";
-/// Every release, newest first, for finding the newest Edge version.
-const RELEASES_API: &str = "https://api.github.com/repos/kerwincarpede/ruru/releases";
-/// Where a release's assets download from, by tag.
-const RELEASE_DOWNLOADS: &str = "https://github.com/kerwincarpede/ruru/releases/download";
-/// Releases asked for per page, GitHub's most.
-const RELEASE_PAGE_SIZE: usize = 100;
-/// The most pages read, so a runaway listing still ends.
-const MAX_RELEASE_PAGES: usize = 10;
-/// How long one request to GitHub may take.
-const TIMEOUT: Duration = Duration::from_secs(30);
+/// Edge's manifest: a copy of the newest release's, which release.yml keeps on
+/// the `updates` branch. Reading it needs no GitHub API call, so the API's
+/// hourly limit cannot stop a check.
+const EDGE_ENDPOINT: &str =
+    "https://raw.githubusercontent.com/kerwincarpede/ruru/updates/edge.json";
 
-/// One release in GitHub's listing, with only what Edge needs.
-#[derive(Debug, Deserialize)]
-struct GithubRelease {
-    tag_name: String,
-    #[serde(default)]
-    draft: bool,
-    #[serde(default)]
-    assets: Vec<GithubAsset>,
-}
-
-#[derive(Debug, Deserialize)]
-struct GithubAsset {
-    name: String,
-}
-
-/// The highest version among published `v<version>` releases that carry a
-/// `latest.json`. Drafts, other tags (such as an old rolling `edge`) and
-/// pre-release versions are skipped. Listing order does not matter, so a
-/// build that finishes late never moves Edge backwards.
-fn edge_candidate(releases: &[GithubRelease]) -> Option<Version> {
-    releases
-        .iter()
-        .filter(|release| {
-            !release.draft
-                && release
-                    .assets
-                    .iter()
-                    .any(|asset| asset.name == "latest.json")
-        })
-        .filter_map(|release| release.tag_name.strip_prefix('v'))
-        .filter_map(|version| Version::parse(version).ok())
-        .filter(|version| version.pre.is_empty() && version.build.is_empty())
-        .max()
-}
-
-/// The manifest of the release tagged `v<version>`.
-fn release_manifest(version: &Version) -> String {
-    format!("{RELEASE_DOWNLOADS}/v{version}/latest.json")
-}
-
-/// Edge's manifest: the newest published version's, found through GitHub's
-/// releases API.
-async fn edge_endpoint() -> Result<String, String> {
-    if rustls::crypto::CryptoProvider::get_default().is_none() {
-        // Another thread may install it first; either provider is the same.
-        let _ = rustls::crypto::ring::default_provider().install_default();
-    }
-    let client = reqwest::Client::builder()
-        .timeout(TIMEOUT)
-        .user_agent(concat!("Ruru/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .map_err(|err| format!("Could not find Edge releases: {err}"))?;
-    let mut newest = None;
-    for page in 1..=MAX_RELEASE_PAGES {
-        let response = client
-            .get(format!(
-                "{RELEASES_API}?per_page={RELEASE_PAGE_SIZE}&page={page}"
-            ))
-            .header("Accept", "application/vnd.github+json")
-            .send()
-            .await
-            .and_then(reqwest::Response::error_for_status)
-            .map_err(|err| format!("Could not find Edge releases: {err}"))?;
-        let text = response
-            .text()
-            .await
-            .map_err(|err| format!("Could not find Edge releases: {err}"))?;
-        let releases: Vec<GithubRelease> = serde_json::from_str(&text)
-            .map_err(|err| format!("GitHub's list of releases was not understood: {err}"))?;
-        newest = newest.max(edge_candidate(&releases));
-        if releases.len() < RELEASE_PAGE_SIZE {
-            break;
-        }
-    }
-    let version = newest.ok_or("There is no Edge release yet.")?;
-    Ok(release_manifest(&version))
-}
-
-/// Where `channel`'s `latest.json` is.
-async fn endpoint(channel: UpdateChannel) -> Result<String, String> {
+/// Where `channel`'s manifest is.
+fn endpoint(channel: UpdateChannel) -> &'static str {
     match channel {
-        UpdateChannel::Stable => Ok(STABLE_ENDPOINT.into()),
-        UpdateChannel::Edge => edge_endpoint().await,
+        UpdateChannel::Stable => STABLE_ENDPOINT,
+        UpdateChannel::Edge => EDGE_ENDPOINT,
     }
 }
 
@@ -192,7 +108,7 @@ fn saved_channel(state: &SharedSettings) -> UpdateChannel {
 pub async fn check(app: &AppHandle) -> Result<Option<String>, String> {
     let channel = saved_channel(&app.state::<SharedSettings>());
     let failed = |err: tauri_plugin_updater::Error| format!("Could not check for updates: {err}");
-    let url = Url::parse(&endpoint(channel).await?).map_err(|err| err.to_string())?;
+    let url = Url::parse(endpoint(channel)).map_err(|err| err.to_string())?;
     let update = app
         .updater_builder()
         .endpoints(vec![url])
@@ -711,38 +627,17 @@ mod tests {
         assert_eq!(progress.add(0, Some(2000)), Some(50));
     }
 
-    fn releases(json: &str) -> Vec<GithubRelease> {
-        serde_json::from_str(json).unwrap()
-    }
-
     #[test]
-    fn edge_is_the_highest_published_version_with_a_manifest() {
-        let listed = releases(
-            r#"[
-                {"tag_name": "v0.2.0", "draft": false, "assets": [{"name": "latest.json"}]},
-                {"tag_name": "v0.10.0", "draft": false, "assets": [{"name": "Ruru.dmg"}, {"name": "latest.json"}]},
-                {"tag_name": "v0.11.0", "draft": true, "assets": [{"name": "latest.json"}]},
-                {"tag_name": "v0.12.0", "draft": false, "assets": [{"name": "Ruru.dmg"}]},
-                {"tag_name": "v1.0.0-rc.1", "draft": false, "assets": [{"name": "latest.json"}]},
-                {"tag_name": "edge", "draft": false, "assets": [{"name": "latest.json"}]},
-                {"tag_name": "vnext", "draft": false, "assets": [{"name": "latest.json"}]}
-            ]"#,
-        );
-        assert_eq!(edge_candidate(&listed), Some(Version::new(0, 10, 0)));
-        assert_eq!(edge_candidate(&[]), None);
-    }
-
-    #[test]
-    fn a_release_without_assets_is_skipped() {
-        let listed = releases(r#"[{"tag_name": "v0.3.0"}]"#);
-        assert_eq!(edge_candidate(&listed), None);
-    }
-
-    #[test]
-    fn edge_reads_the_chosen_release_manifest() {
-        assert_eq!(
-            release_manifest(&Version::new(0, 3, 1)),
-            "https://github.com/kerwincarpede/ruru/releases/download/v0.3.1/latest.json"
+    fn each_channel_reads_one_manifest_without_the_rate_limited_api() {
+        for channel in [UpdateChannel::Stable, UpdateChannel::Edge] {
+            let url = Url::parse(endpoint(channel)).unwrap();
+            assert_eq!(url.scheme(), "https");
+            assert_ne!(url.host_str(), Some("api.github.com"));
+            assert!(url.path().ends_with(".json"));
+        }
+        assert_ne!(
+            endpoint(UpdateChannel::Stable),
+            endpoint(UpdateChannel::Edge)
         );
     }
 
