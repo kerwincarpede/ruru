@@ -26,7 +26,9 @@ use super::{
 };
 use crate::{
     host_controls::{self, ctl, write_private},
-    settings::{MAX_TILES, MqttSettings, Settings, normalise_frigate_url, valid_camera_name},
+    settings::{
+        MAX_TILES, MqttSettings, RemoteSettings, Settings, normalise_frigate_url, valid_camera_name,
+    },
 };
 
 const UNIT: &str = "ruru-security-agent.service";
@@ -96,7 +98,7 @@ pub fn forget_service() {
     }
 }
 
-fn running() -> Option<u32> {
+pub fn running() -> Option<u32> {
     ctl(&["show", "--property=MainPID", "--value", UNIT])
         .ok()?
         .trim()
@@ -311,6 +313,7 @@ pub fn save(files: &Files, settings: &Settings, input: SecurityInput) -> Result<
         let _lock = files.lock()?;
         let mut config = files.config()?;
         apply(&mut config, input)?;
+        config.remote_address = remote_address(settings.remote.as_ref());
         if config.enabled {
             config.connection = connection(&settings.mqtt)?;
             if config.connection.is_none() {
@@ -356,6 +359,29 @@ pub fn follow(files: &Files, settings: &Settings) -> Result<(), String> {
     }
     config.connection = connection(&settings.mqtt)?;
     config.frigate_url = settings.frigate_url.clone();
+    files.save_config(&config)
+}
+
+/// Where a browser opens Ruru, or empty while remote access is off.
+fn remote_address(remote: Option<&RemoteSettings>) -> String {
+    remote
+        .filter(|remote| remote.enabled)
+        .map(|remote| remote.address.clone())
+        .unwrap_or_default()
+}
+
+/// Tells the agent where a browser opens Ruru now. Blocks.
+pub fn follow_remote(files: &Files, remote: &RemoteSettings) -> Result<(), String> {
+    if !files.exists() {
+        return Ok(());
+    }
+    let _lock = files.lock()?;
+    let mut config = files.config()?;
+    let address = remote_address(Some(remote));
+    if config.remote_address == address {
+        return Ok(());
+    }
+    config.remote_address = address;
     files.save_config(&config)
 }
 
@@ -885,5 +911,25 @@ mod tests {
         settings.mqtt.enabled = false;
         follow(&files, &settings).unwrap();
         assert!(files.config().unwrap().connection.is_none());
+    }
+
+    #[test]
+    fn the_agent_learns_the_remote_address_only_while_it_is_on() {
+        let dir = TestDir::new();
+        let files = Files::at(&dir.0);
+        let mut remote = RemoteSettings {
+            enabled: true,
+            address: "https://ruru.example.net".into(),
+            ..RemoteSettings::default()
+        };
+        follow_remote(&files, &remote).unwrap();
+        assert!(!files.exists(), "never set up");
+        files.save_config(&Config::default()).unwrap();
+        let known = || files.config().unwrap().remote_address;
+        follow_remote(&files, &remote).unwrap();
+        assert_eq!(known(), "https://ruru.example.net");
+        remote.enabled = false;
+        follow_remote(&files, &remote).unwrap();
+        assert_eq!(known(), "");
     }
 }

@@ -1,13 +1,13 @@
 ---
 title: Remote access
-description: Change Ruru's settings from a browser on another computer or your phone, through your own reverse proxy.
+description: Change Ruru's settings and look at incidents from a browser on another computer or your phone, through your own reverse proxy.
 sidebar:
   order: 4
 ---
 
-Ruru often runs on a wall display without a keyboard. Remote access opens its settings in a browser on another computer or your phone. It is off until you turn it on.
+Ruru often runs on a wall display without a keyboard. Remote access opens its settings, and the security agent's incidents, in a browser on another computer or your phone. It is off until you turn it on.
 
-In the browser you can change the **Frigate**, **Home Assistant**, **Appearance** and **Updates** settings, and the wall follows at once. **Remote access** there lists the browsers signed in. It never shows your cameras. Arranging the wall, host controls, the security agent and remote access itself stay on Ruru's computer.
+In the browser you can change the **Frigate**, **Home Assistant**, **Appearance** and **Updates** settings, and the wall follows at once. **Remote access** there lists the browsers signed in. **Incidents** shows what the [security agent](/ruru/guides/security-agent/) saved. The browser never shows your cameras live. Arranging the wall, host controls, the security agent and remote access itself stay on Ruru's computer.
 
 ## Before you start
 
@@ -54,6 +54,17 @@ With another proxy, do the same: pass on the `Host` header, connect to Ruru over
 Open the address and enter the password. On a phone, choose a page from **Settings**; on a computer, the pages stay beside the open one. Each page has its own address, such as `https://ruru.example.net/settings/appearance`, so you can bookmark it. If you need to sign in first, it opens afterwards.
 
 After 5 wrong passwords, signing in pauses for a minute.
+
+### Look at incidents
+
+With the [security agent](/ruru/guides/security-agent/) on, **Incidents** lists what it saved, newest first. Search it, or narrow it by threat, camera and date. An incident has its pictures, timeline, assessments and report. Choose the picture or event named after a statement to see what it is based on. An open incident updates by itself every few seconds.
+
+- **Play clip** plays Frigate's recording of an event, from 5 seconds before it to 5 seconds after, and at most 5 minutes. A long one takes a moment to start. Frigate deletes recordings after the days you set there, and Ruru then says that it is gone.
+- **Confirm** and **Dismiss** save your answer with the incident, like a [response](/ruru/guides/security-agent/#responses) from Home Assistant.
+- **Export** downloads one HTML file with the report and its pictures.
+- **Delete** asks first, then removes the incident with its pictures and report from Ruru's computer. It does not take back messages already sent.
+
+The security agent's Gotify messages [become short](/ruru/guides/security-agent/#short-messages-that-open-the-incident) and open the incident here. Anyone who signs in can see the pictures and clips.
 
 ### Stay signed in
 

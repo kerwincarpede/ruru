@@ -45,10 +45,15 @@ pub fn load_or_create(folder: &Path) -> Result<Identity, String> {
     Ok(identity)
 }
 
-/// Writes a file only this account can read. Elsewhere than Unix, the
-/// account's own config folder already keeps others out.
+/// Writes a file only this account can read.
 pub fn write_private(path: &Path, text: &str) -> io::Result<()> {
     use io::Write;
+    private_file(path)?.write_all(text.as_bytes())
+}
+
+/// Makes an empty file only this account can read, in place of any there.
+/// Elsewhere than Unix, the account's own folders already keep others out.
+pub fn private_file(path: &Path) -> io::Result<fs::File> {
     // A file left behind would keep its old permissions.
     match fs::remove_file(path) {
         Err(err) if err.kind() != io::ErrorKind::NotFound => return Err(err),
@@ -58,7 +63,7 @@ pub fn write_private(path: &Path, text: &str) -> io::Result<()> {
     options.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    options.open(path)?.write_all(text.as_bytes())
+    options.open(path)
 }
 
 /// The TLS setup that serves with `identity`.

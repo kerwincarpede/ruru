@@ -1,0 +1,77 @@
+import { describe, expect, it } from "vitest";
+import type { IncidentDetail, IncidentItem } from "../app/api";
+import { camerasIn, eventFor, extent, matching, NO_FILTER, playOf, position, timeline } from "./incidents";
+import { dateValue } from "./times";
+
+const at = (day: number, hour = 12) => new Date(2026, 0, day, hour).getTime() / 1000;
+const item = (id: string, more: Partial<IncidentItem> = {}): IncidentItem => ({ id, title: "Person at the gate", started: at(5), ended: at(5) + 300, recent: false, cameras: ["front_gate"], threat: "high", picture: null, summary: "", response: null, ...more });
+
+const items = [
+  item("a", { threat: null, summary: "Someone carries a ladder." }),
+  item("b", { started: at(3, 23), ended: at(4, 1), cameras: ["driveway", "front_gate"], threat: "none" }),
+  item("c", { cameras: ["driveway"], threat: "medium", title: "Van on the driveway" }),
+];
+const ids = (filter: Partial<typeof NO_FILTER>) => matching(items, { ...NO_FILTER, ...filter }).map(({ id }) => id);
+
+describe("filtering incidents", () => {
+  it("looks for every word in what is shown", () => {
+    expect(ids({})).toEqual(["a", "b", "c"]);
+    expect(ids({ text: "  LADDER someone" })).toEqual(["a"]);
+    expect(ids({ text: "driveway" })).toEqual(["b", "c"]);
+    expect(ids({ text: "medium van" })).toEqual(["c"]);
+    expect(ids({ text: "ladder van" })).toEqual([]);
+  });
+
+  it("narrows by threat, camera and date together", () => {
+    expect(ids({ threat: "unknown" })).toEqual(["a"]);
+    expect(ids({ threat: "none" })).toEqual(["b"]);
+    expect(ids({ camera: "driveway" })).toEqual(["b", "c"]);
+    expect(ids({ date: dateValue(at(4)) })).toEqual(["b"]);
+    expect(ids({ date: dateValue(at(3)), camera: "driveway" })).toEqual(["b"]);
+    expect(ids({ date: "2026-01-06" })).toEqual([]);
+  });
+
+  it("offers each camera once, by name", () => {
+    expect(camerasIn(items)).toEqual(["driveway", "front_gate"]);
+  });
+});
+
+const yard = { at: 110, until: 130, camera: "yard", what: "Person" };
+const incident: IncidentDetail = {
+  ...item("a", { started: 100, ended: 200 }),
+  pictures: [{ token: "p", camera: "yard", at: 90 }],
+  events: [{ at: 100, until: null, camera: "", what: "Request: Beam" }, yard, { at: 150, until: null, camera: "gate", what: "Car" }],
+  assessments: [{ at: 110, threat: "low", confidence: "low", seen: "", why: "", model: "", pictures: [] }],
+  responses: [{ response: "confirmed", at: 300 }],
+  report: null,
+};
+
+describe("an incident's time", () => {
+  it("puts everything in order, with the end", () => {
+    expect(timeline(incident).map(({ kind, index }) => `${kind} ${index}`)).toEqual(["event 0", "event 1", "assessment 0", "event 2", "end 0", "response 0"]);
+    expect(timeline({ ...incident, ended: null }).some(({ kind }) => kind === "end")).toBe(false);
+    expect(timeline({ ...incident, recent: true }).some(({ kind }) => kind === "end")).toBe(false);
+  });
+
+  it("covers the first and last thing", () => {
+    expect(extent(incident, 900)).toEqual({ from: 90, to: 200 });
+    expect(extent({ ...incident, ended: null }, 900)).toEqual({ from: 90, to: 900 });
+    expect(position(145, { from: 90, to: 200 })).toBe(50);
+    expect(position(1, { from: 90, to: 200 })).toBe(0);
+  });
+
+  it("plays the clip of the picture's camera, nearest in time", () => {
+    const { events } = incident;
+    expect(eventFor(events, { token: "", camera: "yard", at: 500 })).toBe(1);
+    expect(eventFor(events, { token: "", camera: "gate", at: 0 })).toBe(2);
+    expect(eventFor(events, { token: "", camera: "other", at: 155 })).toBe(2);
+    expect(eventFor(events, undefined)).toBe(1);
+    expect(eventFor([events[0]], undefined)).toBeNull();
+  });
+
+  it("asks for a new clip only while the event goes on", () => {
+    expect(playOf(yard, null)).toBe(130);
+    expect(playOf({ ...yard, until: null }, 200)).toBe(200);
+    expect(playOf({ ...yard, until: null }, null)).toBeGreaterThan(1_700_000_000);
+  });
+});

@@ -178,7 +178,8 @@ impl Store {
             .collect())
     }
 
-    fn ids(&self) -> io::Result<Vec<String>> {
+    /// Every id here, oldest first.
+    pub fn ids(&self) -> io::Result<Vec<String>> {
         let mut ids: Vec<String> = fs::read_dir(&self.root)?
             .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
             .filter(|id| valid_id(id))

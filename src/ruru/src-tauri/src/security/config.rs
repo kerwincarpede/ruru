@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use super::{
     ai::Ai,
     assess::{self, Texts},
+    incident::Response,
     mail::Mail,
     report,
     store::private_dir,
@@ -25,6 +26,8 @@ const SETTINGS: &str = "agent.json";
 const CONTROLS: &str = "controls.json";
 /// What **Analyse recent events** in Settings asks of the agent.
 const RECENT: &str = "recent.json";
+/// What the owner answered in a browser, for the agent to take in.
+const RESPONSES: &str = "responses.json";
 /// While this file exists the service starts at sign-in.
 const ACTIVE: &str = "active";
 
@@ -94,6 +97,9 @@ pub struct Config {
     /// Where phones reach the stills, such as `http://192.168.1.10:8790`.
     /// Empty to serve none.
     pub link_address: String,
+    /// Where a browser opens Ruru, such as `https://ruru.example.net`. Empty
+    /// while remote access is off.
+    pub remote_address: String,
     pub ai: Ai,
     /// The owner's **Live assessment instructions**. `None` for Ruru's own, so
     /// better ones arrive with an update.
@@ -141,6 +147,13 @@ pub struct Recent {
     pub at: u64,
 }
 
+/// An answer to an incident, given in a browser.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Given {
+    pub incident: String,
+    pub response: Response,
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
@@ -153,6 +166,7 @@ impl Default for Config {
             gotify_url: String::new(),
             gotify_token: String::new(),
             link_address: String::new(),
+            remote_address: String::new(),
             ai: Ai::default(),
             instructions: None,
             normal: None,
@@ -296,6 +310,36 @@ impl Files {
         let bytes = fs::read(&path).ok()?;
         fs::remove_file(&path).ok()?;
         serde_json::from_slice(&bytes).ok()
+    }
+
+    /// Leaves the owner's answer for the agent.
+    pub fn leave_response(&self, given: Given) -> Result<(), String> {
+        let _lock = self.lock()?;
+        let mut waiting = self.responses();
+        waiting.push(given);
+        self.write(RESPONSES, &waiting)
+    }
+
+    /// The answers the agent has yet to take in, oldest first.
+    pub fn responses(&self) -> Vec<Given> {
+        read(&self.0.join(RESPONSES)).unwrap_or_default()
+    }
+
+    /// Takes the answers left for the agent.
+    pub fn take_responses(&self) -> Vec<Given> {
+        let path = self.0.join(RESPONSES);
+        if !path.exists() {
+            return Vec::new();
+        }
+        let Ok(_lock) = self.lock() else {
+            return Vec::new();
+        };
+        let waiting = self.responses();
+        match fs::remove_file(&path) {
+            Ok(()) => waiting,
+            // They are taken later rather than twice.
+            Err(_) => Vec::new(),
+        }
     }
 
     pub fn set_active(&self, active: bool) -> Result<(), String> {

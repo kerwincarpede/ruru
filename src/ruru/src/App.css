@@ -15,6 +15,12 @@
   --chrome: rgb(30 33 40 / 78%);
   --motion: #f2c14e;
   --alert: #e5484d;
+  --high: #b3261e;
+  --high-soft: #f9dedb;
+  --medium: #7d5100;
+  --medium-soft: #f8e6bd;
+  --calm: #2f6b45;
+  --calm-soft: #dcecdf;
 
   color-scheme: light dark;
   font-family: "Instrument Sans Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -43,6 +49,12 @@
     --chrome: rgb(30 33 40 / 82%);
     --motion: #e8b73f;
     --alert: #f2555a;
+    --high: #ff9c97;
+    --high-soft: #4a2224;
+    --medium: #f0c45c;
+    --medium-soft: #40331a;
+    --calm: #8fcfa5;
+    --calm-soft: #1f3528;
   }
 }
 

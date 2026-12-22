@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use http_body_util::{BodyExt, Full, Limited};
+use http_body_util::{BodyExt, Limited};
 use hyper::{
     Method, Request, Response, StatusCode,
     body::{Bytes, Incoming},
@@ -31,6 +31,7 @@ use tokio_rustls::TlsAcceptor;
 use super::{
     auth::{self, Sessions},
     browser,
+    files::{self, Contents, File, Wanted},
 };
 
 /// The session cookie. The prefix makes browsers insist on HTTPS and this
@@ -46,13 +47,17 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(180);
 /// How long a request's body may take to arrive.
 const BODY_TIMEOUT: Duration = Duration::from_secs(30);
-const CONTENT_POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self' data:; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const CROSS_ORIGIN: header::HeaderName =
+    header::HeaderName::from_static("cross-origin-resource-policy");
+const CONTENT_POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self' data:; img-src 'self' data:; media-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 /// Why a request to the backend failed.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Refused {
     /// A browser may not ask for this.
     Unknown,
+    /// Frigate no longer has the recording.
+    Gone,
     /// It was tried and failed, with a message for the user.
     Failed(String),
 }
@@ -63,6 +68,8 @@ pub trait Backend: Send + Sync + 'static {
     fn asset(&self, path: &str) -> Option<(Vec<u8>, String)>;
     /// Carries out a signed-in browser's request.
     fn run(&self, name: &str, args: Value) -> impl Future<Output = Result<Value, Refused>> + Send;
+    /// One of an incident's files, for a signed-in browser.
+    fn file(&self, wanted: Wanted) -> impl Future<Output = Result<File, Refused>> + Send;
 }
 
 /// Who may connect, and as what.
@@ -169,10 +176,10 @@ async fn connection<B: Backend>(stream: TcpStream, acceptor: TlsAcceptor, shared
         .await;
 }
 
-type Answer = Response<Full<Bytes>>;
+type Answer = Response<Contents>;
 
 fn answer(status: StatusCode, media: &str, body: impl Into<Bytes>) -> Answer {
-    let mut answer = Response::new(Full::new(body.into()));
+    let mut answer = Response::new(Contents::Whole(body.into().into()));
     *answer.status_mut() = status;
     if let Ok(media) = HeaderValue::from_str(media) {
         answer.headers_mut().insert(header::CONTENT_TYPE, media);
@@ -182,6 +189,15 @@ fn answer(status: StatusCode, media: &str, body: impl Into<Bytes>) -> Answer {
 
 fn message(status: StatusCode, text: &str) -> Answer {
     answer(status, "text/plain; charset=utf-8", text.to_string())
+}
+
+/// The answer to a request the backend did not carry out.
+fn refused(refused: Refused, unknown: &str) -> Answer {
+    match refused {
+        Refused::Failed(text) => message(StatusCode::UNPROCESSABLE_ENTITY, &text),
+        Refused::Gone => message(StatusCode::GONE, "Frigate no longer has this recording."),
+        Refused::Unknown => message(StatusCode::NOT_FOUND, unknown),
+    }
 }
 
 fn ok(value: &Value) -> Answer {
@@ -234,6 +250,8 @@ async fn respond<B: Backend>(shared: &Shared<B>, request: Request<Incoming>) -> 
         (header::CONTENT_SECURITY_POLICY, CONTENT_POLICY),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         (header::REFERRER_POLICY, "same-origin"),
+        // Other websites may not show what is here.
+        (CROSS_ORIGIN, "same-origin"),
     ] {
         headers.insert(name, HeaderValue::from_static(value));
     }
@@ -262,6 +280,9 @@ async fn route<B: Backend>(shared: &Shared<B>, request: &Parts, body: &[u8]) -> 
         );
     }
     let path = request.uri.path();
+    if let Some(name) = path.strip_prefix("/files/") {
+        return file(shared, request, name).await;
+    }
     let Some(action) = path.strip_prefix("/api/") else {
         return page(shared, &request.method, path);
     };
@@ -294,11 +315,7 @@ async fn route<B: Backend>(shared: &Shared<B>, request: &Parts, body: &[u8]) -> 
             };
             match shared.backend.run(name, args).await {
                 Ok(value) => ok(&value),
-                Err(Refused::Failed(text)) => message(StatusCode::UNPROCESSABLE_ENTITY, &text),
-                Err(Refused::Unknown) => message(
-                    StatusCode::NOT_FOUND,
-                    "This can only be done on Ruru’s computer.",
-                ),
+                Err(err) => refused(err, "This can only be done on Ruru’s computer."),
             }
         }
         None if action == "sign-in" => sign_in(shared, body, browser, token).await,
@@ -337,13 +354,72 @@ fn browsers<B>(shared: &Shared<B>, token: &str) -> Answer {
 /// Mirrored by the addresses in `src/browser/address.ts`.
 fn is_page(path: &str) -> bool {
     let name = match path {
-        "/" | "/settings" => return true,
+        "/" | "/settings" | "/incidents" | "/incidents/" => return true,
         _ => path.strip_prefix("/settings/"),
     };
+    if let Some(id) = path.strip_prefix("/incidents/") {
+        return files::is_incident(id.trim_end_matches('/'));
+    }
     name.is_some_and(|name| {
         name.bytes()
             .all(|byte| byte.is_ascii_lowercase() || byte == b'-')
     })
+}
+
+/// One of an incident's files, only for a browser that is signed in.
+async fn file<B: Backend>(shared: &Shared<B>, request: &Parts, name: &str) -> Answer {
+    if !matches!(request.method, Method::GET | Method::HEAD) {
+        return message(StatusCode::METHOD_NOT_ALLOWED, "Not allowed.");
+    }
+    let headers = &request.headers;
+    let token = token(headers).unwrap_or_default();
+    if !shared.sessions().touch(token, auth::now()) {
+        return message(StatusCode::UNAUTHORIZED, "Sign in first.");
+    }
+    let Some(wanted) = Wanted::parse(name) else {
+        return message(StatusCode::NOT_FOUND, "Not found.");
+    };
+    let range = headers
+        .get(header::RANGE)
+        .and_then(|range| range.to_str().ok());
+    match shared.backend.file(wanted).await {
+        Ok(File::Picture(jpeg)) => answer(StatusCode::OK, "image/jpeg", jpeg),
+        Ok(File::Report { name, html }) => {
+            let mut answer = answer(StatusCode::OK, "text/html; charset=utf-8", html);
+            if let Ok(value) = HeaderValue::from_str(&format!("attachment; filename=\"{name}\"")) {
+                let headers = answer.headers_mut();
+                headers.insert(header::CONTENT_DISPOSITION, value);
+            }
+            answer
+        }
+        Ok(File::Clip(clip)) => {
+            let size = clip.size;
+            let (status, first, last) = match files::range(range, size) {
+                Ok(Some((first, last))) => (StatusCode::PARTIAL_CONTENT, first, last),
+                Ok(None) => (StatusCode::OK, 0, size.saturating_sub(1)),
+                Err(()) => {
+                    let mut answer = message(StatusCode::RANGE_NOT_SATISFIABLE, "Not found.");
+                    set_range(&mut answer, &format!("bytes */{size}"));
+                    return answer;
+                }
+            };
+            let mut answer = answer(status, "video/mp4", Bytes::new());
+            *answer.body_mut() = Contents::part(clip, first, last);
+            let headers = answer.headers_mut();
+            headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+            if status == StatusCode::PARTIAL_CONTENT {
+                set_range(&mut answer, &format!("bytes {first}-{last}/{size}"));
+            }
+            answer
+        }
+        Err(err) => refused(err, "Not found."),
+    }
+}
+
+fn set_range(answer: &mut Answer, range: &str) {
+    if let Ok(range) = HeaderValue::from_str(range) {
+        answer.headers_mut().insert(header::CONTENT_RANGE, range);
+    }
 }
 
 /// The page and its files. They hold nothing private, so they need no
@@ -438,15 +514,24 @@ async fn sign_in<B: Backend>(
 
 #[cfg(test)]
 mod tests {
-    use super::super::cert::{self, tests::TempDir};
+    use super::super::{
+        cert::{self, tests::TempDir},
+        clips::Clip,
+    };
     use super::*;
     use rustls::pki_types::{CertificateDer, pem::PemObject};
     use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
     const ORIGIN: &str = "https://ruru.example.net";
     const PASSWORD: &str = "correct horse battery";
+    /// Longer than one block, so it is sent in parts.
+    const CLIP: &[u8] = &[7; 200_000];
+    const PICTURE: &str = "/files/1000-ab/0123456789abcdef0123456789abcdef.jpg";
+    const RECORDING: &str = "/files/1000-ab/clip-0-0.mp4";
 
-    struct Fake;
+    struct Fake {
+        clip: Arc<Clip>,
+    }
 
     impl Backend for Fake {
         fn asset(&self, path: &str) -> Option<(Vec<u8>, String)> {
@@ -462,6 +547,19 @@ mod tests {
                 "echo" => Ok(args),
                 "fail" => Err(Refused::Failed("It broke.".into())),
                 _ => Err(Refused::Unknown),
+            }
+        }
+
+        async fn file(&self, wanted: Wanted) -> Result<File, Refused> {
+            match wanted {
+                Wanted::Picture { .. } => Ok(File::Picture(b"jpeg".to_vec())),
+                Wanted::Report { .. } => Ok(File::Report {
+                    name: "ruru-report.html".into(),
+                    html: "<p>Report</p>".into(),
+                }),
+                Wanted::Clip { event: 0, .. } => Ok(File::Clip(self.clip.clone())),
+                Wanted::Clip { event: 1, .. } => Err(Refused::Gone),
+                Wanted::Clip { .. } => Err(Refused::Failed("Frigate is down.".into())),
             }
         }
     }
@@ -491,7 +589,11 @@ mod tests {
         let sessions = Arc::new(Mutex::new(Sessions::load(&dir.0, password_hash)));
         let mut task = JoinSet::new();
         let tls = cert::tls(&identity).unwrap();
-        task.spawn(serve(listener, tls, access, sessions, Fake));
+        let path = dir.0.join("clip.mp4");
+        std::fs::write(&path, CLIP).unwrap();
+        let size = CLIP.len() as u64;
+        let clip = Arc::new(Clip { path, size });
+        task.spawn(serve(listener, tls, access, sessions, Fake { clip }));
         // As a proxy does: trust that one certificate, and check its name.
         let root = reqwest::Certificate::from_pem(identity.certificate.as_bytes()).unwrap();
         let client = reqwest::Client::builder()
@@ -530,6 +632,19 @@ mod tests {
         async fn sign_in(&self, password: &str) -> reqwest::Response {
             let body = json!({ "password": password });
             self.post("/api/sign-in", &body).send().await.unwrap()
+        }
+
+        /// Loads a file as the browser with `cookie`.
+        async fn fetch(&self, cookie: &str, path: &str, range: Option<&str>) -> reqwest::Response {
+            let mut request = self
+                .client
+                .get(self.url(path))
+                .header("Host", "ruru.example.net")
+                .header("Cookie", cookie);
+            if let Some(range) = range {
+                request = request.header("Range", range);
+            }
+            request.send().await.unwrap()
         }
 
         /// Sends a request as the browser with `cookie`.
@@ -577,11 +692,19 @@ mod tests {
             "/settings.json",
             "/assets/../x",
             "/settings/x.json",
+            "/incidents/x",
+            "/incidents/1000-ab/x",
             "/other",
         ] {
             assert_eq!(server.get(missing).await.status(), 404, "{missing}");
         }
-        for address in ["/settings", "/settings/", "/settings/home-assistant"] {
+        for address in [
+            "/settings",
+            "/settings/",
+            "/settings/home-assistant",
+            "/incidents",
+            "/incidents/1000-ab",
+        ] {
             let page = server.get(address).await;
             assert_eq!(page.status(), 200, "{address}");
             assert_eq!(page.text().await.unwrap(), "page", "{address}");
@@ -655,6 +778,8 @@ mod tests {
             (head(echo, "other.example", ORIGIN), "421"),
             (head("GET /api/command/echo", host, ORIGIN), "405"),
             (head("POST /", host, ORIGIN), "405"),
+            (head(&format!("GET {PICTURE}"), host, ORIGIN), "401"),
+            (head(&format!("POST {PICTURE}"), host, ORIGIN), "405"),
             (head("POST /api/sign-in", host, ORIGIN), "400"),
             (head("GET /", host, ORIGIN), "200"),
         ] {
@@ -750,6 +875,73 @@ mod tests {
 
         assert_eq!(ask("/api/sign-out").await.status(), 200);
         assert_eq!(ask("/api/command/echo").await.status(), 401);
+    }
+
+    #[tokio::test]
+    async fn pictures_clips_and_reports_need_a_sign_in() {
+        let server = start("127.0.0.1").await;
+        let report = "/files/1000-ab/report.html";
+        for path in [PICTURE, RECORDING, report] {
+            let answer = server.get(path).await;
+            assert_eq!(answer.status(), 401, "{path}");
+            assert_eq!(answer.text().await.unwrap(), "Sign in first.");
+        }
+        let cookie = server.cookie().await;
+        let picture = server.fetch(&cookie, PICTURE, None).await;
+        assert_eq!(picture.headers()["content-type"], "image/jpeg");
+        assert_eq!(picture.headers()["cache-control"], "no-store");
+        assert_eq!(
+            picture.headers()["cross-origin-resource-policy"],
+            "same-origin"
+        );
+        assert_eq!(picture.text().await.unwrap(), "jpeg");
+        let saved = server.fetch(&cookie, report, None).await;
+        assert_eq!(
+            saved.headers()["content-disposition"],
+            "attachment; filename=\"ruru-report.html\""
+        );
+        let other = server.fetch(&cookie, "/files/1000-ab/incident.json", None);
+        assert_eq!(other.await.status(), 404);
+        let posted = server.ask(&cookie, PICTURE, &json!({})).await;
+        assert_eq!(posted.status(), 405);
+
+        server.ask(&cookie, "/api/sign-out", &json!({})).await;
+        assert_eq!(server.fetch(&cookie, PICTURE, None).await.status(), 401);
+        let clip = server.fetch(&cookie, RECORDING, Some("bytes=0-1")).await;
+        assert_eq!(clip.status(), 401);
+    }
+
+    #[tokio::test]
+    async fn a_clip_is_sent_whole_or_in_the_part_asked_for() {
+        let server = start("127.0.0.1").await;
+        let cookie = server.cookie().await;
+        let whole = server.fetch(&cookie, RECORDING, None).await;
+        assert_eq!(whole.status(), 200);
+        assert_eq!(whole.headers()["accept-ranges"], "bytes");
+        assert_eq!(whole.headers()["content-type"], "video/mp4");
+        assert_eq!(whole.headers()["content-length"], "200000");
+        assert_eq!(whole.bytes().await.unwrap(), CLIP);
+        for (range, part, length) in [
+            ("bytes=0-1", "bytes 0-1/200000", 2),
+            ("bytes=100000-", "bytes 100000-199999/200000", 100_000),
+            ("bytes=-5", "bytes 199995-199999/200000", 5),
+        ] {
+            let answer = server.fetch(&cookie, RECORDING, Some(range)).await;
+            assert_eq!(answer.status(), 206, "{range}");
+            assert_eq!(answer.headers()["content-range"], part);
+            assert_eq!(answer.bytes().await.unwrap().len(), length);
+        }
+        let beyond = server.fetch(&cookie, RECORDING, Some("bytes=200000-"));
+        let beyond = beyond.await;
+        assert_eq!(beyond.status(), 416);
+        assert_eq!(beyond.headers()["content-range"], "bytes */200000");
+
+        let gone = server.fetch(&cookie, "/files/1000-ab/clip-1-0.mp4", None);
+        let gone = gone.await;
+        assert_eq!(gone.status(), 410);
+        assert!(gone.text().await.unwrap().contains("no longer has"));
+        let failed = server.fetch(&cookie, "/files/1000-ab/clip-2-0.mp4", None);
+        assert_eq!(failed.await.status(), 422);
     }
 
     #[tokio::test]

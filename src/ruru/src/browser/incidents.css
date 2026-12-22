@@ -1,0 +1,408 @@
+/* Incidents in a browser: the list, and one in depth. */
+.incidents {
+  max-width: 76rem;
+}
+
+.incidents p {
+  margin: 0;
+}
+
+.incidents h2 {
+  margin: 22px 0 8px;
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.incident-when,
+.incident-note,
+.incident-caption,
+.incident-scale {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+.incidents > .incident-note {
+  margin-top: 16px;
+}
+
+.browser a.browser-button {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.browser .browser-button:is([aria-pressed="true"], .is-chosen) {
+  border-color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+
+.browser .browser-button.is-danger {
+  color: var(--danger);
+}
+
+.threat-tag {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.threat-tag.is-high {
+  background: var(--high-soft);
+  color: var(--high);
+}
+
+.threat-tag.is-medium {
+  background: var(--medium-soft);
+  color: var(--medium);
+}
+
+.threat-tag.is-none {
+  background: var(--calm-soft);
+  color: var(--calm);
+}
+
+.threat-tag.is-unknown {
+  outline: 1px solid var(--border);
+  outline-offset: -1px;
+  background: var(--surface);
+}
+
+/* 16 px text, below which an iPhone zooms in on a field. */
+.incident-search {
+  width: 100%;
+  max-width: 30rem;
+  min-height: 44px;
+  margin-top: 12px;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+/* One line that scrolls sideways, out to the edges of a phone. */
+.incident-filters {
+  display: flex;
+  gap: 8px;
+  margin: 0 -16px;
+  padding: 10px 16px;
+  overflow-x: auto;
+}
+
+.incident-filters > * {
+  flex: none;
+}
+
+.incident-date {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.incident-date input {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+.incident-list {
+  margin: 6px 0 0;
+  padding: 0;
+  border-top: 1px solid var(--border);
+  list-style: none;
+}
+
+.incident-item {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+  color: inherit;
+  text-decoration: none;
+}
+
+.incident-picture {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 10px;
+  background: var(--wall);
+  object-fit: cover;
+}
+
+.incident-picture.is-missing {
+  display: grid;
+  place-items: center;
+  background: var(--border);
+  color: var(--text-muted);
+  font-size: 0.78rem;
+}
+
+.incident-about {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  overflow-wrap: anywhere;
+}
+
+.incident-about b {
+  font-weight: 600;
+}
+
+.incident-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.incident-back {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--accent-strong);
+  font-size: 0.9rem;
+  font-weight: 600;
+  white-space: pre;
+  text-decoration: none;
+}
+
+.incident-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+  overflow-wrap: anywhere;
+}
+
+.incident-columns {
+  margin-top: 14px;
+}
+
+/* The picture or clip. A camera's own shape is kept. */
+.incident-screen {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 10px;
+  background: var(--wall);
+  object-fit: contain;
+}
+
+.incidents .incident-screen.is-message {
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  color: var(--on-wall);
+  text-align: center;
+}
+
+.incident-viewer {
+  scroll-margin-top: 12px;
+}
+
+.incidents .incident-caption {
+  margin-top: 6px;
+}
+
+.incident-track {
+  position: relative;
+  height: 34px;
+  margin: 10px 7px 0;
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+.incident-track i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  max-width: 100%;
+  background: var(--accent-soft);
+}
+
+.incident-track button {
+  position: absolute;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  margin: -7px;
+  padding: 0;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--accent-strong);
+  cursor: pointer;
+}
+
+.incident-track u {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  background: var(--text);
+  pointer-events: none;
+}
+
+.incident-scale {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 5px;
+  font-size: 0.8125rem;
+}
+
+/* A long incident has hundreds, so they scroll in a box of their own. */
+.incident-thumbs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  max-height: 17rem;
+  margin-top: 10px;
+  padding: 2px;
+  overflow-y: auto;
+}
+
+.incident-thumbs button {
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 11px;
+  background: none;
+  cursor: pointer;
+}
+
+.incident-thumbs button[aria-pressed="true"] {
+  border-color: var(--accent-strong);
+}
+
+.incident-thumbs img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 8px;
+  background: var(--wall);
+  object-fit: cover;
+}
+
+.incident-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0;
+}
+
+.incident-claim {
+  padding: 9px 0;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.incident-claim.is-doubt {
+  color: var(--text-muted);
+}
+
+.incident-claim ul {
+  margin: 4px 0 0;
+  padding-left: 1.2rem;
+}
+
+.incident-claim .incident-tags {
+  margin-bottom: 4px;
+}
+
+.incident-cite {
+  min-height: 28px;
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.incident-timeline {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.incident-timeline li {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.incident-timeline li.is-marked {
+  background: var(--accent-soft);
+}
+
+.incident-timeline li:focus {
+  outline: none;
+}
+
+.incident-timeline .is-marked .incident-cite {
+  background: var(--surface);
+}
+
+.incident-timeline time {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.dialog.incident-delete {
+  width: min(26rem, 100%);
+  padding: 1.25rem;
+}
+
+.incident-delete .dialog-title {
+  margin: 0 0 8px;
+  padding: 0;
+  border: 0;
+  font-size: 1.1rem;
+}
+
+.incidents .incident-delete .incident-actions {
+  justify-content: flex-end;
+  margin-bottom: 0;
+}
+
+@media (min-width: 640px) {
+  .incident-item {
+    grid-template-columns: 132px minmax(0, 1fr);
+  }
+
+  .incident-filters {
+    flex-wrap: wrap;
+    margin: 0;
+    padding: 10px 0;
+  }
+}
+
+@media (min-width: 900px) {
+  .incident-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+    gap: 28px;
+  }
+
+  .incident-columns > div > section:first-child h2 {
+    margin-top: 0;
+  }
+}

@@ -46,6 +46,13 @@ pub struct ReviewEvent {
     pub objects: Vec<String>,
 }
 
+impl ReviewEvent {
+    /// When it began, in Unix seconds, which Frigate puts in its id.
+    pub fn started(&self) -> Option<u64> {
+        self.id.split('.').next()?.parse().ok()
+    }
+}
+
 #[derive(Deserialize)]
 struct Wire {
     #[serde(rename = "type")]
@@ -375,6 +382,7 @@ mod tests {
         };
         let event = parse_review(review("new", "front_door").as_bytes()).unwrap();
         assert_eq!(event.camera, "front_door");
+        assert_eq!(event.started(), Some(1_718_987_129));
         assert_eq!(event.severity, Severity::Alert);
         assert_eq!(event.stage, Stage::New);
         assert_eq!(event.objects, ["person", "car"]);
