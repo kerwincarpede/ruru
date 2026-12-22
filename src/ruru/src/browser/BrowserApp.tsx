@@ -124,10 +124,13 @@ export default function BrowserApp({ reload = () => window.location.reload() }: 
   const [failure, setFailure] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [cameras, setCameras] = useState<Cameras | null>(null);
+  // Counts the times the cameras alone are asked for again.
+  const [look, setLook] = useState(0);
   const visits = useRef(0);
   // Changes saved while a page loads, whose settings may be from before them.
   const missed = useRef<((settings: Settings) => Settings)[]>([]);
-  // What the last update check found, kept so opening Home again asks less.
+  // What Home's last update check found, kept so opening it again asks less.
+  // A check on the Updates page may know better, so Home then asks again.
   const [release, setRelease] = useState<Release | null>(null);
   const url = loaded?.settings.frigateUrl ?? null;
 
@@ -177,7 +180,7 @@ export default function BrowserApp({ reload = () => window.location.reload() }: 
       current = false;
       clearTimeout(retry);
     };
-  }, [url, path, attempt]);
+  }, [url, path, attempt, look]);
 
   const page = settingsPageAt(path);
   const incident = incidentAt(path);
@@ -240,7 +243,7 @@ export default function BrowserApp({ reload = () => window.location.reload() }: 
         {failed}
         {!failed && open && section === HOME && <Home settings={loaded.settings} info={loaded.info} reachable={known !== null} release={release} onRelease={setRelease} />}
         {!failed && open && section === WALL && (
-          <WallPage key={loaded.visit} settings={loaded.settings} cameras={known && known.map((camera) => camera.name)} onSettings={update} onRetry={() => setAttempt((now) => now + 1)} />
+          <WallPage key={loaded.visit} settings={loaded.settings} cameras={known && known.map((camera) => camera.name)} onSettings={update} onRetry={() => setLook((now) => now + 1)} />
         )}
       </Frame>
     );
@@ -290,7 +293,7 @@ export default function BrowserApp({ reload = () => window.location.reload() }: 
         return <BrowsersPage browsers={browsers} onChanged={(next) => setLoaded((now) => now && { ...now, browsers: next })} onSignedOut={leave} />;
       case "updates":
         // The new version brings its own page.
-        return <UpdatesPage remote info={info} channel={settings.updateChannel} autoUpdate={settings.autoUpdate} onChannelSaved={update} onAutoUpdateSaved={update} onInstalled={reload} />;
+        return <UpdatesPage remote info={info} channel={settings.updateChannel} autoUpdate={settings.autoUpdate} onChannelSaved={update} onAutoUpdateSaved={update} onUpdate={() => setRelease(null)} onInstalled={reload} />;
     }
   };
 

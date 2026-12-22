@@ -7,6 +7,8 @@ import { dateValue } from "./times";
 /** What an update check found, and when. */
 export interface Release {
   channel: UpdateChannel;
+  /** The version running then. After an update the check says nothing. */
+  installed: string;
   /** In milliseconds since 1970. */
   at: number;
   /** The newer version, null when there is none, or undefined when the check failed. */
@@ -34,9 +36,16 @@ export function uptime(seconds: number): string {
   return `Up ${hours < 48 ? count(hours, "hour") : count(Math.floor(hours / 24), "day")}`;
 }
 
-/** Below the heading: "11 cameras on the wall". */
+/** The wall shows its cameras live, so its tiles say how they are. */
+export function wallPlays({ wall }: RuruStatus): boolean {
+  return wall.reported && wall.shown && wall.streams;
+}
+
+/** Below the heading: "11 cameras on the wall", or why none are showing. */
 export function camerasOnWall({ wall }: RuruStatus): string {
   if (!wall.reported) return "The wall has no cameras yet";
+  if (!wall.streams) return "The wall’s streams are stopped, so no camera is showing";
+  if (!wall.shown) return "Ruru’s window is hidden, so no camera is showing";
   return `${count(wall.cameras, "camera")} on the wall`;
 }
 
@@ -57,8 +66,6 @@ export function statusRows(status: RuruStatus, settings: Settings, info: AppInfo
   if (!settings.frigateUrl) rows.push({ name: "Frigate", value: "Not set up", problem: true, to: frigate });
   else if (!reachable) rows.push({ name: "Frigate", value: "Can’t connect", problem: true, to: frigate });
 
-  // Tiles only say how they are while they play.
-  const playing = wall.reported && wall.shown && wall.streams;
   let state = uptime(status.up);
   if (!wall.reported) state = "Waiting for cameras";
   else if (!wall.streams) state = "Streams stopped";
@@ -66,7 +73,7 @@ export function statusRows(status: RuruStatus, settings: Settings, info: AppInfo
   rows.push({ name: "Wall", value: state, to: WALL });
   if (status.agent) rows.push(agentRow(status.agent));
 
-  const troubled = playing ? wall.problems : [];
+  const troubled = wallPlays(status) ? wall.problems : [];
   for (const camera of troubled) rows.push({ name: `${cameraLabel(camera)} camera`, value: "Not playing", problem: true });
   for (const { camera, at } of wall.recovered) {
     const today = at.filter((time) => dateValue(time) === dateValue(now)).length;
@@ -84,6 +91,6 @@ export function statusRows(status: RuruStatus, settings: Settings, info: AppInfo
     if (release.version === undefined) update = "Couldn’t check for updates";
     else update = release.version ? `${release.version} is ready to install` : "Up to date";
   }
-  rows.push({ name: versionLabel(info, settings.updateChannel), value: update, to: settingsAddress("updates") });
+  rows.push({ name: versionLabel({ ...info, version: status.version }, settings.updateChannel), value: update, to: settingsAddress("updates") });
   return rows;
 }

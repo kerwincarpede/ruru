@@ -237,7 +237,7 @@ export interface WallHealth {
   /** Its window is not minimised or hidden. */
   shown: boolean;
   streams: boolean;
-  /** The cameras that can't play now. */
+  /** The cameras that had a problem and have not played since. */
   problems: string[];
   recovered: Recovered[];
 }
@@ -261,6 +261,8 @@ export interface AgentHealth {
 
 /** Mirrors `RuruStatus` in src-tauri/src/remote/status.rs: how Ruru is doing. */
 export interface RuruStatus {
+  /** The version running now, which an update changes under an open page. */
+  version: string;
   /** How long it has been running, in seconds. */
   up: number;
   wall: WallHealth;
@@ -405,9 +407,9 @@ export async function onActivityLost(handler: () => void): Promise<() => void> {
   }
 }
 
-/** Tells the backend whether a tile has a problem, for Home Assistant. */
-export function reportTileProblem(camera: string, problem: boolean): Promise<void> {
-  return invoke<void>("report_tile_problem", { camera, problem });
+/** Tells the backend whether a tile has a problem, for Home Assistant, and whether its video moves, for a browser's Home page. */
+export function reportTileProblem(camera: string, problem: boolean, playing: boolean): Promise<void> {
+  return invoke<void>("report_tile_problem", { camera, problem, playing });
 }
 
 /** Mirrors `StreamPlayback` in src-tauri/src/playback.rs: one stream's playback counters for the last minute. */

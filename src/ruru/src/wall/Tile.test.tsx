@@ -366,17 +366,18 @@ describe("Tile", () => {
   it("reports a problem once a tile has been frozen or reconnecting for a while", () => {
     const onProblem = vi.fn();
     render(<Tile base={base} camera={camera} live onProblem={onProblem} />);
-    expect(onProblem).toHaveBeenLastCalledWith(false);
+    // Nothing is known to be wrong, and nothing plays yet either.
+    expect(onProblem).toHaveBeenLastCalledWith(false, false);
     fire(videoFor("cam_sub"), "playing");
     act(() => vi.advanceTimersByTime(STALL_MS));
-    expect(onProblem).not.toHaveBeenCalledWith(true);
+    expect(onProblem).not.toHaveBeenCalledWith(true, expect.anything());
     act(() => vi.advanceTimersByTime(PROBLEM_AFTER_MS));
-    expect(onProblem).toHaveBeenLastCalledWith(true);
+    expect(onProblem).toHaveBeenLastCalledWith(true, false);
     // A new frame ends it, and the next spell of trouble waits again.
     fire(videoFor("cam_sub"), "playing");
-    expect(onProblem).toHaveBeenLastCalledWith(false);
+    expect(onProblem).toHaveBeenLastCalledWith(false, true);
     act(() => vi.advanceTimersByTime(STALL_MS));
-    expect(onProblem).toHaveBeenLastCalledWith(false);
+    expect(onProblem).toHaveBeenLastCalledWith(false, false);
   });
 
   it("reports a problem at once when a tile can't play, and nothing while the window is hidden", () => {
@@ -388,7 +389,7 @@ describe("Tile", () => {
     fire(video, "error");
     act(() => vi.advanceTimersByTime(retryDelay(0)));
     fire(video, "error");
-    expect(onProblem).toHaveBeenLastCalledWith(true);
+    expect(onProblem).toHaveBeenLastCalledWith(true, false);
     onProblem.mockClear();
     rerender(<Tile base={base} camera={only} live={false} onProblem={onProblem} />);
     expect(onProblem).not.toHaveBeenCalled();

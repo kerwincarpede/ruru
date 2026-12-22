@@ -877,7 +877,7 @@ describe("App streams", () => {
       });
       expect(screen.getByRole("figure", { name: "Porch" })).toHaveTextContent("Can't play this stream");
     }, { timeout: 3000 });
-    await waitFor(() => expect(calls).toContainEqual({ cmd: "report_tile_problem", payload: { camera: "porch", problem: true } }));
+    await waitFor(() => expect(calls).toContainEqual({ cmd: "report_tile_problem", payload: { camera: "porch", problem: true, playing: false } }));
   });
 
   it("maximises and restores tiles when Home Assistant asks", async () => {

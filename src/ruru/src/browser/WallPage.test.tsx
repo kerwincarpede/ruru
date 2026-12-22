@@ -61,7 +61,7 @@ beforeEach(() => {
     const path = url.replace("/api/", "");
     const body = JSON.parse(init.body as string) as never;
     calls.push({ path, body });
-    const result = answers[path]?.(body);
+    const result = await answers[path]?.(body);
     return result === undefined ? new Response(`No answer for ${path}`, { status: 422 }) : new Response(JSON.stringify(result));
   });
 });
@@ -225,6 +225,84 @@ describe("the display options", () => {
     fireEvent.click(screen.getByLabelText("Full screen"));
     expect(await screen.findByRole("alert")).toHaveTextContent("No answer for command/set_full_screen");
     expect(screen.getByLabelText("Full screen")).not.toBeChecked();
+  });
+});
+
+describe("leaving with unsaved changes", () => {
+  const link = (name: string) => within(screen.getByRole("navigation", { name: "Ruru" })).getByRole("link", { name });
+  const asked = () => screen.findByRole("dialog", { name: "Leave without saving?" });
+
+  it("asks first, and keeps them on staying", async () => {
+    await open();
+    drag(swapped);
+    fireEvent.click(link("Settings"));
+    await asked();
+    fireEvent.click(button("Stay"));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(window.location.pathname).toBe("/wall");
+    expect(places()[0]).toBe("front 12,0 12x12");
+    fireEvent.click(link("Settings"));
+    await asked();
+    fireEvent.click(button("Leave"));
+    expect(await screen.findByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/settings");
+    // Nothing is left to ask about.
+    fireEvent.click(link("Wall"));
+    await screen.findByRole("group", { name: "Cameras on the wall" });
+    expect(places()[0]).toBe("front 0,0 12x12");
+  });
+
+  it("asks before Back too, and then goes there", async () => {
+    window.history.replaceState(null, "", "/settings");
+    render(<BrowserApp />);
+    await screen.findByRole("heading", { level: 1, name: "Settings" });
+    fireEvent.click(link("Wall"));
+    await screen.findByRole("group", { name: "Cameras on the wall" });
+    drag(swapped);
+    act(() => window.history.back());
+    await asked();
+    expect(window.location.pathname).toBe("/wall");
+    expect(places()[0]).toBe("front 12,0 12x12");
+    fireEvent.click(button("Leave"));
+    await waitFor(() => expect(window.location.pathname).toBe("/settings"));
+    expect(await screen.findByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
+  });
+
+  it("has the browser ask before the tab closes, only while there are any", async () => {
+    await open();
+    const closes = () => window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    expect(closes()).toBe(true);
+    drag(swapped);
+    expect(closes()).toBe(false);
+    fireEvent.click(button("Save to wall"));
+    await screen.findByText(/^Saved/);
+    expect(closes()).toBe(true);
+    fireEvent.click(link("Settings"));
+    expect(await screen.findByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
+  });
+});
+
+describe("when the cameras can't be read again", () => {
+  it("keeps the changes, and says so beside them", async () => {
+    window.history.replaceState(null, "", "/settings");
+    render(<BrowserApp />);
+    await screen.findByText("Connected, 3 cameras");
+    const cameras = answers["command/frigate_cameras"];
+    let fail = () => {};
+    // The page opens with the cameras it knows while it asks for them again.
+    answers["command/frigate_cameras"] = () => new Promise((resolve) => (fail = () => resolve(undefined)));
+    fireEvent.click(screen.getByRole("link", { name: "Wall" }));
+    await screen.findByRole("group", { name: "Cameras on the wall" });
+    drag(swapped);
+    await act(async () => fail());
+    expect(await screen.findByRole("alert")).toHaveTextContent("Ruru can’t reach Frigate");
+    expect(places()[0]).toBe("front 12,0 12x12");
+    answers["command/frigate_cameras"] = cameras;
+    fireEvent.click(button("Try again"));
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    expect(places()[0]).toBe("front 12,0 12x12");
+    fireEvent.click(button("Save to wall"));
+    await screen.findByText(/^Saved/);
   });
 });
 

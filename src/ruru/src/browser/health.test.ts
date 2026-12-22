@@ -7,8 +7,8 @@ const info = { name: "Ruru", version: "1.2.3", securityAgent: true };
 const now = new Date(2026, 0, 21, 12).getTime() / 1000;
 const agent = { enabled: true, running: true, connected: true, analysis: true, message: null };
 const wall = { reported: true, cameras: 2, shown: true, streams: true, problems: [], recovered: [] };
-const good: RuruStatus = { up: 50_400, wall, homeAssistant: true, agent };
-const upToDate: Release = { channel: "stable", at: 0, version: null };
+const good: RuruStatus = { version: "1.2.3", up: 50_400, wall, homeAssistant: true, agent };
+const upToDate: Release = { channel: "stable", installed: "1.2.3", at: 0, version: null };
 
 const rows = (status: Partial<RuruStatus>, release: Release | null = upToDate, reachable = true, changed: Partial<Settings> = {}) =>
   statusRows({ ...good, ...status }, { ...settings, ...changed }, info, reachable, release, now).map(({ name, value, problem }) => `${problem ? "! " : ""}${name}: ${value}`);
@@ -62,5 +62,7 @@ describe("the status", () => {
     expect([30, 60, 3600, 47 * 3600, 72 * 3600].map(uptime)).toEqual(["Just started", "Up 1 minute", "Up 1 hour", "Up 47 hours", "Up 3 days"]);
     expect(camerasOnWall(good)).toBe("2 cameras on the wall");
     expect(camerasOnWall({ ...good, wall: { ...wall, reported: false } })).toBe("The wall has no cameras yet");
+    expect(camerasOnWall({ ...good, wall: { ...wall, streams: false } })).toMatch(/streams are stopped/);
+    expect(camerasOnWall({ ...good, wall: { ...wall, shown: false } })).toMatch(/window is hidden/);
   });
 });

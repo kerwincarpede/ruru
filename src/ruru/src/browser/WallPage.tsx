@@ -1,14 +1,14 @@
 import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";
 import "./arrange.css";
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import GridLayout from "react-grid-layout";
 import { getSettings, replaceLayout, saveWallOptions, setFullScreen, type SavedLayout, type Settings, type WallOptions } from "../app/api";
 import Dialog from "../app/Dialog";
 import { cameraLabel } from "../app/frigate";
 import { message } from "../settings/securityText";
 import { COLUMNS, fromGridItems, GAP, hideCamera, ROW_RATIO, rowHeight, showCamera, toGridItems, type GridItem } from "../wall/layout";
-import { settingsAddress } from "./address";
+import { settingsAddress, useGuard } from "./address";
 import { arranged, MAX_ROWS, move, resize, sameLayout, type Direction } from "./arrange";
 import PageLink from "./PageLink";
 
@@ -54,6 +54,13 @@ function Editor({ server, cameras, settings, onSettings }: EditorProps) {
   const [spoken, setSpoken] = useState("");
   /** The settings with the wall's own new layout, while asking what to do about it. */
   const [clash, setClash] = useState<Settings | null>(null);
+
+  /** Opens the page they wanted, while asking whether to leave this one. */
+  const [leaving, setLeaving] = useState<{ go: () => void } | null>(null);
+  useGuard(
+    past.length > 0,
+    useCallback((go: () => void) => setLeaving({ go }), []),
+  );
 
   const items = toGridItems(layout.tiles);
   const hidden = layout.hidden.filter((camera) => cameras.includes(camera));
@@ -199,6 +206,19 @@ function Editor({ server, cameras, settings, onSettings }: EditorProps) {
       <p className="browser-saved" role="status">
         {saved && "Saved. The wall has the new layout."}
       </p>
+      {leaving && (
+        <Dialog title="Leave without saving?" className="arrange-clash" onClose={() => setLeaving(null)}>
+          <p>Your changes to the layout have not been saved to the wall, and will be lost.</p>
+          <div className="arrange-actions">
+            <button type="button" className="browser-button" data-autofocus onClick={() => setLeaving(null)}>
+              Stay
+            </button>
+            <button type="button" className="browser-button is-danger" onClick={leaving.go}>
+              Leave
+            </button>
+          </div>
+        </Dialog>
+      )}
       {clash && (
         <Dialog title="The wall has changed" className="arrange-clash" onClose={() => setClash(null)}>
           <p>Its layout was changed after you opened this page. Saving yours replaces it.</p>
@@ -295,6 +315,20 @@ interface WallPageProps {
 /** Wall: where each camera goes, and how the wall is drawn. */
 export default function WallPage({ settings, cameras, onSettings, onRetry }: WallPageProps) {
   const server = settings.frigateUrl;
+  // The editor stays open over the cameras last read, with what was changed in it.
+  const [last, setLast] = useState<{ server: string; cameras: string[] } | null>(null);
+  if (server && cameras?.length && (last?.server !== server || last.cameras.join("\n") !== cameras.join("\n"))) setLast({ server, cameras });
+  const kept = last?.server === server ? last.cameras : null;
+  const problem = cameras === null && (
+    <div className="browser-problem">
+      <p className="test-failed" role="alert">
+        {kept ? "Ruru can’t reach Frigate, so these may not be all the cameras it has now. Your changes are kept." : "Ruru can’t reach Frigate, so the cameras can’t be arranged now."}
+      </p>
+      <button type="button" className="browser-button" onClick={onRetry}>
+        Try again
+      </button>
+    </div>
+  );
   const editor = () => {
     if (!server) {
       return (
@@ -303,21 +337,21 @@ export default function WallPage({ settings, cameras, onSettings, onRetry }: Wal
         </p>
       );
     }
-    if (cameras === undefined) return <p className="arrange-hint">Loading…</p>;
-    if (cameras === null) {
+    if (kept) {
       return (
-        <div className="browser-problem">
-          <p className="test-failed" role="alert">
-            Ruru can’t reach Frigate, so the cameras can’t be arranged now.
-          </p>
-          <button type="button" className="browser-button" onClick={onRetry}>
-            Try again
-          </button>
+        <div>
+          {problem}
+          {cameras?.length === 0 && (
+            <p className="test-failed" role="alert">
+              Frigate has no cameras now. Your changes are kept.
+            </p>
+          )}
+          <Editor key={server} server={server} cameras={kept} settings={settings} onSettings={onSettings} />
         </div>
       );
     }
-    if (cameras.length === 0) return <p className="arrange-hint">Frigate has no cameras.</p>;
-    return <Editor key={server} server={server} cameras={cameras} settings={settings} onSettings={onSettings} />;
+    if (cameras === undefined) return <p className="arrange-hint">Loading…</p>;
+    return problem || <p className="arrange-hint">Frigate has no cameras.</p>;
   };
   return (
     <div className="arrange-page">

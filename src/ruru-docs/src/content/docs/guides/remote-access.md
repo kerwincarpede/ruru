@@ -60,16 +60,16 @@ After 5 wrong passwords, signing in pauses for a minute.
 **Home** shows the newest incident you have not confirmed or dismissed, the last three incidents, and the state of each part of Ruru. When something is wrong, the heading says **Ruru needs attention** and that line is red:
 
 - **Frigate** is there only when it can't be reached or isn't set up.
-- **Wall** says how long Ruru has been running, or that its streams are stopped or its window is hidden.
+- **Wall** says how long Ruru has been running, or that its streams are stopped or its window is hidden. Home then does not say that everything is well.
 - **Security agent** and **Home Assistant** say whether they are on and connected.
-- A camera is there while its tile can't play. Once it plays again, the line says how often it reconnected today. Ruru forgets this when it restarts.
-- The last line is Ruru's version, and whether there is an update. Opening **Home** checks for one.
+- A camera is there from when its tile can't play until its video is back. After that, the line says how often it reconnected today. Ruru forgets this when it restarts.
+- The last line is Ruru's version, and whether there is an update. **Home** checks for one when you open it and every 10 minutes while you look at it.
 
 ### Arrange the wall
 
 **Wall** shows your cameras as named boxes, where they are on the wall. Drag a box to move it, or its corner to resize it. The wall only follows when you choose **Save to wall**.
 
-- **Undo** takes back one step at a time, until you save.
+- **Undo** takes back one step at a time, until you save. If you open another page before that, Ruru asks first.
 - **Hide camera** takes the chosen camera off the wall, and **Add camera** lists the hidden ones.
 - **On a keyboard**, press `Tab` to choose a box, the arrow keys to move it, `Shift` with the arrow keys to resize it, and `Delete` to hide it.
 

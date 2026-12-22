@@ -27,6 +27,8 @@ impl Started {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RuruStatus {
+    /// The version running now, which an update changes under an open page.
+    version: String,
     /// How long Ruru has been running, in seconds.
     up: u64,
     wall: WallHealth,
@@ -45,6 +47,7 @@ pub async fn read(app: &AppHandle) -> RuruStatus {
         .enabled;
     let (wall, connected) = app.state::<MqttState>().health();
     RuruStatus {
+        version: crate::app_version(app.package_info()),
         up: app.state::<Started>().0.elapsed().as_secs(),
         wall,
         home_assistant: enabled.then_some(connected),
@@ -59,6 +62,7 @@ mod tests {
     #[test]
     fn it_serialises_as_the_page_expects() {
         let status = RuruStatus {
+            version: "1.2.3".into(),
             up: 60,
             wall: WallHealth::default(),
             home_assistant: Some(false),
@@ -67,6 +71,7 @@ mod tests {
         assert_eq!(
             serde_json::to_value(status).unwrap(),
             serde_json::json!({
+                "version": "1.2.3",
                 "up": 60,
                 "wall": { "reported": false, "cameras": 0, "shown": false, "streams": false, "problems": [], "recovered": [] },
                 "homeAssistant": false,

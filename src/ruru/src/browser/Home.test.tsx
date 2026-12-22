@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_MQTT_SETTINGS, DEFAULT_WALL_OPTIONS, type IncidentItem, type RuruStatus } from "../app/api";
 import { resetBridge } from "../app/bridge";
+import { RELEASE_MS, STATUS_MS } from "./Home";
 import BrowserApp, { CAMERAS_RETRY_MS } from "./BrowserApp";
 
 const settings = { frigateUrl: "http://f", fullScreen: true, wall: DEFAULT_WALL_OPTIONS, updateChannel: "stable", autoUpdate: false, mqtt: DEFAULT_MQTT_SETTINGS, layouts: {}, dynamicWalls: {} };
@@ -9,6 +10,7 @@ const started = Math.floor(Date.now() / 1000) - 600;
 const gate: IncidentItem = { id: "1000-ab", title: "Person at the gate", started, ended: started + 300, recent: false, cameras: ["front_gate"], threat: "high", picture: null, summary: "", response: null };
 const answered = (id: string): IncidentItem => ({ ...gate, id, title: `Cat ${id}`, threat: "none", response: "dismissed" });
 const good: RuruStatus = {
+  version: "1.2.3",
   up: 50_400,
   wall: { reported: true, cameras: 2, shown: true, streams: true, problems: [], recovered: [] },
   homeAssistant: true,
@@ -85,6 +87,43 @@ describe("Home", () => {
     render(<BrowserApp />);
     expect(await heading("Ruru needs attention")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("No answer for command/ruru_status");
+  });
+
+  it("does not say that all is well while no camera is showing", async () => {
+    answers["command/ruru_status"] = () => ({ ...good, wall: { ...good.wall, streams: false } });
+    const { unmount } = render(<BrowserApp />);
+    expect(await screen.findByText("The wall’s streams are stopped, so no camera is showing")).toBeInTheDocument();
+    unmount();
+    answers["command/ruru_status"] = () => ({ ...good, wall: { ...good.wall, shown: false } });
+    render(<BrowserApp />);
+    expect(await screen.findByText("Ruru’s window is hidden, so no camera is showing")).toBeInTheDocument();
+  });
+
+  it("keeps up with new releases and with an update while it stays open", async () => {
+    vi.useFakeTimers();
+    answers["command/check_update"] = () => "2.0.0";
+    render(<BrowserApp />);
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    expect(status().getByText("2.0.0 is ready to install")).toBeInTheDocument();
+    answers["command/check_update"] = () => "2.1.0";
+    await act(() => vi.advanceTimersByTimeAsync(RELEASE_MS + 2 * STATUS_MS));
+    expect(status().getByText("2.1.0 is ready to install")).toBeInTheDocument();
+    // Ruru installs it by itself and restarts.
+    answers["command/check_update"] = () => null;
+    answers["command/ruru_status"] = () => ({ ...good, version: "2.1.0" });
+    await act(() => vi.advanceTimersByTimeAsync(2 * STATUS_MS));
+    expect(status().getByText("Ruru 2.1.0").closest("li")).toHaveTextContent("Up to date");
+  });
+
+  it("asks again after a check on the Updates page", async () => {
+    render(<BrowserApp />);
+    await screen.findByText("Up to date");
+    fireEvent.click(status().getByRole("link", { name: "Ruru 1.2.3" }));
+    answers["command/check_update"] = () => "2.0.0";
+    fireEvent.click(await screen.findByRole("button", { name: "Check for updates" }));
+    await screen.findByRole("button", { name: "Install and restart" });
+    fireEvent.click(screen.getByRole("link", { name: "Home" }));
+    expect(await screen.findByText("2.0.0 is ready to install")).toBeInTheDocument();
   });
 
   it("asks Frigate again until it answers", async () => {

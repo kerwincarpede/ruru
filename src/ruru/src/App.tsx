@@ -457,8 +457,8 @@ function App() {
     const report = { maximised: shownMaximised, fullScreen: fullScreenNow, windowShown: live, streams, dynamicWall: dynamicWallOn, cameras: JSON.parse(onWallKey) as string[] };
     void reportWallState(report).catch(() => {});
   }, [onWallKey, shownMaximised, fullScreenNow, live, streams, dynamicWallOn]);
-  const onProblem = useCallback((camera: string, problem: boolean) => {
-    void reportTileProblem(camera, problem).catch(() => {});
+  const onProblem = useCallback((camera: string, problem: boolean, playing: boolean) => {
+    void reportTileProblem(camera, problem, playing).catch(() => {});
   }, []);
 
   // Dynamic wall: Frigate's activity rearranges the wall for a while, and a

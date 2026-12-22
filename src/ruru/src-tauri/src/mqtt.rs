@@ -210,7 +210,11 @@ struct Wall {
     cameras: Vec<String>,
     /// Cameras whose tile has a problem now.
     problems: BTreeSet<String>,
-    /// When each camera's problems ended, in Unix seconds, oldest first.
+    /// Cameras that had a problem and have not played since. A problem also
+    /// goes when its tile starts over, such as with the streams, which says
+    /// nothing about the camera.
+    down: BTreeSet<String>,
+    /// When each camera played again after a problem, in Unix seconds, oldest first.
     recovered: BTreeMap<String, Vec<u64>>,
     /// The page has reported the cameras at least once, so a problem sensor
     /// for a camera not in `cameras` is really stale.
@@ -1020,6 +1024,7 @@ impl Wall {
         if changed {
             let cameras: BTreeSet<&String> = report.cameras.iter().collect();
             self.problems.retain(|camera| cameras.contains(camera));
+            self.down.retain(|camera| cameras.contains(camera));
             self.recovered.retain(|camera, _| cameras.contains(camera));
             self.cameras = report.cameras;
         }
@@ -1035,9 +1040,17 @@ impl Wall {
         }
     }
 
-    /// Notes that a camera's problem ended at `at`, forgetting those of more
-    /// than a day before.
-    fn note_recovery(&mut self, camera: &str, at: u64) {
+    /// Notes at `at` that a camera has a problem or plays. One that plays
+    /// after a problem has recovered; recoveries of more than a day before
+    /// are forgotten.
+    fn follow_playback(&mut self, camera: &str, problem: bool, playing: bool, at: u64) {
+        if problem {
+            self.down.insert(camera.to_string());
+            return;
+        }
+        if !playing || !self.down.remove(camera) {
+            return;
+        }
         let times = self.recovered.entry(camera.to_string()).or_default();
         times.retain(|time| time + RECOVERIES_KEPT > at);
         times.push(at);
@@ -1049,7 +1062,7 @@ impl Wall {
             cameras: self.cameras.len(),
             shown: self.state.window_shown,
             streams: self.state.streams,
-            problems: self.problems.iter().cloned().collect(),
+            problems: self.down.iter().cloned().collect(),
             recovered: self
                 .recovered
                 .iter()
@@ -1079,7 +1092,7 @@ pub struct WallHealth {
     /// Its window is not minimised or hidden.
     shown: bool,
     streams: bool,
-    /// The cameras that can't play now.
+    /// The cameras that had a problem and have not played since.
     problems: Vec<String>,
     recovered: Vec<Recovered>,
 }
@@ -1214,26 +1227,27 @@ pub fn camera_activity(state: State<'_, MqttState>) -> Activity {
     state.lock().activity.clone()
 }
 
-/// Takes a tile's problem from the page: on when it can't play or has been
-/// reconnecting for a while.
+/// Takes a tile's state from the page: `problem` when it can't play or has
+/// been reconnecting for a while, `playing` while its video moves.
 #[tauri::command]
 pub fn report_tile_problem(
     state: State<'_, MqttState>,
     camera: String,
     problem: bool,
+    playing: bool,
 ) -> Result<(), String> {
     if !valid_camera_name(&camera) {
         return Err("The camera name is not valid.".into());
     }
     let mut inner = state.lock();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    inner
+        .wall
+        .follow_playback(&camera, problem, playing, now.as_secs());
     if !inner.wall.set_problem(&camera, problem) {
         return Ok(());
-    }
-    if !problem {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default();
-        inner.wall.note_recovery(&camera, now.as_secs());
     }
     let generation = inner.generation;
     if let Some((link, _)) = inner.link(generation) {
@@ -1705,9 +1719,10 @@ mod tests {
     fn the_wall_remembers_a_day_of_recoveries_for_the_cameras_it_has() {
         let mut wall = wall(&["garage", "yard"]);
         let day = RECOVERIES_KEPT;
-        wall.set_problem("yard", true);
+        wall.follow_playback("yard", true, false, day);
         for at in [day, day + 10, 2 * day] {
-            wall.note_recovery("garage", at);
+            wall.follow_playback("garage", true, false, at);
+            wall.follow_playback("garage", false, true, at);
         }
         let health = wall.health();
         assert_eq!((health.cameras, health.reported), (2, true));
@@ -1727,6 +1742,21 @@ mod tests {
         });
         assert!(wall.health().recovered.is_empty());
         assert!(wall.health().problems.is_empty());
+    }
+
+    #[test]
+    fn a_camera_has_recovered_only_once_it_plays() {
+        let mut wall = wall(&["yard"]);
+        wall.follow_playback("yard", false, true, 1);
+        wall.follow_playback("yard", true, false, 2);
+        // Its tile starts over: no problem yet, and no video either.
+        wall.follow_playback("yard", false, false, 3);
+        assert_eq!(wall.health().problems, ["yard"]);
+        assert!(wall.health().recovered.is_empty());
+        wall.follow_playback("yard", false, true, 4);
+        wall.follow_playback("yard", false, true, 5);
+        assert!(wall.health().problems.is_empty());
+        assert_eq!(wall.health().recovered[0].at, [4]);
     }
 
     #[test]

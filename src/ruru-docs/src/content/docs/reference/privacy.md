@@ -13,7 +13,7 @@ Ruru is a [Tauri](https://tauri.app/) desktop app: a Rust backend and a React an
 Only these places:
 
 1. **Your Frigate server**, at the address you enter.
-2. **GitHub**, to check for a newer release of Ruru on your update channel: at startup, when you ask, when you open **Home** in a browser through remote access, and every 6 hours while Ruru is connected to Home Assistant, and when **Check for updates** is pressed there.
+2. **GitHub**, to check for a newer release of Ruru on your update channel: at startup, when you ask, while you look at **Home** in a browser through remote access, at most every 10 minutes, and every 6 hours while Ruru is connected to Home Assistant, and when **Check for updates** is pressed there.
 3. **Your MQTT broker**, only if you turn on **Connect to Home Assistant** in **Settings → Home Assistant**. Ruru connects to the broker you enter and nowhere else. See [Home Assistant](/ruru/guides/home-assistant/).
 4. **Your Gotify server**, only if you turn on the [security agent](/ruru/guides/security-agent/) and enter its address.
 5. **The AI you choose**, only if you choose one for the security agent: your Ollama server, OpenRouter, OpenAI, or Anthropic through Claude Code. See [What each AI gets](/ruru/guides/security-agent/#what-each-ai-gets).

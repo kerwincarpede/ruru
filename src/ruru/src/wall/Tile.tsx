@@ -34,8 +34,8 @@ interface TileProps {
   onHide?: () => void;
   /** Told what Automatic plays on this tile whenever that changes. */
   onAutomatic?: (stream: StreamKind) => void;
-  /** Told, while the window is shown, whether the tile has a problem: it can't play, or has been reconnecting for {@link PROBLEM_AFTER_MS}. */
-  onProblem?: (problem: boolean) => void;
+  /** Told, while the window is shown, whether the tile has a problem: it can't play, or has been reconnecting for {@link PROBLEM_AFTER_MS}. `playing` is whether its video moves; a tile that starts over has neither. */
+  onProblem?: (problem: boolean, playing: boolean) => void;
   /** Told each time the tile starts playing video. */
   onPlaying?: () => void;
   /** Told whether the tile is reconnecting or frozen right now, as soon as that changes. */
@@ -400,9 +400,10 @@ export default function Tile({ base, camera, choice, preferMain = false, live, m
     if (playing) reportPlaying.current?.();
   }, [playing]);
   // While the window is hidden nothing plays, so the last report stands.
+  const moving = frontState === "playing";
   useEffect(() => {
-    if (live) reportProblem.current?.(problem);
-  }, [live, problem]);
+    if (live) reportProblem.current?.(problem, moving);
+  }, [live, problem, moving]);
 
   const onSize = (slot: 0 | 1) => () => {
     const video = videos[slot].current;
