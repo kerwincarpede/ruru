@@ -17,7 +17,7 @@ export const PROVIDERS: { value: AiProvider; name: string; example: string }[] =
   { value: "ollama", name: "Ollama", example: "qwen3-vl" },
   { value: "openrouter", name: "OpenRouter", example: "company/model" },
   { value: "openai", name: "OpenAI", example: "gpt-…" },
-  { value: "claude-code", name: "Claude Code", example: "sonnet" },
+  { value: "claude-code", name: "Claude Code", example: "claude-sonnet-5-6" },
 ];
 
 export function savedDraft(saved: SecurityAgent): AiDraft {

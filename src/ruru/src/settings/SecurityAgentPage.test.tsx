@@ -261,7 +261,7 @@ describe("SecurityAgentPage", () => {
     click("button", "Test the AI");
     expect(await screen.findByRole("alert")).toHaveTextContent("OpenAI refused the key.");
     type("AI", "claude-code");
-    type("Model", "sonnet");
+    expect(screen.getByLabelText("Model")).toHaveDisplayValue("Sonnet 5.6");
     expect(screen.getByLabelText("Claude Code token")).toHaveAttribute("placeholder", "");
     expect(screen.getByRole("button", { name: "Test the AI" })).toBeEnabled();
   });
@@ -431,7 +431,7 @@ describe("SecurityAgentPage", () => {
     const mail = { host: "smtp.home.local", port: 587, security: "starttls", username: "me", password: "secret", from: "ruru@home.local", to: "me@home.local" };
     expect(calls[calls.length - 1]).toEqual({ cmd: "test_security_mail", payload: { mail } });
     type("AI for reports", "claude-code");
-    type("Report model", "opus");
+    type("Report model", "claude-haiku-5-5");
     type("Report instructions", "Be brief.");
     type("Days to keep", "7");
     expect(screen.getByText(/Up to 10 pictures a report.*to Anthropic/)).toBeInTheDocument();
@@ -440,7 +440,7 @@ describe("SecurityAgentPage", () => {
     expect(calls[calls.length - 1].payload).toMatchObject({
       input: {
         report: {
-          ai: { provider: "claude-code", model: "opus", url: "", key: null },
+          ai: { provider: "claude-code", model: "claude-haiku-5-5", url: "", key: null },
           instructions: "Be brief.",
           gotify: true,
           homeAssistant: false,
@@ -580,6 +580,34 @@ describe("SecurityAgentPage", () => {
     click("button", "Save");
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
     expect(calls[calls.length - 1].payload).toMatchObject({ input: { report: { reviewer: "eyes-9" } } });
+  });
+
+  it("offers Claude Code's models by name, and any other by typing it", async () => {
+    const { calls } = await open({ ...on, aiProvider: "claude-code", aiModel: "sonnet", report: { ...on.report, reviewer: "claude-opus-5-6" } }, { save_security_agent: () => on });
+    part("The AI");
+    expect(screen.getByLabelText("Model")).toHaveDisplayValue("Other…");
+    expect(screen.getByLabelText("Model name")).toHaveValue("sonnet");
+    expect(screen.getByLabelText("Reviewer model")).toHaveDisplayValue("Opus 5.6 (Ruru’s choice)");
+    type("Model", "claude-haiku-5-5");
+    expect(screen.queryByLabelText("Model name")).not.toBeInTheDocument();
+    expect(screen.getByText("Claude Code Haiku 5.5 looks and writes, Opus 5.6 checks")).toBeInTheDocument();
+    type("Reviewer model", "other");
+    const name = screen.getByLabelText("Reviewer model name");
+    expect(name).toHaveFocus();
+    expect(name).toBeValid();
+    fireEvent.blur(name);
+    expect(name).toBeInvalid();
+    expect(screen.getByText("Enter the model’s name, such as claude-opus-5-6.")).toBeInTheDocument();
+    type("Reviewer model name", "my model");
+    expect(screen.getByText("A model’s name has no spaces.")).toBeInTheDocument();
+    click("button", "Save");
+    expect(await screen.findByRole("alert")).toHaveTextContent("A model’s name has no spaces.");
+    expect(name).toHaveFocus();
+    expect(calls.map((call) => call.cmd)).not.toContain("save_security_agent");
+    type("Reviewer model name", " claude-opus-5-6 ");
+    fireEvent.blur(name);
+    expect(name).toHaveValue("claude-opus-5-6");
+    expect(name).toBeValid();
   });
 
   it("resets the reviewer when the provider for reports changes", async () => {

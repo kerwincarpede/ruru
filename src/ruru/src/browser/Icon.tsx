@@ -16,6 +16,7 @@ const DRAWINGS = {
       <circle cx="8" cy="17" r="2" />
     </>
   ),
+  camera: <path d="M4 7l12-3 2 6-12 3.500zM18 6.500l3 2.500-2.500 1.500M9 12.500V17H4M4 14v6" />,
   play: <path d="M7 4.500v15l12.500-7.500z" className="is-solid" />,
   pause: <path d="M7 5h3.500v14H7zM13.500 5H17v14h-3.500z" className="is-solid" />,
   stop: <rect x="6" y="6" width="12" height="12" rx="1.5" className="is-solid" />,

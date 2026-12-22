@@ -2,6 +2,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { onThisComputer, testSecurityAi, type AiProvider, type SecurityAgent, type Assessment } from "../app/api";
 import AiAnswer from "./AiAnswer";
 import { PROVIDERS, aiInput, aiReady, type AiChoice, type AiDraft } from "./aiDraft";
+import ModelField from "./ModelField";
+import { firstModel } from "./models";
 import type { ReportDraft } from "./reportDraft";
 import { reportProvider, type SecurityDraft } from "./securityDraft";
 import { computer } from "./securityText";
@@ -40,11 +42,12 @@ interface AiFieldsProps {
   choice: AiChoice;
   draft: object;
   keySaved: boolean;
+  invalid: string | undefined;
   onChange: (part: Partial<AiChoice>) => void;
   remote: boolean;
 }
 
-function AiFields({ id, forReports = false, choice, draft, keySaved, onChange, remote }: AiFieldsProps) {
+function AiFields({ id, forReports = false, choice, draft, keySaved, invalid, onChange, remote }: AiFieldsProps) {
   const label = (text: string) => (forReports ? `Report ${/^(API|Claude|Ollama)/.test(text) ? text : text.toLowerCase()}` : text);
   const { provider, model, url, key } = choice;
   const [local, setLocal] = useState<string | null>(null);
@@ -84,24 +87,16 @@ function AiFields({ id, forReports = false, choice, draft, keySaved, onChange, r
             />
           </div>
         )}
-        <div className="field field-grow">
-          <label className="field-label" htmlFor={`${id}-model`}>
-            {label("Model")}
-          </label>
-          <input
-            id={`${id}-model`}
-            type="text"
-            aria-describedby={`${id}-model-hint`}
-            value={model}
-            placeholder={PROVIDERS.find((choice) => choice.value === provider)?.example}
-            autoComplete="off"
-            spellCheck={false}
-            onChange={(event) => onChange({ model: event.target.value })}
-          />
-          <span id={`${id}-model-hint`} className="field-hint">
-            One that reads pictures.
-          </span>
-        </div>
+        <ModelField
+          key={provider}
+          id={`${id}-model`}
+          label={label("Model")}
+          provider={provider}
+          model={model}
+          hint={provider === "claude-code" ? "It has to read pictures, as these all do." : "One that reads pictures."}
+          invalid={invalid === `${id}-model`}
+          onChange={(name) => onChange({ model: name })}
+        />
         {provider !== "ollama" && (
           <div className="field field-grow">
             <label className="field-label" htmlFor={`${id}-key`}>
@@ -141,9 +136,11 @@ function Step({ title, about, children, remote }: { title: string; about: ReactN
   const Title = remote ? "h3" : "h5";
   return (
     <li className="ai-step">
-      <Title>{title}</Title>
-      <p className="field-hint">{about}</p>
-      {children}
+      <div className="ai-step-about">
+        <Title>{title}</Title>
+        <p className="field-hint">{about}</p>
+      </div>
+      <div className="ai-step-set">{children}</div>
     </li>
   );
 }
@@ -169,12 +166,12 @@ export default function SecurityAi({ agent, saved, draft, invalid, onAi, onRepor
 
   const choose = (provider: AiProvider) => {
     const known = provider === saved.aiProvider;
-    onAi({ provider, model: known ? saved.aiModel : "", url: known ? saved.aiUrl : "", key: "" });
+    onAi({ provider, model: known ? saved.aiModel : firstModel(provider), url: known ? saved.aiUrl : "", key: "" });
   };
   const chooseOwn = (provider: AiProvider | "same") => {
     if (provider === "same") return onReport({ ai: null });
     const known = settings.ownAi && provider === settings.aiProvider;
-    onReport({ ai: { provider, model: known ? settings.aiModel : "", url: known ? settings.aiUrl : "", key: "" } });
+    onReport({ ai: { provider, model: known ? settings.aiModel : firstModel(provider), url: known ? settings.aiUrl : "", key: "" } });
   };
   const providers = PROVIDERS.map((choice) => (
     <option key={choice.value} value={choice.value}>
@@ -194,7 +191,7 @@ export default function SecurityAi({ agent, saved, draft, invalid, onAi, onRepor
               {providers}
             </select>
           </div>
-          <AiFields id="security-ai" choice={ai} draft={ai} keySaved={keySaved} onChange={onAi} remote={remote} />
+          <AiFields id="security-ai" choice={ai} draft={ai} keySaved={keySaved} invalid={invalid} onChange={onAi} remote={remote} />
         </Step>
         <Step title="Writes the report" about="Says what happened once it is over. Without an AI, a report has only the facts Ruru collected." remote={remote}>
           <div className="field">
@@ -206,7 +203,7 @@ export default function SecurityAi({ agent, saved, draft, invalid, onAi, onRepor
               {providers}
             </select>
           </div>
-          {own && <AiFields id="report-ai" forReports choice={own} draft={report} keySaved={ownKeySaved} onChange={(part) => onReport({ ai: { ...own, ...part } })} remote={remote} />}
+          {own && <AiFields id="report-ai" forReports choice={own} draft={report} keySaved={ownKeySaved} invalid={invalid} onChange={(part) => onReport({ ai: { ...own, ...part } })} remote={remote} />}
         </Step>
         <Step title="Checks the report" about="A second, stronger AI fixes what is wrong and draws what happened." remote={remote}>
           <div className="field-check">
@@ -227,25 +224,17 @@ export default function SecurityAi({ agent, saved, draft, invalid, onAi, onRepor
           </div>
           {review && writer !== "none" && (
             <>
-              <div className="field">
-                <label className="field-label" htmlFor="reviewer-model">
-                  Reviewer model
-                </label>
-                <input
-                  id="reviewer-model"
-                  type="text"
-                  aria-describedby="reviewer-model-hint"
-                  aria-invalid={invalid === "reviewer-model" || undefined}
-                  value={reviewer}
-                  placeholder={writer === "claude-code" ? settings.defaultReviewer : PROVIDERS.find(({ value }) => value === writer)?.example}
-                  autoComplete="off"
-                  spellCheck={false}
-                  onChange={(event) => onReport({ reviewer: event.target.value })}
-                />
-                <span id="reviewer-model-hint" className="field-hint">
-                  Best a stronger one than writes the report. It uses the same address and key.
-                </span>
-              </div>
+              <ModelField
+                key={writer}
+                id="reviewer-model"
+                label="Reviewer model"
+                provider={writer}
+                model={reviewer}
+                hint="Best a stronger one than writes the report. It uses the same address and key."
+                standard={settings.defaultReviewer}
+                invalid={invalid === "reviewer-model"}
+                onChange={(name) => onReport({ reviewer: name })}
+              />
               <AiTest name="second AI" choice={checker} draft={draft} ready={aiReady(checker, own ? ownKeySaved : keySaved)} ownKey={own !== null} remote={remote} />
             </>
           )}

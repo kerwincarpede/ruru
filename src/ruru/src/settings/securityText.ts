@@ -11,7 +11,3 @@ export function computer(remote: boolean): string {
 export function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
-
-export function when(at: number): string {
-  return new Date(at * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
-}

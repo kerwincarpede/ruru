@@ -121,7 +121,7 @@
 
 .settings-section h4,
 .settings-part :is(h3, h5),
-.ai-step > :is(h3, h5) {
+.ai-step-about > :is(h3, h5) {
   margin: 0;
   font-size: 1rem;
   font-weight: 600;
@@ -165,6 +165,15 @@
 .field-hint {
   color: var(--text-muted);
   font-size: 0.8rem;
+}
+
+.field-problem {
+  color: var(--danger);
+  font-size: 0.9rem;
+}
+
+.field-problem:empty {
+  display: none;
 }
 
 .field-check {
@@ -821,8 +830,20 @@ p.field-hint {
   padding-bottom: 0.25rem;
 }
 
-.ai-step > .field-hint {
-  margin-top: -0.5rem;
+.ai-step-about,
+.ai-step-set {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.ai-step-set {
+  gap: 0.75rem;
+}
+
+.ai-step-set > .field-grow {
+  flex: none;
 }
 
 .try-box {
@@ -946,7 +967,7 @@ p.field-hint {
 }
 
 .browser .settings-part h3,
-.browser .ai-step > h3 {
+.browser .ai-step-about > h3 {
   font-size: 1rem;
   line-height: 1.6;
 }
@@ -1005,6 +1026,30 @@ p.field-hint {
   .browser .settings-body > .save-bar.is-needed,
   .browser .browser-detail > .browser-saved:not(:empty) {
     bottom: calc(60px + env(safe-area-inset-bottom));
+  }
+}
+
+@media (min-width: 700px) and (max-width: 899px), (min-width: 1200px) {
+  .browser .settings-section:has(> h2:first-child) {
+    position: relative;
+    padding-left: min(17rem, 30%);
+  }
+
+  .browser .settings-section > h2:first-child {
+    position: absolute;
+    left: 0;
+    width: min(15rem, 26%);
+  }
+
+  .browser .settings-body .settings-content :is(.settings-section > h2:first-child + .field-check, .ai-step-set > .field-check:first-child) {
+    padding-top: 0;
+  }
+
+  .browser .ai-step {
+    display: grid;
+    grid-template-columns: minmax(0, 14rem) minmax(0, 1fr);
+    gap: 0 2rem;
+    padding-bottom: 2.25rem;
   }
 }
 

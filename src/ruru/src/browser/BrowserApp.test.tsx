@@ -448,7 +448,7 @@ describe("the security agent", () => {
   it("opens the part the address names, and asks before unsaved changes are lost", async () => {
     at("/settings/security-agent?part=ai");
     render(<BrowserApp />);
-    fireEvent.change(await screen.findByRole("textbox", { name: "Model" }), { target: { value: "other" } });
+    fireEvent.change(await screen.findByRole("combobox", { name: "Model" }), { target: { value: "other" } });
     go(/^Updates/);
     fireEvent.click(await screen.findByRole("button", { name: "Stay" }));
     press("Discard");

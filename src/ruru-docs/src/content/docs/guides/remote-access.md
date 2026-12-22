@@ -69,7 +69,9 @@ With the security agent on, **Home** starts with the state of your home: **Somet
 
 ### Arrange the wall
 
-**Wall** shows your cameras as named boxes, where they are on the wall. Drag a box to move it, or its corner to resize it. On a touch screen, tap the box first. The wall only follows when you choose **Save to wall**.
+**Wall** shows your cameras as named boxes, where they are on the wall, each with its place and width. Drag a box onto another and the two change places and sizes, while the rest stay put. An empty place, or **Move to the bottom**, takes the box there. A dashed outline shows where it will go, and `Esc` puts it back. Drag a box's corner to resize it. The wall only follows when you choose **Save to wall**.
+
+On a touch screen, hold a box until it lifts, then drag it. Tap a box to show the corner that resizes it.
 
 - **Undo** takes back one step at a time, until you save. If you open another page before that, Ruru asks first.
 - **−** and **+** make the chosen camera smaller or larger, and **Hide** takes it off the wall. Hidden cameras are listed below the wall. Choose one, such as **Show Porch**, to put it back.

@@ -19,56 +19,132 @@
 }
 
 .arrange {
+  position: relative;
   margin: 16px 0 12px;
   padding: 4px;
-  border-radius: 10px;
+  border-radius: 12px;
   outline: 1px solid var(--border);
   background: var(--wall);
 }
 
+.arrange-board {
+  position: relative;
+  border-radius: 8px;
+  background: radial-gradient(circle at center, var(--raised) 1px, transparent 1.5px) 2px 4px / calc((100% - 4px) / 24) var(--row);
+}
+
 .arrange-page .arrange-empty {
+  margin: 16px 0 12px;
   padding: 2rem 1rem;
+  border-radius: 12px;
+  outline: 1px solid var(--border);
+  background: var(--wall);
   color: var(--on-wall);
   text-align: center;
 }
 
-.arrange-cell.is-chosen {
-  touch-action: none;
+.arrange-cell {
+  position: absolute;
+  transition:
+    left 220ms var(--ease),
+    top 220ms var(--ease),
+    width 220ms var(--ease),
+    height 220ms var(--ease),
+    opacity 160ms;
 }
 
 .browser .arrange-box {
   position: relative;
-  display: block;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
   width: 100%;
   height: 100%;
-  padding: 0;
+  padding: clamp(4px, 6cqh, 14px) clamp(6px, 6cqw, 16px);
   overflow: hidden;
   border: 1px solid var(--stem);
   border-radius: 7px;
-  background: linear-gradient(160deg, var(--clip), var(--raised) 60%);
+  background: linear-gradient(155deg, var(--clip), var(--raised) 65%);
   color: var(--on-wall);
   font-family: inherit;
+  line-height: 1.3;
   text-align: left;
   cursor: grab;
+  touch-action: pan-y pinch-zoom;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
 
-.arrange-box span {
+.arrange-cell {
+  container: tile / size;
+}
+
+.arrange-box > .icon {
   position: absolute;
-  bottom: 4px;
-  left: 4px;
-  max-width: calc(100% - 8px);
-  padding: 1px 8px;
+  top: clamp(4px, 7cqh, 14px);
+  left: clamp(4px, 5cqw, 14px);
+  width: clamp(16px, 22cqh, 40px);
+  height: clamp(16px, 22cqh, 40px);
+  color: var(--faint);
+  stroke-width: 1.4;
+}
+
+.arrange-box::before {
+  position: absolute;
+  inset: 0;
+  background: conic-gradient(from 88deg at clamp(20px, calc(5cqw + 20cqh), 52px) clamp(12px, 15cqh, 32px), transparent, var(--stem) 5deg, transparent 58deg);
+  opacity: 0.5;
+  content: "";
+}
+
+.arrange-name,
+.arrange-about {
+  position: relative;
+}
+
+.arrange-name {
+  max-width: 100%;
   overflow: hidden;
-  border-radius: 999px;
-  background: var(--chrome);
-  font-size: clamp(0.75rem, 1.4vw, 0.875rem);
-  font-weight: 550;
-  line-height: 1.5;
+  font-size: clamp(0.8125rem, 8cqw, 1.125rem);
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.arrange-about {
+  display: none;
+  flex-wrap: wrap;
+  gap: 0 0.5em;
+  color: var(--text-muted);
+  font-size: clamp(0.75rem, 5cqw, 0.9375rem);
+}
+
+@container tile (min-height: 3.4rem) and (min-width: 6rem) {
+  .arrange-about {
+    display: flex;
+  }
+}
+
+@container tile (max-width: 12rem) {
+  .arrange-about {
+    flex-direction: column;
+    line-height: 1.2;
+  }
+}
+
+@container tile (max-height: 5.4rem) {
+  .arrange-box > .icon,
+  .arrange-box::before {
+    display: none;
+  }
+}
+
+@container tile (max-width: 3.5rem) {
+  .arrange-box > .icon,
+  .arrange-box::before {
+    display: none;
+  }
 }
 
 .browser .arrange-box:hover {
@@ -78,82 +154,141 @@
 
 .browser .arrange-box:focus-visible {
   outline-color: var(--on-wall);
-  outline-offset: -4px;
+  outline-offset: -5px;
 }
 
-.browser .is-chosen .arrange-box {
-  border: 2px solid var(--accent);
+.browser .is-chosen > .arrange-box {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
   background: var(--accent-soft);
 }
 
-.browser .is-chosen .arrange-box span {
-  background: var(--accent);
-  color: var(--on-amber);
+.is-chosen > .arrange-box > .icon {
+  color: var(--accent);
 }
 
 .arrange-cell.is-chosen {
   z-index: 2;
 }
 
-.arrange .react-draggable-dragging {
-  z-index: 3;
-  opacity: 0.85;
+.arrange-cell.is-carried {
+  z-index: 12;
+  transition: none;
 }
 
-.arrange .react-draggable-dragging .arrange-box {
+.browser .is-carried > .arrange-box {
+  box-shadow: var(--shadow);
   cursor: grabbing;
+  opacity: 0.94;
 }
 
-.arrange .arrange-cell > .react-resizable-handle-se {
-  right: -12px;
-  bottom: -12px;
+.arrange-cell.is-sized {
+  z-index: 11;
+  transition: none;
+}
+
+.arrange-cell.is-pushed {
+  opacity: 0.4;
+}
+
+.browser .is-target > .arrange-box {
+  border: 2px dashed var(--accent);
+  background: var(--accent-soft);
+}
+
+.arrange-swap {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-amber);
+  font-size: 1.25rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.arrange-swap.is-end {
+  right: 0;
+  left: auto;
+}
+
+.arrange-spot {
+  position: absolute;
+  z-index: 1;
+  border: 2px dashed var(--accent);
+  border-radius: 7px;
+  background: var(--accent-soft);
+}
+
+.arrange-below {
+  position: absolute;
+  z-index: 11;
+  top: calc(100% + 6px);
+  right: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  height: 48px;
+  border: 2px dashed var(--edge);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text-muted);
+  font-size: 0.9375rem;
+  font-weight: 550;
+}
+
+.arrange-below.is-target {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.arrange-corner {
+  position: absolute;
+  right: -18px;
+  bottom: -18px;
+  display: grid;
+  place-items: center;
   width: 44px;
   height: 44px;
-  background: none;
+  cursor: nwse-resize;
   opacity: 0;
   touch-action: none;
 }
 
-.arrange .arrange-cell > .react-resizable-handle-se::after {
-  right: 6px;
-  bottom: 6px;
+.arrange-corner::after {
   width: 18px;
   height: 18px;
   border: 3px solid var(--wall);
   border-radius: 50%;
   background: var(--on-wall);
+  content: "";
 }
 
-.arrange .arrange-cell:hover > .react-resizable-handle-se,
-.arrange .is-chosen > .react-resizable-handle-se {
+.arrange-cell:hover > .arrange-corner,
+.is-chosen > .arrange-corner {
   opacity: 1;
 }
 
-.arrange .is-chosen > .react-resizable-handle-se::after {
+.is-chosen > .arrange-corner::after {
   background: var(--accent);
 }
 
+.is-carrying .arrange-corner {
+  opacity: 0;
+}
+
 @media (hover: none) {
-  .arrange .arrange-cell:not(.is-chosen) > .react-resizable-handle-se {
+  .arrange-cell:not(.is-chosen) > .arrange-corner {
     display: none;
   }
 
-  .arrange .is-chosen > .react-resizable-handle-se::after {
-    right: 3px;
-    bottom: 3px;
+  .is-chosen > .arrange-corner::after {
     width: 24px;
     height: 24px;
   }
-}
-
-.arrange .lock-ratio .arrange-cell.resizing {
-  aspect-ratio: 16 / 9;
-  height: auto !important;
-}
-
-.arrange .react-grid-item.react-grid-placeholder {
-  border-radius: 7px;
-  background: var(--motion);
 }
 
 .arrange-chosen,
@@ -166,7 +301,7 @@
 }
 
 .arrange-chosen > p {
-  flex: 1 1 0;
+  flex: 1 1 6rem;
   min-width: 0;
   overflow: hidden;
   font-weight: 600;
@@ -234,11 +369,24 @@
   margin-top: 4px;
 }
 
+@media (min-width: 640px) and (max-width: 1099px) {
+  .arrange-display {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+    gap: 0 40px;
+  }
+
+  .arrange-display > :not(.field-check) {
+    grid-column: 1 / -1;
+  }
+}
+
 @media (min-width: 1100px) {
   .arrange-columns {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 340px;
-    gap: 56px;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 48px;
   }
 
   .arrange-display h2 {
@@ -247,8 +395,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .arrange .react-grid-layout,
-  .arrange .react-grid-item {
+  .arrange-cell {
     transition: none;
   }
 }

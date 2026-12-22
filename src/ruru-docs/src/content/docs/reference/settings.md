@@ -48,7 +48,7 @@ Only in Ubuntu's `.deb`. See [Security agent](/ruru/guides/security-agent/). The
 
 | Setting | What it does |
 | --- | --- |
-| **AI** | Who assesses incidents: **None** (the default), **Ollama**, **OpenRouter**, **OpenAI** or **Claude Code**. Below it are its **Model**, and its **Ollama URL**, **API key** or **Claude Code token**. Leave a saved key empty to keep it. |
+| **AI** | Who assesses incidents: **None** (the default), **Ollama**, **OpenRouter**, **OpenAI** or **Claude Code**. Below it are its **Model**, which is a list for **Claude Code**, and its **Ollama URL**, **API key** or **Claude Code token**. Leave a saved key empty to keep it. |
 | **Test** | Sends that AI a drawn picture and shows its answer. |
 | **AI for reports** | **Same as above** (the default), or another AI with its own model and key. |
 | **Have a second AI check each report** | Has another model of the same AI provider correct the report and draw what happened. It is one more question for each report. On by default with **Claude Code**. |

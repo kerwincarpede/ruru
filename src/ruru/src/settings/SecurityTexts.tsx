@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { pastIncidents, securityReport, securityReports, trySecurityIncident, trySecurityReport, type Assessment, type PastIncident, type ReportItem, type SecurityAgent } from "../app/api";
+import { moment } from "../app/times";
 import AiAnswer from "./AiAnswer";
 import { aiInput, aiReady, type AiDraft } from "./aiDraft";
 import { reviewerModel, type ReportDraft } from "./reportDraft";
 import { ReportFrame } from "./SecurityReports";
-import { message, when } from "./securityText";
+import { message } from "./securityText";
 import { useAsked } from "./useAsked";
 
 function Editor({ id, label, hint, value, original, onChange }: { id: string; label: string; hint: string; value: string; original: string; onChange: (text: string) => void }) {
@@ -55,7 +56,7 @@ function Pick({ id, label, options, value, busy, onChange }: PickProps) {
       <select id={id} value={value} disabled={busy} onChange={(event) => onChange(event.target.value)}>
         {options.map((one) => (
           <option key={one.id} value={one.id}>
-            {when(one.at)}: {one.title}
+            {moment(one.at)}: {one.title}
           </option>
         ))}
       </select>

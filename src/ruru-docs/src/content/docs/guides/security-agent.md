@@ -63,7 +63,7 @@ Choose an AI in **Settings → Security agent → The AI** and it says how serio
 | **Ollama** | The **Ollama URL**, such as `http://192.168.1.20:11434`, and a **Model** you have pulled. |
 | **OpenRouter** | A **Model**, such as `company/model`, and an **API key**. |
 | **OpenAI** | A **Model** and an **API key**. |
-| **Claude Code** | A **Model**, such as `sonnet`. Install Claude Code for the account Ruru runs as. Run `claude setup-token` and enter the **Claude Code token**, or leave it empty if Claude Code is already signed in there. |
+| **Claude Code** | A **Model**: **Sonnet 5.6**, **Opus 5.6**, **Haiku 5.5** or **Fable 5.2**, or choose **Other…** and enter its name. Install Claude Code for the account Ruru runs as. Run `claude setup-token` and enter the **Claude Code token**, or leave it empty if Claude Code is already signed in there. |
 
 Choose a model that reads pictures, then choose **Test**. It sends a drawn picture, not one from your cameras, and shows the answer.
 
