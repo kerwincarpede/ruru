@@ -610,6 +610,28 @@ impl SettingsStore {
             settings.layouts.insert(server, layout);
         })
     }
+
+    /// Saves a layout arranged away from the wall, which started from
+    /// `before`. Returns `false`, changing nothing, when the saved layout is
+    /// no longer that one.
+    pub fn replace_layout(
+        &mut self,
+        server: &str,
+        before: Option<&SavedLayout>,
+        layout: SavedLayout,
+    ) -> Result<bool, SettingsError> {
+        let server = normalise_frigate_url(server)?;
+        if self.current.frigate_url.as_ref() != Some(&server) {
+            return Err(SettingsError::Invalid(
+                "The wall now shows another Frigate server. Open this page again.".into(),
+            ));
+        }
+        if self.current.layouts.get(&server) != before {
+            return Ok(false);
+        }
+        self.set_layout(&server, layout)?;
+        Ok(true)
+    }
 }
 
 /// The store as the app manages it.
@@ -998,6 +1020,28 @@ mod tests {
         assert!(settings.full_screen);
         assert_eq!(settings.layouts["https://frigate.example.net"], layout);
         assert!(!dir.file().with_extension("json.tmp").exists());
+    }
+
+    #[test]
+    fn a_layout_arranged_elsewhere_never_replaces_one_it_did_not_start_from() {
+        let mut store = SettingsStore::default();
+        let layout = |x| SavedLayout {
+            tiles: vec![tile("front", x, 0, 4, 4)],
+            hidden: Vec::new(),
+        };
+        store.set_frigate_url("http://a").unwrap();
+        assert!(store.replace_layout("http://a/", None, layout(1)).unwrap());
+        // The wall changed since, so nothing is saved.
+        assert!(!store.replace_layout("http://a", None, layout(2)).unwrap());
+        assert_eq!(store.current().layouts["http://a"], layout(1));
+        assert!(
+            store
+                .replace_layout("http://a", Some(&layout(1)), layout(2))
+                .unwrap()
+        );
+        assert_eq!(store.current().layouts["http://a"], layout(2));
+        assert!(store.replace_layout("http://b", None, layout(3)).is_err());
+        assert!(!store.current().layouts.contains_key("http://b"));
     }
 
     #[test]

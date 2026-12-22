@@ -144,6 +144,21 @@ export function saveLayout(server: string, layout: SavedLayout): Promise<void> {
   return invoke<void>("save_layout", { server, layout });
 }
 
+/** Mirrors `LayoutAnswer` in src-tauri/src/remote/commands.rs: whether the layout was saved, and the settings as they are now. */
+export interface LayoutAnswer {
+  saved: boolean;
+  settings: Settings;
+}
+
+/**
+ * Saves a layout arranged in a browser and shows it on the wall. `before` is
+ * the saved layout it started from: when the wall has another one by now,
+ * nothing is saved.
+ */
+export function replaceLayout(server: string, before: SavedLayout | null, layout: SavedLayout): Promise<LayoutAnswer> {
+  return invoke<LayoutAnswer>("replace_layout", { server, before, layout });
+}
+
 /** Saves how the wall is drawn: Lock to 16:9, Fit to window, stream info, activity and its style. */
 export function saveWallOptions(options: WallOptions): Promise<void> {
   return invoke<void>("save_wall_options", { options });
@@ -193,6 +208,71 @@ export async function onSettingsChanged(handler: (settings: Settings) => void): 
   } catch {
     return () => {};
   }
+}
+
+/** Mirrors `LayoutChange` in src-tauri/src/remote/commands.rs. */
+export interface LayoutChange {
+  server: string;
+  layout: SavedLayout;
+}
+
+/**
+ * Calls `handler` with the layout a browser saved. Resolves to a function
+ * that stops listening; a backend without events gives a no-op.
+ */
+export async function onLayoutChanged(handler: (change: LayoutChange) => void): Promise<() => void> {
+  try {
+    return await listen<LayoutChange>("layout-changed", (event) => handler(event.payload));
+  } catch {
+    return () => {};
+  }
+}
+
+/** Mirrors `WallHealth` in src-tauri/src/mqtt.rs. */
+export interface WallHealth {
+  /** The wall has its cameras. The rest means nothing before that. */
+  reported: boolean;
+  /** How many cameras are on it. */
+  cameras: number;
+  /** Its window is not minimised or hidden. */
+  shown: boolean;
+  streams: boolean;
+  /** The cameras that can't play now. */
+  problems: string[];
+  recovered: Recovered[];
+}
+
+/** Mirrors `Recovered` in src-tauri/src/mqtt.rs: when a camera played again after a problem, in Unix seconds, for a day. */
+export interface Recovered {
+  camera: string;
+  at: number[];
+}
+
+/** Mirrors `AgentHealth` in src-tauri/src/security.rs. */
+export interface AgentHealth {
+  enabled: boolean;
+  running: boolean;
+  connected: boolean;
+  /** Frigate's reviews open incidents. */
+  analysis: boolean;
+  /** What is wrong. */
+  message: string | null;
+}
+
+/** Mirrors `RuruStatus` in src-tauri/src/remote/status.rs: how Ruru is doing. */
+export interface RuruStatus {
+  /** How long it has been running, in seconds. */
+  up: number;
+  wall: WallHealth;
+  /** Whether the broker is connected; null while the connection is off. */
+  homeAssistant: boolean | null;
+  /** Null where the security agent is not available. */
+  agent: AgentHealth | null;
+}
+
+/** How Ruru is doing now, for the browser's Home page. */
+export function ruruStatus(): Promise<RuruStatus> {
+  return invoke<RuruStatus>("ruru_status");
 }
 
 /** Mirrors `RemoteAccess` in src-tauri/src/remote.rs: how changing settings from a browser is set up. */

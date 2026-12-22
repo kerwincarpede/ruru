@@ -90,7 +90,7 @@ describe("signing in", () => {
 
 describe("the pages", () => {
   it("lists them at Settings, with what each is set to", async () => {
-    at("/");
+    at("/settings");
     render(<BrowserApp />);
     expect(await title("Settings")).toBeInTheDocument();
     await screen.findByText("Connected, 2 cameras");

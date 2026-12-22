@@ -1,0 +1,104 @@
+/* Home in a browser. The incidents look as they do in their own list. */
+.home .test-failed {
+  margin-top: 8px;
+}
+
+.home-now {
+  display: grid;
+  gap: 10px;
+  margin: 14px 0;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  overflow-wrap: anywhere;
+}
+
+.home-now p {
+  font-size: 0.875rem;
+}
+
+.home-now .browser-button {
+  justify-content: center;
+}
+
+.home-now.is-high {
+  background: var(--high-soft);
+}
+
+.home-now.is-high b {
+  color: var(--high);
+}
+
+.home-now.is-medium {
+  background: var(--medium-soft);
+}
+
+.home-now.is-medium b {
+  color: var(--medium);
+}
+
+.home-all {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--accent-strong);
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.home-status {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.home-status li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  border-bottom: 1px solid var(--border);
+}
+
+.home-status li > :first-child {
+  flex: none;
+  max-width: 55%;
+  overflow-wrap: anywhere;
+}
+
+.home-status li > :last-child {
+  min-width: 0;
+  padding: 6px 0;
+  color: var(--text-muted);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.home-status a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: inherit;
+  text-decoration-color: var(--border);
+  text-underline-offset: 4px;
+}
+
+.home-status .is-problem > :last-child {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+@media (min-width: 640px) {
+  .home-now {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+}
+
+@media (min-width: 900px) {
+  .home .incident-columns h2 {
+    margin-top: 0;
+  }
+}

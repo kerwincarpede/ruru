@@ -231,6 +231,16 @@ describe("App", () => {
     expect(screen.queryByRole("figure", { name: "Garage" })).not.toBeInTheDocument();
   });
 
+  it("shows a layout saved in a browser", async () => {
+    const calls = wall({ get_settings: () => connected });
+    render(<App />);
+    expect(await screen.findByRole("figure", { name: "Garage" })).toBeInTheDocument();
+    await act(() => emit("layout-changed", { server: URL_SAVED, layout: { tiles: [], hidden: ["garage"] } }));
+    expect(screen.queryByRole("figure", { name: "Garage" })).not.toBeInTheDocument();
+    expect(screen.getByRole("figure", { name: "Maingate" })).toBeInTheDocument();
+    expect(calls.map((call) => call.cmd)).not.toContain("save_layout");
+  });
+
   it("shows another Frigate server's cameras when a browser changed the address", async () => {
     wall({ frigate_cameras: ({ url }) => (url === URL_SAVED ? cameras : [camera("barn")]) });
     render(<App />);

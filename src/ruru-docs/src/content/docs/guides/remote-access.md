@@ -1,13 +1,13 @@
 ---
 title: Remote access
-description: Change Ruru's settings and look at incidents from a browser on another computer or your phone, through your own reverse proxy.
+description: Change Ruru's settings, arrange the wall and look at incidents from a browser on another computer or your phone, through your own reverse proxy.
 sidebar:
   order: 4
 ---
 
-Ruru often runs on a wall display without a keyboard. Remote access opens its settings, and the security agent's incidents, in a browser on another computer or your phone. It is off until you turn it on.
+Ruru often runs on a wall display without a keyboard. Remote access opens its settings, the wall's layout and the security agent's incidents in a browser on another computer or your phone. It is off until you turn it on.
 
-In the browser you can change the **Frigate**, **Home Assistant**, **Appearance** and **Updates** settings, and the wall follows at once. **Remote access** there lists the browsers signed in. **Incidents** shows what the [security agent](/ruru/guides/security-agent/) saved. The browser never shows your cameras live. Arranging the wall, host controls, the security agent and remote access itself stay on Ruru's computer.
+In the browser, **Home** says whether everything is well and **Wall** arranges the cameras. You can change the **Frigate**, **Home Assistant**, **Appearance** and **Updates** settings, and the wall follows at once. **Remote access** there lists the browsers signed in. **Incidents** shows what the [security agent](/ruru/guides/security-agent/) saved. The browser never shows your cameras live. Host controls, the security agent and remote access itself stay on Ruru's computer.
 
 ## Before you start
 
@@ -51,9 +51,31 @@ With another proxy, do the same: pass on the `Host` header, connect to Ruru over
 
 ## Use it
 
-Open the address and enter the password. On a phone, choose a page from **Settings**; on a computer, the pages stay beside the open one. Each page has its own address, such as `https://ruru.example.net/settings/appearance`, so you can bookmark it. If you need to sign in first, it opens afterwards.
+Open the address and enter the password. It opens **Home**. On a phone, choose a page from **Settings**; on a computer, the pages stay beside the open one. Each page has its own address, such as `https://ruru.example.net/settings/appearance`, so you can bookmark it. If you need to sign in first, it opens afterwards.
 
 After 5 wrong passwords, signing in pauses for a minute.
+
+### See how Ruru is doing
+
+**Home** shows the newest incident you have not confirmed or dismissed, the last three incidents, and the state of each part of Ruru. When something is wrong, the heading says **Ruru needs attention** and that line is red:
+
+- **Frigate** is there only when it can't be reached or isn't set up.
+- **Wall** says how long Ruru has been running, or that its streams are stopped or its window is hidden.
+- **Security agent** and **Home Assistant** say whether they are on and connected.
+- A camera is there while its tile can't play. Once it plays again, the line says how often it reconnected today. Ruru forgets this when it restarts.
+- The last line is Ruru's version, and whether there is an update. Opening **Home** checks for one.
+
+### Arrange the wall
+
+**Wall** shows your cameras as named boxes, where they are on the wall. Drag a box to move it, or its corner to resize it. The wall only follows when you choose **Save to wall**.
+
+- **Undo** takes back one step at a time, until you save.
+- **Hide camera** takes the chosen camera off the wall, and **Add camera** lists the hidden ones.
+- **On a keyboard**, press `Tab` to choose a box, the arrow keys to move it, `Shift` with the arrow keys to resize it, and `Delete` to hide it.
+
+If someone changed the layout on the wall after you opened the page, Ruru asks before it saves. **Replace it** saves yours, and **Use the wall’s layout** drops your changes.
+
+Under **Display**, **Dynamic wall**, **Keep tiles 16:9**, **Fit to window** and **Full screen** change the wall straight away. **Keep tiles 16:9** is **Lock to 16:9** on the wall.
 
 ### Look at incidents
 

@@ -360,7 +360,7 @@ fn browsers<B>(shared: &Shared<B>, token: &str) -> Answer {
 /// Mirrored by the addresses in `src/browser/address.ts`.
 fn is_page(path: &str) -> bool {
     let name = match path {
-        "/" | "/settings" | "/incidents" | "/incidents/" => return true,
+        "/" | "/wall" | "/wall/" | "/settings" | "/incidents" | "/incidents/" => return true,
         _ => path.strip_prefix("/settings/"),
     };
     if let Some(id) = path.strip_prefix("/incidents/") {
@@ -699,6 +699,7 @@ mod tests {
             "/settings.json",
             "/assets/../x",
             "/settings/x.json",
+            "/wall/x",
             "/incidents/x",
             "/incidents/1000-ab/x",
             "/other",
@@ -706,6 +707,8 @@ mod tests {
             assert_eq!(server.get(missing).await.status(), 404, "{missing}");
         }
         for address in [
+            "/",
+            "/wall",
             "/settings",
             "/settings/",
             "/settings/home-assistant",

@@ -472,6 +472,39 @@ pub async fn security_agent() -> Result<SecurityAgent, String> {
     }
 }
 
+/// How the agent is doing, for the browser's Home page.
+///
+/// Mirrored by `AgentHealth` in `src/app/api.ts`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentHealth {
+    enabled: bool,
+    running: bool,
+    connected: bool,
+    /// Frigate's reviews open incidents.
+    analysis: bool,
+    /// What is wrong.
+    message: Option<String>,
+}
+
+/// How the agent is doing, or `None` where it is not available.
+pub async fn health() -> Option<AgentHealth> {
+    match security_agent().await {
+        Ok(agent) => agent.supported.then_some(AgentHealth {
+            enabled: agent.enabled,
+            running: agent.running,
+            connected: agent.connected,
+            analysis: agent.analysis,
+            message: agent.message,
+        }),
+        Err(message) => supported().then_some(AgentHealth {
+            enabled: true,
+            message: Some(message),
+            ..AgentHealth::default()
+        }),
+    }
+}
+
 /// Saves the agent's settings and turns its service on or off.
 #[tauri::command]
 pub async fn save_security_agent(

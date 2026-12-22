@@ -4,7 +4,7 @@ import { appInfo, type AppInfo } from "./app/api";
 import { RETRY_DELAYS_MS, cameraLabel, type Camera } from "./app/frigate";
 import { isMac, shortcutFor } from "./app/keys";
 import Owl from "./app/Owl";
-import { DEFAULT_DYNAMIC_WALL, DEFAULT_MQTT_SETTINGS, DEFAULT_WALL_OPTIONS, cameraActivity, frigateCameras, getSettings, onActivityLost, onCameraActivity, onFullScreenChanged, onOpenSettings, onSettingsChanged, onWallCommand, reportTileProblem, reportWallState, saveLayout, saveWallOptions, setFullScreen, type Activity, type SavedLayout, type Settings, type WallOptions } from "./app/api";
+import { DEFAULT_DYNAMIC_WALL, DEFAULT_MQTT_SETTINGS, DEFAULT_WALL_OPTIONS, cameraActivity, frigateCameras, getSettings, onActivityLost, onCameraActivity, onFullScreenChanged, onLayoutChanged, onOpenSettings, onSettingsChanged, onWallCommand, reportTileProblem, reportWallState, saveLayout, saveWallOptions, setFullScreen, type Activity, type SavedLayout, type Settings, type WallOptions } from "./app/api";
 import UpdateNotice from "./app/UpdateNotice";
 import UpdatePrompt from "./app/UpdatePrompt";
 import { findUpdate, onUpdateStatus, versionLabel, type AvailableUpdate, type UpdateStatus } from "./app/updates";
@@ -305,7 +305,8 @@ function App() {
   }, [setActivity]);
 
   // Settings a browser changed through remote access. The layout and full
-  // screen can only change here, so the wall keeps its own.
+  // screen change here too, so the wall keeps its own and hears of a
+  // browser's on their own.
   const takeUrl = useCallback(
     (saved: Settings) => {
       if (saved.frigateUrl !== currentUrl.current) {
@@ -340,6 +341,21 @@ function App() {
       stop?.();
     };
   }, [takeUrl]);
+
+  useEffect(() => {
+    let current = true;
+    let stop: (() => void) | null = null;
+    void onLayoutChanged(({ server, layout }) => {
+      if (current) setSettings((now) => now && { ...now, layouts: { ...now.layouts, [server]: layout } });
+    }).then((unlisten) => {
+      if (current) stop = unlisten;
+      else unlisten();
+    });
+    return () => {
+      current = false;
+      stop?.();
+    };
+  }, []);
 
   // Home Assistant's controls: the backend checks each command, naming only
   // cameras on the wall, before it arrives here.

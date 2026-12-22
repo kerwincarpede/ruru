@@ -4,6 +4,8 @@ import { useSyncExternalStore } from "react";
  * The browser app's addresses. src-tauri/src/remote/server.rs answers each of
  * them with the page (`is_page`), so they survive a reload.
  */
+export const HOME = "/";
+export const WALL = "/wall";
 export const SETTINGS = "/settings";
 export const INCIDENTS = "/incidents";
 
@@ -37,6 +39,16 @@ export function incidentAddress(id: string): string {
 export function incidentAt(path: string): string | null {
   const [, id] = /^\/incidents(?:\/([^/]*))?\/?$/.exec(path) ?? [];
   return path.startsWith(INCIDENTS) ? (id ?? "") : null;
+}
+
+/** One of the app's sections. */
+export type Section = typeof HOME | typeof INCIDENTS | typeof WALL | typeof SETTINGS;
+
+/** The section `path` is in. */
+export function sectionAt(path: string): Section {
+  if (incidentAt(path) !== null) return INCIDENTS;
+  if (path === HOME) return HOME;
+  return path.replace(/\/$/, "") === WALL ? WALL : SETTINGS;
 }
 
 const listeners = new Set<() => void>();

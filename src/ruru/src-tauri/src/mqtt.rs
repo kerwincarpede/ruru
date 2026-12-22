@@ -26,14 +26,14 @@ mod password;
 pub(crate) mod topics;
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fmt,
     sync::{Mutex, MutexGuard},
     time::{Duration, Instant},
 };
 
 use rumqttc::{AsyncClient, Event, LastWill, Packet, QoS};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State, async_runtime::JoinHandle};
 
 use crate::display::{self, Method};
@@ -210,6 +210,8 @@ struct Wall {
     cameras: Vec<String>,
     /// Cameras whose tile has a problem now.
     problems: BTreeSet<String>,
+    /// When each camera's problems ended, in Unix seconds, oldest first.
+    recovered: BTreeMap<String, Vec<u64>>,
     /// The page has reported the cameras at least once, so a problem sensor
     /// for a camera not in `cameras` is really stale.
     reported: bool,
@@ -568,6 +570,12 @@ impl MqttState {
         let mut inner = Inner::default();
         inner.wall.state.dynamic_wall = saved.wall.dynamic_wall;
         Self(Mutex::new(inner))
+    }
+
+    /// How the wall is doing, and whether the broker is connected.
+    pub fn health(&self) -> (WallHealth, bool) {
+        let inner = self.lock();
+        (inner.wall.health(), inner.connected())
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -1012,6 +1020,7 @@ impl Wall {
         if changed {
             let cameras: BTreeSet<&String> = report.cameras.iter().collect();
             self.problems.retain(|camera| cameras.contains(camera));
+            self.recovered.retain(|camera, _| cameras.contains(camera));
             self.cameras = report.cameras;
         }
         changed
@@ -1025,6 +1034,64 @@ impl Wall {
             self.problems.remove(camera)
         }
     }
+
+    /// Notes that a camera's problem ended at `at`, forgetting those of more
+    /// than a day before.
+    fn note_recovery(&mut self, camera: &str, at: u64) {
+        let times = self.recovered.entry(camera.to_string()).or_default();
+        times.retain(|time| time + RECOVERIES_KEPT > at);
+        times.push(at);
+    }
+
+    fn health(&self) -> WallHealth {
+        WallHealth {
+            reported: self.reported,
+            cameras: self.cameras.len(),
+            shown: self.state.window_shown,
+            streams: self.state.streams,
+            problems: self.problems.iter().cloned().collect(),
+            recovered: self
+                .recovered
+                .iter()
+                .map(|(camera, at)| Recovered {
+                    camera: camera.clone(),
+                    at: at.clone(),
+                })
+                .collect(),
+        }
+    }
+}
+
+/// How long a camera's recoveries are remembered, in seconds. A tile has a
+/// problem for a while before it counts, so a day holds few.
+const RECOVERIES_KEPT: u64 = 24 * 60 * 60;
+
+/// How the wall is doing, for the browser's Home page.
+///
+/// Mirrored by `WallHealth` in `src/app/api.ts`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WallHealth {
+    /// The wall has its cameras. The rest means nothing before that.
+    reported: bool,
+    /// How many cameras are on it.
+    cameras: usize,
+    /// Its window is not minimised or hidden.
+    shown: bool,
+    streams: bool,
+    /// The cameras that can't play now.
+    problems: Vec<String>,
+    recovered: Vec<Recovered>,
+}
+
+/// When a camera started playing again after a problem, in Unix seconds.
+///
+/// Mirrored by `Recovered` in `src/app/api.ts`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Recovered {
+    camera: String,
+    at: Vec<u64>,
 }
 
 /// The saved broker password, for host controls signing in with the wall's
@@ -1161,6 +1228,12 @@ pub fn report_tile_problem(
     let mut inner = state.lock();
     if !inner.wall.set_problem(&camera, problem) {
         return Ok(());
+    }
+    if !problem {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        inner.wall.note_recovery(&camera, now.as_secs());
     }
     let generation = inner.generation;
     if let Some((link, _)) = inner.link(generation) {
@@ -1626,6 +1699,34 @@ mod tests {
         assert!(!check_due(inner.last_check, Instant::now()));
         inner.check_requested();
         assert!(check_due(inner.last_check, Instant::now()));
+    }
+
+    #[test]
+    fn the_wall_remembers_a_day_of_recoveries_for_the_cameras_it_has() {
+        let mut wall = wall(&["garage", "yard"]);
+        let day = RECOVERIES_KEPT;
+        wall.set_problem("yard", true);
+        for at in [day, day + 10, 2 * day] {
+            wall.note_recovery("garage", at);
+        }
+        let health = wall.health();
+        assert_eq!((health.cameras, health.reported), (2, true));
+        assert_eq!(health.problems, ["yard"]);
+        let garage = Recovered {
+            camera: "garage".into(),
+            at: vec![day + 10, 2 * day],
+        };
+        assert_eq!(health.recovered, [garage]);
+        wall.report(WallReport {
+            maximised: None,
+            full_screen: false,
+            window_shown: true,
+            streams: true,
+            dynamic_wall: false,
+            cameras: vec!["porch".into()],
+        });
+        assert!(wall.health().recovered.is_empty());
+        assert!(wall.health().problems.is_empty());
     }
 
     #[test]
