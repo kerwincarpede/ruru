@@ -17,14 +17,16 @@ use tokio::{
 };
 
 use super::{
-    Assessment, assess,
+    Assessment, What, assess,
     brief::{self, Brief},
     config::{Config, Connection, Controls, Files},
     frigate::{self, Layout, MAX_STILL, PastReview, Severity, StillError},
     gotify::{self, Gotify},
     incident::{Assessed, Delivery, Engine, Response, Shot, Still},
-    links, now, render,
-    report::{self, Channel, Report, Written},
+    links,
+    live::Live,
+    now, render,
+    report::{self, Channel, Draft, Report, Written},
     reporter::Reporter,
     setup,
     store::Store,
@@ -66,6 +68,8 @@ enum Event {
     Layout(u64, Result<Layout, String>),
     Review(String, bool),
     History(String, Result<Vec<PastReview>, String>),
+    /// More of the report is written.
+    Drafted(u64, Box<Draft>),
     Written(u64, Box<Written>),
     Reported(Result<(), String>),
 }
@@ -104,6 +108,8 @@ struct Fetch {
 struct Asking {
     sequence: u64,
     incident: String,
+    /// How many it was shown.
+    pictures: usize,
     task: JoinHandle<()>,
 }
 
@@ -129,6 +135,8 @@ struct Agent {
     /// Frigate is being asked for a report's events.
     gathering: bool,
     writing: Option<Asking>,
+    /// What is written so far of that report, by its id.
+    draft: Option<(String, Draft)>,
     /// The report on its way to Gotify or by email.
     reporting: Option<(String, Channel)>,
     /// The report whose picture was published, and how many messages the
@@ -147,6 +155,10 @@ struct Agent {
     links_retry: Instant,
     next_prune: u64,
     status: Option<(bool, Option<String>)>,
+    /// What browsers were last told.
+    live: Live,
+    /// An incident or a report was saved since.
+    saved: bool,
 }
 
 /// Keeps one connection up, reporting to the loop, until Ruru disconnects or
@@ -307,6 +319,7 @@ impl Agent {
                     reporter,
                     gathering: false,
                     writing: None,
+                    draft: None,
                     reporting: None,
                     showing: None,
                     repicture: false,
@@ -319,6 +332,8 @@ impl Agent {
                     links_retry: Instant::now(),
                     next_prune: started + 3600,
                     status: None,
+                    live: Live::begin(started),
+                    saved: false,
                 })
             })
     }
@@ -539,6 +554,7 @@ impl Agent {
         if let Some(writing) = self.writing.take() {
             writing.task.abort();
         }
+        self.draft = None;
     }
 
     fn handle(&mut self, event: Event) {
@@ -660,6 +676,11 @@ impl Agent {
                 }
                 self.reporter.events(&id, result);
             }
+            Event::Drafted(sequence, draft) => {
+                if let Some(writing) = self.writing.as_ref().filter(|w| w.sequence == sequence) {
+                    self.draft = Some((writing.incident.clone(), *draft));
+                }
+            }
             Event::Written(sequence, written) => {
                 if self
                     .writing
@@ -667,6 +688,7 @@ impl Agent {
                     .is_some_and(|w| w.sequence == sequence)
                     && let Some(writing) = self.writing.take()
                 {
+                    self.draft = None;
                     let failed = written.findings.is_none();
                     self.fault("report", failed.then(|| written.why.clone()));
                     self.reporter.written(&writing.incident, *written);
@@ -952,8 +974,58 @@ impl Agent {
             self.drive_reports(now);
         }
         self.save();
+        self.tell(now);
         self.publish_states();
         self.report();
+    }
+
+    /// What is being done about each incident and report, and with how many
+    /// pictures.
+    fn doing(&self) -> BTreeMap<String, (What, usize)> {
+        let mut doing = BTreeMap::new();
+        if !self.config.enabled {
+            return doing;
+        }
+        if let Some((id, what)) = self.reporter.gathering() {
+            doing.insert(id.to_string(), (what, 0));
+        }
+        // More pictures come in all along. Only without any is that news.
+        if self.config.frigate_url.is_some()
+            && let Some((id, _)) = self.engine.next_shot()
+            && self
+                .engine
+                .open()
+                .is_some_and(|open| open.stills.is_empty())
+        {
+            doing.insert(id, (What::Pictures, 0));
+        }
+        for (asked, what) in [
+            (&self.writing, What::Writing),
+            (&self.asking, What::Looking),
+        ] {
+            if let Some(asked) = asked {
+                doing.insert(asked.incident.clone(), (what, asked.pictures));
+            }
+        }
+        doing
+    }
+
+    /// Tells browsers, once what changed is saved.
+    fn tell(&mut self, now: u64) {
+        let doing = self.doing();
+        if self
+            .live
+            .update(now, self.saved, doing, self.draft.as_ref())
+        {
+            self.saved = false;
+            // They ask again after a while, so they only learn it later.
+            let _ = self.files.save_live(&self.live);
+        }
+    }
+
+    /// Tells browsers that nothing goes on, before the agent ends.
+    fn fall_silent(&self) {
+        let _ = self.files.save_live(&Live::begin(now()));
     }
 
     /// Where a browser opens incident `id`, while remote access is on.
@@ -1075,15 +1147,20 @@ impl Agent {
         self.generation += 1;
         let sequence = self.generation;
         let id = report.id.clone();
+        let pictures = report.stills.len();
         let (files, events) = (self.files.clone(), self.events.clone());
         let texts = self.config.report_texts();
         let task = async_runtime::spawn(async move {
-            let written = report::write(turn, ai, files, texts, report).await;
+            let show = |draft| {
+                let _ = events.send(Event::Drafted(sequence, Box::new(draft)));
+            };
+            let written = report::write(turn, ai, files, texts, report, show).await;
             let _ = events.send(Event::Written(sequence, Box::new(written)));
         });
         self.writing = Some(Asking {
             sequence,
             incident: id,
+            pictures,
             task,
         });
     }
@@ -1129,6 +1206,7 @@ impl Agent {
             }
         }
         for report in self.reporter.take_changed() {
+            self.saved = true;
             match self.store.save_report(&report) {
                 Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
                     self.forget_report(&report.id);
@@ -1138,6 +1216,7 @@ impl Agent {
             }
         }
         for incident in self.engine.take_changed() {
+            self.saved = true;
             if !incident.is_open() && !self.store.has(&incident.id) {
                 self.engine.forget(&incident.id);
                 continue;
@@ -1237,7 +1316,7 @@ impl Agent {
         self.generation += 1;
         let sequence = self.generation;
         let (files, events, texts) = (self.files.clone(), self.events.clone(), self.config.texts());
-        let incident = id.clone();
+        let (incident, pictures) = (id.clone(), stills.len());
         let task = async_runtime::spawn(async move {
             let assessed = assess::assess(turn, ai, files, texts, incident, evidence, stills).await;
             let _ = events.send(Event::Assessed(sequence, Box::new(assessed)));
@@ -1245,6 +1324,7 @@ impl Agent {
         self.asking = Some(Asking {
             sequence,
             incident: id,
+            pictures,
             task,
         });
     }
@@ -1443,6 +1523,7 @@ impl Agent {
         self.stop_fetch();
         self.stop_asking();
         self.stop_writing();
+        self.fall_silent();
         let deadline = Instant::now() + STOP_WAIT;
         while self.sending.is_some() || self.reporting.is_some() {
             match tokio::time::timeout_at(deadline, events.recv()).await {
@@ -1487,6 +1568,8 @@ pub fn run(files: Files) -> Result<(), String> {
 async fn serve(files: Files) -> Result<bool, String> {
     let (sender, mut events) = unbounded_channel();
     let mut agent = Agent::open(files, sender)?;
+    // One that crashed may have left what it was doing.
+    agent.fall_silent();
     let mut stop = signal(SignalKind::terminate()).map_err(|err| err.to_string())?;
     let mut ticker = tokio::time::interval(Duration::from_secs(1));
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -1503,6 +1586,7 @@ async fn serve(files: Files) -> Result<bool, String> {
             _ = ticker.tick() => {
                 if !agent.tick().await {
                     agent.save();
+                    agent.fall_silent();
                     setup::clear_status();
                     return Ok(false);
                 }
@@ -2096,6 +2180,108 @@ mod tests {
             assert_eq!(agent.reporter.last().unwrap().level(), "Not assessed");
             agent.start_assessment(start + 62);
             assert!(agent.asking.is_some(), "then the live one again");
+        });
+    }
+
+    #[test]
+    fn browsers_can_follow_an_incident_from_its_first_picture_to_its_report() {
+        async_runtime::block_on(async {
+            let dir = TestDir::new();
+            let files = Files::at(&dir.0);
+            let said = json!({ "choices": [{ "delta": {
+                "content": crate::security::report::tests::ANSWER } }] });
+            let (ai, _asked) =
+                server(move |_| format!("data: {said}\n\ndata: [DONE]\n\n").into_bytes()).await;
+            files
+                .save_config(&Config {
+                    enabled: true,
+                    // Nothing listens there.
+                    frigate_url: Some("http://127.0.0.1:1".into()),
+                    reports: crate::security::config::Reports {
+                        ai: Some(crate::security::ai::Ai {
+                            provider: crate::security::Provider::Ollama,
+                            model: "eyes-1".into(),
+                            url: ai,
+                            key: String::new(),
+                        }),
+                        ..Default::default()
+                    },
+                    ..Config::default()
+                })
+                .unwrap();
+            let (sender, mut events) = unbounded_channel();
+            let mut agent = Agent::open(files.clone(), sender).unwrap();
+            let start = now();
+            let id = Store::new_id(start);
+            let what = |id: &str| {
+                let doing = files.live_now().doing(id, now());
+                doing.map(|doing| (doing.what, doing.pictures))
+            };
+            let request = crate::security::testing::request("Gate beam");
+            let cameras = ["yard".to_string()];
+            agent
+                .engine
+                .request(&cameras, &request, start, || id.clone());
+            agent.tell(start);
+            assert_eq!(what(&id), Some((What::Pictures, 0)));
+            let (_, shot) = agent.engine.next_shot().unwrap();
+            let still = Still {
+                token: agent.store.save_still(&id, JPEG).unwrap(),
+                camera: "yard".into(),
+                shows: start,
+                saved: start,
+            };
+            agent.engine.shot_saved(&id, &shot, still);
+            agent.tell(start);
+            assert_eq!(what(&id), None, "it has a picture");
+
+            let mut report = crate::security::report::tests::finished();
+            let findings = report.written.take().unwrap().findings.unwrap();
+            for still in &mut report.stills {
+                still.token = agent.store.save_still(&report.id, JPEG).unwrap();
+            }
+            let (writing, pictures) = (report.id.clone(), report.stills.len());
+            report.events.retain(|event| event.camera.is_empty());
+            agent.reporter.add(report);
+            agent.tell(start);
+            assert_eq!(what(&writing), Some((What::Events, 0)));
+            agent.reporter.events(
+                &writing,
+                Ok(vec![PastReview {
+                    camera: "yard".into(),
+                    started: 1002,
+                    ended: Some(1022),
+                    severity: Severity::Alert,
+                    objects: Vec::new(),
+                }]),
+            );
+            agent.start_writing(start);
+            agent.tell(start);
+            assert_eq!(what(&writing), Some((What::Writing, pictures)));
+            let drafted = within("the draft", events.recv()).await;
+            agent.handle(drafted);
+            agent.tell(start);
+            let live = files.live_now();
+            let draft = live.draft(&writing).unwrap();
+            assert_eq!(draft.observations, findings.observations);
+            let written = within("the report", events.recv()).await;
+            agent.handle(written);
+            assert_eq!(agent.reporter.last().unwrap().level(), "High threat");
+            agent.save();
+            agent.tell(start);
+            assert_eq!(what(&writing), None);
+            assert!(files.live_now().draft(&writing).is_none());
+
+            // Whatever goes on, one that ends says so.
+            agent.reporter.add({
+                let mut next = crate::security::report::tests::finished();
+                next.written = None;
+                next
+            });
+            agent.tell(start);
+            assert!(what(&writing).is_some());
+            agent.fall_silent();
+            assert_eq!(what(&writing), None);
         });
     }
 

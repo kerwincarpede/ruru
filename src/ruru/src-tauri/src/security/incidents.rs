@@ -10,12 +10,12 @@ use std::{
 };
 
 use super::{
-    Cite, IncidentAssessment, IncidentDetail, IncidentEvent, IncidentItem, IncidentPicture,
+    Cite, Doing, IncidentAssessment, IncidentDetail, IncidentEvent, IncidentItem, IncidentPicture,
     IncidentReport, IncidentResponse, Recording, Statement, Verdict, brief,
     config::{Files, Given},
     incident::{Incident, Response},
     now, render,
-    report::{Claim, Report, number},
+    report::{Claim, Draft, Report, number},
     setup,
     store::{Store, valid_id},
 };
@@ -39,6 +39,9 @@ struct Saved {
     report: Option<Report>,
     /// Answers the agent has yet to take in.
     waiting: Vec<Response>,
+    doing: Option<Doing>,
+    /// The parts of the report written so far.
+    draft: Option<Draft>,
 }
 
 fn store(files: &Files) -> Result<Store, String> {
@@ -66,6 +69,8 @@ fn load(files: &Files, store: &Store, id: &str, waiting: &[Given]) -> Result<Sav
             .filter(|given| given.incident == id)
             .map(|given| given.response.clone())
             .collect(),
+        doing: None,
+        draft: None,
     })
 }
 
@@ -118,6 +123,7 @@ impl Saved {
                 .or_else(|| last.map(|last| last.result.seen.clone()))
                 .unwrap_or_default(),
             response: self.responses().last().map(|last| last.response),
+            doing: self.doing.clone(),
         }
     }
 
@@ -222,17 +228,25 @@ impl Saved {
                 .collect()
         };
         let findings = report.findings();
-        let part = |pick: fn(&super::report::Findings) -> &Vec<Claim>| {
-            findings.map(|f| statements(pick(f))).unwrap_or_default()
+        let draft = self
+            .draft
+            .as_ref()
+            .filter(|_| report.written.is_none())
+            .cloned()
+            .unwrap_or_default();
+        let part = |pick: fn(&super::report::Findings) -> &Vec<Claim>, begun: &[Claim]| {
+            statements(findings.map_or(begun, |findings| pick(findings)))
         };
+        let mut uncertainties = report.uncertainties();
+        uncertainties.extend(draft.uncertainties);
         Some(IncidentReport {
             finished: report.written.is_some(),
             threat: findings.map(|findings| findings.threat),
             confidence: findings.map(|findings| findings.confidence),
-            summary: part(|f| &f.summary),
-            observations: part(|f| &f.observations),
-            conclusions: part(|f| &f.conclusions),
-            uncertainties: report.uncertainties(),
+            summary: part(|f| &f.summary, &draft.summary),
+            observations: part(|f| &f.observations, &draft.observations),
+            conclusions: part(|f| &f.conclusions, &draft.conclusions),
+            uncertainties,
             why: report
                 .written
                 .as_ref()
@@ -306,7 +320,7 @@ pub fn list(files: &Files) -> Result<Vec<IncidentItem>, String> {
     let ids = store
         .ids()
         .map_err(|err| format!("Could not read the saved incidents: {err}"))?;
-    let waiting = files.responses();
+    let (waiting, live, time) = (files.responses(), files.live_now(), now());
     let mut read = READ.lock().unwrap_or_else(PoisonError::into_inner);
     let before = std::mem::take(&mut *read);
     let mut items = Vec::new();
@@ -317,7 +331,7 @@ pub fn list(files: &Files) -> Result<Vec<IncidentItem>, String> {
             Some((data.modified().ok()?, data.len()))
         });
         let answered = waiting.iter().any(|given| given.incident == id);
-        let item = match before.get(&folder) {
+        let mut item = match before.get(&folder) {
             Some((then, item)) if *then == stamp && !answered => item.clone(),
             _ => match load(files, &store, &id, &waiting) {
                 Ok(saved) => saved.item(),
@@ -327,6 +341,8 @@ pub fn list(files: &Files) -> Result<Vec<IncidentItem>, String> {
         if !answered {
             read.insert(folder, (stamp, item.clone()));
         }
+        // Kept apart from what was read, which is as the files are.
+        item.doing = live.doing(&id, time);
         items.push(item);
     }
     items.sort_by_key(|item| std::cmp::Reverse(item.started));
@@ -335,7 +351,13 @@ pub fn list(files: &Files) -> Result<Vec<IncidentItem>, String> {
 
 /// One incident in depth. Blocks.
 pub fn open(files: &Files, id: &str) -> Result<IncidentDetail, String> {
-    Ok(load(files, &store(files)?, id, &files.responses())?.detail())
+    // Read first: a report finished meanwhile then has its findings, not
+    // neither.
+    let live = files.live_now();
+    let mut saved = load(files, &store(files)?, id, &files.responses())?;
+    saved.doing = live.doing(id, now());
+    saved.draft = live.draft(id).cloned();
+    Ok(saved.detail())
 }
 
 /// Keeps the owner's answer. The agent has the incidents in hand while it
@@ -429,9 +451,10 @@ pub fn recording(files: &Files, id: &str, camera: &str, at: u64) -> Result<Recor
 mod tests {
     use super::*;
     use crate::security::{
-        Assessment, Threat,
+        Assessment, Threat, What,
         frigate::{PastReview, ReviewEvent, Severity, Stage},
         incident::{Assessed, Engine},
+        live::Live,
         report::tests::{finished, incident, still},
         store::TestDir,
     };
@@ -576,6 +599,47 @@ mod tests {
         std::fs::remove_file(files.incidents().join(&incident.id).join("report.json")).unwrap();
         let (_, html) = export(&files, &incident.id).unwrap();
         assert!(html.contains("still being written"));
+    }
+
+    #[test]
+    fn a_report_being_written_shows_its_finished_parts() {
+        let dir = TestDir::new();
+        let (files, store, mut report) = saved(&dir);
+        let done = report.written.take().unwrap();
+        let findings = done.findings.clone().unwrap();
+        store.save_report(&report).unwrap();
+        let shown = open(&files, &report.id).unwrap();
+        assert_eq!(shown.item.doing, None);
+        assert!(shown.report.unwrap().observations.is_empty());
+
+        let mut live = Live::begin(1000);
+        let draft = Draft {
+            observations: findings.observations,
+            uncertainties: vec!["It is dark.".into()],
+            ..Draft::default()
+        };
+        let doing = BTreeMap::from([(report.id.clone(), (What::Writing, 2))]);
+        live.update(now(), true, doing, Some(&(report.id.clone(), draft)));
+        files.save_live(&live).unwrap();
+        let shown = open(&files, &report.id).unwrap();
+        let doing = shown.item.doing.unwrap();
+        assert_eq!((doing.what, doing.pictures), (What::Writing, 2));
+        assert_eq!(list(&files).unwrap()[0].doing.as_ref(), Some(&doing));
+        let view = shown.report.unwrap();
+        assert!(!view.finished && view.threat.is_none() && view.summary.is_empty());
+        assert_eq!(
+            view.observations[0].cites,
+            [Cite::Picture(shown.pictures[0].token.clone())]
+        );
+        assert!(view.uncertainties.contains(&"It is dark.".to_string()));
+
+        // What is finished takes its place.
+        report.written = Some(done);
+        store.save_report(&report).unwrap();
+        let view = open(&files, &report.id).unwrap().report.unwrap();
+        assert!(view.finished && !view.summary.is_empty());
+        let dark = view.uncertainties.iter().filter(|u| *u == "It is dark.");
+        assert_eq!(dark.count(), 1);
     }
 
     #[test]

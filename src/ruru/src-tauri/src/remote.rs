@@ -174,6 +174,10 @@ impl Backend for Ruru {
             .map_err(Refused::Failed)
     }
 
+    async fn changed(&self) -> u64 {
+        security::incidents_changed().await
+    }
+
     async fn file(&self, wanted: Wanted) -> Result<File, Refused> {
         match wanted {
             Wanted::Picture { incident, token } => security::incident_picture(incident, token)

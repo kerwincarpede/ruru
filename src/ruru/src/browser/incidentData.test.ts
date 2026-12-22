@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { IncidentDetail, IncidentItem } from "../app/api";
-import { camerasIn, clipAddress, eventFor, extent, matching, NO_FILTER, playOf, position, timeline } from "./incidentData";
+import { camerasIn, clipAddress, eventFor, eventNumbers, eventText, matching, NO_FILTER, playOf, timeline } from "./incidentData";
 import { dateValue } from "./times";
 
 const at = (day: number, hour = 12) => new Date(2026, 0, day, hour).getTime() / 1000;
-const item = (id: string, more: Partial<IncidentItem> = {}): IncidentItem => ({ id, title: "Person at the gate", started: at(5), ended: at(5) + 300, recent: false, cameras: ["front_gate"], threat: "high", picture: null, summary: "", response: null, ...more });
+const item = (id: string, more: Partial<IncidentItem> = {}): IncidentItem => ({ id, title: "Person at the gate", started: at(5), ended: at(5) + 300, recent: false, cameras: ["front_gate"], threat: "high", picture: null, summary: "", response: null, doing: null, ...more });
 
 const items = [
   item("a", { threat: null, summary: "Someone carries a ladder." }),
@@ -31,6 +31,11 @@ describe("filtering incidents", () => {
     expect(ids({ date: "2026-01-06" })).toEqual([]);
   });
 
+  it("leaves only those without an answer, which a report that was asked for never needs", () => {
+    const some = [item("a"), item("b", { response: "confirmed" }), item("c", { recent: true })];
+    expect(matching(some, { ...NO_FILTER, waiting: true }).map(({ id }) => id)).toEqual(["a"]);
+  });
+
   it("offers each camera once, by name", () => {
     expect(camerasIn(items)).toEqual(["driveway", "front_gate"]);
   });
@@ -53,11 +58,11 @@ describe("an incident's time", () => {
     expect(timeline({ ...incident, recent: true }).some(({ kind }) => kind === "end")).toBe(false);
   });
 
-  it("covers the first and last thing", () => {
-    expect(extent(incident, 900)).toEqual({ from: 90, to: 200 });
-    expect(extent({ ...incident, ended: null }, 900)).toEqual({ from: 90, to: 900 });
-    expect(position(145, { from: 90, to: 200 })).toBe(50);
-    expect(position(1, { from: 90, to: 200 })).toBe(0);
+  it("numbers and names events", () => {
+    const [request, person, car] = incident.events;
+    expect(eventNumbers([car, request, person])).toEqual([3, 1, 2]);
+    expect(eventText(request)).toBe("Request: Beam");
+    expect(eventText(person)).toBe("Person, Yard");
   });
 
   it("plays the clip of the picture's camera, nearest in time", () => {

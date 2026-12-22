@@ -1,7 +1,7 @@
 import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";
 import "./arrange.css";
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useState, type KeyboardEvent } from "react";
 import GridLayout from "react-grid-layout";
 import { getSettings, replaceLayout, saveWallOptions, setFullScreen, type SavedLayout, type Settings, type WallOptions } from "../app/api";
 import Dialog from "../app/Dialog";
@@ -10,23 +10,11 @@ import { message } from "../settings/securityText";
 import { COLUMNS, fromGridItems, GAP, hideCamera, ROW_RATIO, rowHeight, showCamera, toGridItems, type GridItem } from "../wall/layout";
 import { settingsAddress, useGuard } from "./address";
 import { arranged, MAX_ROWS, move, resize, sameLayout, type Direction } from "./arrange";
+import { lookAt } from "./gaze";
+import { useWidth } from "./hooks";
 import PageLink from "./PageLink";
 
 const ARROWS: Record<string, Direction> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
-
-/** An element's width, followed as the page resizes. */
-function useWidth() {
-  const box = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(360);
-  useEffect(() => {
-    const element = box.current;
-    if (!element || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-  return [box, width] as const;
-}
 
 interface EditorProps {
   server: string;
@@ -39,7 +27,7 @@ interface EditorProps {
 /** The wall as named boxes. Nothing changes on the wall until it is saved. */
 function Editor({ server, cameras, settings, onSettings }: EditorProps) {
   const lock = settings.wall.lockRatio;
-  const [box, width] = useWidth();
+  const [box, width] = useWidth(360);
   const hint = useId();
   // The saved layout this one started from. Another one there when saving
   // means the wall was changed meanwhile.
@@ -65,6 +53,11 @@ function Editor({ server, cameras, settings, onSettings }: EditorProps) {
   const items = toGridItems(layout.tiles);
   const hidden = layout.hidden.filter((camera) => cameras.includes(camera));
   const picked = items.some((item) => item.i === chosen) ? chosen : null;
+
+  // The owl watches the chosen camera.
+  useEffect(() => {
+    lookAt(picked === null ? null : document.querySelector(".arrange-cell.is-chosen"));
+  }, [picked, layout]);
 
   const change = (next: SavedLayout) => {
     if (saving || sameLayout(next, layout)) return;

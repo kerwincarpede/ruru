@@ -113,6 +113,53 @@ async function ask<T>(action: string, body: unknown = {}): Promise<T> {
   return (await (await checked(response)).json()) as T;
 }
 
+/** How long to wait before asking for changes again once the server has refused, such as while Ruru restarts. */
+export const CHANGES_RETRY_MS = 10_000;
+
+const hearers = new Set<() => void>();
+let changes: EventSource | null = null;
+let retry: ReturnType<typeof setTimeout> | undefined;
+
+/** Listens for changes while someone wants them and the page is in view. */
+function followChanges(): void {
+  clearTimeout(retry);
+  const wanted = hearers.size > 0 && !document.hidden && typeof EventSource !== "undefined";
+  if (!wanted) {
+    changes?.close();
+    changes = null;
+    return;
+  }
+  if (changes) return;
+  const source = new EventSource("/changes");
+  changes = source;
+  source.onmessage = () => {
+    for (const hearer of [...hearers]) hearer();
+  };
+  source.onerror = () => {
+    // It connects again by itself after a drop, but not after a refusal.
+    if (source.readyState !== EventSource.CLOSED || changes !== source) return;
+    changes = null;
+    retry = setTimeout(followChanges, CHANGES_RETRY_MS);
+  };
+}
+
+/**
+ * Calls `hearer` as soon as the server says that an incident changed, which
+ * src-tauri/src/remote/server.rs does at `/changes`. Returns what stops it.
+ * Keep asking now and then too: a proxy can hold these back.
+ */
+export function onIncidentChange(hearer: () => void): () => void {
+  if (hearers.size === 0) document.addEventListener("visibilitychange", followChanges);
+  hearers.add(hearer);
+  followChanges();
+  return () => {
+    hearers.delete(hearer);
+    if (hearers.size === 0) document.removeEventListener("visibilitychange", followChanges);
+    // Another page often wants them in the same moment, and then they go on.
+    queueMicrotask(followChanges);
+  };
+}
+
 /**
  * Signs this browser in, for 30 days when `keep` is set and otherwise for 12
  * hours. Rejects with the reason when the password is not right.

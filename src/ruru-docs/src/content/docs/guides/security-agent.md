@@ -103,7 +103,7 @@ A report has:
 
 Every statement in the first two cites a picture or an event. Ruru leaves out any that do not, and says how many. It can still be wrong, so look at the pictures yourself.
 
-**AI for reports** is the AI you chose above unless you pick another, which has its own model and key. It has 2 minutes to answer. Without an AI, or when it fails or the hour's limit is reached, the report has the facts Ruru collected and is marked **Not assessed**. That does not mean it is safe. A live assessment goes before a report, and can interrupt it, but only once. Then it is the report's turn.
+**AI for reports** is the AI you chose above unless you pick another, which has its own model and key. It has 2 minutes to answer. Without an AI, or when it fails or the hour's limit is reached, the report has the facts Ruru collected and is marked **Not assessed**. That does not mean it is safe. A live assessment goes before a report, and can interrupt it, but only once. Then it is the report's turn. In [a browser](/ruru/guides/remote-access/#look-at-incidents) you can read it while it is being written.
 
 **Report instructions** say what a report should cover. **Restore default** and the fixed rules work as they do for live assessments. **Try reports on a past incident** writes a saved report again with what is on the page, beside the saved one. It sends and saves nothing.
 

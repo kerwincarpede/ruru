@@ -24,7 +24,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::{
     net::{TcpListener, TcpStream},
-    sync::{Semaphore, watch},
+    sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch},
     task::JoinSet,
 };
 use tokio_rustls::TlsAcceptor;
@@ -42,6 +42,13 @@ const COOKIE: &str = "__Host-ruru";
 const MAX_BODY: usize = 64 * 1024;
 /// Connections answered at once.
 const CONNECTIONS: usize = 64;
+/// Browsers told of changes at once. Each holds a connection.
+const FOLLOWERS: usize = 16;
+/// How often to look for a change to tell them of.
+const LOOK_EVERY: Duration = Duration::from_millis(300);
+/// How often to write to one when nothing changes, so neither the proxy nor
+/// this server takes the connection for a dead one.
+const QUIET: Duration = Duration::from_secs(15);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a connection may wait for its next request: longer than the two
 /// minutes Caddy keeps one, so Caddy never sends on one just closed.
@@ -90,6 +97,8 @@ pub trait Backend: Send + Sync + 'static {
         args: Value,
         confirmed: bool,
     ) -> impl Future<Output = Result<Value, Refused>> + Send;
+    /// A number that is another one after the incidents changed.
+    fn changed(&self) -> impl Future<Output = u64> + Send;
     /// One of an incident's files, for a signed-in browser.
     fn file(&self, wanted: Wanted) -> impl Future<Output = Result<File, Refused>> + Send;
 }
@@ -115,6 +124,7 @@ struct Shared<B> {
     /// Requests still being carried out, or done since, by the name the
     /// browser asks for them with, and when it last did.
     work: Mutex<HashMap<String, (Instant, Work)>>,
+    followers: Arc<Semaphore>,
 }
 
 /// A request being carried out, with its answer once it is done. It goes on
@@ -180,6 +190,7 @@ pub async fn serve<B: Backend>(
         sessions,
         signing_in: tokio::sync::Mutex::default(),
         work: Mutex::default(),
+        followers: Arc::new(Semaphore::new(FOLLOWERS)),
     });
     let mut connections = JoinSet::new();
     loop {
@@ -338,6 +349,9 @@ async fn route<B: Backend>(shared: &Arc<Shared<B>>, request: &Parts, body: &[u8]
     if let Some(name) = path.strip_prefix("/files/") {
         return file(shared, request, name).await;
     }
+    if path == "/changes" {
+        return changes(shared, request);
+    }
     let Some(action) = path.strip_prefix("/api/") else {
         return page(shared, &request.method, path);
     };
@@ -485,6 +499,70 @@ fn is_page(path: &str) -> bool {
     })
 }
 
+/// Tells a signed-in browser each time the incidents changed, for as long as
+/// it listens. It says no more than that; the browser then asks.
+fn changes<B: Backend>(shared: &Arc<Shared<B>>, request: &Parts) -> Answer {
+    if request.method != Method::GET {
+        return message(StatusCode::METHOD_NOT_ALLOWED, "Not allowed.");
+    }
+    let token = token(&request.headers).unwrap_or_default();
+    if !shared.sessions().touch(token, auth::now()) {
+        return message(StatusCode::UNAUTHORIZED, "Sign in first.");
+    }
+    let Ok(place) = shared.followers.clone().try_acquire_owned() else {
+        return message(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Too many browsers are listening.",
+        );
+    };
+    let (send, blocks) = mpsc::channel(1);
+    tokio::spawn(follow(shared.clone(), token.to_string(), send, place));
+    let mut answer = answer(StatusCode::OK, "text/event-stream", Bytes::new());
+    *answer.body_mut() = Contents::Endless(blocks);
+    // nginx would hold the words back until it has many.
+    let buffering = header::HeaderName::from_static("x-accel-buffering");
+    let headers = answer.headers_mut();
+    headers.insert(buffering, HeaderValue::from_static("no"));
+    answer
+}
+
+/// Writes to a browser that listens until it leaves or is signed out.
+async fn follow<B: Backend>(
+    shared: Arc<Shared<B>>,
+    token: String,
+    send: mpsc::Sender<Bytes>,
+    _place: OwnedSemaphorePermit,
+) {
+    let mut seen = None;
+    let mut said = Instant::now();
+    while shared.sessions().holds(&token, auth::now()) {
+        let stamp = Some(shared.backend.changed().await);
+        // One that connects again may have missed something, so it hears of a
+        // change at once.
+        let words = match seen {
+            None => "retry: 3000\ndata: changed\n\n",
+            _ if seen != stamp => "data: changed\n\n",
+            _ if said.elapsed() >= QUIET => ":\n\n",
+            _ => "",
+        };
+        seen = stamp;
+        if !words.is_empty() {
+            said = Instant::now();
+            if send
+                .send(Bytes::from_static(words.as_bytes()))
+                .await
+                .is_err()
+            {
+                return;
+            }
+        }
+        tokio::select! {
+            () = tokio::time::sleep(LOOK_EVERY) => {}
+            () = send.closed() => return,
+        }
+    }
+}
+
 /// One of an incident's files, only for a browser that is signed in.
 async fn file<B: Backend>(shared: &Shared<B>, request: &Parts, name: &str) -> Answer {
     if !matches!(request.method, Method::GET | Method::HEAD) {
@@ -561,6 +639,11 @@ fn page<B: Backend>(shared: &Shared<B>, method: &Method, path: &str) -> Answer {
     if bundled && media.starts_with("text/html") {
         return message(StatusCode::NOT_FOUND, "Not found.");
     }
+    let bytes = if file == "/index.html" {
+        for_browsers(bytes)
+    } else {
+        bytes
+    };
     let mut answer = answer(StatusCode::OK, &media, bytes);
     if bundled {
         // Their names change with their contents.
@@ -570,6 +653,17 @@ fn page<B: Backend>(shared: &Shared<B>, method: &Method, path: &str) -> Answer {
         );
     }
     answer
+}
+
+/// The page marked as a browser's, so its colours are there before its
+/// script runs. `src/browser/theme.css` has them.
+fn for_browsers(html: Vec<u8>) -> Vec<u8> {
+    match String::from_utf8(html) {
+        Ok(html) => html
+            .replacen("<html", "<html class=\"is-browser\"", 1)
+            .into_bytes(),
+        Err(err) => err.into_bytes(),
+    }
 }
 
 #[derive(Deserialize)]
@@ -667,6 +761,8 @@ mod tests {
         clips::Clip,
     };
     use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
     use rustls::pki_types::{CertificateDer, pem::PemObject};
     use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
@@ -677,8 +773,12 @@ mod tests {
     const PICTURE: &str = "/files/1000-ab/0123456789abcdef0123456789abcdef.jpg";
     const RECORDING: &str = "/files/1000-ab/clip-0-0-yard.mp4";
 
+    /// The page as browsers get it.
+    const PAGE: &str = "<html class=\"is-browser\" lang=\"en\">";
+
     struct Fake {
         clip: Arc<Clip>,
+        stamp: Arc<AtomicU64>,
     }
 
     impl Backend for Fake {
@@ -686,8 +786,12 @@ mod tests {
             match path {
                 "/assets/app.js" => Some((b"js".to_vec(), "text/javascript".into())),
                 // As Tauri does for what it does not have.
-                _ => Some((b"page".to_vec(), "text/html".into())),
+                _ => Some((b"<html lang=\"en\">".to_vec(), "text/html".into())),
             }
+        }
+
+        async fn changed(&self) -> u64 {
+            self.stamp.load(Ordering::Relaxed)
         }
 
         async fn run(&self, name: &str, args: Value, confirmed: bool) -> Result<Value, Refused> {
@@ -724,6 +828,7 @@ mod tests {
         client: reqwest::Client,
         _task: JoinSet<()>,
         dir: TempDir,
+        stamp: Arc<AtomicU64>,
     }
 
     async fn start(proxy: &str) -> Running {
@@ -748,7 +853,12 @@ mod tests {
         std::fs::write(&path, CLIP).unwrap();
         let size = CLIP.len() as u64;
         let clip = Arc::new(Clip { path, size });
-        task.spawn(serve(listener, tls, access, sessions, Fake { clip }));
+        let stamp = Arc::new(AtomicU64::new(0));
+        let fake = Fake {
+            clip,
+            stamp: stamp.clone(),
+        };
+        task.spawn(serve(listener, tls, access, sessions, fake));
         // As a proxy does: trust that one certificate, and check its name.
         let root = reqwest::Certificate::from_pem(identity.certificate.as_bytes()).unwrap();
         let client = reqwest::Client::builder()
@@ -762,6 +872,7 @@ mod tests {
             client,
             _task: task,
             dir,
+            stamp,
         }
     }
 
@@ -834,7 +945,7 @@ mod tests {
         assert_eq!(page.status(), 200);
         assert_eq!(page.headers()["cache-control"], "no-store");
         assert_eq!(page.headers()["content-security-policy"], CONTENT_POLICY);
-        assert_eq!(page.text().await.unwrap(), "page");
+        assert_eq!(page.text().await.unwrap(), PAGE);
         let script = server.get("/assets/app.js").await;
         assert!(
             script.headers()["cache-control"]
@@ -867,7 +978,57 @@ mod tests {
         ] {
             let page = server.get(address).await;
             assert_eq!(page.status(), 200, "{address}");
-            assert_eq!(page.text().await.unwrap(), "page", "{address}");
+            assert_eq!(page.text().await.unwrap(), PAGE, "{address}");
+        }
+    }
+
+    /// The next words sent to a browser that listens.
+    async fn next(answer: &mut reqwest::Response) -> Option<String> {
+        let words = tokio::time::timeout(Duration::from_secs(5), answer.chunk());
+        let words = words.await.expect("it stayed silent").unwrap()?;
+        Some(String::from_utf8(words.to_vec()).unwrap())
+    }
+
+    #[tokio::test]
+    async fn a_browser_hears_of_changes_until_it_is_signed_out() {
+        let server = start("127.0.0.1").await;
+        assert_eq!(server.get("/changes").await.status(), 401);
+        let cookie = server.cookie().await;
+        let posted = server.ask(&cookie, "/changes", &json!({})).await;
+        assert_eq!(posted.status(), 405);
+        let mut answer = server.fetch(&cookie, "/changes", None).await;
+        assert_eq!(answer.status(), 200);
+        assert_eq!(answer.headers()["content-type"], "text/event-stream");
+        assert_eq!(answer.headers()["cache-control"], "no-store");
+        let first = next(&mut answer).await.unwrap();
+        assert!(first.ends_with("data: changed\n\n"), "{first}");
+        for stamp in 1..3 {
+            server.stamp.store(stamp, Ordering::Relaxed);
+            assert_eq!(next(&mut answer).await.unwrap(), "data: changed\n\n");
+        }
+        server.ask(&cookie, "/api/sign-out", &json!({})).await;
+        assert_eq!(next(&mut answer).await, None);
+    }
+
+    #[tokio::test]
+    async fn a_browser_that_leaves_makes_room_for_another() {
+        let server = start("127.0.0.1").await;
+        let cookie = server.cookie().await;
+        let mut listening = Vec::new();
+        for _ in 0..FOLLOWERS {
+            let answer = server.fetch(&cookie, "/changes", None).await;
+            assert_eq!(answer.status(), 200);
+            listening.push(answer);
+        }
+        let more = server.fetch(&cookie, "/changes", None).await;
+        assert_eq!(more.status(), 503);
+        // Everything else is still answered.
+        assert_eq!(server.get("/").await.status(), 200);
+        listening.clear();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while server.fetch(&cookie, "/changes", None).await.status() != 200 {
+            assert!(Instant::now() < deadline, "nobody left");
+            tokio::time::sleep(LOOK_EVERY).await;
         }
     }
 

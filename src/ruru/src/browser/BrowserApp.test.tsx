@@ -268,9 +268,10 @@ describe("the pages", () => {
     expect(screen.getByText("Connected, 2 cameras")).toBeInTheDocument();
     expect(screen.getByLabelText("Garage")).toBeInTheDocument();
     expect(screen.getByLabelText("Show stream info")).toBeChecked();
-    const asked = calls.length;
+    const asked = () => calls.filter(({ path }) => path === "command/frigate_cameras").length;
+    const before = asked();
     await act(() => vi.advanceTimersByTimeAsync(CAMERAS_RETRY_MS * 3));
-    expect(calls).toHaveLength(asked);
+    expect(asked()).toBe(before);
   });
 
   it("clears a saved MQTT password from its field", async () => {

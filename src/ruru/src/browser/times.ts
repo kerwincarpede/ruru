@@ -51,6 +51,34 @@ export function span(from: number, to: number, now = Date.now() / 1000): string 
   return `${moment(from, now)} to ${sameDay ? clock(to) : moment(to, now)}`;
 }
 
+/** The day of `at` as people say it: "Today", "Yesterday", "21 January". */
+export function dayName(at: number, now = Date.now() / 1000): string {
+  return moment(at, now).slice(0, -6);
+}
+
+/** The start of the local day `days` after the one `at` is in. */
+export function midnight(at: number, days = 0): number {
+  const then = new Date(at * 1000);
+  return new Date(then.getFullYear(), then.getMonth(), then.getDate() + days).getTime() / 1000;
+}
+
+/** How long something took: "45 s", "3 min 20 s", "2 h 5 min". */
+export function lasting(seconds: number): string {
+  const all = Math.max(0, Math.round(seconds));
+  const hours = Math.floor(all / 3600);
+  const minutes = Math.floor((all % 3600) / 60);
+  const rest = all % 60;
+  if (hours) return minutes ? `${hours} h ${minutes} min` : `${hours} h`;
+  if (!minutes) return `${rest} s`;
+  // Seconds stop mattering after a while.
+  return rest && minutes < 10 ? `${minutes} min ${rest} s` : `${minutes} min`;
+}
+
+/** The same without seconds, once there are minutes: "3 min". */
+export function roughly(seconds: number): string {
+  return lasting(seconds >= 60 ? Math.floor(seconds / 60) * 60 : seconds);
+}
+
 /** The day `time` falls on, in seconds since 1970: "21 January". */
 export function dayOf(time: number): string {
   return day.format(time * 1000);

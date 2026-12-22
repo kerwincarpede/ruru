@@ -13,6 +13,7 @@ use super::{
     ai::Ai,
     assess::{self, Texts},
     incident::Response,
+    live::Live,
     mail::Mail,
     report,
     store::private_dir,
@@ -28,6 +29,8 @@ const CONTROLS: &str = "controls.json";
 const RECENT: &str = "recent.json";
 /// What the owner answered in a browser, for the agent to take in.
 const RESPONSES: &str = "responses.json";
+/// What the agent is doing, for a browser that follows it.
+const LIVE: &str = "live.json";
 /// While this file exists the service starts at sign-in.
 const ACTIVE: &str = "active";
 
@@ -258,6 +261,26 @@ impl Files {
 
     pub fn layout(&self) -> PathBuf {
         self.0.join("layout.json")
+    }
+
+    /// What the agent is doing now.
+    pub fn live(&self) -> PathBuf {
+        self.0.join(LIVE)
+    }
+
+    /// Where answers wait for the agent.
+    pub fn waiting(&self) -> PathBuf {
+        self.0.join(RESPONSES)
+    }
+
+    /// Only the agent writes it, so it takes no lock.
+    pub fn save_live(&self, live: &Live) -> Result<(), String> {
+        self.write(LIVE, live)
+    }
+
+    /// What the agent is doing now, or nothing when it says nothing.
+    pub fn live_now(&self) -> Live {
+        read(&self.live()).unwrap_or_default()
     }
 
     /// Held over every change, so the wall and the agent never overwrite each

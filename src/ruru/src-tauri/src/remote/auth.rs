@@ -287,6 +287,15 @@ impl Sessions {
         true
     }
 
+    /// Whether `token` is still signed in at `now`, without counting as using
+    /// it.
+    pub fn holds(&self, token: &str, now: u64) -> bool {
+        let key = key(token);
+        self.list
+            .iter()
+            .any(|session| session.key == key && session.until > now)
+    }
+
     /// The browsers signed in at `now`, the last used first. `token` is the
     /// one asking.
     pub fn browsers(&self, token: &str, now: u64) -> Vec<SignedInBrowser> {
@@ -382,6 +391,10 @@ mod tests {
         let short = open(&mut sessions, false, DAY);
         let long = open(&mut sessions, true, DAY);
         assert!(!sessions.touch("guess", DAY));
+        assert!(!sessions.holds("guess", DAY) && !sessions.holds(&short, DAY + DAY / 2));
+        assert!(sessions.holds(&short, DAY + 60));
+        let used = |sessions: &Sessions| sessions.browsers(&short, DAY + 60)[0].last_used;
+        assert_eq!(used(&sessions), DAY, "listening is not using");
         assert!(sessions.touch(&short, DAY + DAY / 2 - 1));
         assert!(!sessions.touch(&short, DAY + DAY / 2));
         // Using it does not make it last longer.

@@ -3,6 +3,7 @@
 //! what this asks for.
 
 use super::{
+    What,
     frigate::PastReview,
     incident::{Delivery, Response, Shot, Still},
     report::{Channel, Report, Written},
@@ -141,6 +142,18 @@ impl Reporter {
             .iter()
             .find(|job| job.report.written.is_none())
             .filter(|job| job.stage == stage)
+    }
+
+    /// The report being put together, and what for: its events or pictures.
+    pub fn gathering(&self) -> Option<(&str, What)> {
+        let what = |stage| match stage {
+            Stage::Events => Some(What::Events),
+            Stage::Stills => Some(What::Pictures),
+            // The agent knows whether the AI has begun.
+            Stage::Words => None,
+        };
+        let job = self.jobs.iter().find(|job| job.report.written.is_none())?;
+        Some((&job.report.id, what(job.stage)?))
     }
 
     /// The report whose events to ask Frigate for.

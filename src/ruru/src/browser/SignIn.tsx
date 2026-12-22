@@ -1,6 +1,11 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { signIn } from "../app/bridge";
-import Owl from "../app/Owl";
+import Owl, { type OwlMood } from "../app/Owl";
+import { calm, gesture, lookAt } from "./gaze";
+
+/** How long the owl sleeps after the page opens, and how long it looks out once signed in. */
+const WAKE_MS = 650;
+const LEAVE_MS = 520;
 
 /** Asks for the remote access password. The address stays, so the page it names opens next. */
 export default function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
@@ -8,40 +13,79 @@ export default function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
   const [keep, setKeep] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [mood, setMood] = useState<OwlMood>("asleep");
+  const [leaving, setLeaving] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setMood((now) => (now === "asleep" ? "awake" : now)), WAKE_MS);
+    const follow = (event: PointerEvent) => {
+      if (event.pointerType === "mouse") lookAt({ x: event.clientX, y: event.clientY });
+    };
+    window.addEventListener("pointermove", follow);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("pointermove", follow);
+    };
+  }, []);
+
+  const type = (value: string) => {
+    setPassword(value);
+    setError(null);
+    // The owl does not peek at a password.
+    setMood(value ? "closed" : "awake");
+  };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
     setError(null);
     try {
       await signIn(password, keep);
-      onSignedIn();
+      if (calm()) return onSignedIn();
+      setMood("awake");
+      setLeaving(true);
+      lookAt(null);
+      window.setTimeout(onSignedIn, LEAVE_MS);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
       setBusy(false);
+      setMood("puzzled");
+      gesture(false);
+      field.current?.select();
     }
   };
   return (
-    <main className="browser browser-alone">
-      <Owl mood="awake" className="browser-owl" />
+    <main className={`browser browser-alone${leaving ? " is-leaving" : ""}`}>
+      <Owl mood={mood} className="browser-owl" />
       <h1>Ruru</h1>
       <form className="browser-sign-in" onSubmit={submit}>
         <div className="field">
           <label className="field-label" htmlFor="sign-in-password">
             Remote access password
           </label>
-          <input id="sign-in-password" type="password" autoComplete="current-password" autoFocus value={password} onChange={(event) => setPassword(event.target.value)} />
+          <input
+            ref={field}
+            id="sign-in-password"
+            type="password"
+            autoComplete="current-password"
+            autoFocus
+            aria-invalid={error !== null || undefined}
+            aria-describedby={error === null ? undefined : "sign-in-error"}
+            value={password}
+            onChange={(event) => type(event.target.value)}
+            onBlur={() => setMood((now) => (now === "closed" ? "awake" : now))}
+            onFocus={() => password && setMood((now) => (now === "awake" ? "closed" : now))}
+          />
         </div>
-        <div className="field-check">
-          <input id="sign-in-keep" type="checkbox" checked={keep} aria-describedby="sign-in-keep-hint" onChange={(event) => setKeep(event.target.checked)} />
-          <label className="field-label" htmlFor="sign-in-keep">
-            Keep me signed in
-          </label>
-          <span id="sign-in-keep-hint" className="field-hint">
-            For 30 days in this browser. Otherwise for 12 hours.
-          </span>
-        </div>
+        <label className="browser-tick">
+          <input type="checkbox" checked={keep} aria-describedby="sign-in-keep-hint" onChange={(event) => setKeep(event.target.checked)} />
+          Keep me signed in
+        </label>
+        <p id="sign-in-keep-hint" className="field-hint">
+          For 30 days in this browser. Otherwise for 12 hours.
+        </p>
         {error && (
-          <p className="test-failed" role="alert">
+          <p className="test-failed" role="alert" id="sign-in-error">
             {error}
           </p>
         )}

@@ -26,7 +26,11 @@ mod library;
 #[cfg(target_os = "linux")]
 mod links;
 #[cfg(target_os = "linux")]
+mod live;
+#[cfg(target_os = "linux")]
 mod mail;
+#[cfg(target_os = "linux")]
+mod partial;
 #[cfg(target_os = "linux")]
 mod past;
 #[cfg(target_os = "linux")]
@@ -268,6 +272,32 @@ pub enum Verdict {
     Dismissed,
 }
 
+/// One step of the agent's work on an incident.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum What {
+    /// Getting pictures from Frigate.
+    Pictures,
+    /// The AI is assessing it live.
+    Looking,
+    /// Asking Frigate what happened, for the report.
+    Events,
+    /// The AI is writing the report.
+    Writing,
+}
+
+/// What the agent is doing about an incident now.
+///
+/// Mirrored by `Doing` in `src/app/api.ts`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Doing {
+    pub what: What,
+    /// When it began.
+    pub since: u64,
+    /// How many pictures the AI is looking at.
+    pub pictures: usize,
+}
+
 /// An incident in the browser's list, or a report on recent events.
 ///
 /// Mirrored by `IncidentItem` in `src/app/api.ts`.
@@ -288,6 +318,8 @@ pub struct IncidentItem {
     pub summary: String,
     /// The owner's last answer.
     pub response: Option<Verdict>,
+    /// `None` when nothing is under way.
+    pub doing: Option<Doing>,
 }
 
 /// Mirrored by `IncidentPicture` in `src/app/api.ts`.
@@ -752,6 +784,21 @@ pub async fn security_incidents() -> Result<Vec<IncidentItem>, String> {
     #[cfg(not(target_os = "linux"))]
     {
         Ok(Vec::new())
+    }
+}
+
+/// A number that is another one after the incidents changed, so a browser can
+/// be told at once.
+pub async fn incidents_changed() -> u64 {
+    #[cfg(target_os = "linux")]
+    {
+        blocking(move |files| Ok(live::stamp(&files)))
+            .await
+            .unwrap_or_default()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        0
     }
 }
 

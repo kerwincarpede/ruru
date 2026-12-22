@@ -1,410 +1,651 @@
-/* Incidents in a browser: the list, and one in depth. */
-.incidents {
-  max-width: 76rem;
+/* What stands for an incident on any page, and the list of them. */
+
+/* The meter's bars, the words, then the colour: a threat never rests on colour alone. */
+.browser :is(.threat, .mark, .chip, .answer) {
+  --c: var(--unknown);
 }
 
-.incidents p {
-  margin: 0;
+.browser :is(.threat, .mark, .chip, .answer).is-none {
+  --c: var(--calm);
 }
 
-.incidents h2 {
-  margin: 22px 0 8px;
-  font-size: 0.95rem;
-  font-weight: 700;
+.browser :is(.threat, .mark, .chip, .answer).is-low {
+  --c: var(--low);
 }
 
-.incident-when,
-.incident-note,
-.incident-caption,
-.incident-scale {
+.browser :is(.threat, .mark, .chip, .answer).is-medium {
+  --c: var(--medium);
+}
+
+.browser :is(.threat, .mark, .chip, .answer).is-high {
+  --c: var(--high);
+}
+
+.threat {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--c);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.meter {
+  flex: none;
+  width: 16px;
+  height: 14px;
+  overflow: visible;
+}
+
+.meter rect {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1;
+  opacity: 0.55;
+}
+
+.meter .is-on {
+  fill: currentColor;
+  opacity: 1;
+}
+
+.meter .is-dashed {
+  stroke-dasharray: 2.5 2;
+  opacity: 1;
+}
+
+.meter text {
+  fill: currentColor;
+  font: 700 10px "Instrument Sans Variable", sans-serif;
+}
+
+.now,
+.need,
+.busy {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.now::before,
+.need::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.need {
+  color: var(--accent);
+}
+
+.busy .eye {
+  width: 16px;
+  height: 16px;
+}
+
+.is-missing {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  text-align: center;
+}
+
+/* An incident on a band of time: as long as it lasted, as tall as its threat. */
+.mark {
+  --tall: 0.75;
+  position: absolute;
+  left: var(--at);
+  width: max(6px, var(--length));
+  border-radius: 2px;
+  background: var(--c);
+}
+
+.mark.is-none {
+  --tall: 0.3;
+}
+
+.mark.is-low {
+  --tall: 0.5;
+}
+
+.mark.is-high {
+  --tall: 1;
+}
+
+.mark.is-unknown {
+  outline: 1px solid var(--c);
+  outline-offset: -1px;
+  background: repeating-linear-gradient(135deg, var(--c) 0 2px, transparent 2px 4px);
+}
+
+.mark.is-open::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border: 2px solid var(--accent);
+  border-radius: 5px;
+}
+
+/* Wider than it looks, to be easier to hit. */
+.mark::before {
+  content: "";
+  position: absolute;
+  inset: -6px -9px;
+}
+
+.mark.is-lit {
+  box-shadow:
+    0 0 0 2px var(--bg),
+    0 0 0 4px var(--text);
+}
+
+.mark.is-out {
+  opacity: 0.22;
+}
+
+/* Rows */
+.browser .items {
+  margin-top: 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.items li + li {
+  margin-top: 4px;
+}
+
+.item {
+  display: grid;
+  grid-template-columns: 74px 136px minmax(0, 1fr) 156px;
+  align-items: center;
+  gap: 20px;
+  margin: 0 -12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.item:is(:hover, .is-lit, .is-open) {
+  background: var(--surface);
+}
+
+.item.is-open:is(:hover, .is-lit) {
+  background: var(--raised);
+}
+
+.browser .item-picture {
+  width: 136px;
+  height: 77px;
+  border-radius: 6px;
+  object-fit: cover;
+  opacity: 0.72;
+  transition: opacity 200ms;
+}
+
+.item:is(:hover, .is-lit, .is-open) .item-picture {
+  opacity: 1;
+}
+
+.item-time b {
+  display: block;
+  font-size: 1.25rem;
+  font-weight: 550;
+  line-height: 1.2;
+}
+
+.item small {
   color: var(--text-muted);
   font-size: 0.875rem;
 }
 
-.incidents > .incident-note {
+.item-time small {
+  display: block;
+}
+
+.item.is-going .item-time small {
+  color: var(--text);
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.item-about > b {
+  display: block;
+  font-size: 1.0625rem;
+  font-weight: 550;
+  line-height: 1.3;
+}
+
+.item.is-open .item-about > b {
+  font-weight: 650;
+}
+
+.item-summary {
+  display: block;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 0.9375rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.item-tags {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+/* The list */
+.incidents .page-head {
+  align-items: center;
+  justify-content: space-between;
+}
+
+.incidents > .browser-saved {
+  min-height: 0;
+}
+
+.search {
+  width: min(100%, 340px);
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+}
+
+.search::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+.incidents > section:not(.days) {
+  margin-top: 24px;
+}
+
+/* A week, a line for each day. */
+.days {
   margin-top: 16px;
 }
 
-.browser a.browser-button {
-  display: inline-flex;
-  align-items: center;
-  text-decoration: none;
-}
-
-.browser .browser-button:is([aria-pressed="true"], .is-chosen) {
-  border-color: var(--accent-strong);
-  background: var(--accent-soft);
-}
-
-.browser .browser-button.is-danger {
-  color: var(--danger);
-}
-
-.threat-tag {
-  display: inline-block;
-  padding: 2px 9px;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--text);
-  font-size: 0.78rem;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.threat-tag.is-high {
-  background: var(--high-soft);
-  color: var(--high);
-}
-
-.threat-tag.is-medium {
-  background: var(--medium-soft);
-  color: var(--medium);
-}
-
-.threat-tag.is-none {
-  background: var(--calm-soft);
-  color: var(--calm);
-}
-
-.threat-tag.is-unknown {
-  outline: 1px solid var(--border);
-  outline-offset: -1px;
-  background: var(--surface);
-}
-
-/* 16 px text, below which an iPhone zooms in on a field. */
-.incident-search {
-  width: 100%;
-  max-width: 30rem;
-  min-height: 44px;
-  margin-top: 12px;
-  padding: 8px 14px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-}
-
-/* One line that scrolls sideways, out to the edges of a phone. */
-.incident-filters {
-  display: flex;
-  gap: 8px;
-  margin: 0 -16px;
-  padding: 10px 16px;
-  overflow-x: auto;
-}
-
-.incident-filters > * {
-  flex: none;
-}
-
-.incident-date {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.incident-date input {
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-}
-
-.incident-list {
-  margin: 6px 0 0;
-  padding: 0;
-  border-top: 1px solid var(--border);
-  list-style: none;
-}
-
-.incident-item {
-  display: grid;
-  grid-template-columns: 104px minmax(0, 1fr);
-  align-items: center;
-  gap: 12px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--border);
-  color: inherit;
-  text-decoration: none;
-}
-
-.incident-picture {
-  display: block;
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  border-radius: 10px;
-  background: var(--wall);
-  object-fit: cover;
-}
-
-.incident-picture.is-missing {
-  display: grid;
-  place-items: center;
-  background: var(--border);
-  color: var(--text-muted);
-  font-size: 0.78rem;
-}
-
-.incident-about {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  overflow-wrap: anywhere;
-}
-
-.incident-about b {
-  font-weight: 600;
-}
-
-.incident-tags {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.incident-back {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  color: var(--accent-strong);
-  font-size: 0.9rem;
-  font-weight: 600;
-  white-space: pre;
-  text-decoration: none;
-}
-
-.incident-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 4px;
-  overflow-wrap: anywhere;
-}
-
-.incident-columns {
-  margin-top: 14px;
-}
-
-/* The picture or clip. A camera's own shape is kept. */
-.incident-screen {
-  display: block;
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  border-radius: 10px;
-  background: var(--wall);
-  object-fit: contain;
-}
-
-.incidents .incident-screen.is-message {
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: 0.75rem;
-  padding: 1rem;
-  color: var(--on-wall);
-  text-align: center;
-}
-
-.incident-viewer {
-  scroll-margin-top: 12px;
-}
-
-.incidents .incident-caption {
-  margin-top: 6px;
-}
-
-.incident-track {
+.days-hours {
   position: relative;
-  height: 34px;
-  margin: 10px 7px 0;
-  border-radius: 8px;
-  background: var(--surface);
-  box-shadow: 0 0 0 1px var(--border);
-}
-
-.incident-track i {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  max-width: 100%;
-  background: var(--accent-soft);
-}
-
-.incident-track button {
-  position: absolute;
-  top: 50%;
-  width: 14px;
-  height: 14px;
-  margin: -7px;
-  padding: 0;
-  border: 2px solid var(--surface);
-  border-radius: 50%;
-  background: var(--accent-strong);
-  cursor: pointer;
-}
-
-.incident-track u {
-  position: absolute;
-  top: -3px;
-  bottom: -3px;
-  width: 2px;
-  background: var(--text);
-  pointer-events: none;
-}
-
-.incident-scale {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: 5px;
+  height: 22px;
+  margin-left: 92px;
+  color: var(--text-muted);
   font-size: 0.8125rem;
 }
 
-/* A long incident has hundreds, so they scroll in a box of their own. */
-.incident-thumbs {
+.days-hours span {
+  position: absolute;
+  left: var(--at);
+  transform: translateX(-50%);
+}
+
+.days-hours span:first-child {
+  transform: none;
+}
+
+.days-hours span:last-child {
+  transform: translateX(-100%);
+}
+
+.days-hours i {
+  font-style: normal;
+}
+
+.day-row {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-  max-height: 17rem;
-  margin-top: 10px;
-  padding: 2px;
-  overflow-y: auto;
+  grid-template-columns: 92px 1fr;
+  align-items: center;
+  transition: opacity 200ms;
 }
 
-.incident-thumbs button {
-  padding: 0;
-  border: 2px solid transparent;
-  border-radius: 11px;
+.day-row.is-off {
+  opacity: 0.4;
+}
+
+.browser .day-row button {
+  justify-self: start;
+  min-height: 28px;
+  margin-left: -10px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
   background: none;
-  cursor: pointer;
+  color: var(--text-muted);
+  font-size: 0.9375rem;
+  text-align: left;
 }
 
-.incident-thumbs button[aria-pressed="true"] {
-  border-color: var(--accent-strong);
+.day-row button b {
+  display: inline-block;
+  width: 34px;
+  color: var(--text);
+  font-weight: 600;
 }
 
-.incident-thumbs img {
-  display: block;
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  border-radius: 8px;
-  background: var(--wall);
-  object-fit: cover;
+.browser .day-row button:hover {
+  background: var(--raised);
 }
 
-.incident-actions {
+.browser .day-row.is-on button {
+  background: var(--text);
+  color: var(--bg);
+}
+
+.day-row.is-on button b {
+  color: inherit;
+}
+
+.day-line {
+  position: relative;
+  height: 28px;
+  border-bottom: 1px solid var(--bg);
+  background:
+    linear-gradient(90deg, var(--border) 1px, transparent 1px) 0 0 / 12.5% 100%,
+    var(--surface);
+}
+
+.day-row:first-child .day-line {
+  border-radius: 6px 6px 0 0;
+}
+
+.day-row:last-child .day-line {
+  border-radius: 0 0 6px 6px;
+}
+
+.day-line .mark {
+  bottom: 2px;
+  height: calc(var(--tall) * 22px);
+}
+
+.day-now {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--at);
+  width: 1px;
+  background: var(--text);
+}
+
+.browser .days-weeks {
+  display: flex;
+  gap: 8px;
+  margin: 10px 0 0 92px;
+}
+
+.filters {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin: 14px 0;
+  margin: 20px 0 6px;
 }
 
-.incident-claim {
-  padding: 9px 0;
-  border-bottom: 1px solid var(--border);
-  overflow-wrap: anywhere;
+.browser .chip {
+  padding: 6px 14px;
+  font-size: 0.9375rem;
 }
 
-.incident-claim.is-doubt {
-  color: var(--text-muted);
+.chip .meter {
+  color: var(--c);
 }
 
-.incident-claim ul {
-  margin: 4px 0 0;
-  padding-left: 1.2rem;
+.browser .chip:is([aria-pressed="true"], .is-chosen) {
+  border-color: var(--text);
+  background-color: var(--text);
+  color: var(--bg);
 }
 
-.incident-claim .incident-tags {
-  margin-bottom: 4px;
+.chip[aria-pressed="true"] .meter {
+  color: inherit;
 }
 
-.incident-cite {
-  min-height: 28px;
-  padding: 3px 9px;
+.chip.is-need b {
+  color: var(--accent);
+}
+
+.browser .chip.is-need[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-amber);
+}
+
+.chip.is-need[aria-pressed="true"] b {
+  color: inherit;
+}
+
+/* 16 px text, below which an iPhone zooms in on a field. */
+.browser select.chip {
+  padding-right: 34px;
+  font-size: 1rem;
+}
+
+.chip input {
+  width: 9.2em;
+  min-width: 0;
   border: 0;
-  border-radius: 6px;
-  background: var(--accent-soft);
-  color: var(--text);
-  font-size: 0.78rem;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 1rem;
 }
 
-.incident-timeline {
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.chip.is-chosen input {
+  color-scheme: light;
 }
 
-.incident-timeline li {
+.empty {
   display: grid;
-  grid-template-columns: 52px minmax(0, 1fr);
-  gap: 10px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--border);
-  overflow-wrap: anywhere;
+  justify-items: center;
+  gap: 14px;
+  padding: 48px 0;
+  text-align: center;
 }
 
-.incident-timeline li.is-marked {
-  background: var(--accent-soft);
+.empty .owl {
+  width: 130px;
 }
 
-.incident-timeline li:focus {
-  outline: none;
-}
-
-.incident-timeline .is-marked .incident-cite {
-  background: var(--surface);
-}
-
-.incident-timeline time {
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.dialog.incident-delete {
-  width: min(26rem, 100%);
-  padding: 1.25rem;
-}
-
-.incident-delete .dialog-title {
-  margin: 0 0 8px;
-  padding: 0;
-  border: 0;
-  font-size: 1.1rem;
-}
-
-.incidents .incident-delete .incident-actions {
-  justify-content: flex-end;
-  margin-bottom: 0;
-}
-
-@media (min-width: 640px) {
-  .incident-item {
-    grid-template-columns: 132px minmax(0, 1fr);
+@media (min-width: 900px) and (max-width: 1239px) {
+  .item {
+    grid-template-columns: 74px 120px minmax(0, 1fr);
   }
 
-  .incident-filters {
-    flex-wrap: wrap;
-    margin: 0;
-    padding: 10px 0;
+  .browser .item-picture {
+    width: 120px;
+    height: 68px;
+  }
+
+  .item-tags {
+    grid-column: 3;
+    flex-flow: row wrap;
+    gap: 4px 16px;
+    margin-top: -12px;
   }
 }
 
-@media (min-width: 900px) {
-  .incident-columns {
+@media (max-width: 899px) {
+  .item {
+    grid-template-columns: 112px minmax(0, 1fr);
+    gap: 2px 14px;
+    padding: 12px;
+  }
+
+  .browser .item-picture {
+    grid-area: 1 / 1 / 4;
+    align-self: start;
+    width: 112px;
+    height: 63px;
+  }
+
+  .item-time {
+    display: flex;
+    grid-area: 1 / 2;
+    align-items: baseline;
+    gap: 10px;
+  }
+
+  .item-time b {
+    font-size: 1rem;
+  }
+
+  .item-about {
+    grid-area: 2 / 2;
+  }
+
+  .item-summary {
+    display: none;
+  }
+
+  .item-tags {
+    grid-area: 3 / 2;
+    flex-flow: row wrap;
+    gap: 2px 14px;
+    margin-top: 3px;
+  }
+
+  .search {
+    width: 100%;
+  }
+
+  /* The days stand up, so that each is wide enough for a thumb. */
+  .days {
+    position: relative;
     display: grid;
-    grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
-    gap: 28px;
+    grid-template-columns: 24px 1fr;
   }
 
-  .incident-columns > div > section:first-child h2 {
-    margin-top: 0;
+  .days-hours {
+    height: 150px;
+    margin: 0;
+  }
+
+  .days-hours span,
+  .days-hours span:is(:first-child, :last-child) {
+    top: var(--at);
+    left: 0;
+    transform: translateY(-50%);
+  }
+
+  .days-hours span:first-child {
+    transform: none;
+  }
+
+  .days-hours span:last-child {
+    transform: translateY(-100%);
+  }
+
+  .days-hours :is(i, .is-minor) {
+    display: none;
+  }
+
+  .days-rows {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 2px;
+    direction: rtl;
+  }
+
+  .day-row {
+    position: relative;
+    display: block;
+    height: 196px;
+    direction: ltr;
+  }
+
+  .day-row .day-line,
+  .day-row:is(:first-child, :last-child) .day-line {
+    height: 150px;
+    border: 0;
+    border-radius: 4px;
+    background:
+      linear-gradient(var(--border) 1px, transparent 1px) 0 0 / 100% 25%,
+      var(--surface);
+  }
+
+  .day-line .mark {
+    top: min(var(--at), 100% - 9px);
+    bottom: auto;
+    left: 5px;
+    width: calc(var(--tall) * (100% - 10px));
+    height: max(6px, var(--length));
+    pointer-events: none;
+  }
+
+  .day-now {
+    top: var(--at);
+    right: 0;
+    bottom: auto;
+    left: 0;
+    width: auto;
+    height: 1px;
+  }
+
+  /* The whole day is the button. */
+  .browser .day-row button,
+  .browser .day-row.is-on button {
+    position: absolute;
+    z-index: 1;
+    inset: 0;
+    width: 100%;
+    margin: 0;
+    padding: 152px 0 0;
+    background: none;
+    color: var(--text-muted);
+    font-size: 0.875rem;
+    line-height: 1.25;
+    text-align: center;
+  }
+
+  .day-row button b {
+    display: block;
+    width: auto;
+  }
+
+  .browser .day-row.is-on button {
+    color: var(--text);
+    box-shadow: inset 0 0 0 2px var(--text);
+  }
+
+  .browser .days-weeks {
+    grid-column: 1 / -1;
+    margin-left: 0;
+  }
+
+  .filters {
+    flex-wrap: nowrap;
+    margin: 14px -16px 0;
+    padding: 2px 16px 8px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .filters > * {
+    flex: none;
+  }
+}
+
+@media (max-width: 380px) {
+  .days {
+    margin-inline: -6px;
+  }
+
+  .days-rows {
+    gap: 1px;
   }
 }

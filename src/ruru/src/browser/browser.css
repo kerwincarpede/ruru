@@ -1,128 +1,345 @@
-/* Ruru in a browser: its sections down the side, or along the bottom of a
+/* Ruru in a browser: its sections along the top, or along the bottom of a
    phone, around pages that scroll with the window. The settings pages are
    the ones Ruru's window shows, restyled below. */
 .browser {
   min-height: 100dvh;
   color: var(--text);
   background: var(--bg);
+  font-variant-numeric: tabular-nums;
 }
 
-.browser h1,
-.browser-pages-title {
+.browser :is(h1, h2, h3, p, ul, ol) {
   margin: 0;
-  font-size: 1.45rem;
-  font-weight: 650;
-  line-height: 1.2;
-  letter-spacing: -0.01em;
+}
+
+.browser :is(h1, h2, h3) {
+  font-weight: 600;
+  line-height: 1.15;
   text-wrap: balance;
 }
 
-.browser :is(a, button, input, select, textarea):focus-visible {
-  outline: 2px solid var(--accent-strong);
+.browser h1 {
+  font-size: 2.125rem;
+  letter-spacing: -0.02em;
+}
+
+.browser h2 {
+  font-size: 1.125rem;
+  letter-spacing: -0.005em;
+}
+
+.browser :is(a, button, input, select, textarea, [tabindex="0"]):focus-visible {
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
-.browser-frame {
-  display: flex;
-  flex-direction: column;
+.browser img {
+  display: block;
+  max-width: 100%;
 }
 
-.browser-main {
-  flex: 1;
-  min-width: 0;
-  padding: 16px;
-}
-
-.browser-nav {
-  position: sticky;
-  bottom: 0;
-  z-index: 10;
-  display: flex;
-  order: 1;
-  padding: 4px 6px calc(4px + env(safe-area-inset-bottom));
-  border-top: 1px solid var(--border);
-  background: var(--surface);
-}
-
-.browser-brand {
-  display: none;
-}
-
-.browser-section {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  min-height: 52px;
-  border-radius: 10px;
-  color: var(--text-muted);
-  font-size: 0.75rem;
-  font-weight: 500;
-  text-decoration: none;
-}
-
-.browser-section[aria-current] {
-  color: var(--accent-strong);
-  font-weight: 600;
-}
-
-.browser :is(.browser-button, .settings-test button, .dialog-foot button, .report-actions button, .report-recent button) {
-  min-height: 44px;
-  padding: 0 16px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--text);
-  font-size: 0.9rem;
-  font-weight: 500;
-  white-space: nowrap;
+.browser button {
+  color: inherit;
   cursor: pointer;
-}
-
-.browser :is(.browser-button.is-primary, .settings-test button.primary, .dialog-foot button.primary) {
-  border-color: var(--accent-strong);
-  background: var(--accent-strong);
-  color: var(--bg);
-  font-weight: 600;
 }
 
 .browser button:disabled {
   cursor: default;
 }
 
-/* Signing in, and what shows before the first answer. */
-.browser-alone {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0.75rem;
-  padding: 2rem 1.25rem;
+.browser .muted {
+  color: var(--text-muted);
 }
 
-.browser-owl {
-  width: 7.5rem;
-  height: auto;
+.browser .soft {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+.browser .icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.browser .icon .is-solid {
+  fill: currentColor;
+  stroke: none;
+}
+
+/* Buttons, the settings pages' own among them. */
+.browser :is(.browser-button, .settings-test button, .dialog-foot button, .report-actions button, .report-recent button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+  background-color: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 1rem;
+  font-weight: 550;
+  line-height: 1.2;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    background-color 150ms,
+    border-color 150ms;
+}
+
+.browser :is(.browser-button, .settings-test button, .dialog-foot button, .report-actions button, .report-recent button):hover:enabled,
+.browser a.browser-button:hover {
+  background-color: var(--raised);
+}
+
+.browser :is(.browser-button, .settings-test button, .dialog-foot button, .report-actions button, .report-recent button):disabled {
+  border-color: var(--border);
+  color: var(--faint);
+}
+
+.browser :is(.browser-button.is-primary, .settings-test button.primary, .dialog-foot button.primary) {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-amber);
+}
+
+.browser :is(.browser-button.is-primary, .settings-test button.primary, .dialog-foot button.primary):hover:enabled,
+.browser a.browser-button.is-primary:hover {
+  background: var(--amber-light);
+}
+
+.browser :is(.browser-button.is-primary, .settings-test button.primary, .dialog-foot button.primary):disabled {
+  border-color: var(--border);
+  background: var(--raised);
+  color: var(--text-muted);
+}
+
+.browser :is(.browser-button.is-danger, .report-actions .report-delete):enabled {
+  border-color: var(--edge);
+  color: var(--danger);
+}
+
+.browser .browser-button.is-square {
+  width: 44px;
+  padding: 0;
+}
+
+.browser .browser-button.is-given {
+  border-color: var(--text);
+  background: var(--text);
+  color: var(--bg);
+}
+
+.browser .text-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-weight: 550;
+  text-decoration: none;
+}
+
+.browser .text-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+/* The frame */
+.browser-skip {
+  position: fixed;
+  z-index: 50;
+  top: 8px;
+  left: 8px;
+  padding: 10px 16px;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--on-amber);
+  transform: translateY(-200%);
+}
+
+.browser-skip:focus {
+  transform: none;
+}
+
+.browser-nav {
+  position: sticky;
+  z-index: 20;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 36px;
+  height: 56px;
+  padding: 0 28px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.browser-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  color: inherit;
+  font-size: 1.1875rem;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+
+.browser-brand .owl {
+  --owl-glow: 0.24;
+  width: 50px;
+}
+
+.browser-brand b {
+  font-weight: 650;
+}
+
+.browser-sections {
+  display: flex;
+  gap: 4px;
+  height: 100%;
+}
+
+.browser-section {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  color: var(--text-muted);
+  font-weight: 550;
+  text-decoration: none;
+}
+
+.browser-section:is(:hover, [aria-current]) {
+  color: var(--text);
+}
+
+.browser-section[aria-current] .icon {
+  color: var(--accent);
+}
+
+.browser-section[aria-current]::after {
+  content: "";
+  position: absolute;
+  right: 14px;
+  bottom: -1px;
+  left: 14px;
+  height: 2px;
+  background: var(--accent);
+}
+
+.browser-count {
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--on-amber);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.browser-main {
+  padding: 28px 28px 64px;
+}
+
+.browser-main:focus {
+  outline: none;
+}
+
+.browser-main > * {
+  max-width: 1480px;
+  margin-inline: auto;
+  animation: rise 320ms var(--ease) backwards;
+}
+
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 18px;
+}
+
+/* Signing in, and what shows before the first answer. */
+.browser-alone {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  padding: 24px 20px 8vh;
+  background: radial-gradient(ellipse 60% 46% at 50% 30%, var(--lift), transparent) var(--bg);
+}
+
+.browser-alone .browser-owl {
+  --owl-bg: var(--lift);
+  width: min(74vw, 380px);
+  transition: transform 500ms var(--ease);
 }
 
 .browser-alone h1 {
-  font-size: 2rem;
+  margin: 8px 0 26px;
 }
 
 .browser-sign-in {
+  display: grid;
+  gap: 14px;
+  width: min(100%, 360px);
+}
+
+.browser-sign-in .browser-button {
+  min-height: 50px;
+}
+
+.browser-tick {
   display: flex;
-  flex-direction: column;
-  gap: 1rem;
-  width: min(21rem, 100%);
-  margin-top: 0.75rem;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.browser-tick input {
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.browser-sign-in p.field-hint {
+  margin: -10px 0 0 34px;
+}
+
+.browser-alone :is(form, h1) {
+  transition:
+    opacity 300ms,
+    transform 400ms var(--ease);
+}
+
+.browser-alone.is-leaving :is(form, h1) {
+  opacity: 0;
+  transform: translateY(10px);
+}
+
+.browser-alone.is-leaving .browser-owl {
+  transform: scale(1.12);
 }
 
 .browser .test-failed,
 .browser .test-ok {
-  margin: 0;
-  font-size: 0.9rem;
+  font-size: 0.9375rem;
   overflow-wrap: anywhere;
 }
 
@@ -138,143 +355,88 @@
   text-align: center;
 }
 
-/* Settings: a list of its pages, which a phone shows one at a time. */
+.browser-saved {
+  min-height: 1.5rem;
+  color: var(--calm);
+  font-size: 0.9375rem;
+}
+
+.browser .browser-detail > .browser-saved {
+  margin-top: 12px;
+}
+
+/* A dialog, over any page. */
+.browser .dialog {
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.browser .dialog-title {
+  font-size: 1.125rem;
+}
+
+/* Settings: a list of its pages beside the open one. A phone shows one at a time. */
+.browser-settings {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 700px);
+  align-items: start;
+  gap: 56px;
+}
+
+.browser-pages {
+  position: sticky;
+  top: 84px;
+}
+
+.browser .browser-pages-title {
+  font-size: 1.375rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
 .browser-pages nav {
-  margin-top: 10px;
+  margin: 14px -14px 20px;
 }
 
 .browser-page {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  min-height: 56px;
-  padding: 6px 4px;
-  border-bottom: 1px solid var(--border);
+  display: block;
+  padding: 9px 14px;
+  border-radius: var(--radius);
   color: var(--text);
   text-decoration: none;
 }
 
-.browser-page small {
-  color: var(--text-muted);
-  font-size: 0.8125rem;
+.browser-page span {
+  display: block;
+  font-weight: 550;
+  line-height: 1.35;
 }
 
-.browser .browser-out {
-  margin-top: 20px;
+.browser-page small {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+.browser-page:hover {
+  background: var(--surface);
+}
+
+.browser-page:is([aria-current], .is-beside) {
+  background: var(--raised);
 }
 
 .browser-back {
-  display: inline-flex;
+  display: none;
   align-items: center;
   min-height: 44px;
   margin-bottom: 4px;
-  color: var(--accent-strong);
-  font-size: 0.9rem;
-  font-weight: 600;
+  color: var(--text-muted);
+  font-weight: 550;
   white-space: pre;
   text-decoration: none;
 }
 
-.browser-detail {
-  max-width: 40rem;
-}
-
-.browser-saved {
-  min-height: 1.5rem;
-  margin: 12px 0 0;
-  color: var(--text-muted);
-  font-size: 0.9rem;
-}
-
-@media (max-width: 639px) {
-  .browser-settings.is-open .browser-pages,
-  .browser-settings:not(.is-open, .has-problem) .browser-detail,
-  .browser-settings:not(.is-open) .browser-back {
-    display: none;
-  }
-}
-
-@media (min-width: 640px) {
-  .browser-frame {
-    flex-direction: row;
-  }
-
-  .browser-main {
-    padding: 22px 24px;
-  }
-
-  .browser-nav {
-    top: 0;
-    bottom: auto;
-    flex: none;
-    flex-direction: column;
-    order: 0;
-    gap: 4px;
-    width: 148px;
-    height: 100dvh;
-    padding: 14px 10px;
-    border-top: 0;
-    border-right: 1px solid var(--border);
-  }
-
-  .browser-brand {
-    display: block;
-    padding: 2px 10px 14px;
-    font-size: 1.2rem;
-    font-weight: 700;
-  }
-
-  .browser-section {
-    flex: none;
-    flex-direction: row;
-    justify-content: flex-start;
-    gap: 10px;
-    min-height: 44px;
-    padding: 0 10px;
-    font-size: 0.875rem;
-  }
-
-  .browser-section[aria-current] {
-    background: var(--accent-soft);
-    color: var(--text);
-  }
-
-  .browser-settings {
-    display: grid;
-    grid-template-columns: 150px minmax(0, 1fr);
-    gap: 20px;
-  }
-
-  .browser-page {
-    min-height: 44px;
-    padding: 4px 10px;
-    border: 0;
-    border-radius: 9px;
-  }
-
-  .browser-page small,
-  .browser-back {
-    display: none;
-  }
-
-  .browser-page[aria-current],
-  .browser-page.is-beside {
-    background: var(--accent-soft);
-  }
-}
-
-@media (min-width: 1000px) {
-  .browser-main {
-    padding: 28px 36px;
-  }
-
-  .browser-settings {
-    grid-template-columns: 200px minmax(0, 1fr);
-    gap: 40px;
-  }
-}
-
-/* The settings pages, without the dialog they have in Ruru's window. */
 .browser .settings-body {
   display: block;
 }
@@ -282,25 +444,21 @@
 .browser .settings-title {
   padding: 0;
   border: 0;
+  font-size: 1.75rem;
+  letter-spacing: -0.015em;
 }
 
 .browser .settings-content {
-  gap: 1rem;
+  gap: 1.125rem;
   padding: 16px 0 0;
   overflow: visible;
 }
 
 .browser .settings-section + .settings-section,
 .browser .settings-content > :not(.settings-section) + .settings-section {
-  padding-top: 0.75rem;
-  border-top: 0;
-}
-
-.browser .settings-section h2,
-.browser-signed-in h2 {
-  margin: 0;
-  font-size: 0.95rem;
-  font-weight: 700;
+  margin-top: 8px;
+  padding-top: 22px;
+  border-top: 1px solid var(--border);
 }
 
 .browser .settings-content > .field-hint {
@@ -308,26 +466,54 @@
 }
 
 .browser .field-hint {
-  font-size: 0.8125rem;
+  font-size: 0.9375rem;
+  line-height: 1.45;
 }
 
-.browser p.field-hint {
-  margin: 0;
-}
-
-.browser .field-label,
-.browser .check {
-  font-size: 0.95rem;
-  font-weight: 600;
+.browser :is(.field-label, .check) {
+  font-size: 1rem;
+  font-weight: 550;
 }
 
 /* 16 px text, below which an iPhone zooms in on a field. */
 .browser :is(.field input, .field select, .field textarea) {
   width: 100%;
-  min-height: 44px;
-  padding: 8px 12px;
-  border-radius: 9px;
+  min-height: 46px;
+  padding: 10px 14px;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+  background-color: var(--wall);
   font-size: 1rem;
+}
+
+.browser :is(.field input, .field select, .field textarea):hover {
+  border-color: var(--text-muted);
+}
+
+.browser :is(.field input, .field select, .field textarea)::placeholder {
+  color: var(--text-muted);
+  opacity: 1;
+}
+
+.browser .field [aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.browser select {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23a3adba' stroke-width='1.8'%3E%3Cpath d='M2.5 4.5L6 8l3.5-3.5'/%3E%3C/svg%3E");
+  background-position: right 14px center;
+  background-size: 12px;
+  background-repeat: no-repeat;
+}
+
+.browser .field select {
+  padding-right: 36px;
+}
+
+.browser select option {
+  background: var(--surface);
+  color: var(--text);
 }
 
 .browser .field-port {
@@ -345,8 +531,9 @@
 .browser .check {
   flex-direction: row-reverse;
   justify-content: space-between;
-  gap: 12px;
-  min-height: 44px;
+  gap: 20px;
+  min-height: 50px;
+  cursor: pointer;
 }
 
 .browser .check:not(.field-tls),
@@ -361,7 +548,7 @@
 
 .browser .field-check:not(label) {
   grid-template-columns: 1fr auto;
-  gap: 0.25rem 12px;
+  gap: 0.25rem 20px;
 }
 
 .browser .field-check:not(label) > input {
@@ -381,33 +568,36 @@
 .browser :is(.check, .field-check:not(label)) > input {
   position: relative;
   flex: none;
-  width: 42px;
-  height: 25px;
-  border-radius: 999px;
+  width: 48px;
+  height: 28px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
   appearance: none;
-  background: var(--text-muted);
+  background: var(--wall);
   cursor: pointer;
-  transition: background-color 150ms ease;
+  transition: background-color 180ms;
 }
 
 .browser :is(.check, .field-check:not(label)) > input::after {
   position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 19px;
-  height: 19px;
+  top: 4px;
+  left: 4px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
-  background: var(--bg);
+  background: var(--text-muted);
   content: "";
-  transition: transform 150ms ease;
+  transition: transform 200ms var(--ease);
 }
 
 .browser :is(.check, .field-check:not(label)) > input:checked {
-  background: var(--accent-strong);
+  border-color: var(--accent);
+  background: var(--accent);
 }
 
 .browser :is(.check, .field-check:not(label)) > input:checked::after {
-  transform: translateX(17px);
+  background: var(--on-amber);
+  transform: translateX(20px);
 }
 
 .browser :is(.check, .field-check:not(label)) > input:disabled {
@@ -424,14 +614,14 @@
 
 /* The cameras and objects are lists to tick. */
 .browser label.field-check {
-  gap: 0 10px;
+  gap: 0 12px;
   min-height: 44px;
 }
 
 .browser label.field-check input {
-  width: 20px;
-  height: 20px;
-  accent-color: var(--accent-strong);
+  width: 22px;
+  height: 22px;
+  accent-color: var(--accent);
 }
 
 .browser .dynamic-priority {
@@ -466,8 +656,7 @@
 }
 
 .browser .password-dialog p {
-  margin: 0;
-  font-size: 0.9rem;
+  font-size: 0.9375rem;
 }
 
 .browser .password-dialog .dialog-foot {
@@ -480,7 +669,6 @@
 }
 
 .browser-list {
-  margin: 0;
   padding: 0;
   border-top: 1px solid var(--border);
   list-style: none;
@@ -511,14 +699,91 @@
   padding: 1px 9px;
   border-radius: 999px;
   background: var(--accent-soft);
-  font-size: 0.78rem;
+  font-size: 0.8125rem;
   font-weight: 600;
   white-space: nowrap;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .browser :is(.check, .field-check:not(label)) > input,
-  .browser :is(.check, .field-check:not(label)) > input::after {
-    transition: none;
+/* The same width as `NARROW` in hooks.ts. */
+@media (max-width: 899px) {
+  .browser h1 {
+    font-size: 1.75rem;
+  }
+
+  .browser-frame {
+    padding-bottom: calc(60px + env(safe-area-inset-bottom));
+  }
+
+  .browser-nav {
+    position: static;
+    height: 52px;
+    padding: 0 16px;
+    border: 0;
+  }
+
+  .browser-sections {
+    position: fixed;
+    z-index: 30;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    height: calc(60px + env(safe-area-inset-bottom));
+    padding: 0 6px env(safe-area-inset-bottom);
+    border-top: 1px solid var(--border);
+    background: var(--bg);
+  }
+
+  .browser-section {
+    flex: 1;
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    padding: 0;
+    font-size: 0.8125rem;
+  }
+
+  .browser-section[aria-current]::after {
+    top: -1px;
+    right: 24%;
+    bottom: auto;
+    left: 24%;
+  }
+
+  .browser-count {
+    position: absolute;
+    top: 5px;
+    left: calc(50% + 6px);
+  }
+
+  .browser-main {
+    padding: 8px 16px 40px;
+  }
+
+  .browser-settings {
+    display: block;
+  }
+
+  .browser-pages {
+    position: static;
+  }
+
+  .browser-page {
+    min-height: 60px;
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
+  }
+
+  .browser-page:is([aria-current], .is-beside) {
+    background: none;
+  }
+
+  .browser-back {
+    display: inline-flex;
+  }
+
+  .browser-settings.is-open .browser-pages,
+  .browser-settings:not(.is-open, .has-problem) .browser-detail,
+  .browser-settings:not(.is-open) .browser-back {
+    display: none;
   }
 }
