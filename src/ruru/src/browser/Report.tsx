@@ -7,8 +7,9 @@ import { CONFIDENCE, eventText } from "./incidentData";
 import { eventOf } from "./lanes";
 import { Meter } from "./Threat";
 import { exactClock } from "../app/times";
+import type { Walk } from "./walk";
 
-type ReportProps = Omit<CitesProps, "cites">;
+type ReportProps = Omit<CitesProps, "cites"> & { walk: Walk };
 
 const pictures = (tokens: string[]): Cite[] => tokens.map((picture) => ({ picture }));
 
@@ -74,7 +75,7 @@ function Trust({ report }: { report: IncidentReport }) {
   );
 }
 
-export default function Report(props: ReportProps) {
+export default function Report({ walk, ...props }: ReportProps) {
   const { incident } = props;
   const { report, events } = incident;
   const [grew] = useState(() => unfinished(incident));
@@ -129,7 +130,7 @@ export default function Report(props: ReportProps) {
         <h2 className="visually-hidden">What happened</h2>
         {lead()}
       </section>
-      {written && report.diagram && report.diagram.steps.length > 0 && <Diagram {...props} diagram={report.diagram} />}
+      {written && report.diagram && report.diagram.steps.length > 0 && <Diagram {...props} walk={walk} diagram={report.diagram} />}
       {written && report.observations.length > 0 && (
         <details className="recorded" open={grew || !report.diagram}>
           <summary>

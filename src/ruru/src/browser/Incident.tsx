@@ -1,5 +1,5 @@
 import "./incident.css";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { securityIncident, type IncidentDetail } from "../app/api";
 import { lasting, moment, span } from "../app/times";
 import { useAccess } from "./access";
@@ -8,7 +8,7 @@ import { announce } from "./announce";
 import Answer from "./Answer";
 import { arrivedByNext } from "./arrival";
 import { news, unfinished } from "./following";
-import { NARROW, useMedia, useNow } from "./hooks";
+import { NARROW, PHONE, useHeight, useMedia, useNow } from "./hooks";
 import Icon from "./Icon";
 import { cameraNames } from "./incidentData";
 import { makeScale, type Pointed } from "./lanes";
@@ -22,6 +22,7 @@ import { ItemThreat } from "./Threat";
 import Transport, { Strip } from "./Transport";
 import { LIVE_MS, useLive } from "./useLive";
 import Viewer from "./Viewer";
+import { useWalk } from "./walk";
 import { useWatching, type Watching } from "./watching";
 
 const SETTLED_MS = 15_000;
@@ -40,6 +41,10 @@ const TABS = [
   { tab: "report", title: "Report" },
   { tab: "log", title: "Timeline" },
 ] as const;
+
+type Tab = (typeof TABS)[number]["tab"];
+
+const hasDiagram = ({ report }: IncidentDetail) => Boolean(report?.finished && report.threat && report.diagram?.steps.length);
 
 function useKeys(watching: Watching): void {
   const latest = useRef(watching);
@@ -81,12 +86,22 @@ function Page({ incident, read, error, replace, onDeleted }: PageProps) {
   const narrow = useMedia(NARROW);
   const watching = useWatching(incident, now);
   const [grew] = useState(coming);
-  const [tab, setTab] = useState<"report" | "log">("report");
+  const phone = useMedia(PHONE);
+  const walk = useWalk(incident, watching);
+  const [stage, stageHeight] = useHeight(0);
+  const [bar, barHeight] = useHeight(108);
+  const [tab, setTab] = useState<Tab>("report");
   const [zoom, setZoom] = useState(1);
   const [fold, setFold] = useState(true);
   const [pointed, setPointed] = useState<Pointed | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
   useKeys(watching);
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!asked.current) return;
+    asked.current = false;
+    document.querySelector<HTMLElement>(".diagram-walk")?.focus({ preventScroll: true });
+  }, [walk.walking, tab]);
   const view = useSteady(incident, grew);
   useEffect(() => {
     if (arrivedByNext()) title.current?.focus();
@@ -102,31 +117,44 @@ function Page({ incident, read, error, replace, onDeleted }: PageProps) {
   const quiet = makeScale(incident, now, 1000, true).stretches.some((stretch) => stretch.quiet);
   const shared = { incident, watching, onPoint: setPointed };
   const when = ended === null ? `${moment(started)}, still going on, ${lasting(now - started)} so far` : `${span(started, ended)}, ${lasting(ended - started)}`;
+  const show = (next: Tab) => {
+    if (next !== tab) walk.stop();
+    setTab(next);
+  };
   const dock = (
     <section className="incident-dock" aria-label="Lanes">
-      <Transport incident={incident} watching={watching} narrow={narrow} zoom={zoom} onZoom={setZoom} folded={quiet ? fold : null} onFold={() => setFold((on) => !on)} />
-      <Lanes incident={incident} watching={watching} now={now} zoom={zoom} onZoom={setZoom} fold={fold} pointed={pointed} onAssessment={(index) => watching.go(incident.assessments[index].at, "step")} />
+      <Transport incident={incident} watching={watching} narrow={narrow} zooming={phone ? null : { zoom, onZoom: setZoom, folded: quiet ? fold : null, onFold: () => setFold((on) => !on) }} />
+      {!phone && <Lanes incident={incident} watching={watching} now={now} zoom={zoom} onZoom={setZoom} fold={fold} pointed={pointed} onAssessment={(index) => watching.go(incident.assessments[index].at, "step")} />}
     </section>
   );
   return (
-    <article className={`incident${incident.pictures.length === 0 && !coming ? " has-no-pictures" : ""}${grew ? " is-grown" : ""}`}>
-      <div className="incident-read">
-        <header className="incident-head">
-          <Back />
-          <h1 ref={title} tabIndex={-1}>
-            {incident.title}
-          </h1>
-          <p className="incident-when">
-            <ItemThreat item={incident} />
-            <span className="muted">
-              {when}
-              <span className="incident-where">. {cameraNames(incident.cameras) || "No camera"}</span>
-            </span>
-          </p>
-        </header>
-        <Answer incident={incident} replace={replace} onDeleted={onDeleted} />
-        <section className="incident-panel" aria-label="Report and timeline">
-          <Progress incident={incident} now={now} error={error} read={read} grew={grew} />
+    <article className={`incident${incident.pictures.length === 0 && !coming ? " has-no-pictures" : ""}${grew ? " is-grown" : ""}`} style={{ "--stage": `${stageHeight}px`, "--answer": `${barHeight}px` } as CSSProperties}>
+      <header className="incident-head">
+        <Back />
+        <h1 ref={title} tabIndex={-1}>
+          {incident.title}
+        </h1>
+        <p className="incident-when">
+          <ItemThreat item={incident} />
+          <span className="muted">
+            {when}
+            <span className="incident-where">. {cameraNames(incident.cameras) || "No camera"}</span>
+          </span>
+        </p>
+      </header>
+      <Answer incident={incident} replace={replace} onDeleted={onDeleted} bar={bar} />
+      <div className="incident-watch">
+        <div className="incident-pin">
+          <section ref={stage} className={`incident-stage${narrow ? "" : " is-aside"}`} aria-label="Pictures and clips">
+            <Viewer incident={incident} watching={watching} coming={coming} />
+            {incident.pictures.length + incident.events.length > 0 && <Strip incident={incident} watching={watching} now={now} narrow={narrow} />}
+          </section>
+          {!narrow && dock}
+        </div>
+      </div>
+      <section className="incident-panel" aria-label="Report and timeline">
+        <Progress incident={incident} now={now} error={error} read={read} grew={grew} />
+        <div className="incident-bar">
           <div className="incident-tabs" role="tablist">
             {TABS.map((item) => (
               <button
@@ -137,12 +165,12 @@ function Page({ incident, read, error, replace, onDeleted }: PageProps) {
                 aria-controls="incident-view"
                 aria-selected={tab === item.tab}
                 tabIndex={tab === item.tab ? 0 : -1}
-                onClick={() => setTab(item.tab)}
+                onClick={() => show(item.tab)}
                 onKeyDown={(event) => {
                   if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
                   event.preventDefault();
                   const other = tab === "report" ? "log" : "report";
-                  setTab(other);
+                  show(other);
                   document.getElementById(`tab-${other}`)?.focus();
                 }}
               >
@@ -150,19 +178,26 @@ function Page({ incident, read, error, replace, onDeleted }: PageProps) {
               </button>
             ))}
           </div>
-          <div key={tab} ref={view} className={`incident-view${coming ? " is-coming" : ""}`} id="incident-view" role="tabpanel" tabIndex={0} aria-labelledby={`tab-${tab}`}>
-            {narrow && tab === "log" && dock}
-            {tab === "report" ? <Report {...shared} /> : <Log {...shared} narrow={narrow} />}
-          </div>
-        </section>
-      </div>
-      <div className="incident-watch">
-        <section className="incident-stage" aria-label="Pictures and clips">
-          <Viewer incident={incident} watching={watching} coming={coming} />
-          {incident.pictures.length + incident.events.length > 0 && <Strip incident={incident} watching={watching} now={now} narrow={narrow} />}
-        </section>
-        {!narrow && dock}
-      </div>
+          {narrow && hasDiagram(incident) && (
+            <button
+              type="button"
+              className="browser-button incident-how"
+              onClick={() => {
+                asked.current = true;
+                setTab("report");
+                walk.begin();
+              }}
+            >
+              <Icon name="play" />
+              How it happened
+            </button>
+          )}
+        </div>
+        <div key={tab} ref={view} className={`incident-view${coming ? " is-coming" : ""}`} id="incident-view" role="tabpanel" tabIndex={0} aria-labelledby={`tab-${tab}`}>
+          {narrow && tab === "log" && dock}
+          {tab === "report" ? <Report {...shared} walk={walk} /> : <Log {...shared} narrow={narrow} />}
+        </div>
+      </section>
     </article>
   );
 }

@@ -10,8 +10,7 @@ export function useSteady(content: unknown, on: boolean): RefObject<HTMLDivEleme
   useLayoutEffect(() => {
     const view = box.current;
     if (!on || !view) return;
-    const inside = getComputedStyle(view).overflowY === "auto";
-    const scroller = inside ? view : document.documentElement;
+    const scroller = document.documentElement;
     const last = kept.current;
     if (last?.part.isConnected) {
       const moved = last.part.getBoundingClientRect().top - last.top;
@@ -26,7 +25,7 @@ export function useSteady(content: unknown, on: boolean): RefObject<HTMLDivEleme
         own.current = false;
         return;
       }
-      const from = inside ? view.getBoundingClientRect().top : (document.querySelector(".incident-stage")?.getBoundingClientRect().bottom ?? 0);
+      const from = document.querySelector(".incident-stage:not(.is-aside)")?.getBoundingClientRect().bottom ?? 0;
       const until = document.querySelector(".incident-answer")?.getBoundingClientRect().top ?? window.innerHeight;
       const read = scroller.scrollTop / Math.max(1, scroller.scrollHeight - scroller.clientHeight);
       const line = from + (until - from) * read;

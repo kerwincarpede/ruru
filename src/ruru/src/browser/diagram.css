@@ -1,6 +1,8 @@
 .diagram-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  padding-bottom: 5px;
   justify-content: space-between;
   gap: 12px;
 }
@@ -12,6 +14,11 @@
 .browser .diagram-head .browser-button {
   padding-inline: 14px;
   font-size: 0.9375rem;
+}
+
+.diagram-rem {
+  width: 1rem;
+  height: 0;
 }
 
 .diagram-who {
@@ -32,6 +39,13 @@
   padding: 0;
   font-size: 0.9375rem;
   list-style: none;
+}
+
+.diagram-who.is-walking {
+  position: sticky;
+  z-index: 3;
+  top: 56px;
+  background: var(--bg);
 }
 
 .diagram-who.is-walking ul {
@@ -308,7 +322,10 @@
 
 .steps .cites {
   flex: none;
+  padding-block: 5px;
+  justify-content: flex-end;
   max-width: 116px;
+  margin: 0;
   text-align: right;
 }
 
@@ -336,8 +353,8 @@
 
 .step-number {
   flex: none;
-  width: 28px;
-  height: 28px;
+  width: 1.875rem;
+  height: 1.875rem;
 }
 
 .step small span {
@@ -361,5 +378,17 @@
     grid-template-columns: 1fr 1fr;
     align-items: start;
     gap: 28px;
+  }
+}
+
+@media (max-width: 899px) {
+  .diagram-who.is-walking {
+    top: var(--stage);
+  }
+}
+
+@media (max-width: 899px) and (max-height: 520px) {
+  .diagram-who.is-walking {
+    top: 0;
   }
 }

@@ -73,7 +73,10 @@ export default function Log({ narrow, ...props }: LogProps) {
   const entries = timeline(incident);
   const chosen = look.event ? entries.findIndex(({ kind, index }) => kind === "event" && index === watching.event) : -1;
   const current = chosen >= 0 ? chosen : entries.findLastIndex(({ at }) => at <= look.at + 0.5);
+  const shown = useRef(current);
   useEffect(() => {
+    if (current === shown.current) return;
+    shown.current = current;
     if (!narrow) list.current?.children[current]?.scrollIntoView?.({ block: "nearest", behavior: calm() ? "instant" : "smooth" });
   }, [current, narrow]);
   const line = ({ kind, index }: Entry) => {

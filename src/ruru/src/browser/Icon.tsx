@@ -24,6 +24,7 @@ const DRAWINGS = {
   next: <path d="M9 5l7 7-7 7" />,
   full: <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />,
   more: <path d="M5 12h.01M12 12h.01M19 12h.01" strokeWidth="3" />,
+  close: <path d="M6 6l12 12M18 6L6 18" />,
   minus: <path d="M6 12h12" />,
   plus: <path d="M6 12h12M12 6v12" />,
   concern: <path d="M12 4l9 16H3zM12 10v4.500M12 17.200h.01" />,

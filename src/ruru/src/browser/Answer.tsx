@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { deleteSecurityReport, respondToIncident, type IncidentDetail, type IncidentItem, type Verdict } from "../app/api";
 import { SignedOut } from "../app/bridge";
 import Dialog from "../app/Dialog";
@@ -68,9 +68,10 @@ interface AnswerProps {
   incident: IncidentDetail;
   replace: (incident: IncidentDetail) => void;
   onDeleted: () => void;
+  bar: RefObject<HTMLElement | null>;
 }
 
-export default function Answer({ incident, replace, onDeleted }: AnswerProps) {
+export default function Answer({ incident, replace, onDeleted, bar }: AnswerProps) {
   const { id, response } = incident;
   const access = useAccess();
   const { items } = useSaved();
@@ -79,7 +80,6 @@ export default function Answer({ incident, replace, onDeleted }: AnswerProps) {
   const [answered, setAnswered] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const bar = useRef<HTMLDivElement>(null);
   const move = useRef(false);
   const asking = response === null || changing;
   useEffect(() => {
@@ -87,7 +87,7 @@ export default function Answer({ incident, replace, onDeleted }: AnswerProps) {
     move.current = false;
     const found = (selector: string) => bar.current?.querySelector<HTMLElement>(selector);
     (asking ? found("[aria-pressed=true]") : (found(".answer-next") ?? found(".answer-change")))?.focus();
-  }, [asking]);
+  }, [asking, bar]);
 
   const act = async (work: () => Promise<void>) => {
     if (busy) return;
@@ -161,7 +161,7 @@ export default function Answer({ incident, replace, onDeleted }: AnswerProps) {
       {asking ? (
         <>
           <p className="answer-line" id="answer-question">
-            Was this all fine?
+            {incident.ended === null ? "Is this fine?" : "Was this all fine?"}
           </p>
           <div className="answer-row">
             <div className="answer-choices" role="group" aria-labelledby="answer-question" aria-busy={busy}>

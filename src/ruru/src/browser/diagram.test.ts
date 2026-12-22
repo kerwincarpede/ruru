@@ -51,7 +51,7 @@ function problems({ width, height, places, stops, legs }: Plan): string[] {
     const ends = new Set(stops.filter(({ step }) => step === leg.from || step === leg.to).map(({ place }) => place));
     for (const piece of pieces(leg.points)) {
       const line = boxOf(piece, 1.5);
-      if (piece[0].x !== piece[1].x && piece[0].y !== piece[1].y) found.push(`leg ${index} is not straight`);
+      if (ends.size > 1 && piece[0].x !== piece[1].x && piece[0].y !== piece[1].y) found.push(`leg ${index} is not straight`);
       if (!inside(boxOf(piece), all)) found.push(`leg ${index} leaves the map`);
       places.forEach((place, at) => {
         if (meet(line, place.words)) found.push(`leg ${index} crosses the name of ${place.name}`);
@@ -96,10 +96,11 @@ describe("the plan of a diagram", () => {
     expect(garage.y).toBe(path.y);
   });
 
-  it("stacks several stops in one place, and dashes what was not seen", () => {
+  it("puts the steps that share a place side by side, and dashes what was not seen", () => {
     const { stops, legs } = clean(draw(STRAIGHT, [[0, 0], [0, 0, false], [0, 0], [null, 1, false], [0, 1], [0, 2]]));
-    expect(stops.slice(0, 3).map(({ x }) => x)).toEqual([stops[0].x, stops[0].x, stops[0].x]);
-    expect(stops[0].y).toBeLessThan(stops[1].y);
+    expect(new Set(stops.slice(0, 3).map(({ y }) => y)).size).toBe(1);
+    expect(stops[0].x).toBeLessThan(stops[1].x);
+    expect(stops[1].x).toBeLessThan(stops[2].x);
     expect(stops[3].actor).toBeNull();
     expect(legs.map(({ from, to, seen }) => [from, to, seen])).toEqual([[0, 1, false], [1, 2, false], [2, 4, true], [4, 5, true]]);
   });
@@ -113,7 +114,7 @@ describe("the plan of a diagram", () => {
     clean(draw(STRAIGHT, [[0, 0], [0, 3], [0, 0], [0, 3], [0, 0], [0, 3], [0, 0], [0, 3]]));
     clean(draw(FIVE, [[0, 3], [0, 4], [0, 3], [0, 4], [0, 1], [0, 1], [0, 0], [0, 3]]));
     const { stops } = clean(draw(STRAIGHT, [[0, 3], [0, 1], [0, 1], [0, 0]]));
-    expect(stops[1].y).toBeGreaterThan(stops[2].y);
+    expect(stops[1].x).toBeLessThan(stops[2].x);
   });
 
   it("draws one place on its own, visited or not", () => {
@@ -123,6 +124,28 @@ describe("the plan of a diagram", () => {
     expect(wall).toBeNull();
     clean(draw([["Street", "outside", 1, 1], ["Porch", "building", 1, 2]], [[0, 0]]));
     expect(clean(draw([["Porch", "building", 1, 1]], [])).stops).toEqual([]);
+  });
+
+  it("keeps the path in the middle, and side places at their side", () => {
+    const { places, stops, width } = clean(draw([["Street", "outside", 2, 1], ["Front gate", "gate", 2, 2], ["Driveway", "open", 2, 3], ["Side path", "open", 3, 4]], [[0, 0], [0, 0, false], [0, 0], [null, 1, false], [0, 1], [0, 2], [0, 3]]));
+    const middle = ({ x, width: own }: Box) => x + own / 2;
+    for (const place of places.slice(0, 3)) expect(middle(place)).toBeCloseTo(width / 2);
+    expect(middle(places[3])).toBeGreaterThan(width / 2);
+    for (const { x } of stops.slice(0, 6)) expect(Math.abs(x - width / 2)).toBeLessThanOrEqual(60);
+    expect(stops[2].x).toBe(stops[4].x);
+  });
+
+  it("packs many steps where there is little room, and grows taller", () => {
+    const many = draw([["Porch", "building", 1, 3]], Array.from({ length: 8 }, (): StepLine => [0, 0]));
+    const { stops, width } = clean(many, 280);
+    expect(width).toBe(280);
+    expect(new Set(stops.map(({ y }) => y)).size).toBe(2);
+    expect(new Set(clean(many, 600).stops.map(({ y }) => y)).size).toBe(1);
+    const steps: StepLine[] = [[0, 0], [0, 1], [0, 2], [0, 3], [0, 4]];
+    const [small, usual] = [clean(draw(FIVE, steps), 180), clean(draw(FIVE, steps))];
+    expect(small.width).toBe(180);
+    expect(small.height).toBeGreaterThan(usual.height);
+    expect(small.places[3].y).not.toBe(small.places[4].y);
   });
 
   it("keeps long names inside their places", () => {

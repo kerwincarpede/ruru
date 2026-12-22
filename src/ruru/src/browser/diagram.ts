@@ -1,20 +1,25 @@
 import type { Cite, Diagram, DiagramPlace, DiagramStep, IncidentPicture } from "../app/api";
 
 export const DISC = 12;
-const PITCH = 38;
-const RAIL = 32;
+const GRID = 20;
+const APART = { flat: 2 * GRID, packed: GRID };
+const DROP = 36;
+const PAD = 12;
+const AFTER = 9;
 const EDGE = 8;
+const BETWEEN = 10;
 const LINE = 18;
 const LETTER = 7.9;
-const OWN = 32;
-const LOWEST = 50;
-const WIDEST = 236;
-const GUTTER = 10;
+const LOWEST = 52;
+const WIDEST = 270;
 const LANE = 9;
 const ROW_GAP = 24;
 const TIP = 7;
 const TURN = 8;
+const ASIDE = 5;
+const NUDGE = 7;
 const MOST_LINES = 3;
+const MOST_GUTTERS = 8;
 
 export interface Point {
   x: number;
@@ -61,41 +66,48 @@ export interface Plan {
 
 type Side = "top" | "bottom";
 
-interface Visit {
-  actor: number;
-  place: number;
-  steps: number[];
-  rail: number;
-  enter: Side;
-  leave: Side;
-}
-
 interface Cell {
+  index: number;
   place: DiagramPlace;
   column: number;
   row: number;
-  band: boolean;
-  visits: Visit[];
-  own: number[];
+  steps: number[];
+  label: number;
+  packed: boolean;
+  x: number;
+  width: number;
+  words: number;
+  first: number;
 }
 
-interface Span {
+interface Leg {
+  from: number;
+  to: number;
+  actor: number;
+}
+
+interface Route extends Leg {
+  leave: Side;
+  enter: Side;
+  gaps: [number, number];
+  a: number;
+  b: number;
+  across: number;
+}
+
+interface Run {
+  route: number;
+  gap: number;
   low: number;
   high: number;
-}
-
-interface Route {
-  from: Visit;
-  to: Visit;
-  leaves: number;
-  enters: number;
-  across: "none" | "from" | "to" | number;
-  shift: { from: number; to: number };
-  gutter: number;
+  above: number[];
+  below: number[];
+  lane: number;
 }
 
 const wordsOf = (name: string) => name.trim().split(/\s+/);
 const wide = (text: string) => text.length * LETTER;
+const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
 
 export function wrap(name: string, width: number): string[] {
   const most = Math.max(3, Math.floor(width / LETTER));
@@ -119,32 +131,6 @@ export function wrap(name: string, width: number): string[] {
   return [...lines.slice(0, MOST_LINES - 1), `${last.slice(0, most - 1)}…`];
 }
 
-function colours(spans: Span[], apart = 0): { colour: number[]; count: number[] } {
-  const order = spans.map((_, index) => index).sort((a, b) => spans[a].low - spans[b].low || spans[a].high - spans[b].high);
-  const colour = spans.map(() => 0);
-  const count = spans.map(() => 1);
-  let cluster: number[] = [];
-  let reach = -Infinity;
-  const close = () => {
-    const used = Math.max(0, ...cluster.map((index) => colour[index] + 1));
-    for (const index of cluster) count[index] = used;
-    cluster = [];
-  };
-  for (const index of order) {
-    const { low, high } = spans[index];
-    if (low > reach + apart) {
-      close();
-      reach = -Infinity;
-    }
-    const taken = new Set(cluster.filter((other) => spans[other].high + apart >= low).map((other) => colour[other]));
-    while (taken.has(colour[index])) colour[index] += 1;
-    cluster.push(index);
-    reach = Math.max(reach, high);
-  }
-  close();
-  return { colour, count };
-}
-
 function settle(places: DiagramPlace[]): { column: number; row: number }[] {
   const taken = new Set<string>();
   const spots = places.map(({ column, row }) => {
@@ -155,314 +141,376 @@ function settle(places: DiagramPlace[]): { column: number; row: number }[] {
     taken.add(`${at} ${line}`);
     return { column: at, row: line };
   });
-  const ranked = (values: number[]) => [...new Set(values)].sort((a, b) => a - b);
-  const columns = ranked(spots.map(({ column }) => column));
-  const rows = ranked(spots.map(({ row }) => row));
-  return spots.map(({ column, row }) => ({ column: columns.indexOf(column), row: rows.indexOf(row) }));
+  const rows = [...new Set(spots.map(({ row }) => row))].sort((a, b) => a - b);
+  return spots.map(({ column, row }) => ({ column, row: rows.indexOf(row) }));
 }
 
-function visitsOf(diagram: Diagram, spots: { row: number }[]): Visit[][] {
-  return diagram.actors.map((_, actor) => {
-    const visits: Visit[] = [];
-    diagram.steps.forEach((step, index) => {
-      if (step.actor !== actor || !diagram.places[step.place]) return;
-      const last = visits[visits.length - 1];
-      if (last?.place === step.place) last.steps.push(index);
-      else visits.push({ actor, place: step.place, steps: [index], rail: 0, enter: "top", leave: "bottom" });
-    });
-    const row = (visit: Visit) => spots[visit.place].row;
-    visits.forEach((visit, index) => {
-      const before = visits[index - 1];
-      const after = visits[index + 1];
-      const enter: Side = before && row(before) >= row(visit) ? "bottom" : "top";
-      const leave: Side = after && row(after) < row(visit) ? "top" : "bottom";
-      visit.enter = enter;
-      visit.leave = leave;
-      if (visit.steps.length === 1) return;
-      if (before) visit.leave = enter === "top" ? "bottom" : "top";
-      else visit.enter = leave === "top" ? "bottom" : "top";
-    });
-    return visits;
+function orderIn(diagram: Diagram, place: number): number[] {
+  const { steps, actors } = diagram;
+  const groups: number[][] = [];
+  const open = new Map<number, number[]>();
+  steps.forEach((step, index) => {
+    const actor = step.actor !== null && actors[step.actor] ? step.actor : null;
+    if (step.place !== place) {
+      if (actor !== null) open.delete(actor);
+      return;
+    }
+    const going = actor === null ? undefined : open.get(actor);
+    if (going) {
+      going.push(index);
+      return;
+    }
+    const group = [index];
+    groups.push(group);
+    if (actor !== null) open.set(actor, group);
+  });
+  return groups.flat();
+}
+
+function legsOf({ actors, steps, places }: Diagram): Leg[] {
+  return actors.flatMap((_, actor) => {
+    const own = steps.flatMap((step, index) => (step.actor === actor && places[step.place] ? [index] : []));
+    return own.slice(1).map((to, index) => ({ from: own[index], to, actor }));
   });
 }
 
-function routesOf(visits: Visit[][], cells: Cell[], columns: number): Route[] {
-  const clear = (column: number, low: number, high: number) => !cells.some((cell) => cell.row >= low && cell.row < high && (cell.band || cell.column === column));
-  const routes: Route[] = [];
-  for (const own of visits) {
-    own.slice(1).forEach((to, index) => {
-      const from = own[index];
-      const a = cells[from.place];
-      const b = cells[to.place];
-      const leaves = a.row + (from.leave === "bottom" ? 1 : 0);
-      const enters = b.row + (to.enter === "bottom" ? 1 : 0);
-      const low = Math.min(leaves, enters);
-      const high = Math.max(leaves, enters);
-      let across: Route["across"] = "none";
-      if (low !== high) {
-        if (clear(a.column, low, high)) across = "from";
-        else if (clear(b.column, low, high)) across = "to";
-        else {
-          const banded = cells.some((cell) => cell.band && cell.row >= low && cell.row < high);
-          const choices = banded ? [0, columns] : Array.from({ length: columns + 1 }, (_, gutter) => gutter);
-          const far = (gutter: number) => Math.abs(gutter - a.column - 0.3) + Math.abs(gutter - b.column - 0.3);
-          across = choices.reduce((best, gutter) => (far(gutter) < far(best) ? gutter : best));
-        }
+const spanOf = ({ steps, packed }: Cell) => (steps.length === 0 ? 0 : 2 * DISC + (steps.length - 1) * (packed ? APART.packed : APART.flat));
+const needOf = (cell: Cell) => PAD + cell.label + (cell.steps.length === 0 ? PAD : AFTER + spanOf(cell) + PAD);
+
+function rowsOf(cells: Cell[], usable: number): Cell[][] {
+  const rows: Cell[][] = [];
+  for (const cell of cells) (rows[cell.row] ??= []).push(cell);
+  for (let row = 0; row < rows.length; row += 1) {
+    const own = rows[row].sort((a, b) => a.column - b.column);
+    for (;;) {
+      if (sum(own.map(needOf)) + (own.length - 1) * BETWEEN <= usable) break;
+      const loose = own.filter((cell) => !cell.packed && cell.steps.length > 1);
+      if (loose.length > 0) {
+        loose.reduce((most, cell) => (cell.steps.length > most.steps.length ? cell : most)).packed = true;
+        continue;
       }
-      routes.push({ from, to, leaves, enters, across, shift: { from: 0, to: 0 }, gutter: 0 });
-    });
+      if (own.length === 1) break;
+      const [moved] = own.splice(own.length - 1, 1);
+      moved.packed = false;
+      if (rows[row + 1] && rows[row].length > 0 && rows[row + 1].every(({ row: line }) => line === moved.row)) rows[row + 1].unshift(moved);
+      else rows.splice(row + 1, 0, [moved]);
+    }
+  }
+  return rows;
+}
+
+function middleOf(cells: Cell[]): number {
+  const count = (column: number) => cells.filter((cell) => cell.column === column).length;
+  return [2, 1, 3].reduce((best, column) => (count(column) > count(best) ? column : best));
+}
+
+function spread(rows: Cell[][], left: number, right: number): void {
+  const usable = right - left;
+  const centre = (left + right) / 2;
+  const middle = middleOf(rows.flat());
+  const usual = Math.min(WIDEST, 0.72 * usable);
+  for (const own of rows) {
+    if (own.length > 1) {
+      const least = own.map(needOf);
+      const target = Math.min(WIDEST, (usable - (own.length - 1) * BETWEEN) / own.length);
+      const wanted = least.map((need) => Math.max(need, target));
+      const slack = sum(wanted.map((want, index) => want - least[index]));
+      const excess = Math.max(0, sum(wanted) + (own.length - 1) * BETWEEN - usable);
+      const widths = wanted.map((want, index) => want - (slack > 0 ? (excess * (want - least[index])) / slack : 0));
+      const gap = (usable - sum(widths)) / (own.length - 1);
+      let x = left;
+      own.forEach((cell, index) => {
+        Object.assign(cell, { x, width: widths[index], words: x + PAD });
+        x += widths[index] + gap;
+      });
+      continue;
+    }
+    const [cell] = own;
+    if (cell.place.kind === "outside") {
+      const inset = Math.min(centre - Math.min(usable, usual) / 2, right - needOf(cell));
+      Object.assign(cell, { x: left, width: usable, words: Math.max(left, inset) + PAD });
+      continue;
+    }
+    const even = cell.steps.length === 0 ? 0 : 2 * (PAD + cell.label + AFTER) + spanOf(cell);
+    const width = Math.min(usable, Math.max(usual, needOf(cell), cell.column === middle ? even : 0));
+    const x = cell.column === middle ? centre - width / 2 : cell.column < middle ? left : right - width;
+    Object.assign(cell, { x, width, words: x + PAD });
+  }
+}
+
+function placeStops(cells: Cell[], legs: Leg[], centre: number, cellOf: Map<number, Cell>): void {
+  const offset = (cell: Cell, step: number) => cell.steps.indexOf(step) * (cell.packed ? APART.packed : APART.flat);
+  const choices = new Map(
+    cells
+      .filter(({ steps }) => steps.length > 0)
+      .map((cell) => {
+        const { x, width, words, label, place } = cell;
+        const reach = spanOf(cell) - 2 * DISC;
+        const low = (place.kind === "outside" ? x + PAD : words) + label + AFTER + DISC;
+        const high = Math.max(low, x + width - PAD - DISC - reach);
+        const wanted = Math.min(high, Math.max(low, (place.kind === "outside" && width > WIDEST ? centre : x + width / 2) - reach / 2));
+        const spots = [];
+        for (let at = centre + Math.ceil((low - centre) / GRID) * GRID; at <= high; at += GRID) spots.push(at);
+        if (spots.length === 0) spots.push(wanted);
+        cell.first = spots.reduce((best, spot) => (Math.abs(spot - wanted) < Math.abs(best - wanted) ? spot : best));
+        return [cell, { spots, wanted }] as const;
+      }),
+  );
+  const near = legs.filter(({ from, to }) => Math.abs(cellOf.get(from)!.row - cellOf.get(to)!.row) === 1);
+  for (let round = 0; round < 4; round += 1) {
+    for (const [cell, { spots, wanted }] of choices) {
+      const cost = (spot: number) => {
+        let total = 0.6 * Math.abs(spot - wanted);
+        for (const { from, to } of near) {
+          const [a, b] = [cellOf.get(from)!, cellOf.get(to)!];
+          if (a !== cell && b !== cell) continue;
+          const away = Math.abs((a === cell ? spot : a.first) + offset(a, from) - (b === cell ? spot : b.first) - offset(b, to));
+          if (away > 0.01) total += 24 + 0.3 * away;
+        }
+        return total;
+      };
+      cell.first = spots.reduce((best, spot) => (cost(spot) < cost(best) - 0.01 ? spot : best), cell.first);
+    }
+  }
+  for (const cell of choices.keys()) cell.words = Math.min(cell.words, cell.first - DISC - AFTER - cell.label);
+}
+
+function routesOf(legs: Leg[], rows: Cell[][], cellOf: Map<number, Cell>, xOf: (step: number) => number, width: number): Route[] | null {
+  const routes = legs.map((leg): Route => {
+    const a = cellOf.get(leg.from)!.row;
+    const b = cellOf.get(leg.to)!.row;
+    const leave: Side = b < a ? "top" : "bottom";
+    const enter: Side = b > a ? "top" : "bottom";
+    return { ...leg, leave, enter, gaps: [leave === "top" ? a : a + 1, enter === "top" ? b : b + 1], a: xOf(leg.from), b: xOf(leg.to), across: NaN };
+  });
+  const aside = routes.map(() => ({ a: 0, b: 0 }));
+  routes.forEach((into, index) => {
+    const next = routes.findIndex(({ from }) => from === into.to);
+    if (next < 0 || routes[next].leave !== into.enter) return;
+    aside[index].b = into.a < routes[next].b ? -ASIDE : ASIDE;
+    aside[next].a = -aside[index].b;
+  });
+  routes.forEach((route, index) => {
+    const { a, b } = aside[index];
+    const straight = Math.abs(route.a - route.b) < 0.01;
+    route.a += a || (straight ? b : 0);
+    route.b += b || (straight ? a : 0);
+  });
+  const upright = routes.flatMap(({ a, b, gaps }) => [
+    { x: a, low: gaps[0], high: gaps[0] },
+    { x: b, low: gaps[1], high: gaps[1] },
+  ]);
+  const long = routes.filter(({ gaps }) => gaps[0] !== gaps[1]).sort((one, two) => Math.abs(one.gaps[0] - one.gaps[1]) - Math.abs(two.gaps[0] - two.gaps[1]));
+  for (const route of long) {
+    const [low, high] = [Math.min(...route.gaps), Math.max(...route.gaps)];
+    const passed = rows.slice(low, high).flat();
+    const free = (x: number) =>
+      x > EDGE - 4 &&
+      x < width - EDGE + 4 &&
+      !passed.some((cell) => x > cell.x - 6 && x < cell.x + cell.width + 6) &&
+      !upright.some((line) => line.low <= high && line.high >= low && Math.abs(line.x - x) < LANE - 0.5 && Math.abs(line.x - x) > 0.01) &&
+      !routes.some((other) => other !== route && [other.a, other.b, other.across].includes(x) && Math.min(...other.gaps) <= high && Math.max(...other.gaps) >= low);
+    const choices = [route.a, route.b];
+    for (let x = EDGE - 3; x < width; x += LANE / 2) choices.push(x);
+    const cost = (x: number) => Math.abs(x - route.a) + Math.abs(x - route.b) + (x === route.a || x === route.b ? 0 : 20);
+    const found = choices.filter(free);
+    if (found.length === 0) return null;
+    route.across = found.reduce((best, x) => (cost(x) < cost(best) ? x : best));
+    upright.push({ x: route.across, low, high });
   }
   return routes;
 }
 
-const shared = (route: Route, cells: Cell[]) => route.leaves === route.enters && cells[route.from.place].column === cells[route.to.place].column && route.from.rail === route.to.rail;
-
-function spread(routes: Route[], cells: Cell[]): void {
-  const uses = new Map<string, (Span & { set: (shift: number) => void })[]>();
-  const claim = (visit: Visit, low: number, high: number, set: (shift: number) => void) => {
-    const key = `${cells[visit.place].column} ${visit.rail}`;
-    uses.set(key, [...(uses.get(key) ?? []), { low, high, set }]);
-  };
-  for (const route of routes) {
-    const { from, to, leaves, enters, across, shift } = route;
-    const low = Math.min(leaves, enters);
-    const high = Math.max(leaves, enters);
-    const sameRail = cells[from.place].column === cells[to.place].column && from.rail === to.rail;
-    if (shared(route, cells) || (sameRail && (across === "from" || across === "to"))) {
-      claim(from, low, high, (by) => {
-        shift.from = by;
-        shift.to = by;
-      });
-      continue;
-    }
-    claim(from, across === "from" ? low : leaves, across === "from" ? high : leaves, (by) => (shift.from = by));
-    claim(to, across === "to" ? low : enters, across === "to" ? high : enters, (by) => (shift.to = by));
-  }
-  for (const spans of uses.values()) {
-    const { colour, count } = colours(spans);
-    spans.forEach((span, index) => {
-      const apart = Math.min(LANE - 1, 19 / Math.max(1, count[index] - 1));
-      span.set((colour[index] - (count[index] - 1) / 2) * apart);
-    });
-  }
+function runsOf(routes: Route[]): Run[] {
+  return routes.flatMap((route, index) => {
+    const { a, b, across, gaps, leave, enter } = route;
+    const run = (gap: number, from: number, to: number, first: Side, second: Side): Run[] => {
+      if (Math.abs(from - to) < 0.01) return [];
+      const ends = [
+        { x: from, side: first },
+        { x: to, side: second },
+      ];
+      const on = (side: Side) => ends.filter((end) => end.side === side).map(({ x }) => x);
+      return [{ route: index, gap, low: Math.min(from, to), high: Math.max(from, to), above: on("bottom"), below: on("top"), lane: 0 }];
+    };
+    if (gaps[0] === gaps[1]) return run(gaps[0], a, b, leave, enter);
+    const down = gaps[1] > gaps[0];
+    return [...run(gaps[0], a, across, leave, down ? "top" : "bottom"), ...run(gaps[1], across, b, down ? "bottom" : "top", enter)];
+  });
 }
 
-function gutters(routes: Route[], columns: number): number[] {
-  return Array.from({ length: columns + 1 }, (_, gutter) => {
-    const own = routes.filter(({ across }) => across === gutter);
-    const { colour } = colours(own.map(({ leaves, enters }) => ({ low: Math.min(leaves, enters), high: Math.max(leaves, enters) })));
-    own.forEach((route, index) => (route.gutter = colour[index]));
-    const lanes = Math.max(0, ...colour.map((lane) => lane + 1));
-    const inner = gutter > 0 && gutter < columns;
-    return (inner ? GUTTER : 0) + (lanes ? lanes * LANE + (inner ? 0 : 6) : 0);
-  });
+const close = (one: number[], two: number[]) => one.some((x) => two.some((other) => Math.abs(x - other) < NUDGE - 0.01));
+
+function untangled(routes: Route[], xOf: (step: number) => number): Run[] {
+  for (let tries = 0; tries < routes.length; tries += 1) {
+    const runs = runsOf(routes);
+    const knot = runs.find((run, index) => runs.slice(0, index).some((other) => other.gap === run.gap && close(run.above, other.below) && close(other.above, run.below)));
+    if (!knot) break;
+    const route = routes[knot.route];
+    if (knot.gap === route.gaps[1]) route.b += route.b > xOf(route.to) ? -NUDGE : NUDGE;
+    else route.a += route.a > xOf(route.from) ? -NUDGE : NUDGE;
+  }
+  return runsOf(routes);
+}
+
+function lanesIn(runs: Run[]): number {
+  const left = [...runs].sort((a, b) => a.high - a.low - (b.high - b.low));
+  const done: Run[] = [];
+  while (left.length > 0) {
+    const ready = left.findIndex((run) => !left.some((other) => other !== run && close(other.above, run.below)));
+    const [run] = left.splice(Math.max(0, ready), 1);
+    const meets = (other: Run) => other.low < run.high + LANE && run.low < other.high + LANE;
+    run.lane = Math.max(0, ...done.filter((other) => close(other.above, run.below)).map((other) => other.lane + 1));
+    while (done.some((other) => other.lane === run.lane && meets(other))) run.lane += 1;
+    done.push(run);
+  }
+  return Math.max(0, ...runs.map(({ lane }) => lane + 1));
 }
 
 function trim(points: Point[]): Point[] {
-  const distinct = points.filter((point, index) => index === 0 || Math.abs(point.x - points[index - 1].x) > 0.01 || Math.abs(point.y - points[index - 1].y) > 0.01);
+  const same = (a: number, b: number) => Math.abs(a - b) < 0.01;
+  const distinct = points.filter((point, index) => index === 0 || !same(point.x, points[index - 1].x) || !same(point.y, points[index - 1].y));
   return distinct.filter((point, index) => {
     const before = distinct[index - 1];
     const after = distinct[index + 1];
-    if (!before || !after) return true;
-    return !((Math.abs(before.x - point.x) < 0.01 && Math.abs(point.x - after.x) < 0.01) || (Math.abs(before.y - point.y) < 0.01 && Math.abs(point.y - after.y) < 0.01));
+    return !before || !after || !((same(before.x, point.x) && same(point.x, after.x)) || (same(before.y, point.y) && same(point.y, after.y)));
   });
 }
 
-const near = (value: number) => Number(value.toFixed(1));
+const short = (value: number) => Number(value.toFixed(1));
 
 function curve(points: Point[]): string {
-  let path = `M${near(points[0].x)} ${near(points[0].y)}`;
+  let path = `M${short(points[0].x)} ${short(points[0].y)}`;
   points.slice(1).forEach((point, index) => {
     const before = points[index];
     const after = points[index + 2];
     if (!after) {
-      path += `L${near(point.x)} ${near(point.y)}`;
+      path += `L${short(point.x)} ${short(point.y)}`;
       return;
     }
     const reach = (other: Point) => {
       const length = Math.hypot(other.x - point.x, other.y - point.y);
       const part = Math.min(TURN, length / 2) / (length || 1);
-      return `${near(point.x + (other.x - point.x) * part)} ${near(point.y + (other.y - point.y) * part)}`;
+      return `${short(point.x + (other.x - point.x) * part)} ${short(point.y + (other.y - point.y) * part)}`;
     };
-    path += `L${reach(before)}Q${near(point.x)} ${near(point.y)} ${reach(after)}`;
+    path += `L${reach(before)}Q${short(point.x)} ${short(point.y)} ${reach(after)}`;
   });
   return path;
 }
 
-function leg(points: Point[], more: Pick<PlannedLeg, "from" | "to" | "actor" | "seen">): PlannedLeg {
+function drawn(points: Point[], more: Pick<PlannedLeg, "from" | "to" | "actor" | "seen">): PlannedLeg {
   const end = points[points.length - 1];
-  const down = end.y > points[points.length - 2].y ? 1 : -1;
-  const back = end.y - down * TIP;
-  const line = [...points.slice(0, -1), { x: end.x, y: back }];
-  return { ...more, points, path: curve(line), tip: `M${near(end.x - 5)} ${near(back)}L${near(end.x)} ${near(end.y)}L${near(end.x + 5)} ${near(back)}Z` };
+  const before = points[points.length - 2];
+  const length = Math.hypot(end.x - before.x, end.y - before.y) || 1;
+  const [x, y] = [(end.x - before.x) / length, (end.y - before.y) / length];
+  const back = { x: end.x - x * TIP, y: end.y - y * TIP };
+  const corner = (side: number) => `${short(back.x - y * 5 * side)} ${short(back.y + x * 5 * side)}`;
+  return { ...more, points, path: curve([...points.slice(0, -1), back]), tip: `M${corner(1)}L${short(end.x)} ${short(end.y)}L${corner(-1)}Z` };
 }
 
-export function plan(diagram: Diagram, room: number): Plan {
+function wallOf(rows: Cell[][], tops: number[], heights: number[], width: number, height: number): Box | null {
+  const inside = rows.findIndex((own) => own.some(({ place }) => place.kind !== "outside"));
+  const outside = rows.findLastIndex((own) => own.some(({ place }) => place.kind === "outside"));
+  if (inside < 0 || outside < 0 || outside >= inside) return null;
+  const top = isGated(rows, inside) ? tops[inside] + heights[inside] / 2 : tops[inside] - 6;
+  return { x: 1.5, y: top, width: width - 3, height: height - top - 1.5 };
+}
+
+const isGated = (rows: Cell[][], row: number) => rows[row].every(({ place }) => place.kind === "gate");
+
+function attempt(diagram: Diagram, room: number, gutter: number): Plan | null {
   const { places, steps } = diagram;
   const spots = settle(places);
-  const columns = Math.max(1, ...spots.map(({ column }) => column + 1));
-  const rows = Math.max(1, ...spots.map(({ row }) => row + 1));
-  const visits = visitsOf(diagram, spots);
   const cells = places.map((place, index): Cell => {
-    const { column, row } = spots[index];
-    const alone = spots.filter((spot) => spot.row === row).length === 1;
-    const own = visits.flat().filter((visit) => visit.place === index).sort((a, b) => a.steps[0] - b.steps[0]);
-    own.forEach((visit, rail) => (visit.rail = rail));
-    const itself = steps.map((_, step) => step).filter((step) => steps[step].place === index && !diagram.actors[steps[step].actor ?? -1]);
-    return { place, column, row, band: place.kind === "outside" && alone, visits: own, own: itself };
+    const label = Math.max(...wordsOf(place.name).map((word) => Math.min(wide(word), 12 * LETTER)));
+    return { index, place, ...spots[index], steps: orderIn(diagram, index), label, packed: false, x: 0, width: 0, words: 0, first: 0 };
   });
-  const routes = routesOf(visits, cells, columns);
-  spread(routes, cells);
-  const between = gutters(routes, columns);
+  const side = EDGE + gutter;
+  const rows = rowsOf(cells, room - 2 * side);
+  rows.forEach((own, row) => own.forEach((cell) => (cell.row = row)));
+  const width = Math.max(room, 2 * side + Math.max(0, ...rows.map((own) => sum(own.map(needOf)) + (own.length - 1) * BETWEEN)));
+  spread(rows, side, width - side);
 
-  const railsWide = (cell: Cell) => (cell.visits.length > 0 ? EDGE + cell.visits.length * RAIL : EDGE + 4);
-  const longest = (cell: Cell) => Math.max(cell.own.length > 0 ? OWN : 0, ...wordsOf(cell.place.name).map((word) => Math.min(wide(word), 12 * LETTER)));
-  const least = Array.from({ length: columns }, (_, column) => Math.max(56, ...cells.filter((cell) => cell.column === column).map((cell) => railsWide(cell) + (cell.band ? 4 : longest(cell) + EDGE))));
-  const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
-  const bands = cells.filter((cell) => cell.band);
-  const base = 2 * EDGE + sum(between);
-  const beside = Math.max(0, ...bands.map((cell) => Math.min(...[sum(least.slice(0, cell.column)), sum(least.slice(cell.column))].map(() => railsWide(cell) + longest(cell) + 2 * EDGE))));
-  const width = Math.max(room, base + sum(least), base + beside);
-  const target = Math.min(WIDEST, (width - base) / columns);
-  const wanted = least.map((need) => Math.max(need, target));
-  const excess = Math.max(0, base + sum(wanted) - width);
-  const slack = sum(wanted.map((want, column) => want - least[column]));
-  const widths = wanted.map((want, column) => want - (slack > 0 ? (excess * (want - least[column])) / slack : 0));
-
-  const left = EDGE + between[0];
-  const right = width - EDGE - between[columns];
-  const inner = sum(widths) + sum(between.slice(1, -1));
-  const lefts: number[] = [];
-  let x = left + (right - left - inner) / 2;
-  widths.forEach((own, column) => {
-    lefts.push(x);
-    x += own + (column < columns - 1 ? between[column + 1] : 0);
-  });
-  const railX = (visit: Visit) => lefts[cells[visit.place].column] + EDGE + DISC + visit.rail * RAIL;
-  const gutterX = (gutter: number, lane: number) => {
-    if (gutter === 0) return EDGE + 5 + lane * LANE;
-    if (gutter === columns) return width - EDGE - 5 - lane * LANE;
-    return lefts[gutter] - GUTTER / 2 - 5 - lane * LANE + 2;
+  const cellOf = new Map(cells.flatMap((cell) => cell.steps.map((step) => [step, cell] as const)));
+  const all = legsOf(diagram);
+  const within = all.filter(({ from, to }) => cellOf.get(from) === cellOf.get(to));
+  const outer = all.filter((leg) => !within.includes(leg));
+  placeStops(cells, outer, width / 2, cellOf);
+  const xOf = (step: number) => {
+    const cell = cellOf.get(step)!;
+    return cell.first + cell.steps.indexOf(step) * (cell.packed ? APART.packed : APART.flat);
   };
+  const routes = routesOf(outer, rows, cellOf, xOf, width);
+  if (!routes) return null;
+  const runs = untangled(routes, xOf);
+  const lanes = Array.from({ length: rows.length + 1 }, (_, gap) => lanesIn(runs.filter((run) => run.gap === gap)));
 
   const shaped = cells.map((cell) => {
-    const from = cell.band ? left : lefts[cell.column];
-    const until = cell.band ? right : from + widths[cell.column];
-    const after = lefts[cell.column] + railsWide(cell);
-    const before = lefts[cell.column] - EDGE;
-    const need = longest(cell);
-    const toRight = !cell.band || until - EDGE - after >= need || until - after >= before - from;
-    const start = toRight ? after : from + EDGE;
-    const space = (toRight ? until - EDGE : before) - start;
-    const lines = wrap(cell.place.name, space);
-    const perRow = Math.max(1, Math.floor(space / OWN));
-    const tall = lines.length * LINE + Math.ceil(cell.own.length / perRow) * OWN;
-    const stack = Math.max(0, ...cell.visits.map((visit) => (visit.steps.length - 1) * PITCH + 2 * DISC));
-    return { from, until, start, space, lines, perRow, tall, need: Math.max(LOWEST, Math.max(stack, tall) + 2 * EDGE + 4) };
+    const until = cell.steps.length > 0 ? cell.first - DISC - AFTER : cell.x + cell.width - PAD;
+    const lines = wrap(cell.place.name, until - cell.words);
+    const stack = cell.steps.length === 0 ? 0 : 2 * DISC + (cell.packed ? DROP : 0);
+    return { lines, room: until - cell.words, need: Math.max(LOWEST, stack + 2 * PAD, lines.length * LINE + PAD) };
   });
-  const heights = Array.from({ length: rows }, (_, row) => Math.max(LOWEST, ...shaped.filter((_, index) => cells[index].row === row).map(({ need }) => need)));
+  const heights = rows.map((own) => Math.max(...own.map(({ index }) => shaped[index].need)));
 
-  const xOf = (route: Route) => {
-    const from = railX(route.from) + route.shift.from;
-    const to = railX(route.to) + route.shift.to;
-    let across = from;
-    if (route.across === "to") across = to;
-    else if (typeof route.across === "number") across = gutterX(route.across, route.gutter);
-    return { from, to, across };
-  };
-  const runs = routes.flatMap((route, index) => {
-    const { from, to, across } = xOf(route);
-    const run = (gap: number, a: number, b: number) => (Math.abs(a - b) < 0.01 ? [] : [{ route: index, gap, low: Math.min(a, b), high: Math.max(a, b), lane: 0 }]);
-    return route.leaves === route.enters ? run(route.leaves, from, to) : [...run(route.leaves, from, across), ...run(route.enters, across, to)];
-  });
-  const lanes = Array.from({ length: rows + 1 }, (_, gap) => {
-    const own = runs.filter((run) => run.gap === gap);
-    const { colour } = colours(own, LANE);
-    own.forEach((run, index) => (run.lane = colour[index]));
-    return Math.max(0, ...colour.map((lane) => lane + 1));
-  });
-
-  const firstInside = Math.min(...cells.filter(({ place }) => place.kind !== "outside").map(({ row }) => row));
-  const lastOutside = Math.max(-1, ...cells.filter(({ place }) => place.kind === "outside").map(({ row }) => row));
-  const walled = Number.isFinite(firstInside) && lastOutside >= 0 && lastOutside < firstInside;
-  const gated = walled && cells.filter(({ row }) => row === firstInside).every(({ place }) => place.kind === "gate");
-
+  const inside = rows.findIndex((own) => own.some(({ place }) => place.kind !== "outside"));
   const tops: number[] = [];
   const gaps: number[] = [];
   let y = 0;
-  for (let row = 0; row <= rows; row += 1) {
+  for (let row = 0; row <= rows.length; row += 1) {
     gaps.push(y);
-    const outer = row === 0 || row === rows;
-    y += (outer ? EDGE : ROW_GAP) + Math.max(0, lanes[row] - (outer ? 0 : 1)) * LANE + (walled && !gated && row === firstInside ? 8 : 0);
-    if (row === rows) break;
+    const outermost = row === 0 || row === rows.length;
+    y += (outermost ? EDGE : ROW_GAP) + Math.max(0, lanes[row] - (outermost ? 0 : 1)) * LANE + (row > 0 && row === inside && !isGated(rows, row) ? 8 : 0);
+    if (row === rows.length) break;
     tops.push(y);
     y += heights[row];
   }
-  const height = y + (walled ? 6 : 0);
-  const laneY = (gap: number, lane: number) => gaps[gap] + (gap === 0 ? 4 : ROW_GAP / 2 - (gap === rows ? 0 : 2)) + lane * LANE;
+  const height = y;
+  const laneY = (gap: number, lane: number) => gaps[gap] + (gap === 0 ? 4 : ROW_GAP / 2 - (gap === rows.length ? 0 : 2)) + lane * LANE;
 
-  const planned = cells.map((cell, index): PlannedPlace => {
-    const { from, until, start, space, lines, tall } = shaped[index];
-    const top = tops[cell.row];
-    const tallness = heights[cell.row];
-    return { x: from, y: top, width: until - from, height: tallness, name: cell.place.name, kind: cell.place.kind, lines, words: { x: start, y: top + (tallness - tall) / 2, width: space, height: lines.length * LINE } };
+  const planned = cells.map(({ index, place, row, x, width: own, words }): PlannedPlace => {
+    const { lines, room: space } = shaped[index];
+    const tall = lines.length * LINE;
+    return { x, y: tops[row], width: own, height: heights[row], name: place.name, kind: place.kind, lines, words: { x: words, y: tops[row] + (heights[row] - tall) / 2, width: space, height: tall } };
   });
-
-  const stops: PlannedStop[] = steps.flatMap((step, index): PlannedStop[] => {
-    const cell = cells[step.place];
+  const stops = steps.flatMap((step, index): PlannedStop[] => {
+    const cell = cellOf.get(index);
     if (!cell) return [];
-    const { place, actor, seen } = step;
-    const own = cell.own.indexOf(index);
-    const box = planned[place];
-    if (own >= 0) {
-      const { perRow } = shaped[place];
-      return [{ step: index, place, actor: null, seen, x: box.words.x + OWN / 2 + (own % perRow) * OWN, y: box.words.y + box.words.height + OWN / 2 + 1 + Math.floor(own / perRow) * OWN }];
-    }
-    const visit = cell.visits.find((item) => item.steps.includes(index));
-    if (!visit) return [];
-    const place2 = visit.steps.indexOf(index);
-    const down = visit.steps.length === 1 || visit.enter === "top";
-    const order = down ? place2 : visit.steps.length - 1 - place2;
-    return [{ step: index, place, actor, seen, x: railX(visit), y: box.y + box.height / 2 + (order - (visit.steps.length - 1) / 2) * PITCH }];
+    const { row, packed } = cell;
+    const drop = packed ? (cell.steps.indexOf(index) % 2 === 0 ? -DROP / 2 : DROP / 2) : 0;
+    return [{ step: index, place: step.place, actor: step.actor !== null && diagram.actors[step.actor] ? step.actor : null, seen: step.seen, x: xOf(index), y: tops[row] + heights[row] / 2 + drop }];
   });
-  const stopOf = new Map(stops.map((stop) => [stop.step, stop]));
-  const at = (step: number) => stopOf.get(step) as PlannedStop;
-  const rim = (step: number, side: Side, shift: number, clear: number): number => at(step).y + (side === "top" ? -1 : 1) * (Math.sqrt(DISC * DISC - shift * shift) + clear);
+  const at = new Map(stops.map((stop) => [stop.step, stop]));
+  const rim = (step: number, edge: Side, x: number, clear: number) => {
+    const stop = at.get(step)!;
+    return stop.y + (edge === "top" ? -1 : 1) * (Math.sqrt(Math.max(0, DISC * DISC - (x - stop.x) ** 2)) + clear);
+  };
+  const seen = ({ from, to }: Leg) => steps[from].seen && steps[to].seen;
 
   const legs = [
-    ...visits.flat().flatMap((visit) =>
-      visit.steps.slice(1).map((to, index) => {
-        const from = visit.steps[index];
-        const down = at(to).y > at(from).y;
-        const points = [
-          { x: at(from).x, y: rim(from, down ? "bottom" : "top", 0, 0) },
-          { x: at(to).x, y: rim(to, down ? "top" : "bottom", 0, 2) },
-        ];
-        return leg(points, { from, to, actor: visit.actor, seen: steps[from].seen && steps[to].seen });
-      }),
-    ),
+    ...within.map((leg) => {
+      const [a, b] = [at.get(leg.from)!, at.get(leg.to)!];
+      const far = Math.hypot(b.x - a.x, b.y - a.y);
+      const on = (part: number) => ({ x: a.x + (b.x - a.x) * part, y: a.y + (b.y - a.y) * part });
+      return drawn([on(DISC / far), on(1 - (DISC + 2) / far)], { ...leg, seen: seen(leg) });
+    }),
     ...routes.map((route, index) => {
-      const from = route.from.steps[route.from.steps.length - 1];
-      const to = route.to.steps[0];
-      const { from: a, to: b, across } = xOf(route);
+      const { from, to, actor, a, b, across, gaps: ends, leave, enter } = route;
       const lane = (gap: number) => laneY(gap, runs.find((run) => run.route === index && run.gap === gap)?.lane ?? 0);
-      const points = trim([
-        { x: a, y: rim(from, route.from.leave, route.shift.from, 0) },
-        { x: a, y: lane(route.leaves) },
-        ...(route.leaves === route.enters ? [] : [{ x: across, y: lane(route.leaves) }, { x: across, y: lane(route.enters) }]),
-        { x: b, y: lane(route.enters) },
-        { x: b, y: rim(to, route.to.enter, route.shift.to, 2) },
-      ]);
-      return leg(points, { from, to, actor: route.from.actor, seen: steps[from].seen && steps[to].seen });
+      const detour = ends[0] === ends[1] ? [] : [{ x: across, y: lane(ends[0]) }, { x: across, y: lane(ends[1]) }];
+      const points = trim([{ x: a, y: rim(from, leave, a, 0) }, { x: a, y: lane(ends[0]) }, ...detour, { x: b, y: lane(ends[1]) }, { x: b, y: rim(to, enter, b, 2) }]);
+      return drawn(points, { from, to, actor, seen: seen(route) });
     }),
   ].sort((a, b) => a.to - b.to);
+  return { width, height, places: planned, stops, legs, wall: wallOf(rows, tops, heights, width, height) };
+}
 
-  let wall: Box | null = null;
-  if (walled) {
-    const top = gated ? tops[firstInside] + heights[firstInside] / 2 : tops[firstInside] - 6;
-    wall = { x: 1.5, y: top, width: width - 3, height: height - top - 1.5 };
+export function plan(diagram: Diagram, room: number): Plan {
+  for (let gutters = 0; gutters < MOST_GUTTERS; gutters += 1) {
+    const found = attempt(diagram, room, gutters === 0 ? 0 : LANE * gutters + 3);
+    if (found) return found;
   }
-  return { width, height, places: planned, stops, legs, wall };
+  return attempt({ ...diagram, actors: [], steps: diagram.steps.map((step) => ({ ...step, actor: null })) }, room, 0)!;
 }
 
 export type Target = { picture: string } | { event: number } | { at: number };

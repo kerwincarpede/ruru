@@ -77,35 +77,38 @@ interface StripProps {
 export function Strip({ incident, watching, now, narrow }: StripProps) {
   return (
     <div className="strip">
-      {narrow && <PlayKey incident={incident} watching={watching} words={false} />}
       <p className="strip-readout">
         <Readout incident={incident} watching={watching} now={now} />
       </p>
-      {narrow ? (
-        <>
+      {narrow && (
+        <div className="strip-keys">
           <StepKey incident={incident} watching={watching} direction={-1} />
+          <PlayKey incident={incident} watching={watching} words={false} />
           <StepKey incident={incident} watching={watching} direction={1} />
-        </>
-      ) : (
-        <p className="then">
-          <Then incident={incident} at={watching.look.at} />
-        </p>
+        </div>
       )}
+      <p className="then">
+        <Then incident={incident} at={watching.look.at} />
+      </p>
     </div>
   );
 }
 
-interface TransportProps {
-  incident: IncidentDetail;
-  watching: Watching;
-  narrow: boolean;
+export interface Zooming {
   zoom: number;
   onZoom: (zoom: number) => void;
   folded: boolean | null;
   onFold: () => void;
 }
 
-export default function Transport({ incident, watching, narrow, zoom, onZoom, folded, onFold }: TransportProps) {
+interface TransportProps {
+  incident: IncidentDetail;
+  watching: Watching;
+  narrow: boolean;
+  zooming: Zooming | null;
+}
+
+export default function Transport({ incident, watching, narrow, zooming }: TransportProps) {
   const { through, speed } = watching;
   const clips = incident.events.filter((event) => event.camera).length;
   return (
@@ -130,24 +133,24 @@ export default function Transport({ incident, watching, narrow, zoom, onZoom, fo
           </button>
         )}
       </div>
-      {narrow ? (
-        <p className="then">
-          <Then incident={incident} at={watching.look.at} />
-        </p>
-      ) : (
+      {zooming ? (
         <div className="transport-zoom">
-          {folded !== null && (
-            <button type="button" className="browser-button" onClick={onFold}>
-              {folded ? "Show quiet time" : "Hide quiet time"}
+          {zooming.folded !== null && (
+            <button type="button" className="browser-button" onClick={zooming.onFold}>
+              {zooming.folded ? "Show quiet time" : "Hide quiet time"}
             </button>
           )}
-          <button type="button" className="browser-button is-square" aria-label="Zoom out" disabled={zoom <= 1} onClick={() => onZoom(zoom / 2)}>
+          <button type="button" className="browser-button is-square" aria-label="Zoom out" disabled={zooming.zoom <= 1} onClick={() => zooming.onZoom(zooming.zoom / 2)}>
             <Icon name="minus" />
           </button>
-          <button type="button" className="browser-button is-square" aria-label="Zoom in" disabled={zoom >= MOST_ZOOM} onClick={() => onZoom(zoom * 2)}>
+          <button type="button" className="browser-button is-square" aria-label="Zoom in" disabled={zooming.zoom >= MOST_ZOOM} onClick={() => zooming.onZoom(zooming.zoom * 2)}>
             <Icon name="plus" />
           </button>
         </div>
+      ) : (
+        <p className="then">
+          <Then incident={incident} at={watching.look.at} />
+        </p>
       )}
     </div>
   );

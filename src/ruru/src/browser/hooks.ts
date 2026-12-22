@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 export const NARROW = "(max-width: 899px)";
+export const PHONE = "(max-width: 599px)";
 
 export function useWidth(first: number) {
   const box = useRef<HTMLDivElement>(null);
@@ -13,6 +14,19 @@ export function useWidth(first: number) {
     return () => observer.disconnect();
   }, []);
   return [box, width] as const;
+}
+
+export function useHeight(first: number) {
+  const box = useRef<HTMLElement>(null);
+  const [height, setHeight] = useState(first);
+  useEffect(() => {
+    const element = box.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => setHeight(element.offsetHeight));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return [box, height] as const;
 }
 
 export function useMedia(query: string): boolean {
