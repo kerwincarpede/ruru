@@ -17,6 +17,8 @@ CPUQuota=50%
 CPUWeight=10
 MemoryMax=1G
 MemorySwapMax=0
+# Running out of memory ends the AI's process, not the agent.
+OOMPolicy=continue
 Nice=15
 IOSchedulingClass=idle
 

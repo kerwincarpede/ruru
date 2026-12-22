@@ -12,10 +12,13 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use super::{
-    SecurityAgent, SecurityInput,
+    AiInput, Assessment, SecurityAgent, SecurityInput,
+    ai::Ai,
+    assess::{self, Texts},
     config::{Config, Connection, Files},
     gotify::{self, Gotify},
-    links,
+    links, now, past,
+    store::valid_id,
 };
 use crate::{
     host_controls::{self, ctl, write_private},
@@ -25,11 +28,12 @@ use crate::{
 const UNIT: &str = "ruru-security-agent.service";
 const PACKAGED: &str = "/usr/lib/systemd/user/ruru-security-agent.service";
 /// The service's limits, for one-off work. The unit has the same ones.
-const LIMITS: [&str; 7] = [
+const LIMITS: [&str; 8] = [
     "CPUQuota=50%",
     "CPUWeight=10",
     "MemoryMax=1G",
     "MemorySwapMax=0",
+    "OOMPolicy=continue",
     "Nice=15",
     "IOSchedulingClass=idle",
     "NoNewPrivileges=yes",
@@ -112,6 +116,7 @@ pub fn describe(files: &Files) -> Result<SecurityAgent, String> {
     } else {
         status.message
     };
+    let texts = config.texts();
     Ok(SecurityAgent {
         supported,
         enabled: config.enabled,
@@ -125,6 +130,16 @@ pub fn describe(files: &Files) -> Result<SecurityAgent, String> {
         gotify_url: config.gotify_url,
         gotify_token_saved: !config.gotify_token.is_empty(),
         link_address: config.link_address,
+        ai_provider: config.ai.provider,
+        ai_model: config.ai.model,
+        ai_url: config.ai.url,
+        ai_key_saved: !config.ai.key.is_empty(),
+        instructions: texts.instructions,
+        default_instructions: assess::INSTRUCTIONS.into(),
+        normal: texts.normal,
+        default_normal: assess::NORMAL.into(),
+        assessments: assess::count(files, now()),
+        assessment_limit: assess::AN_HOUR,
     })
 }
 
@@ -170,12 +185,24 @@ fn apply(config: &mut Config, input: SecurityInput) -> Result<(), String> {
     } else if config.gotify_token.is_empty() {
         return Err("Enter the Gotify application token.".into());
     }
+    config.ai.set(input.ai)?;
+    set_texts(config, &input.instructions, &input.normal)?;
     config.gotify_url = url;
     config.link_address = links::normalise(&input.link_address)?;
     config.enabled = input.enabled;
     config.cameras = input.cameras;
     config.alerts = input.alerts;
     config.detections = input.detections;
+    Ok(())
+}
+
+fn set_texts(config: &mut Config, instructions: &str, normal: &str) -> Result<(), String> {
+    config.instructions = assess::edited(
+        "Live assessment instructions",
+        instructions,
+        assess::INSTRUCTIONS,
+    )?;
+    config.normal = assess::edited("What is normal at home", normal, assess::NORMAL)?;
     Ok(())
 }
 
@@ -255,42 +282,54 @@ pub fn follow(files: &Files, settings: &Settings) -> Result<(), String> {
     files.save_config(&config)
 }
 
-/// What **Test** hands to its one-off unit, over standard input so the token
-/// never shows in a process list.
+/// What Settings hands to a one-off unit, over standard input so no token,
+/// key or instruction shows in a process list.
 #[derive(Serialize, Deserialize)]
-struct Trial {
-    url: String,
-    token: String,
+#[cfg_attr(test, derive(Debug, PartialEq))]
+enum Job {
+    Gotify {
+        url: String,
+        token: String,
+    },
+    Ai(Ai),
+    Past {
+        incident: String,
+        ai: Ai,
+        texts: Texts,
+    },
 }
 
-/// Runs **Test** in a one-off unit with the service's limits. Blocks.
-pub fn test_gotify(files: &Files, url: &str, token: Option<String>) -> Result<(), String> {
+/// The largest [`Job`] read, in bytes.
+const MAX_JOB: u64 = 128 * 1024;
+
+/// Runs a job in a one-off unit with the service's limits, giving back what it
+/// wrote. Blocks.
+fn run_apart(job: &Job, seconds: u8) -> Result<Vec<u8>, String> {
     if !supported() {
         return Err("The security agent needs Ruru’s Ubuntu .deb.".into());
     }
-    let trial = trial(&files.config()?, url, token)?;
     let mut command = Command::new("/usr/bin/systemd-run");
     command.args(["--user", "--quiet", "--collect", "--wait", "--pipe"]);
     command.args(LIMITS.iter().map(|limit| format!("--property={limit}")));
     let mut child = command
         .args([
-            "--property=RuntimeMaxSec=20",
+            &format!("--property=RuntimeMaxSec={seconds}"),
             "/usr/bin/ruru",
             "--security-agent-test",
         ])
         .stdin(Stdio::piped())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|err| format!("Could not start the test: {err}"))?;
-    let bytes = serde_json::to_vec(&trial).map_err(|err| err.to_string())?;
+    let bytes = serde_json::to_vec(job).map_err(|err| err.to_string())?;
     if let Some(mut stdin) = child.stdin.take() {
         // A unit that failed to start explains itself on standard error.
         let _ = stdin.write_all(&bytes);
     }
     let output = child.wait_with_output().map_err(|err| err.to_string())?;
     if output.status.success() {
-        return Ok(());
+        return Ok(output.stdout);
     }
     let error = String::from_utf8_lossy(&output.stderr);
     let error = error.trim().trim_start_matches("Ruru: ");
@@ -301,7 +340,60 @@ pub fn test_gotify(files: &Files, url: &str, token: Option<String>) -> Result<()
     })
 }
 
-fn trial(config: &Config, url: &str, token: Option<String>) -> Result<Trial, String> {
+/// Runs **Test** beside Gotify. Blocks.
+pub fn test_gotify(files: &Files, url: &str, token: Option<String>) -> Result<(), String> {
+    run_apart(&gotify_job(&files.config()?, url, token)?, 20).map(|_| ())
+}
+
+/// How long a job that asks the AI may take, in seconds: the answer's 60 and
+/// what comes around it.
+const AI_SECONDS: u8 = 80;
+
+/// The AI in Settings, with the saved key when none was typed.
+fn chosen_ai(files: &Files, input: AiInput) -> Result<Ai, String> {
+    let mut ai = files.config()?.ai;
+    ai.set(input)?;
+    if ai.chosen() {
+        Ok(ai)
+    } else {
+        Err("Choose an AI.".into())
+    }
+}
+
+/// Runs **Test** beside the AI. Blocks.
+pub fn test_ai(files: &Files, ai: AiInput) -> Result<Assessment, String> {
+    read_answer(&run_apart(&Job::Ai(chosen_ai(files, ai)?), AI_SECONDS)?)
+}
+
+/// Runs **Try on a past incident**. Blocks.
+pub fn try_past(
+    files: &Files,
+    incident: String,
+    ai: AiInput,
+    instructions: &str,
+    normal: &str,
+) -> Result<Assessment, String> {
+    if !valid_id(&incident) {
+        return Err("That incident cannot be tried.".into());
+    }
+    let mut config = Config {
+        ai: chosen_ai(files, ai)?,
+        ..Config::default()
+    };
+    set_texts(&mut config, instructions, normal)?;
+    let job = Job::Past {
+        incident,
+        texts: config.texts(),
+        ai: config.ai,
+    };
+    read_answer(&run_apart(&job, AI_SECONDS)?)
+}
+
+fn read_answer(output: &[u8]) -> Result<Assessment, String> {
+    serde_json::from_slice(output).map_err(|_| "The test did not finish.".into())
+}
+
+fn gotify_job(config: &Config, url: &str, token: Option<String>) -> Result<Job, String> {
     let url = normalise_gotify(url)?;
     if url.is_empty() {
         return Err("Enter the Gotify URL.".into());
@@ -312,27 +404,49 @@ fn trial(config: &Config, url: &str, token: Option<String>) -> Result<Trial, Str
     let token = checked_token(token)?
         .or(saved)
         .ok_or("Enter the Gotify application token.")?;
-    Ok(Trial { url, token })
+    Ok(Job::Gotify { url, token })
 }
 
-/// The one-off unit's side of **Test**.
+/// The one-off unit's side: reads its job, does it, and writes any answer to
+/// standard output.
 pub fn run_test() -> Result<(), String> {
     let mut input = String::new();
     std::io::stdin()
-        .take(16 * 1024)
+        .take(MAX_JOB)
         .read_to_string(&mut input)
         .map_err(|err| err.to_string())?;
-    let Trial { url, token } = serde_json::from_str(&input).map_err(|err| err.to_string())?;
-    tauri::async_runtime::block_on(async {
-        let client = gotify::client()?;
-        gotify::send(&client, &Gotify { url, token }, &gotify::test_payload()).await
-    })
+    let job: Job = serde_json::from_str(&input).map_err(|err| err.to_string())?;
+    let files = Files::locate()?;
+    let answer = tauri::async_runtime::block_on(async {
+        match job {
+            Job::Gotify { url, token } => {
+                let client = gotify::client()?;
+                let gotify = Gotify { url, token };
+                gotify::send(&client, &gotify, &gotify::test_payload())
+                    .await
+                    .map(|()| None)
+            }
+            Job::Ai(ai) => assess::test(&ai, &files).await.map(Some),
+            Job::Past {
+                incident,
+                ai,
+                texts,
+            } => past::again(files, &incident, ai, texts).await.map(Some),
+        }
+    })?;
+    if let Some(answer) = answer {
+        println!(
+            "{}",
+            serde_json::to_string(&answer).map_err(|err| err.to_string())?
+        );
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::security::store::TestDir;
+    use crate::security::{Provider, store::TestDir};
 
     const PACKAGE: &str = include_str!("../../security-agent/ruru-security-agent.service");
 
@@ -346,6 +460,14 @@ mod tests {
             gotify_url: "https://gotify.local/".into(),
             gotify_token: Some("token".into()),
             link_address: "http://wall.local:8790/".into(),
+            ai: AiInput {
+                provider: Provider::OpenAi,
+                model: "eyes-1".into(),
+                url: String::new(),
+                key: Some("key".into()),
+            },
+            instructions: assess::INSTRUCTIONS.into(),
+            normal: "A cat.".into(),
         }
     }
 
@@ -371,16 +493,48 @@ mod tests {
         apply(&mut config, again).unwrap();
         assert_eq!(config.gotify_token, "token");
         assert_eq!(
-            trial(&config, "https://gotify.local", None).unwrap().token,
-            "token"
+            gotify_job(&config, "https://gotify.local", None).unwrap(),
+            Job::Gotify {
+                url: "https://gotify.local".into(),
+                token: "token".into(),
+            }
         );
-        assert!(trial(&config, "https://other.local", None).is_err());
+        assert!(gotify_job(&config, "https://other.local", None).is_err());
         let moved = SecurityInput {
             gotify_url: "https://other.local".into(),
             gotify_token: None,
             ..input()
         };
         assert!(apply(&mut config, moved).is_err());
+    }
+
+    #[test]
+    fn the_ai_and_the_owner_s_texts_are_saved_and_the_key_stays_in_rust() {
+        let dir = TestDir::new();
+        let files = Files::at(&dir.0);
+        let mut config = Config::default();
+        apply(&mut config, input()).unwrap();
+        assert_eq!(config.instructions, None, "Ruru's own");
+        assert_eq!(config.normal.as_deref(), Some("A cat."));
+        files.save_config(&config).unwrap();
+        let shown = serde_json::to_value(describe(&files).unwrap()).unwrap();
+        assert_eq!(shown["aiProvider"], "openai");
+        assert_eq!(shown["aiKeySaved"], true);
+        assert_eq!(shown["normal"], "A cat.");
+        assert_eq!(shown["instructions"], shown["defaultInstructions"]);
+        assert_eq!(shown["assessmentLimit"], 30);
+        assert!(!shown.to_string().contains("\"key\""));
+        let typed = AiInput {
+            key: None,
+            ..input().ai
+        };
+        assert_eq!(chosen_ai(&files, typed).unwrap().key, "key");
+        let none = AiInput {
+            provider: Provider::None,
+            ..input().ai
+        };
+        assert!(chosen_ai(&files, none).is_err());
+        assert!(try_past(&files, "../x".into(), input().ai, "", "").is_err());
     }
 
     #[test]

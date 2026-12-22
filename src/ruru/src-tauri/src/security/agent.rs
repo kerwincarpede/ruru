@@ -1,5 +1,5 @@
 //! The service: one loop that hears MQTT, moves the incident on, and starts
-//! one still and one message at a time. Everything slow runs in a task that
+//! one still, one message and one assessment at a time. Everything slow runs in a task that
 //! reports back to the loop.
 
 use std::{collections::BTreeMap, fs, time::Duration};
@@ -17,10 +17,11 @@ use tokio::{
 };
 
 use super::{
+    Assessment, assess,
     config::{Config, Connection, Controls, Files},
     frigate::{self, Layout, MAX_STILL, Severity, StillError},
     gotify::{self, Gotify},
-    incident::{Engine, Response, Shot, Still},
+    incident::{Assessed, Engine, Response, Shot, Still},
     links, now, setup,
     store::Store,
     wire::{Input, Request, Wire},
@@ -53,6 +54,7 @@ enum Event {
     Heard(u64, Publish),
     Shot(u64, Result<Vec<u8>, StillError>),
     Delivered(Result<(), String>),
+    Assessed(u64, Box<Assessed>),
     Layout(u64, Result<Layout, String>),
     Review(String, bool),
 }
@@ -87,6 +89,13 @@ struct Fetch {
     task: JoinHandle<()>,
 }
 
+/// The AI being asked.
+struct Asking {
+    sequence: u64,
+    incident: String,
+    task: JoinHandle<()>,
+}
+
 struct Agent {
     files: Files,
     config: Config,
@@ -103,6 +112,7 @@ struct Agent {
     generation: u64,
     fetch: Option<Fetch>,
     sending: Option<(String, usize)>,
+    asking: Option<Asking>,
     checking: bool,
     /// The live still Home Assistant should show, until it is published.
     picture: Option<Vec<u8>>,
@@ -254,6 +264,7 @@ impl Agent {
                     generation: 0,
                     fetch: None,
                     sending: None,
+                    asking: None,
                     checking: false,
                     picture: None,
                     published: BTreeMap::new(),
@@ -299,6 +310,9 @@ impl Agent {
                     self.layout = None;
                     self.layout_due = Instant::now();
                 }
+                if config.ai != self.config.ai {
+                    self.fault("ai", None);
+                }
                 self.config = config;
                 self.fault("settings", None);
             }
@@ -312,6 +326,7 @@ impl Agent {
             self.engine.abandon(now());
             self.picture = None;
             self.stop_fetch();
+            self.stop_asking();
             if self.link.is_none() {
                 if wanted.is_none() || self.link_cleaned() {
                     return !self.retire();
@@ -446,6 +461,13 @@ impl Agent {
         }
     }
 
+    fn stop_asking(&mut self) {
+        if let Some(asking) = self.asking.take() {
+            asking.task.abort();
+        }
+        self.engine.assessment_dropped();
+    }
+
     fn handle(&mut self, event: Event) {
         match event {
             Event::Up(generation, client) => {
@@ -510,6 +532,15 @@ impl Agent {
                 if let Some((id, index)) = self.sending.take() {
                     self.engine.sent(&id, index, result.is_ok(), now());
                     self.fault("gotify", result.err());
+                }
+            }
+            Event::Assessed(sequence, assessed) => {
+                if self.asking.as_ref().is_some_and(|a| a.sequence == sequence)
+                    && let Some(asking) = self.asking.take()
+                {
+                    let failed = assessed.result.threat.is_none();
+                    self.fault("ai", failed.then(|| assessed.result.why.clone()));
+                    self.engine.assessed(&asking.incident, *assessed, now());
                 }
             }
             Event::Layout(generation, result) => {
@@ -662,6 +693,7 @@ impl Agent {
             let gotify = self.gotify();
             self.engine.tick(now, gotify.is_some());
             self.start_fetch();
+            self.start_assessment(now);
             if self.sending.is_none()
                 && let Some(gotify) = gotify
                 && let Some((id, index, message)) = self.engine.start_send(now)
@@ -734,6 +766,55 @@ impl Agent {
         });
     }
 
+    /// Asks the AI about the open incident when it is time.
+    fn start_assessment(&mut self, now: u64) {
+        let ai = self.config.ai.clone();
+        if !ai.chosen() {
+            self.stop_asking();
+            self.fault("ai", None);
+            return;
+        }
+        let Some(incident) = self.engine.assessment_due(now) else {
+            return;
+        };
+        let id = incident.id.clone();
+        let stills = assess::choose(incident);
+        let refused = |why| Assessed {
+            result: Assessment::failed(now, why, String::new()),
+            evidence: String::new(),
+            stills: Vec::new(),
+        };
+        if stills.is_empty() {
+            let why = "There was no picture to assess.".into();
+            self.engine.assessed(&id, refused(why), now);
+            return;
+        }
+        let evidence = assess::evidence(incident, now);
+        let turn = match assess::take_turn(&self.files, now) {
+            Ok(turn) => turn,
+            // Settings is trying something; the next tick asks again.
+            Err(assess::Refused::Busy) => return,
+            Err(assess::Refused::Spent(why)) => {
+                self.engine.assessed(&id, refused(why), now);
+                return;
+            }
+        };
+        self.engine.assessment_begun(&id, now);
+        self.generation += 1;
+        let sequence = self.generation;
+        let (files, events, texts) = (self.files.clone(), self.events.clone(), self.config.texts());
+        let incident = id.clone();
+        let task = async_runtime::spawn(async move {
+            let assessed = assess::assess(turn, ai, files, texts, incident, evidence, stills).await;
+            let _ = events.send(Event::Assessed(sequence, Box::new(assessed)));
+        });
+        self.asking = Some(Asking {
+            sequence,
+            incident: id,
+            task,
+        });
+    }
+
     fn publish_states(&mut self) {
         let Some(link) = &mut self.link else { return };
         if link.client.is_none() || link.closing || !self.config.enabled {
@@ -762,6 +843,11 @@ impl Agent {
             link.wire
                 .states(&self.controls, incident, attributes, fault.as_deref()),
         );
+        messages.extend(link.wire.assessments(
+            self.engine.latest().map(|(id, _)| id),
+            self.engine.assessment(),
+            assess::count(&self.files, now()),
+        ));
         messages.push(Message::retained(link.wire.topic("availability"), "online"));
         for message in messages {
             if self.published.get(&message.topic) == Some(&message.payload) {
@@ -888,6 +974,7 @@ impl Agent {
     /// restart, then says goodbye.
     async fn stop(mut self, events: &mut UnboundedReceiver<Event>) {
         self.stop_fetch();
+        self.stop_asking();
         let deadline = Instant::now() + STOP_WAIT;
         while self.sending.is_some() {
             match tokio::time::timeout_at(deadline, events.recv()).await {
@@ -1104,6 +1191,85 @@ mod tests {
                     .any(|line| line.contains("/front_door/latest.jpg"))
             );
             assert!(!asked.iter().any(|line| line.contains("clip")));
+        });
+    }
+
+    #[test]
+    fn a_high_threat_reaches_home_assistant_and_sounds_on_the_phone() {
+        async_runtime::block_on(async {
+            let dir = TestDir::new();
+            let files = Files::at(&dir.0);
+            let (frigate, _stills) = server(|line| {
+                if line.contains("/api/config") {
+                    CONFIG.into()
+                } else {
+                    JPEG.into()
+                }
+            })
+            .await;
+            let answer = json!({
+                "seen": "Someone forces the door.", "why": "It looks like a break-in.",
+                "threat": "high", "confidence": "medium",
+            });
+            let reply = json!({ "choices": [{ "message": { "content": answer.to_string() } }] })
+                .to_string();
+            let (ai, mut asked) = server(move |_| reply.clone().into_bytes()).await;
+            let (gotify, mut messages) = server(|_| b"{}".to_vec()).await;
+            let (port, mut published, publish) = broker().await;
+            files
+                .save_config(&Config {
+                    enabled: true,
+                    connection: Some(Connection {
+                        host: "127.0.0.1".into(),
+                        port,
+                        device_id: "0123456789ab".into(),
+                        discovery_prefix: "homeassistant".into(),
+                        frigate_prefix: "frigate".into(),
+                        ..Connection::default()
+                    }),
+                    frigate_url: Some(frigate),
+                    gotify_url: gotify,
+                    gotify_token: "token".into(),
+                    ai: super::super::ai::Ai {
+                        provider: super::super::Provider::Ollama,
+                        model: "eyes-1".into(),
+                        url: ai,
+                        key: String::new(),
+                    },
+                    normal: Some("The gate squeaks.".into()),
+                    ..Config::default()
+                })
+                .unwrap();
+            let agent = tokio::spawn(serve(files.clone()));
+            let mut hear = async |suffix: &str, wanted: &str| {
+                let topic = format!("ruru/0123456789ab/security/{suffix}");
+                within(suffix, async {
+                    loop {
+                        let (heard, payload, _) = published.recv().await?;
+                        let payload = String::from_utf8_lossy(&payload).into_owned();
+                        if heard == topic && payload.contains(wanted) {
+                            return Some(());
+                        }
+                    }
+                })
+                .await;
+            };
+            hear("threat/state", "not assessed").await;
+            hear("availability", "online").await;
+            publish
+                .send(("frigate/reviews".into(), review("new")))
+                .unwrap();
+            hear("assessments/state", "1").await;
+            hear("threat/state", "high").await;
+            hear("threat/attributes", "break-in").await;
+            let first = within("the alert", messages.recv()).await;
+            assert!(first.contains("Alert at Front door"));
+            let second = within("the assessment", messages.recv()).await;
+            assert!(second.contains("High threat: Alert at Front door"));
+            assert!(second.contains("\"priority\":8"));
+            let asked = asked.recv().await.unwrap();
+            assert!(asked.contains("The gate squeaks.") && asked.contains("data:image/jpeg"));
+            agent.abort();
         });
     }
 }
