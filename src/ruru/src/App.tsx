@@ -608,6 +608,7 @@ function App() {
           onWallSaved={(wall) => setSettings((current) => ({ ...(current ?? NO_SETTINGS), wall }))}
           onDynamicWallSaved={setSettings}
           wallCameras={onWall ?? []}
+          serverCameras={cameras?.map((camera) => camera.name) ?? NO_CAMERAS}
           wallObjects={wallObjects}
           wallLayout={layout}
           wallSize={wallSize}

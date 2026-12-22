@@ -13,7 +13,7 @@ describe("fakeUpdate", () => {
 });
 
 describe("versionLabel", () => {
-  const info = { name: "Ruru", version: "0.3.0" };
+  const info = { name: "Ruru", version: "0.3.0", securityAgent: false };
 
   it("names the version, and says Edge on the Edge channel", () => {
     expect(versionLabel(info, "stable")).toBe("Ruru 0.3.0");

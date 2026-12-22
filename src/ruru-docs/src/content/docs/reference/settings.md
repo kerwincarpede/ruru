@@ -30,6 +30,20 @@ Choose **Save** to use the address. See [Connect to Frigate](/ruru/get-started/c
 
 Choose **Save** to connect, or to disconnect when **Connect to Home Assistant** is off. See [Home Assistant](/ruru/guides/home-assistant/).
 
+## Security agent
+
+Only in Ubuntu's `.deb`. See [Security agent](/ruru/guides/security-agent/).
+
+| Setting | What it does |
+| --- | --- |
+| **Turn on the security agent** | Runs the service that sends a picture and updates during an incident. Off until you turn it on. |
+| **Incident analysis** | Starts an incident when Frigate reports one. Turned off, only requests run. Home Assistant's **Incident analysis** switch changes it too. |
+| **Start on** | Which of Frigate's reviews start an incident: **Alerts** (ticked by default), **Detections** or both. |
+| **Cameras** | **All cameras**, or the ones you tick. |
+| **Gotify URL** and **Application token** | Where messages go. Leave the token empty to keep the saved one. |
+| **Test** | Sends a test message to Gotify, and says whether it worked. |
+| **Link address** | Where your phone reaches this computer for the pictures in Gotify messages, such as `http://192.168.1.10:8790`. Empty for messages without pictures. |
+
 ## Appearance
 
 | Setting | What it does |
@@ -64,7 +78,7 @@ These are set on the wall itself and remembered for next time:
 
 ## Where settings are kept
 
-Ruru saves everything in `settings.json` in its config folder:
+Ruru saves everything but the security agent's settings in `settings.json` in its config folder:
 
 | Platform | Folder |
 | --- | --- |
@@ -73,5 +87,7 @@ Ruru saves everything in `settings.json` in its config folder:
 | Linux | `~/.config/com.kerwincarpede.ruru/` |
 
 The MQTT broker password is kept in your computer's keychain: the macOS Keychain, Windows Credential Manager, or the Secret Service (such as GNOME Keyring) on Linux. When there is no keychain Ruru can use, including a locked one that would ask for its password, the password goes in `settings.json`, and **Settings → Home Assistant** says so.
+
+The security agent keeps its settings, a copy of the broker password, the Gotify token and its incidents in the `security-agent` folder beside `settings.json`, in files only your desktop account can read.
 
 To start again from **Connect to Frigate**, quit Ruru and delete `settings.json`.

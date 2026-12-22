@@ -22,7 +22,7 @@ const cameras = [camera("maingate"), camera("garage")];
 
 function backend(handlers: CommandHandlers = {}) {
   return mockCommands({
-    app_info: () => ({ name: "Ruru", version: "0.1.0" }),
+    app_info: () => ({ name: "Ruru", version: "0.1.0", securityAgent: false }),
     get_settings: () => empty,
     camera_activity: () => ({}),
     ...handlers,
@@ -56,7 +56,7 @@ describe("App", () => {
   });
 
   it("shows the name and version from app_info in the footer", async () => {
-    const calls = backend({ app_info: () => ({ name: "Ruru", version: "1.2.3" }) });
+    const calls = backend({ app_info: () => ({ name: "Ruru", version: "1.2.3", securityAgent: false }) });
     render(<App />);
     const footer = screen.getByRole("contentinfo", { name: "About Ruru" });
     await waitFor(() => expect(footer).toHaveTextContent("Ruru 1.2.3"));
@@ -64,14 +64,14 @@ describe("App", () => {
   });
 
   it("says Edge by the version in the footer on the Edge channel", async () => {
-    backend({ app_info: () => ({ name: "Ruru", version: "1.2.3" }), get_settings: () => ({ ...empty, updateChannel: "edge" }) });
+    backend({ app_info: () => ({ name: "Ruru", version: "1.2.3", securityAgent: false }), get_settings: () => ({ ...empty, updateChannel: "edge" }) });
     render(<App />);
     const footer = screen.getByRole("contentinfo", { name: "About Ruru" });
     await waitFor(() => expect(footer).toHaveTextContent("Ruru 1.2.3 · Edge"));
   });
 
   it("shows the version and channel in Edit layout", async () => {
-    wall({ app_info: () => ({ name: "Ruru", version: "1.2.3" }), get_settings: () => ({ ...connected, updateChannel: "edge" }) });
+    wall({ app_info: () => ({ name: "Ruru", version: "1.2.3", securityAgent: false }), get_settings: () => ({ ...connected, updateChannel: "edge" }) });
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Edit layout" }));
     expect(within(screen.getByRole("toolbar", { name: "Wall" })).getByText("Ruru 1.2.3 · Edge")).toBeInTheDocument();

@@ -6,6 +6,8 @@ import type { Camera, FrigateStatus } from "./frigate";
 export interface AppInfo {
   name: string;
   version: string;
+  /** This copy brings the security agent: Ubuntu's `.deb` does. */
+  securityAgent: boolean;
 }
 
 /** The app's name and version, as the Rust backend was built with them. */
@@ -359,4 +361,52 @@ export function setHostReboot(enabled: boolean): Promise<HostControlsStatus> {
 
 export function authoriseHostReboot(): Promise<HostControlsStatus> {
   return invoke<HostControlsStatus>("authorise_host_reboot");
+}
+
+/** Mirrors `SecurityAgent` in src-tauri/src/security.rs: the security agent's settings and how its service is doing. */
+export interface SecurityAgent {
+  supported: boolean;
+  enabled: boolean;
+  running: boolean;
+  /** The service is connected to the broker. */
+  connected: boolean;
+  message: string | null;
+  /** Frigate's reviews open incidents. Home Assistant changes it too. */
+  analysis: boolean;
+  /** Empty for every camera. */
+  cameras: string[];
+  alerts: boolean;
+  detections: boolean;
+  gotifyUrl: string;
+  gotifyTokenSaved: boolean;
+  linkAddress: string;
+}
+
+/** Mirrors `SecurityInput` in src-tauri/src/security.rs: the security agent's settings as the page sends them. */
+export interface SecurityInput {
+  enabled: boolean;
+  /** Null when it was not changed on the page. */
+  analysis: boolean | null;
+  cameras: string[];
+  alerts: boolean;
+  detections: boolean;
+  gotifyUrl: string;
+  /** Null keeps the saved token. */
+  gotifyToken: string | null;
+  linkAddress: string;
+}
+
+/** The security agent's settings and state. */
+export function securityAgent(): Promise<SecurityAgent> {
+  return invoke<SecurityAgent>("security_agent");
+}
+
+/** Saves the security agent's settings and turns its service on or off. */
+export function saveSecurityAgent(input: SecurityInput): Promise<SecurityAgent> {
+  return invoke<SecurityAgent>("save_security_agent", { input });
+}
+
+/** Sends a test message to Gotify from outside the wall. A null `token` uses the saved one. */
+export function testSecurityGotify(url: string, token: string | null): Promise<void> {
+  return invoke<void>("test_security_gotify", { url, token });
 }

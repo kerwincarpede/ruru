@@ -16,7 +16,7 @@ pub(super) const AGENT: &str = "ruru-host-agent.service";
 /// and GTK and EGL setup then need the rest of the unit's `TimeoutStartSec`.
 const DISPLAY_WAIT: Duration = Duration::from_secs(60);
 
-pub(super) fn ctl(args: &[&str]) -> Result<String, String> {
+pub(crate) fn ctl(args: &[&str]) -> Result<String, String> {
     let output = Command::new("/usr/bin/systemctl")
         .args(["--user", "--no-pager", "--no-ask-password"])
         .args(args)

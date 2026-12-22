@@ -364,3 +364,32 @@
   padding: 0;
   border: 0;
 }
+
+/* Security agent: what goes to each place. */
+.settings-results > .security-state {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.security-sent {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.5rem 1rem;
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.security-sent dt {
+  font-weight: 550;
+}
+
+.security-sent dd {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+@media (max-width: 680px) {
+  .security-sent {
+    grid-template-columns: 1fr;
+  }
+}

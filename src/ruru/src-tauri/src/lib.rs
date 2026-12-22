@@ -9,6 +9,8 @@ mod instance;
 mod menu;
 mod mqtt;
 mod playback;
+/// The security agent's service and its settings.
+pub mod security;
 mod settings;
 mod update;
 mod webview;
@@ -17,9 +19,12 @@ mod webview;
 ///
 /// Mirrored by `AppInfo` in `src/app/api.ts`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AppInfo {
     pub name: String,
     pub version: String,
+    /// This copy brings the security agent, so Settings offers it.
+    pub security_agent: bool,
 }
 
 /// Ruru's name and the version this binary was built as, so the page shows
@@ -30,6 +35,7 @@ fn app_info(app: tauri::AppHandle) -> AppInfo {
     AppInfo {
         name: "Ruru".into(),
         version: app_version(app.package_info()),
+        security_agent: security::supported(),
     }
 }
 
@@ -90,6 +96,9 @@ pub fn run() {
             mqtt::report_tile_problem,
             playback::report_playback,
             mqtt::camera_activity,
+            security::security_agent,
+            security::save_security_agent,
+            security::test_security_gotify,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Ruru");
@@ -120,10 +129,11 @@ mod tests {
         let info = AppInfo {
             name: "Ruru".into(),
             version: app_version(&package("0.7.3")),
+            security_agent: false,
         };
         assert_eq!(
             serde_json::to_value(info).unwrap(),
-            serde_json::json!({ "name": "Ruru", "version": "0.7.3" })
+            serde_json::json!({ "name": "Ruru", "version": "0.7.3", "securityAgent": false })
         );
     }
 }

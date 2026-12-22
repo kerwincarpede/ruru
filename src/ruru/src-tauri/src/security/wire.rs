@@ -1,0 +1,535 @@
+//! The agent's side of MQTT: its Home Assistant entities, and the commands,
+//! requests and responses it takes.
+
+use rumqttc::Publish;
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
+
+use super::{
+    config::{ALL_CAMERAS, Controls, GROUP, MAX_MINUTES},
+    frigate::{Layout, ReviewEvent, parse_review},
+    incident::Verdict,
+    store::valid_id,
+};
+use crate::{
+    mqtt::{
+        discovery::{Device, Message, base, on_off},
+        topics::Topics,
+    },
+    settings::{MAX_TILES, valid_camera_name},
+};
+
+/// The longest reason a request may give, in characters.
+const MAX_REASON: usize = 200;
+/// The largest message taken on the agent's own topics.
+const MAX_PAYLOAD: usize = 64 * 1024;
+
+/// What a request asks for: cameras by name, or one of Frigate's groups.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Request {
+    #[serde(default)]
+    pub cameras: Vec<String>,
+    #[serde(default)]
+    pub group: Option<String>,
+    pub minutes: u8,
+    pub reason: String,
+}
+
+impl Request {
+    fn parse(payload: &[u8]) -> Result<Self, String> {
+        let mut request: Self = serde_json::from_slice(payload).map_err(|err| err.to_string())?;
+        request.reason = request.reason.trim().to_string();
+        if request.cameras.is_empty() == request.group.is_none() {
+            return Err("name either cameras or a group".into());
+        }
+        if request.cameras.len() > MAX_TILES
+            || !request.cameras.iter().all(|name| valid_camera_name(name))
+        {
+            return Err("a camera name is not valid".into());
+        }
+        if !(1..=MAX_MINUTES).contains(&request.minutes) {
+            return Err(format!("minutes must be from 1 to {MAX_MINUTES}"));
+        }
+        if request.reason.is_empty()
+            || request.reason.chars().count() > MAX_REASON
+            || request.reason.chars().any(char::is_control)
+        {
+            return Err(format!("give a reason of up to {MAX_REASON} characters"));
+        }
+        Ok(request)
+    }
+
+    /// The request behind **Analyse recent events**.
+    pub fn from_controls(controls: &Controls) -> Self {
+        let (cameras, group) = match controls.target.strip_prefix(GROUP) {
+            Some(group) => (Vec::new(), Some(group.to_string())),
+            None if controls.target == ALL_CAMERAS => (Vec::new(), None),
+            None => (vec![controls.target.clone()], None),
+        };
+        Self {
+            cameras,
+            group,
+            minutes: controls.minutes,
+            reason: "Requested from Home Assistant".into(),
+        }
+    }
+
+    /// The cameras to look at. Without Frigate's list, named cameras are
+    /// taken at their word, so an alarm is still passed on while Frigate is
+    /// down.
+    pub fn resolve(&self, layout: Option<&Layout>) -> Result<Vec<String>, String> {
+        let Some(layout) = layout else {
+            return if self.cameras.is_empty() {
+                Err("Frigate has not listed its cameras yet.".into())
+            } else {
+                Ok(self.cameras.clone())
+            };
+        };
+        if let Some(group) = &self.group {
+            return layout
+                .groups
+                .get(group)
+                .cloned()
+                .ok_or_else(|| format!("Frigate has no camera group called {group}."));
+        }
+        if self.cameras.is_empty() {
+            return if layout.cameras.is_empty() {
+                Err("Frigate has no enabled cameras.".into())
+            } else {
+                Ok(layout.cameras.clone())
+            };
+        }
+        match self
+            .cameras
+            .iter()
+            .find(|name| !layout.cameras.contains(name))
+        {
+            Some(name) => Err(format!("Frigate has no enabled camera called {name}.")),
+            None => Ok(self.cameras.clone()),
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Answer {
+    pub incident: String,
+    pub response: Verdict,
+}
+
+/// One message the agent acts on.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Input {
+    Review(ReviewEvent),
+    Request(Request),
+    Response(Answer),
+    Analysis(bool),
+    Minutes(u8),
+    Target(String),
+    Analyse,
+    HomeAssistantStarted,
+}
+
+pub struct Wire {
+    topics: Topics,
+    device: Device,
+    reviews: String,
+}
+
+impl Wire {
+    pub fn new(topics: Topics, device: Device, frigate_prefix: &str) -> Self {
+        Self {
+            topics,
+            device,
+            reviews: format!("{}/reviews", frigate_prefix.trim_matches('/')),
+        }
+    }
+
+    pub fn topic(&self, suffix: &str) -> String {
+        self.topics.own(&format!("security/{suffix}"))
+    }
+
+    pub fn client_id(&self) -> String {
+        format!("ruru-{}-security", self.topics.device_id())
+    }
+
+    pub fn subscriptions(&self) -> Vec<String> {
+        vec![
+            self.reviews.clone(),
+            self.topic("request"),
+            self.topic("response"),
+            self.topic("command/+"),
+            self.topics.home_assistant_status(),
+        ]
+    }
+
+    /// Reads a message. Retained and redelivered ones are stale and give
+    /// `Ok(None)`, as does anything Ruru does not follow; a malformed request
+    /// or response says what is wrong with it.
+    pub fn read(&self, publish: &Publish) -> Result<Option<Input>, String> {
+        if publish.retain || publish.dup {
+            return Ok(None);
+        }
+        let payload = publish.payload.as_ref();
+        if publish.topic == self.reviews {
+            return Ok(parse_review(payload).map(Input::Review));
+        }
+        if payload.len() > MAX_PAYLOAD {
+            return Err("A message was too large.".into());
+        }
+        if publish.topic == self.topics.home_assistant_status() {
+            return Ok((payload == b"online").then_some(Input::HomeAssistantStarted));
+        }
+        if publish.topic == self.topic("request") {
+            return Request::parse(payload)
+                .map(|request| Some(Input::Request(request)))
+                .map_err(|err| format!("A request was not understood: {err}."));
+        }
+        if publish.topic == self.topic("response") {
+            return serde_json::from_slice::<Answer>(payload)
+                .ok()
+                .filter(|answer| valid_id(&answer.incident))
+                .map(|answer| Some(Input::Response(answer)))
+                .ok_or_else(|| "A response was not understood.".into());
+        }
+        let text = std::str::from_utf8(payload).unwrap_or_default();
+        let input = if publish.topic == self.topic("command/analysis") {
+            match text {
+                "ON" => Some(Input::Analysis(true)),
+                "OFF" => Some(Input::Analysis(false)),
+                _ => None,
+            }
+        } else if publish.topic == self.topic("command/minutes") {
+            // Home Assistant sends numbers as `10` or `10.0`.
+            text.parse::<f64>()
+                .ok()
+                .filter(|n| n.fract() == 0.0 && (1.0..=f64::from(MAX_MINUTES)).contains(n))
+                .map(|n| Input::Minutes(n as u8))
+        } else if publish.topic == self.topic("command/cameras") {
+            (!text.is_empty() && text.len() <= 256).then(|| Input::Target(text.into()))
+        } else if publish.topic == self.topic("command/analyse") {
+            (text == "PRESS").then_some(Input::Analyse)
+        } else {
+            None
+        };
+        Ok(input)
+    }
+
+    fn entity(&self, component: &str, object: &str, name: &str, extra: Value) -> Message {
+        let mut config: Map<String, Value> = base(&self.topics, &self.device, object, name);
+        config.insert(
+            "availability_topic".into(),
+            self.topic("availability").into(),
+        );
+        if let Value::Object(extra) = extra {
+            config.extend(extra);
+        }
+        Message::retained(
+            self.topics.discovery(component, object),
+            Value::Object(config).to_string(),
+        )
+    }
+
+    /// The entities' retained configs.
+    pub fn discovery(&self, layout: Option<&Layout>, controls: &Controls) -> Vec<Message> {
+        vec![
+            self.entity(
+                "switch",
+                "incident_analysis",
+                "Incident analysis",
+                json!({
+                    "state_topic": self.topic("analysis/state"),
+                    "command_topic": self.topic("command/analysis"),
+                    "icon": "mdi:shield-search", "qos": 1, "retain": false,
+                }),
+            ),
+            self.entity(
+                "number",
+                "minutes_to_analyse",
+                "Minutes to analyse",
+                json!({
+                    "state_topic": self.topic("minutes/state"),
+                    "command_topic": self.topic("command/minutes"),
+                    "min": 1, "max": MAX_MINUTES, "step": 1, "mode": "box",
+                    "unit_of_measurement": "min", "icon": "mdi:history",
+                    "qos": 1, "retain": false,
+                }),
+            ),
+            self.entity(
+                "select",
+                "cameras_to_analyse",
+                "Cameras to analyse",
+                json!({
+                    "state_topic": self.topic("cameras/state"),
+                    "command_topic": self.topic("command/cameras"),
+                    "options": targets(layout, controls),
+                    "icon": "mdi:cctv", "qos": 1, "retain": false,
+                }),
+            ),
+            self.entity(
+                "button",
+                "analyse_recent_events",
+                "Analyse recent events",
+                json!({
+                    "command_topic": self.topic("command/analyse"),
+                    "payload_press": "PRESS", "icon": "mdi:magnify-scan",
+                    "qos": 1, "retain": false,
+                }),
+            ),
+            self.entity(
+                "sensor",
+                "incident",
+                "Incident",
+                json!({
+                    "state_topic": self.topic("incident/state"),
+                    "json_attributes_topic": self.topic("incident/attributes"),
+                    "device_class": "enum", "options": ["none", "open", "ended"],
+                    "icon": "mdi:shield-alert",
+                }),
+            ),
+            self.entity(
+                "image",
+                "incident_picture",
+                "Incident picture",
+                json!({
+                    "image_topic": self.topic("picture"),
+                    "content_type": "image/jpeg",
+                }),
+            ),
+            // Not `_problem`: the wall deletes problem sensors it does not know.
+            self.entity(
+                "binary_sensor",
+                "agent_fault",
+                "Agent fault",
+                json!({
+                    "state_topic": self.topic("fault/state"),
+                    "json_attributes_topic": self.topic("fault/attributes"),
+                    "device_class": "problem", "entity_category": "diagnostic",
+                }),
+            ),
+        ]
+    }
+
+    /// The states the entities read, apart from the picture.
+    pub fn states(
+        &self,
+        controls: &Controls,
+        incident: &str,
+        attributes: Value,
+        fault: Option<&str>,
+    ) -> Vec<Message> {
+        let message =
+            |suffix: &str, payload: String| Message::retained(self.topic(suffix), payload);
+        vec![
+            message("analysis/state", on_off(controls.analysis).into()),
+            message("minutes/state", controls.minutes.to_string()),
+            message("cameras/state", controls.target.clone()),
+            message("incident/state", incident.into()),
+            message("incident/attributes", attributes.to_string()),
+            message("fault/state", on_off(fault.is_some()).into()),
+            message("fault/attributes", json!({ "message": fault }).to_string()),
+        ]
+    }
+
+    /// Empties everything the agent retained, so Home Assistant forgets it.
+    pub fn cleanup(&self) -> Vec<Message> {
+        let mut messages = self.discovery(None, &Controls::default());
+        messages.extend(self.states(&Controls::default(), "none", Value::Null, None));
+        for message in &mut messages {
+            message.payload.clear();
+        }
+        for topic in ["picture", "availability"] {
+            messages.push(Message::retained(self.topic(topic), ""));
+        }
+        messages
+    }
+}
+
+/// What **Cameras to analyse** offers. The current choice stays, even when
+/// Frigate no longer has it.
+pub fn targets(layout: Option<&Layout>, controls: &Controls) -> Vec<String> {
+    let mut targets = vec![ALL_CAMERAS.to_string()];
+    if let Some(layout) = layout {
+        targets.extend(layout.groups.keys().map(|name| format!("{GROUP}{name}")));
+        targets.extend(layout.cameras.iter().cloned());
+    }
+    if !targets.contains(&controls.target) {
+        targets.push(controls.target.clone());
+    }
+    targets
+}
+
+#[cfg(test)]
+mod tests {
+    use rumqttc::QoS;
+
+    use super::*;
+
+    fn wire() -> Wire {
+        Wire::new(
+            Topics::new("0123456789ab", "homeassistant"),
+            Device {
+                name: "Ruru".into(),
+                version: "1.0.0".into(),
+            },
+            "frigate",
+        )
+    }
+
+    fn read(topic: &str, payload: &str) -> Result<Option<Input>, String> {
+        wire().read(&Publish::new(topic, QoS::AtLeastOnce, payload))
+    }
+
+    fn layout() -> Layout {
+        Layout {
+            cameras: vec!["front_door".into(), "yard".into()],
+            groups: [("Front".to_string(), vec!["front_door".to_string()])].into(),
+        }
+    }
+
+    const REQUEST: &str = "ruru/0123456789ab/security/request";
+    const RESPONSE: &str = "ruru/0123456789ab/security/response";
+
+    #[test]
+    fn requests_name_cameras_or_a_group() {
+        let text = r#"{"cameras":["front_door"],"minutes":10,"reason":"Gate beam"}"#;
+        let Ok(Some(Input::Request(request))) = read(REQUEST, text) else {
+            panic!("the request was not read");
+        };
+        assert_eq!(request.minutes, 10);
+        assert_eq!(request.resolve(Some(&layout())).unwrap(), ["front_door"]);
+        let Ok(Some(Input::Request(request))) =
+            read(REQUEST, r#"{"group":"Front","minutes":1,"reason":"PIR"}"#)
+        else {
+            panic!("the request was not read");
+        };
+        assert_eq!(request.resolve(Some(&layout())).unwrap(), ["front_door"]);
+        assert!(request.resolve(None).is_err());
+    }
+
+    #[test]
+    fn malformed_requests_are_refused() {
+        for bad in [
+            "",
+            "PRESS",
+            r#"{"cameras":[],"minutes":10,"reason":"x"}"#,
+            r#"{"cameras":["a"],"group":"b","minutes":10,"reason":"x"}"#,
+            r#"{"cameras":["a"],"minutes":0,"reason":"x"}"#,
+            r#"{"cameras":["a"],"minutes":61,"reason":"x"}"#,
+            r#"{"cameras":["a"],"minutes":10,"reason":" "}"#,
+            r#"{"cameras":["a"],"minutes":10,"reason":"a\nb"}"#,
+            r#"{"cameras":[" "],"minutes":10,"reason":"x"}"#,
+            r#"{"cameras":["a"],"minutes":10,"reason":"x","clip":true}"#,
+        ] {
+            assert!(read(REQUEST, bad).is_err(), "{bad}");
+        }
+        assert!(read(RESPONSE, r#"{"incident":"../x","response":"confirmed"}"#).is_err());
+        assert!(read(RESPONSE, r#"{"incident":"17-ab","response":"maybe"}"#).is_err());
+        assert_eq!(
+            read(RESPONSE, r#"{"incident":"17-ab","response":"dismissed"}"#),
+            Ok(Some(Input::Response(Answer {
+                incident: "17-ab".into(),
+                response: Verdict::Dismissed,
+            })))
+        );
+    }
+
+    #[test]
+    fn retained_and_redelivered_messages_are_ignored() {
+        let text = r#"{"cameras":["a"],"minutes":10,"reason":"x"}"#;
+        let mut publish = Publish::new(REQUEST, QoS::AtLeastOnce, text);
+        publish.retain = true;
+        assert_eq!(wire().read(&publish), Ok(None));
+        publish.retain = false;
+        publish.dup = true;
+        assert_eq!(wire().read(&publish), Ok(None));
+    }
+
+    #[test]
+    fn unknown_cameras_are_refused_unless_frigate_is_down() {
+        let request = Request {
+            cameras: vec!["gone".into()],
+            group: None,
+            minutes: 1,
+            reason: "x".into(),
+        };
+        assert_eq!(
+            request.resolve(Some(&layout())),
+            Err("Frigate has no enabled camera called gone.".into())
+        );
+        assert_eq!(request.resolve(None).unwrap(), ["gone"]);
+    }
+
+    #[test]
+    fn commands_change_the_controls() {
+        let command = |name: &str, payload: &str| {
+            read(
+                &format!("ruru/0123456789ab/security/command/{name}"),
+                payload,
+            )
+            .unwrap()
+        };
+        assert_eq!(command("analysis", "OFF"), Some(Input::Analysis(false)));
+        assert_eq!(command("analysis", "off?"), None);
+        assert_eq!(command("minutes", "15.0"), Some(Input::Minutes(15)));
+        assert_eq!(command("minutes", "61"), None);
+        assert_eq!(command("minutes", "NaN"), None);
+        assert_eq!(command("analyse", "PRESS"), Some(Input::Analyse));
+        assert_eq!(
+            command("cameras", "Group: Front"),
+            Some(Input::Target("Group: Front".into()))
+        );
+    }
+
+    #[test]
+    fn the_button_asks_about_the_chosen_cameras() {
+        let mut controls = Controls::default();
+        let resolve = |controls: &Controls| {
+            Request::from_controls(controls)
+                .resolve(Some(&layout()))
+                .unwrap()
+        };
+        assert_eq!(resolve(&controls), ["front_door", "yard"]);
+        controls.target = "Group: Front".into();
+        assert_eq!(resolve(&controls), ["front_door"]);
+        controls.target = "yard".into();
+        assert_eq!(resolve(&controls), ["yard"]);
+        assert_eq!(
+            targets(Some(&layout()), &controls),
+            ["All cameras", "Group: Front", "front_door", "yard"]
+        );
+    }
+
+    #[test]
+    fn every_entity_is_announced_on_the_ruru_device_and_cleaned_up() {
+        let wire = wire();
+        let messages = wire.discovery(Some(&layout()), &Controls::default());
+        let topics: Vec<_> = messages.iter().map(|m| m.topic.as_str()).collect();
+        assert_eq!(
+            topics,
+            [
+                "homeassistant/switch/0123456789ab/incident_analysis/config",
+                "homeassistant/number/0123456789ab/minutes_to_analyse/config",
+                "homeassistant/select/0123456789ab/cameras_to_analyse/config",
+                "homeassistant/button/0123456789ab/analyse_recent_events/config",
+                "homeassistant/sensor/0123456789ab/incident/config",
+                "homeassistant/image/0123456789ab/incident_picture/config",
+                "homeassistant/binary_sensor/0123456789ab/agent_fault/config",
+            ]
+        );
+        for message in &messages {
+            let config: Value = serde_json::from_str(&message.payload).unwrap();
+            assert_eq!(config["device"]["identifiers"][0], "ruru_0123456789ab");
+            assert_eq!(
+                config["availability_topic"],
+                "ruru/0123456789ab/security/availability"
+            );
+        }
+        let cleanup = wire.cleanup();
+        assert!(cleanup.iter().all(|m| m.payload.is_empty() && m.retain));
+        for topic in topics {
+            assert!(cleanup.iter().any(|m| m.topic == topic));
+        }
+    }
+}

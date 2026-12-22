@@ -1,0 +1,24 @@
+[Unit]
+Description=Ruru security agent
+ConditionPathExists=%E/com.kerwincarpede.ruru/security-agent/active
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/ruru --security-agent
+Restart=on-failure
+RestartSec=3
+# The agent asks to be started again after an update replaces its program.
+RestartForceExitStatus=75
+SuccessExitStatus=75
+TimeoutStopSec=15
+NoNewPrivileges=yes
+UMask=0077
+CPUQuota=50%
+CPUWeight=10
+MemoryMax=1G
+MemorySwapMax=0
+Nice=15
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=default.target

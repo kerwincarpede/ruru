@@ -318,14 +318,19 @@ fn cameras_from(config: Config, go2rtc: Option<&HashSet<String>>) -> Vec<Camera>
         .collect()
 }
 
-/// An HTTP client for Frigate, with a timeout so a dead server fails fast.
-fn client() -> Result<reqwest::Client, FrigateError> {
+/// What every HTTP client starts from: TLS, and a timeout so a dead server
+/// fails fast.
+pub(crate) fn client_builder() -> reqwest::ClientBuilder {
     if rustls::crypto::CryptoProvider::get_default().is_none() {
         // Another thread may install it first; either provider is the same.
         let _ = rustls::crypto::ring::default_provider().install_default();
     }
-    reqwest::Client::builder()
-        .timeout(TIMEOUT)
+    reqwest::Client::builder().timeout(TIMEOUT)
+}
+
+/// An HTTP client for Frigate.
+pub(crate) fn client() -> Result<reqwest::Client, FrigateError> {
+    client_builder()
         .build()
         .map_err(|err| FrigateError::Unreachable {
             url: String::new(),
@@ -335,7 +340,7 @@ fn client() -> Result<reqwest::Client, FrigateError> {
 
 /// An error and every cause under it, because reqwest's own message is
 /// only "error sending request".
-fn describe(err: &dyn std::error::Error) -> String {
+pub(crate) fn describe(err: &dyn std::error::Error) -> String {
     let mut message = err.to_string();
     let mut source = err.source();
     while let Some(cause) = source {
@@ -347,7 +352,11 @@ fn describe(err: &dyn std::error::Error) -> String {
 }
 
 /// The body of `base` + `path`.
-async fn get(client: &reqwest::Client, base: &str, path: &str) -> Result<String, FrigateError> {
+pub(crate) async fn get(
+    client: &reqwest::Client,
+    base: &str,
+    path: &str,
+) -> Result<String, FrigateError> {
     let unreachable = |err: reqwest::Error| FrigateError::Unreachable {
         url: base.to_string(),
         message: describe(&err),

@@ -6,7 +6,7 @@ import { mockCommands } from "../test/mockCommands";
 
 const empty: Settings = { frigateUrl: null, fullScreen: false, wall: DEFAULT_WALL_OPTIONS, updateChannel: "stable", autoUpdate: false, mqtt: DEFAULT_MQTT_SETTINGS, layouts: {}, dynamicWalls: {} };
 
-const info = { name: "Ruru", version: "0.3.0" };
+const info = { name: "Ruru", version: "0.3.0", securityAgent: false };
 
 function open(settings = empty) {
   const onSaved = vi.fn();
@@ -107,6 +107,38 @@ describe("SettingsDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close Settings" }));
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("SettingsDialog Security agent page", () => {
+  it("is offered only where Ruru brings the service", () => {
+    open();
+    expect(screen.queryByRole("button", { name: "Security agent" })).not.toBeInTheDocument();
+  });
+
+  it("opens where it is", async () => {
+    mockCommands({
+      security_agent: () => {
+        throw "not set up";
+      },
+    });
+    const none = vi.fn();
+    render(
+      <SettingsDialog
+        settings={empty}
+        info={{ ...info, securityAgent: true }}
+        onSaved={none}
+        onChannelSaved={none}
+        onAutoUpdateSaved={none}
+        onMqttSaved={none}
+        onWallSaved={none}
+        onUpdate={none}
+        onClose={none}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Security agent" }));
+    expect(screen.getByRole("heading", { name: "Security agent" })).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("not set up");
   });
 });
 

@@ -82,6 +82,14 @@ Use a disposable GNOME Wayland machine, an MQTT 5 broker, Home Assistant, and sy
 
 The `.deb` also packages the standard reboot approval helper and its polkit action. Installation grants no reboot permission. To exercise approval and reboot, use a disposable Ubuntu GNOME Wayland host, a test broker and synthetic Frigate video. Confirm the boot ID changes and verify the agent reconnects and one managed Ruru process starts at graphical sign-in. Check the desktop policy and an inhibitor before sending a Home Assistant reboot request.
 
+### Security agent
+
+`src-tauri/src/security/` is the opt-in security agent. The `.deb` installs `security-agent/ruru-security-agent.service`, which runs the packaged binary with `--security-agent` and creates no window. It starts with the user's systemd manager, not the graphical session, and is capped at half a core and 1 GB, with low CPU and idle disk priority. The wall only edits its files in the `security-agent` folder of Ruru's config folder, starts the unit, and reads its state from `$XDG_RUNTIME_DIR/ruru-security-agent.status`. The agent reads its files every second and follows changes. Turned off, it empties its retained topics, deletes `active` and disables its own unit. After an update replaces its program it exits with status 75, which makes systemd start the new one.
+
+**Test** runs `ruru --security-agent-test` through `systemd-run` with the same limits, so sending never happens in the wall. Keep `LIMITS` in `setup.rs` the same as the unit; a test compares them.
+
+`incident.rs` holds the rules (when an incident opens, joins, sends and ends) without a clock, network or files. `agent.rs` is the loop around it, and its test runs it against a stand-in broker, Frigate and Gotify. To check a build by hand, use a stand-in Frigate, broker and Gotify with `XDG_CONFIG_HOME` set to a folder of its own. Read the journal with `journalctl --user -u ruru-security-agent.service`.
+
 ## Checks
 
 Run these from `src/ruru/` before you push:
