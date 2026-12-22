@@ -38,6 +38,13 @@
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 
   color-scheme: dark;
+  scrollbar-color: var(--stem) transparent;
+}
+
+@media (min-width: 900px) {
+  :root.is-browser {
+    scrollbar-gutter: stable;
+  }
 }
 
 .browser .owl {

@@ -27,7 +27,7 @@ export function levelLabel(threat: Assessment["threat"]): string {
   return threat ? LEVELS[threat] : "Not assessed";
 }
 
-export const VERDICTS: Record<Verdict, string> = { confirmed: "Confirmed", dismissed: "Dismissed" };
+export const VERDICTS: Record<Verdict, string> = { confirmed: "Real concern", dismissed: "All fine" };
 
 export function cameraNames(cameras: string[]): string {
   return cameras.map(cameraLabel).join(", ");

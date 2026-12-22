@@ -1,76 +1,76 @@
 import "./incidents.css";
 import "./home.css";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { ruruStatus, type AppInfo, type IncidentItem, type Settings } from "../app/api";
 import Owl from "../app/Owl";
 import { checkForUpdate } from "../app/updates";
-import { incidentAddress, INCIDENTS } from "./address";
+import { incidentAddress, INCIDENTS, settingsAddress } from "./address";
+import Answer, { UndoBar } from "./QuickAnswer";
+import { lastDay } from "./bands";
 import DayBand from "./DayBand";
 import { lookAt } from "./gaze";
-import { camerasOnWall, statusRows, wallPlays, type Release, type Row } from "./health";
+import Harmless from "./Harmless";
+import { camerasOnWall, statusRows, type Release, type Row } from "./health";
 import { useNow } from "./hooks";
 import { cameraNames, waits } from "./incidentData";
 import IncidentRow, { Picture } from "./IncidentRow";
 import { useLit } from "./lit";
 import PageLink from "./PageLink";
 import { useSaved } from "./saved";
+import { useNear, useSteady } from "./settled";
 import { Busy, ItemThreat } from "./Threat";
-import { moment, span } from "../app/times";
+import { lasting, moment, span } from "../app/times";
+import { byUrgency, clearable, counted, harmless, headline } from "./triage";
 import { useLive } from "./useLive";
 
 export const STATUS_MS = 5000;
 export const RELEASE_MS = 10 * 60 * 1000;
 const RECENT = 3;
+const WAITING = 4;
 
-function Unanswered({ item, others }: { item: IncidentItem; others: IncidentItem[] }) {
+function Focus({ item, now, onGiven }: { item: IncidentItem; now: number; onGiven: () => void }) {
   const going = item.ended === null;
-  const when = going ? `Since ${moment(item.started).replace("Today ", "")}` : span(item.started, item.ended ?? item.started);
-  useEffect(() => lookAt(document.querySelector(".hero-picture")), [item.id]);
+  const when = going ? `Since ${moment(item.started).replace("Today ", "")}, ${lasting(now - item.started)} so far` : span(item.started, item.ended ?? item.started);
+  const to = incidentAddress(item.id);
+  const safe = harmless(item) && !going;
+  const look = (
+    <PageLink to={to} className={`browser-button answer-look${safe ? "" : " is-primary"}`}>
+      See what happened
+    </PageLink>
+  );
+  useEffect(() => lookAt(document.querySelector(".focus-picture")), [item.id]);
   return (
-    <section className={`home-hero${going ? " is-going" : ""}`} aria-label="Unanswered incident">
-      <PageLink extra to={incidentAddress(item.id)} className="hero-picture">
+    <section className={`home-focus is-${item.threat ?? "unknown"}${going ? " is-going" : ""}${safe ? " is-safe" : ""}`} aria-label="Unanswered incident">
+      <PageLink extra to={to} className="focus-picture">
         {!item.picture && item.doing?.what === "pictures" ? (
           <span className="is-missing">
             <Owl mood="searching" />
             Getting the first picture…
           </span>
         ) : (
-          <Picture item={item} className="hero-image" />
+          <Picture item={item} className="focus-image" />
         )}
       </PageLink>
-      <div className="hero-text">
-        <p className="hero-tags">
-          <ItemThreat item={item} />
+      <div className="focus-text">
+        <p className="focus-tags">
           {going && <span className="now">Happening now</span>}
+          <ItemThreat item={item} />
           <Busy item={item} />
         </p>
-        <h2>{item.title}</h2>
-        {item.summary && <p>{item.summary}</p>}
-        <p className="muted">
-          {when}. {item.cameras.length > 0 && `${cameraNames(item.cameras)}. `}You have not responded yet
-        </p>
-        <PageLink to={incidentAddress(item.id)} className="browser-button is-primary">
-          See what happened
-        </PageLink>
-      </div>
-      {others.length > 0 && (
-        <div className="hero-others">
-          <h3>{others.length} more without an answer</h3>
-          <ul>
-            {others.slice(0, RECENT).map((other) => (
-              <li key={other.id}>
-                <PageLink to={incidentAddress(other.id)} incident={other.id} className="hero-other">
-                  <Picture item={other} className="hero-other-picture" />
-                  <span>
-                    <b>{other.title}</b>
-                    <small>{moment(other.started)}</small> <ItemThreat item={other} />
-                  </span>
-                </PageLink>
-              </li>
-            ))}
-          </ul>
+        <div className="focus-words">
+          <h2 id="focus" tabIndex={-1}>
+            {item.title}
+          </h2>
+          {item.summary && <p className="focus-summary">{item.summary}</p>}
+          <p className="muted">
+            {when}
+            {item.cameras.length > 0 && `. ${cameraNames(item.cameras)}`}
+          </p>
         </div>
-      )}
+        <Answer key={item.id} item={item} main onGiven={onGiven}>
+          {look}
+        </Answer>
+      </div>
     </section>
   );
 }
@@ -105,6 +105,8 @@ function Problems({ rows }: { rows: Row[] }) {
   );
 }
 
+const NONE: IncidentItem[] = [];
+
 interface HomeProps {
   settings: Settings;
   info: AppInfo;
@@ -120,6 +122,9 @@ export default function Home({ settings, info, reachable, release, onRelease }: 
   const { items: incidents, error: incidentsError } = useSaved();
   const { lit, watch } = useLit();
   const now = useNow(true);
+  const near = useNear();
+  const { steady: waiting } = useSteady(incidents ? byUrgency(incidents) : NONE, near);
+  const follow = useRef(false);
 
   const installed = status?.version;
   const current = release?.channel === channel && release.installed === installed && statusAt * 1000 - release.at < RELEASE_MS ? release : null;
@@ -139,80 +144,119 @@ export default function Home({ settings, info, reachable, release, onRelease }: 
     };
   }, [channel, installed, checked, onRelease]);
 
-  const waiting = incidents?.filter(waits) ?? [];
-  const first = waiting.find((item) => item.ended === null) ?? waiting[0];
   const rows = status ? statusRows(status, settings, info, reachable, current) : [];
   const problems = rows.filter((row) => row.problem);
   const error = statusError ?? incidentsError;
-  let heading = "Checking on Ruru…";
-  if (problems.length > 0 || error) heading = "Ruru needs attention";
-  else if (status) heading = "Ruru is running";
-  const well = status !== null && wallPlays(status) && problems.length === 0 && !error && incidents !== null && !first;
-  const last = incidents?.find((item) => !item.recent);
+  const watching = agent && status?.agent?.enabled !== false;
+  const said = agent && incidents ? headline(incidents, now) : null;
+  const wrong = problems.length > 0 || error !== null;
+
+  let title = "Checking on Ruru…";
+  let text = "";
+  let calm = false;
+  if (said?.urgent) ({ title, text } = said);
+  else if (wrong) title = "Ruru needs attention";
+  else if (status && !agent) [title, text] = ["Ruru is running", camerasOnWall(status)];
+  else if (status && !watching) [title, text] = ["Nobody is watching", "The security agent is off, so nothing the cameras see is checked."];
+  else if (status && said) ({ title, text, calm } = said);
+
+  const clear = waiting.filter(clearable);
+  const pile = clear.length > 1;
+  const ranked = pile ? waiting.filter((item) => !clearable(item)) : waiting;
+  const [first, ...others] = ranked;
+  const recent = incidents?.filter((item) => !waits(item)).slice(0, RECENT) ?? [];
+  const top = first?.id ?? null;
+  useEffect(() => {
+    if (!follow.current) return;
+    follow.current = false;
+    (document.getElementById("focus") ?? document.getElementById("home"))?.focus({ preventScroll: true });
+  }, [top]);
+  const next = () => {
+    follow.current = true;
+  };
+  const start = () => document.getElementById("home")?.focus({ preventScroll: true });
+
+  let health = "Checking…";
+  if (status && problems.length > 0) health = counted(problems.length, "thing needs attention", "things need attention");
+  else if (status) health = current?.version ? `${current.version} is ready to install` : camerasOnWall(status);
 
   return (
     <div className="page home" {...watch}>
-      <header className="page-head">
-        <h1>{heading}</h1>
-        {status && (
-          <p className="muted">
-            {camerasOnWall(status)}
-            {well && ". Everything is well"}
-          </p>
-        )}
-      </header>
-      {error && (
-        <p className="test-failed" role="alert">
-          {error}
-        </p>
-      )}
-      {problems.length > 0 && <Problems rows={problems} />}
-      {agent && incidents && (
-        <>
-          {first ? (
-            <Unanswered item={first} others={waiting.filter((item) => item !== first)} />
+      <header className={`page-head home-head${calm ? " is-calm" : ""}`}>
+        {calm && <Owl mood="awake" />}
+        <div>
+          <h1 id="home" tabIndex={-1}>
+            {title}
+          </h1>
+          {error ? (
+            <p className="test-failed" role="alert">
+              {error}
+            </p>
           ) : (
-            <section className="home-quiet" aria-label="Incidents without an answer">
-              <Owl mood={problems.length > 0 || error ? "puzzled" : "awake"} />
-              <div>
-                <h2>Nothing needs your answer</h2>
-                <p className="muted">{last ? `Last incident: ${moment(last.started)}` : "There have been no incidents."}</p>
-              </div>
+            <p className="muted">{text}</p>
+          )}
+          {status && agent && !watching && (
+            <PageLink to={settingsAddress("security-agent")} className="text-link">
+              Security agent settings
+            </PageLink>
+          )}
+        </div>
+      </header>
+      {!first && problems.length > 0 && <Problems rows={problems} />}
+      {agent && (
+        <>
+          <UndoBar all onUndone={start} />
+          {first && <Focus item={first} now={now} onGiven={next} />}
+          {first && problems.length > 0 && <Problems rows={problems} />}
+          <Harmless items={waiting} main={!first} onCleared={start} />
+          {others.length > 0 && (
+            <section className="home-others" aria-labelledby="home-others">
+              <h2 id="home-others">Also waiting for you</h2>
+              <ul className="items" aria-labelledby="home-others">
+                {others.slice(0, WAITING).map((item) => (
+                  <IncidentRow key={item.id} item={item} lit={lit === item.id} dated together />
+                ))}
+              </ul>
+              {others.length > WAITING && (
+                <PageLink to={INCIDENTS} className="text-link">
+                  {`${others.length - WAITING} more`}
+                </PageLink>
+              )}
             </section>
           )}
-          <section className="home-day" aria-labelledby="home-day">
-            <h2 id="home-day">Last 24 hours</h2>
-            <DayBand items={incidents} now={now} lit={lit} />
-          </section>
+          {incidents && lastDay(incidents, now).length > 0 && (
+            <section className="home-day" aria-labelledby="home-day">
+              <h2 id="home-day">Last 24 hours</h2>
+              <DayBand items={incidents} now={now} lit={lit} />
+            </section>
+          )}
         </>
       )}
-      <div className={agent ? "home-columns" : "home-columns is-single"}>
-        {agent && (
+      <div className={recent.length > 0 ? "home-columns" : "home-columns is-single"}>
+        {recent.length > 0 && (
           <section aria-labelledby="home-recent">
-            <h2 id="home-recent">Recent incidents</h2>
-            {incidents?.length === 0 && <p className="muted">Nothing has happened yet.</p>}
-            {incidents && incidents.length > 0 && (
-              <>
-                <ul className="items" aria-labelledby="home-recent">
-                  {incidents.slice(0, RECENT).map((item) => (
-                    <IncidentRow key={item.id} item={item} lit={lit === item.id} dated />
-                  ))}
-                </ul>
-                <PageLink to={INCIDENTS} className="text-link">
-                  All incidents
-                </PageLink>
-              </>
-            )}
+            <h2 id="home-recent">Earlier</h2>
+            <ul className="items" aria-labelledby="home-recent">
+              {recent.map((item) => (
+                <IncidentRow key={item.id} item={item} lit={lit === item.id} dated />
+              ))}
+            </ul>
+            <PageLink to={INCIDENTS} className="text-link">
+              All incidents
+            </PageLink>
           </section>
         )}
-        <section aria-labelledby="home-status">
-          <h2 id="home-status">Status</h2>
+        <details className="home-health" open={problems.length > 0 || !agent}>
+          <summary>
+            <h2 id="home-status">Status</h2>
+            <span className="muted">{health}</span>
+          </summary>
           <ul className="home-status" aria-labelledby="home-status">
             {rows.map((row) => (
               <StatusRow key={row.name} row={row} />
             ))}
           </ul>
-        </section>
+        </details>
       </div>
     </div>
   );

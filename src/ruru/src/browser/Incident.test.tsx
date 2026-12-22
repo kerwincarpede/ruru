@@ -368,11 +368,11 @@ describe("an incident", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("No room left.");
     answers["command/respond_to_incident"] = ({ response }: { response: "dismissed" }) => ({ ...detail, response, responses: [{ response, at: started + 400, by: "Sam" }] });
     press("Dismiss");
-    expect(await screen.findByRole("button", { name: "Dismissed" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByText(/^Dismissed, 1 min after it ended/)).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "All fine" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText(/^All fine, 1 min after it ended/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "Timeline" }));
-    expect(screen.getByText(/^Sam answered:/)).toHaveTextContent("Sam answered: dismissed");
-    expect(screen.getByText("Dismissed by Sam")).toBeInTheDocument();
+    expect(screen.getByText(/^Sam answered:/)).toHaveTextContent("Sam answered: all fine");
+    expect(screen.getByText("All fine by Sam")).toBeInTheDocument();
     expect(calls).toContainEqual({ path: "command/respond_to_incident", body: { id: "1000-ab", response: "dismissed" } });
   });
 

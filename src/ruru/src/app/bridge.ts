@@ -31,7 +31,7 @@ export class Gone extends Error {}
 async function post(path: string, body: unknown): Promise<Response> {
   let response: Response;
   try {
-    response = await fetch(`/api/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    response = await fetch(`/api/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), keepalive: document.hidden });
   } catch {
     throw new Unreachable();
   }

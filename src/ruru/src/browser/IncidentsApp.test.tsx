@@ -83,7 +83,7 @@ describe("an alert link", () => {
     expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
     answers["command/respond_to_incident"] = () => ({ ...detail, response: "confirmed", responses: [{ response: "confirmed", at: started + 400, by: "Sam" }] });
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
-    expect(await screen.findByText("Confirmed by Sam")).toBeInTheDocument();
+    expect(await screen.findByText("Real concern by Sam")).toBeInTheDocument();
     expect(asked()).not.toContain("command/security_incidents");
   });
 

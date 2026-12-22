@@ -1,0 +1,131 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { IncidentItem, Verdict } from "../app/api";
+import { answered, APART_MS, createAnswers, UNDO_MS } from "./answers";
+
+const sent = vi.hoisted(() => vi.fn<(id: string, verdict: Verdict) => Promise<unknown>>());
+vi.mock("../app/api", () => ({ respondToIncident: sent }));
+
+const item = (id: string, more: Partial<IncidentItem> = {}): IncidentItem => ({ id, title: `Cat ${id}`, started: 0, ended: 1, recent: false, cameras: [], threat: "none", picture: null, summary: "", response: null, doing: null, ...more });
+const [a, b, c] = [item("a"), item("b"), item("c")];
+
+function begin(items = [a, b, c]) {
+  const answers = createAnswers();
+  answers.saw(items);
+  return answers;
+}
+const states = (answers: ReturnType<typeof createAnswers>) => Object.fromEntries([...answers.given()].map(([id, { state }]) => [id, state]));
+const apart = () => vi.advanceTimersByTimeAsync(APART_MS);
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  window.localStorage.clear();
+  sent.mockReset().mockResolvedValue({});
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe("answers that can be undone", () => {
+  it("shows an answer at once, and sends it when undo is over", async () => {
+    const answers = begin();
+    answers.give([a], "dismissed");
+    expect(answered([a, b], answers.given()).map(({ response }) => response)).toEqual(["dismissed", null]);
+    await vi.advanceTimersByTimeAsync(UNDO_MS - 1);
+    expect(sent).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sent.mock.calls).toEqual([["a", "dismissed"]]);
+    expect(states(answers)).toEqual({ a: "saved" });
+    expect(window.localStorage).toHaveLength(0);
+  });
+
+  it("sends nothing that was undone, one by one or the last together", async () => {
+    const answers = begin();
+    answers.give([a], "confirmed");
+    answers.undo(["a"]);
+    await apart();
+    answers.give([a], "dismissed");
+    await apart();
+    answers.give([b, c], "dismissed", true);
+    expect(answers.undoLast()).toBe(true);
+    expect(states(answers)).toEqual({ a: "held" });
+    answers.undo(["b"]);
+    await vi.advanceTimersByTimeAsync(UNDO_MS);
+    expect(sent.mock.calls).toEqual([["a", "dismissed"]]);
+    expect(answers.undoLast()).toBe(false);
+  });
+
+  it("ignores a second tap that lands on the next one", async () => {
+    const answers = begin();
+    expect(answers.give([a], "dismissed")).toBe(true);
+    expect(answers.give([b], "dismissed")).toBe(false);
+    await apart();
+    expect(answers.give([b], "dismissed")).toBe(true);
+  });
+
+  it("waits while undo is pointed at", async () => {
+    const answers = begin();
+    answers.give([a], "dismissed");
+    const [{ group }] = [...answers.given().values()];
+    answers.pause(group);
+    await vi.advanceTimersByTimeAsync(5 * UNDO_MS);
+    expect(sent).not.toHaveBeenCalled();
+    answers.resume(group);
+    await vi.advanceTimersByTimeAsync(UNDO_MS);
+    answers.resume(group);
+    await vi.advanceTimersByTimeAsync(UNDO_MS);
+    expect(sent).toHaveBeenCalledOnce();
+  });
+
+  it("knows when an answer was not saved, and tries again", async () => {
+    const answers = begin();
+    sent.mockRejectedValueOnce(new Error("no")).mockRejectedValueOnce(new Error("no"));
+    answers.give([a, b], "dismissed");
+    await answers.flush();
+    expect(states(answers)).toEqual({ a: "failed", b: "failed" });
+    expect(answered([a], answers.given())[0].response).toBeNull();
+    await answers.again();
+    expect(states(answers)).toEqual({ a: "saved", b: "saved" });
+  });
+
+  it("does not repeat an answer that came from elsewhere", async () => {
+    const answers = begin();
+    answers.give([a, b], "dismissed");
+    answers.saw([{ ...a, response: "dismissed" }, { ...b, response: "confirmed" }]);
+    await answers.flush();
+    expect(sent.mock.calls).toEqual([["b", "dismissed"]]);
+  });
+
+  it("forgets what is saved once the list knows it", async () => {
+    const answers = begin();
+    answers.give([a, b], "dismissed");
+    await answers.flush();
+    answers.saw([{ ...a, response: "dismissed" }, b]);
+    answers.forget();
+    expect(states(answers)).toEqual({ b: "saved" });
+  });
+});
+
+describe("answers when the page closes", () => {
+  it("keeps them for the next visit, still to be undone", async () => {
+    begin().give([a, b], "dismissed");
+    vi.clearAllTimers();
+    const next = begin([a, { ...b, response: "confirmed" }]);
+    expect(states(next)).toEqual({ a: "held" });
+    await vi.advanceTimersByTimeAsync(UNDO_MS);
+    expect(sent.mock.calls).toEqual([["a", "dismissed"]]);
+  });
+
+  it("copes with a browser that keeps nothing", async () => {
+    window.localStorage.setItem("ruru.answers", "{broken");
+    expect(states(begin())).toEqual({});
+    const refuse = () => {
+      throw new Error("blocked");
+    };
+    vi.stubGlobal("localStorage", { getItem: refuse, setItem: refuse, removeItem: refuse });
+    const answers = begin();
+    answers.give([a], "dismissed");
+    await answers.flush();
+    expect(sent).toHaveBeenCalledOnce();
+  });
+});
