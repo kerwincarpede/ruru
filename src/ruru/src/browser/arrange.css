@@ -369,7 +369,7 @@
   flex: 1 0 100%;
 }
 
-@media (max-width: 899px) {
+@media (max-width: 767px), (max-width: 899px) and (max-height: 520px) {
   .arrange-bar.is-needed {
     bottom: calc(60px + env(safe-area-inset-bottom));
   }

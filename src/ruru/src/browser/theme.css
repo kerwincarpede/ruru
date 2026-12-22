@@ -41,7 +41,7 @@
   scrollbar-color: var(--stem) transparent;
 }
 
-@media (min-width: 900px) {
+@media (min-width: 768px) and (min-height: 521px), (min-width: 900px) {
   :root.is-browser {
     scrollbar-gutter: stable;
   }

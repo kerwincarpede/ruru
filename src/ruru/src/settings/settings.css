@@ -1022,14 +1022,14 @@ p.field-hint {
   scroll-margin-block: 72px 160px;
 }
 
-@media (max-width: 899px) {
+@media (max-width: 767px), (max-width: 899px) and (max-height: 520px) {
   .browser .settings-body > .save-bar.is-needed,
   .browser .browser-detail > .browser-saved:not(:empty) {
     bottom: calc(60px + env(safe-area-inset-bottom));
   }
 }
 
-@media (min-width: 700px) and (max-width: 899px), (min-width: 1200px) {
+@media (min-width: 700px) and (max-width: 767px), (min-width: 1200px) {
   .browser .settings-section:has(> h2:first-child) {
     position: relative;
     padding-left: min(17rem, 30%);

@@ -1383,7 +1383,7 @@
   }
 }
 
-@media (max-width: 899px) {
+@media (max-width: 767px), (max-width: 899px) and (max-height: 520px) {
   .browser .item .answers .browser-button {
     min-height: 44px;
   }

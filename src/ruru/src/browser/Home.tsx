@@ -33,7 +33,7 @@ const WAITING = 4;
 function Focus({ item, now, onGiven }: { item: IncidentItem; now: number; onGiven: () => void }) {
   const [asked, setAsked] = useState<string | null>(null);
   const going = item.ended === null;
-  const when = going ? `Since ${moment(item.started).replace("Today ", "")}, ${lasting(now - item.started)} so far` : span(item.started, item.ended ?? item.started);
+  const when = going ? `Since ${moment(item.started).replace("Today ", "").replace("Yesterday", "yesterday")}, ${lasting(now - item.started)} so far` : span(item.started, item.ended ?? item.started);
   const to = incidentAddress(item.id);
   const safe = harmless(item) && !going;
   const look = (
