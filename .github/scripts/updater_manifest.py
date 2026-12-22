@@ -22,8 +22,7 @@ fields.
 
 Ruru's updater looks for `<os>-<arch>-<installer>` first, so each kind
 of install updates with its own kind of package, and then `<os>-<arch>`.
-macOS releases support Apple silicon only. Historical universal packages
-are still recognised when reading older releases.
+Releases support Linux x86_64 only.
 """
 
 import argparse
@@ -36,21 +35,13 @@ from urllib.parse import quote
 
 # Package suffix -> (os, installer, whether it is the os's default package).
 PACKAGES = [
-    (".app.tar.gz", "darwin", "app", True),
     (".AppImage", "linux", "appimage", True),
     (".deb", "linux", "deb", False),
     (".rpm", "linux", "rpm", False),
-    ("-setup.exe", "windows", "nsis", True),
-    (".msi", "windows", "msi", False),
 ]
 
 # Every release must update these, or it is not published.
-REQUIRED = [
-    "darwin-aarch64",
-    "linux-aarch64",
-    "linux-x86_64",
-    "windows-x86_64",
-]
+REQUIRED = ["linux-x86_64"]
 
 # How many versions `changes` covers, this one included.
 HISTORY = 50
@@ -65,17 +56,6 @@ PREFIX = re.compile(r"^(?P<type>[a-z]+)(\([^)]*\))?!?:\s*", re.I)
 CREDIT = re.compile(r"\s+by @\S+ in https://\S+$")
 
 
-def arches_of(name):
-    """The architectures a package runs on; empty when its name doesn't say."""
-    if "universal" in name:
-        return ["aarch64", "x86_64"]
-    if re.search(r"(aarch64|arm64)", name):
-        return ["aarch64"]
-    if re.search(r"(x86_64|x64|amd64)", name):
-        return ["x86_64"]
-    return []
-
-
 def platforms(sig_dir, download_base):
     found = {}
     for sig in sorted(Path(sig_dir).glob("*.sig")):
@@ -83,17 +63,15 @@ def platforms(sig_dir, download_base):
         for suffix, os_name, installer, default in PACKAGES:
             if not package.endswith(suffix):
                 continue
-            arches = arches_of(package)
-            if not arches:
-                sys.exit(f"cannot tell the architecture of {package}")
+            if not re.search(r"(x86_64|amd64)", package):
+                sys.exit(f"{package} is not an x86_64 package")
             entry = {
                 "signature": sig.read_text().strip(),
                 "url": f"{download_base}/{quote(package)}",
             }
-            for arch in arches:
-                found[f"{os_name}-{arch}-{installer}"] = entry
-                if default:
-                    found[f"{os_name}-{arch}"] = entry
+            found[f"{os_name}-x86_64-{installer}"] = entry
+            if default:
+                found[f"{os_name}-x86_64"] = entry
             break
     return found
 

@@ -20,7 +20,7 @@ You need an MQTT broker that Home Assistant is connected to, such as the Mosquit
 5. Choose **Test connection**. Ruru says **Connected to the broker at homeassistant.local:1883.** when it works.
 6. Choose **Save**.
 
-Ruru keeps the password in your computer's keychain. When there is no keychain Ruru can use, such as on a Raspberry Pi without a desktop keyring, it keeps the password in `settings.json` and the page says so.
+Ruru keeps the password in your computer's keychain. When there is no keychain Ruru can use, such as on a computer without a desktop keyring, it keeps the password in `settings.json` and the page says so.
 
 Ruru never asks you to unlock the keychain, so no password prompt covers the wall. On Linux the login keyring stays locked when the computer logs in automatically, and Ruru treats a locked keyring as one it can't use. If the password is already in a locked keyring, Ruru connects without it, and **Test connection** says the keychain is locked. Enter the password again and choose **Save** to keep it in `settings.json`.
 
@@ -63,12 +63,10 @@ If the connection drops, Ruru connects again on its own, waiting a little longer
 
 The **Display** switch turns the computer's screen off and on, such as from an automation that turns the wall off at night or on when someone comes home. Ruru offers it only where it works:
 
-| Platform | How Ruru does it | What it needs |
+| Session | How Ruru does it | What it needs |
 | --- | --- | --- |
-| Windows | The system's monitor power message. | Nothing. |
-| macOS | `pmset displaysleepnow` to turn it off, `caffeinate -u` to turn it on. | Nothing. |
-| Linux with X11 | `xset dpms force off` and `xset dpms force on`. | `xset`, from the `x11-xserver-utils` package on Debian and Raspberry Pi OS, and an X server with DPMS. |
-| Linux with Wayland | `wlopm --off '*'` and `wlopm --on '*'`. | `wlopm`, from the `wlopm` package, and a wlroots compositor that can turn its outputs off, such as labwc or Sway. |
+| X11 | `xset dpms force off` and `xset dpms force on`. | `xset`, from the `x11-xserver-utils` package on Debian and Ubuntu, and an X server with DPMS. |
+| Wayland | `wlopm --off '*'` and `wlopm --on '*'`. | `wlopm`, from the `wlopm` package, and a wlroots compositor that can turn its outputs off, such as labwc or Sway. |
 
 Ruru checks when it connects. Where the tool is missing, or the compositor can't turn its outputs off, such as KDE on Wayland, or GNOME without host controls, the switch is not offered and Ruru says why in its log. Install the tool, then restart Ruru or save **Settings → Home Assistant** again, to get the switch. Whether cage can turn its outputs off is not yet verified.
 

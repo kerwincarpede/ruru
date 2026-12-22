@@ -1,14 +1,14 @@
 # AGENTS.md
 
-Ruru is a Tauri 2 desktop app that shows every Frigate camera live on one screen, on Windows, macOS and Linux: a Rust backend in `src/ruru/src-tauri/` and a React + TypeScript frontend in `src/ruru/src/`. The root is an npm workspace with the one lockfile.
+Ruru is a Tauri 2 desktop app that shows every Frigate camera live on one screen, on Linux x86_64: a Rust backend in `src/ruru/src-tauri/` and a React + TypeScript frontend in `src/ruru/src/`. The root is an npm workspace with the one lockfile.
 
 ## Rules that are never broken
 
 - **Every merge to `main` ships.** Nothing lands with a failing check. Merge only what is ready for users.
-- **Three platforms, every time.** Code must build and behave on Windows, macOS and Linux (X11 and Wayland). Platform code sits behind `#[cfg(...)]` with a fallback for the others.
+- **Linux x86_64 is what ships.** Code must build and behave there, on X11 and Wayland. Ruru must also still build and run on macOS for development, so Linux-only code sits behind `#[cfg(...)]` with a fallback. Neither CI nor releases cover macOS, Windows or arm64.
 - **Nothing new leaves the computer silently.** Ruru talks only to the user's Frigate server, checks GitHub releases for updates (on the Edge channel, through GitHub's releases API at `api.github.com`), and, only once the user turns it on in **Settings → Home Assistant**, connects to the MQTT broker they enter. The separately enabled Ubuntu host agent also connects to that broker, with the same account or one of its own, and publishes the display state, service state, and Ruru service CPU and memory. The separately enabled Ubuntu security agent reads camera pictures from the Frigate server, publishes incident states and pictures to that broker, sends incident messages and reports to the Gotify server the user enters, publishes the last report to the broker, emails reports through the mail server the user enters only when they turn that on, and, only when the user sets a link address, serves saved pictures over HTTP on that port. Only when the user chooses an AI there, it also sends pictures, incident details, responses and the user's instructions to that AI, or to the one they choose for reports: their Ollama server, `openrouter.ai`, `api.openai.com`, or Anthropic through the installed Claude Code. Only once the user turns on **Settings → Remote access**, Ruru serves its settings and incident pages over HTTPS to the one reverse proxy address they enter, behind a password; signed-in browsers get settings, camera names, how Ruru is doing, and saved incidents with their pictures, reports and Frigate's recorded clips, which Ruru fetches from the Frigate server when one is played, never live video or saved passwords. The security agent then also puts that address in its Gotify messages. No analytics, no telemetry, no cloud account. Any new network request is added to this rule in the same PR.
 - **Never show the user's real cameras.** Screenshots, recordings and other evidence never show video or snapshots from the user's own cameras. Capture them against a stand-in Frigate that serves synthetic test-pattern streams.
-- **Never touch the signing setup.** Leave the updater key, the macOS certificate and their secrets alone, and never regenerate them. Losing them strands every installed copy.
+- **Never touch the signing setup.** Leave the updater key, the macOS certificate and their secrets alone, and never regenerate them. Losing the updater key strands every installed copy.
 - **Keep startup thin.** `lib.rs` `run()` only wires modules together; logic lives in modules with their own tests.
 
 ## Checks
@@ -29,7 +29,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 ## CI
 
-`.github/workflows/ci.yml` runs Checks on Linux, the Rust tests on Windows and macOS, and builds the app on four runners. Ordinary PRs link the app without installers; PRs that change packaging inputs (`src-tauri/` outside `src/` and `tests/`, `.github/scripts/`, the workflows, package files) build and upload installers. Force packaging with `gh workflow run ci.yml --ref <branch> -f package=true`. See [docs/development.md](docs/development.md#ci).
+`.github/workflows/ci.yml` runs Checks and builds the app, both on Linux x86_64. Ordinary PRs link the app without installers; PRs that change packaging inputs (`src-tauri/` outside `src/` and `tests/`, `.github/scripts/`, the workflows, package files) build and upload installers. Force packaging with `gh workflow run ci.yml --ref <branch> -f package=true`. See [docs/development.md](docs/development.md#ci).
 
 ## Releases
 

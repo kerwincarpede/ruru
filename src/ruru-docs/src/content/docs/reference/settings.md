@@ -5,7 +5,7 @@ sidebar:
   order: 2
 ---
 
-Open **Settings** from the gear at the top right, with `Ctrl+,` (`⌘ ,` on macOS), or by right-clicking the wall and choosing **Settings…**.
+Open **Settings** from the gear at the top right, with `Ctrl+,`, or by right-clicking the wall and choosing **Settings…**.
 
 ## Frigate
 
@@ -104,15 +104,9 @@ These are set on the wall itself and remembered for next time:
 
 ## Where settings are kept
 
-Ruru saves everything but the security agent's settings in `settings.json` in its config folder:
+Ruru saves everything but the security agent's settings in `settings.json` in its config folder, `~/.config/com.kerwincarpede.ruru/`.
 
-| Platform | Folder |
-| --- | --- |
-| Windows | `%APPDATA%\com.kerwincarpede.ruru\` |
-| macOS | `~/Library/Application Support/com.kerwincarpede.ruru/` |
-| Linux | `~/.config/com.kerwincarpede.ruru/` |
-
-The MQTT broker password is kept in your computer's keychain: the macOS Keychain, Windows Credential Manager, or the Secret Service (such as GNOME Keyring) on Linux. When there is no keychain Ruru can use, including a locked one that would ask for its password, the password goes in `settings.json`, and **Settings → Home Assistant** says so.
+The MQTT broker password is kept in your computer's keychain, through the Secret Service (such as GNOME Keyring). When there is no keychain Ruru can use, including a locked one that would ask for its password, the password goes in `settings.json`, and **Settings → Home Assistant** says so.
 
 The remote access password is kept in `settings.json` as a salted hash, which can't be turned back into the password. Its certificate and private key are in the `remote-access` folder beside it. So is `sessions.json`, with the browsers that chose **Keep me signed in**: a name such as "Safari on iPhone", when each was last used and when it ends, and a hash of its session, which can't be used to sign in.
 

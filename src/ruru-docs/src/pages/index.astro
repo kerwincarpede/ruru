@@ -32,15 +32,15 @@ const features = [
 ];
 
 const platforms = [
-	{ name: 'Windows', detail: '10 or 11', files: '-setup.exe or .msi' },
-	{ name: 'macOS', detail: 'Apple silicon only', files: 'aarch64 .dmg' },
-	{ name: 'Linux', detail: 'x86_64 and arm64', files: '.deb, .rpm or .AppImage' },
+	{ name: 'Debian, Ubuntu', detail: 'x86_64', files: '.deb' },
+	{ name: 'Fedora, openSUSE', detail: 'x86_64', files: '.rpm' },
+	{ name: 'Any other Linux', detail: 'x86_64', files: '.AppImage' },
 ];
 ---
 
 <LandingLayout
 	title="Ruru: Eyes on every camera."
-	description="A fast, free, low-latency camera wall for Frigate, on Windows, macOS and Linux."
+	description="A fast, free, low-latency camera wall for Frigate, on Linux."
 >
 	<ControlRoom />
 
@@ -103,7 +103,7 @@ const platforms = [
 				))
 			}
 		</div>
-		<p class="center muted">Or install on Linux with one command:</p>
+		<p class="center muted">Or install with one command:</p>
 		<pre class="cmd"><code>curl -fsSL https://raw.githubusercontent.com/kerwincarpede/ruru/main/install.sh | sh</code></pre>
 		<div class="actions">
 			<a class="ru-btn" href={releases}>Download the latest release</a>

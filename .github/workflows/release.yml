@@ -100,20 +100,13 @@ jobs:
 
           ## Install
 
-          Download the installer for your platform from **Assets** below:
+          Ruru runs on Linux x86_64. Download an installer from **Assets** below:
 
-          | Platform | Installer |
+          | Your distribution | Installer |
           | --- | --- |
-          | Windows | `.msi` or `-setup.exe` |
-          | macOS (Apple silicon only) | `_aarch64.dmg` |
-          | Linux (x86_64) | `_amd64.AppImage`, `_amd64.deb` or `.x86_64.rpm` |
-          | Linux (arm64) | `_aarch64.AppImage`, `_arm64.deb` or `.aarch64.rpm` |
-
-          The installers are not signed with a paid certificate, so Windows SmartScreen and macOS Gatekeeper warn on first launch.
-
-          **Windows:** when SmartScreen says it protected your PC, choose **More info**, then **Run anyway**.
-
-          **macOS:** open the `.dmg`, drag Ruru to Applications and open it. When macOS says it cannot verify the app, choose **Done**, then go to **System Settings → Privacy & Security** and click **Open Anyway**. Alternatively run `xattr -dr com.apple.quarantine /Applications/Ruru.app` once.
+          | Debian, Ubuntu | `_amd64.deb` |
+          | Fedora, openSUSE | `.x86_64.rpm` |
+          | Anything else | `_amd64.AppImage` |
           BODY
           )
 
@@ -178,10 +171,8 @@ jobs:
 
       # Installed copies of Ruru read latest.json, from the newest release on
       # Edge or the latest (Stable) one, to find and verify the update
-      # package for their platform;
-      # promote.yml reuses this file when it makes the release Stable. Written
-      # here rather than by each build, so the four builds cannot race to
-      # rewrite it.
+      # package for their kind of install; promote.yml reuses this file when
+      # it makes the release Stable.
       - name: Prepare release notes and add the updater manifest
         env:
           GH_TOKEN: ${{ github.token }}
