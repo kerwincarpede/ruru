@@ -310,6 +310,7 @@ impl Ai {
             )
             .env("PATH", search_path(program))
             .env("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")
+            .env("DISABLE_PROMPT_CACHING", "1")
             .current_dir(folder)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

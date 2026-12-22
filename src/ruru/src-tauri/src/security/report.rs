@@ -33,7 +33,7 @@ const EVENTS: usize = 40;
 pub const OBSERVATIONS: usize = 20;
 pub const CONCLUSIONS: usize = 10;
 pub const SUMMARY: usize = 5;
-const OPEN: usize = 10;
+pub const OPEN: usize = 10;
 const ASSESSMENTS: usize = 20;
 const TIMEOUT: Duration = Duration::from_secs(120);
 
