@@ -130,7 +130,7 @@ export function useWatching(incident: IncidentDetail, now: number) {
     /** Goes to a moment. A clip that is there moves with it. */
     go: (at: number, how: How, more: { camera?: string | null; event?: IncidentEvent | null } = {}) => {
       const to = clamp(at, 0, end);
-      const inside = clip && video.current && to >= clip.event.at && to <= untilOf(clip.event, end) && (!more.camera || more.camera === clip.event.camera);
+      const inside = clip && video.current && to >= recordedFrom(clip.event) && to <= untilOf(clip.event, end) + AROUND && (!more.camera || more.camera === clip.event.camera);
       if (inside && video.current) {
         video.current.pause();
         video.current.currentTime = to - recordedFrom(clip.event);
