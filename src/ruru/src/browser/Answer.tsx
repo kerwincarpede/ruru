@@ -165,8 +165,8 @@ export default function Answer({ incident, replace, onDeleted }: AnswerProps) {
           </p>
           <div className="answer-row">
             <div className="answer-choices" role="group" aria-labelledby="answer-question" aria-busy={busy}>
-              {choice("dismissed")}
               {choice("confirmed")}
+              {choice("dismissed")}
             </div>
             {more}
           </div>
