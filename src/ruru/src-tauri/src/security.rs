@@ -10,6 +10,8 @@ mod ai;
 #[cfg(target_os = "linux")]
 mod assess;
 #[cfg(target_os = "linux")]
+mod brief;
+#[cfg(target_os = "linux")]
 mod config;
 #[cfg(target_os = "linux")]
 mod frigate;
@@ -17,6 +19,8 @@ mod frigate;
 mod gotify;
 #[cfg(target_os = "linux")]
 mod incident;
+#[cfg(target_os = "linux")]
+mod incidents;
 #[cfg(target_os = "linux")]
 mod library;
 #[cfg(target_os = "linux")]
@@ -138,6 +142,9 @@ pub struct Assessment {
     /// `None` for **Not assessed**, which never means safe.
     pub threat: Option<Threat>,
     pub confidence: Option<Confidence>,
+    /// What happened in a few words, or empty when the AI gave none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub title: String,
     pub seen: String,
     /// The AI's reasons, or why it did not assess.
     pub why: String,
@@ -249,6 +256,135 @@ pub struct ReportItem {
     pub finished: bool,
     /// `None` for **Not assessed**.
     pub threat: Option<Threat>,
+}
+
+/// What the owner answered to an incident.
+///
+/// Mirrored by `Verdict` in `src/app/api.ts`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Verdict {
+    Confirmed,
+    Dismissed,
+}
+
+/// An incident in the browser's list, or a report on recent events.
+///
+/// Mirrored by `IncidentItem` in `src/app/api.ts`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IncidentItem {
+    pub id: String,
+    pub title: String,
+    pub started: u64,
+    /// `None` while it is open.
+    pub ended: Option<u64>,
+    /// It is a report asked for with **Analyse recent events**.
+    pub recent: bool,
+    pub cameras: Vec<String>,
+    /// `None` for **Not assessed**.
+    pub threat: Option<Threat>,
+    /// The token of the picture that shows it best.
+    pub picture: Option<String>,
+    pub summary: String,
+    /// The owner's last answer.
+    pub response: Option<Verdict>,
+}
+
+/// Mirrored by `IncidentPicture` in `src/app/api.ts`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IncidentPicture {
+    pub token: String,
+    pub camera: String,
+    pub at: u64,
+}
+
+/// Something Frigate saw, or a request. Its place in the list numbers its
+/// clip.
+///
+/// Mirrored by `IncidentEvent` in `src/app/api.ts`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IncidentEvent {
+    pub at: u64,
+    pub until: Option<u64>,
+    /// Empty for a request, which has no clip.
+    pub camera: String,
+    pub what: String,
+}
+
+/// Mirrored by `IncidentAssessment` in `src/app/api.ts`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IncidentAssessment {
+    #[serde(flatten)]
+    pub result: Assessment,
+    /// The tokens of the pictures the AI was shown.
+    pub pictures: Vec<String>,
+}
+
+/// Mirrored by `IncidentResponse` in `src/app/api.ts`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IncidentResponse {
+    pub response: Verdict,
+    pub at: u64,
+}
+
+/// What a statement rests on: a picture's token or an event's place.
+///
+/// Mirrored by `Cite` in `src/app/api.ts`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Cite {
+    Picture(String),
+    Event(usize),
+}
+
+/// Mirrored by `Statement` in `src/app/api.ts`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Statement {
+    pub text: String,
+    pub cites: Vec<Cite>,
+}
+
+/// Mirrored by `IncidentReport` in `src/app/api.ts`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IncidentReport {
+    /// It is done, assessed or not.
+    pub finished: bool,
+    /// `None` for **Not assessed**.
+    pub threat: Option<Threat>,
+    pub confidence: Option<Confidence>,
+    pub summary: Vec<Statement>,
+    pub observations: Vec<Statement>,
+    pub conclusions: Vec<Statement>,
+    pub uncertainties: Vec<String>,
+    /// Why it was not assessed.
+    pub why: String,
+    pub model: String,
+}
+
+/// One incident in depth.
+///
+/// Mirrored by `IncidentDetail` in `src/app/api.ts`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IncidentDetail {
+    #[serde(flatten)]
+    pub item: IncidentItem,
+    /// Oldest first.
+    pub pictures: Vec<IncidentPicture>,
+    pub events: Vec<IncidentEvent>,
+    pub assessments: Vec<IncidentAssessment>,
+    pub responses: Vec<IncidentResponse>,
+    /// `None` while the incident is open.
+    pub report: Option<IncidentReport>,
+}
+
+/// The time and camera of an event, to ask Frigate for its clip.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Recording {
+    pub camera: String,
+    pub from: u64,
+    pub to: u64,
+    /// The event only just began, so Frigate may have yet to save it.
+    pub fresh: bool,
 }
 
 /// The agent's settings and how it is doing. The Gotify token and the AI's key
@@ -561,4 +697,92 @@ pub async fn follow(settings: crate::settings::Settings) {
     }
     #[cfg(not(target_os = "linux"))]
     let _ = settings;
+}
+
+/// Tells the agent the address a browser opens Ruru at, so its messages can
+/// link there. A failure is logged; remote access works without it.
+pub async fn follow_remote(remote: crate::settings::RemoteSettings) {
+    #[cfg(target_os = "linux")]
+    if let Err(err) = blocking(move |files| setup::follow_remote(&files, &remote)).await {
+        eprintln!("Ruru: the security agent keeps its old remote address: {err}");
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = remote;
+}
+
+/// Every saved incident, newest first, for a browser.
+pub async fn security_incidents() -> Result<Vec<IncidentItem>, String> {
+    #[cfg(target_os = "linux")]
+    {
+        blocking(move |files| incidents::list(&files)).await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Ok(Vec::new())
+    }
+}
+
+/// One incident in depth, for a browser.
+pub async fn security_incident(id: String) -> Result<IncidentDetail, String> {
+    #[cfg(target_os = "linux")]
+    {
+        blocking(move |files| incidents::open(&files, &id)).await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = id;
+        Err(UNSUPPORTED.into())
+    }
+}
+
+/// Saves the owner's answer to an incident, giving the incident back.
+pub async fn respond_to_incident(id: String, response: Verdict) -> Result<IncidentDetail, String> {
+    #[cfg(target_os = "linux")]
+    {
+        blocking(move |files| incidents::respond(&files, &id, response)).await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (id, response);
+        Err(UNSUPPORTED.into())
+    }
+}
+
+/// One of an incident's pictures, as JPEG.
+pub async fn incident_picture(id: String, token: String) -> Result<Vec<u8>, String> {
+    #[cfg(target_os = "linux")]
+    {
+        blocking(move |files| incidents::picture(&files, &id, &token)).await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (id, token);
+        Err(UNSUPPORTED.into())
+    }
+}
+
+/// An incident's report as a file: its name and HTML.
+pub async fn incident_export(id: String) -> Result<(String, String), String> {
+    #[cfg(target_os = "linux")]
+    {
+        blocking(move |files| incidents::export(&files, &id)).await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = id;
+        Err(UNSUPPORTED.into())
+    }
+}
+
+/// What to ask Frigate for to play the event that began on `camera` at `at`.
+pub async fn incident_recording(id: String, camera: String, at: u64) -> Result<Recording, String> {
+    #[cfg(target_os = "linux")]
+    {
+        blocking(move |files| incidents::recording(&files, &id, &camera, at)).await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (id, camera, at);
+        Err(UNSUPPORTED.into())
+    }
 }

@@ -12,8 +12,9 @@ import FrigatePage from "../settings/FrigatePage";
 import HomeAssistantPage from "../settings/HomeAssistantPage";
 import UpdatesPage from "../settings/UpdatesPage";
 import { wallPlacements } from "../wall/layout";
-import { SETTINGS, SETTINGS_PAGES, settingsAddress, settingsPageAt, usePath, type SettingsPage } from "./address";
+import { INCIDENTS, incidentAt, SETTINGS, SETTINGS_PAGES, settingsAddress, settingsPageAt, usePath, type SettingsPage } from "./address";
 import BrowsersPage from "./BrowsersPage";
+import Incidents from "./Incidents";
 import PageLink from "./PageLink";
 import SignIn from "./SignIn";
 
@@ -74,15 +75,29 @@ function SettingsIcon() {
   );
 }
 
+function IncidentsIcon() {
+  return (
+    <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 3l8 3v6c0 5-3.500 7.500-8 9-4.500-1.500-8-4-8-9V6z" />
+    </svg>
+  );
+}
+
 /** The app's sections, down the side or along the bottom of a phone, around the open one. */
-function Frame({ children }: { children: ReactNode }) {
+function Frame({ section, incidents, children }: { section: typeof SETTINGS | typeof INCIDENTS; incidents: boolean; children: ReactNode }) {
   return (
     <div className="browser browser-frame">
       <nav className="browser-nav" aria-label="Ruru">
         <span className="browser-brand" aria-hidden="true">
           Ruru
         </span>
-        <PageLink to={SETTINGS} className="browser-section" current="true">
+        {incidents && (
+          <PageLink to={INCIDENTS} className="browser-section" current={section === INCIDENTS ? "true" : undefined}>
+            <IncidentsIcon />
+            Incidents
+          </PageLink>
+        )}
+        <PageLink to={SETTINGS} className="browser-section" current={section === SETTINGS ? "true" : undefined}>
           <SettingsIcon />
           Settings
         </PageLink>
@@ -154,10 +169,13 @@ export default function BrowserApp({ reload = () => window.location.reload() }: 
   }, [url, path]);
 
   const page = settingsPageAt(path);
+  const incident = incidentAt(path);
   const title = SETTINGS_PAGES.find((item) => item.page === page)?.title ?? "Settings";
   useEffect(() => {
-    document.title = signedOut ? "Sign in · Ruru" : `${title} · Ruru`;
-  }, [title, signedOut]);
+    // An incident names itself.
+    if (signedOut) document.title = "Sign in · Ruru";
+    else if (incident === null) document.title = `${title} · Ruru`;
+  }, [title, incident, signedOut]);
 
   if (signedOut) return <SignIn onSignedIn={() => setSignedOut(false)} />;
 
@@ -185,6 +203,14 @@ export default function BrowserApp({ reload = () => window.location.reload() }: 
         <h1>Ruru</h1>
         {failed}
       </main>
+    );
+  }
+
+  if (incident !== null) {
+    return (
+      <Frame section={INCIDENTS} incidents>
+        <Incidents id={incident} supported={loaded.info.securityAgent} />
+      </Frame>
     );
   }
 
@@ -243,7 +269,7 @@ export default function BrowserApp({ reload = () => window.location.reload() }: 
 
   const Title = page ? "p" : "h1";
   return (
-    <Frame>
+    <Frame section={SETTINGS} incidents={loaded.info.securityAgent}>
       <div className={`browser-settings${page ? " is-open" : ""}${failed ? " has-problem" : ""}`}>
         <div className="browser-pages">
           <Title className="browser-pages-title">Settings</Title>

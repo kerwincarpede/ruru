@@ -5,6 +5,7 @@ import { useSyncExternalStore } from "react";
  * them with the page (`is_page`), so they survive a reload.
  */
 export const SETTINGS = "/settings";
+export const INCIDENTS = "/incidents";
 
 /** A page under Settings, by the last part of its address. */
 export type SettingsPage = "frigate" | "home-assistant" | "appearance" | "remote-access" | "updates";
@@ -25,6 +26,17 @@ export function settingsAddress(page: SettingsPage): string {
 /** The Settings page at `path`, or null at the list of them or anywhere else. */
 export function settingsPageAt(path: string): SettingsPage | null {
   return SETTINGS_PAGES.find(({ page }) => path.replace(/\/$/, "") === settingsAddress(page))?.page ?? null;
+}
+
+/** Where an incident opens. The security agent's messages link here too. */
+export function incidentAddress(id: string): string {
+  return `${INCIDENTS}/${id}`;
+}
+
+/** The incident at `path`, "" at the list of them, or null anywhere else. */
+export function incidentAt(path: string): string | null {
+  const [, id] = /^\/incidents(?:\/([^/]*))?\/?$/.exec(path) ?? [];
+  return path.startsWith(INCIDENTS) ? (id ?? "") : null;
 }
 
 const listeners = new Set<() => void>();

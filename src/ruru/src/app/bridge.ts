@@ -35,6 +35,9 @@ export class SignedOut extends Error {
   }
 }
 
+/** What was asked for is no longer there, so asking again does not help. */
+export class Gone extends Error {}
+
 async function post(path: string, body: unknown): Promise<Response> {
   let response: Response;
   try {
@@ -53,15 +56,37 @@ export async function invoke<T>(command: string, args: InvokeArgs = {}): Promise
   return ask<T>(`command/${command}`, args);
 }
 
-/** Asks the server itself, not a command. Rejects with its message when it fails. */
-async function ask<T>(action: string, body: unknown = {}): Promise<T> {
-  const response = await post(action, body);
-  if (response.ok) return (await response.json()) as T;
+/**
+ * Waits until the server has the file at `path`, such as a clip Frigate has
+ * yet to make. Rejects with the reason when there is none, which a `<video>`
+ * would not say.
+ */
+export async function fileReady(path: string, signal?: AbortSignal): Promise<void> {
+  let response: Response;
+  try {
+    response = await fetch(path, { headers: { Range: "bytes=0-0" }, signal });
+  } catch {
+    throw new Unreachable();
+  }
+  await checked(response);
+}
+
+/** Passes on an answer that is not an error. */
+async function checked(response: Response): Promise<Response> {
+  if (response.status >= 502 && response.status <= 504) throw new Unreachable();
+  if (response.ok) return response;
   if (response.status === 401) {
     browser?.onSignedOut();
     throw new SignedOut();
   }
-  throw new Error(await response.text());
+  const text = await response.text();
+  throw response.status === 410 ? new Gone(text) : new Error(text);
+}
+
+/** Asks the server itself, not a command. Rejects with its message when it fails. */
+async function ask<T>(action: string, body: unknown = {}): Promise<T> {
+  const response = await checked(await post(action, body));
+  return (await response.json()) as T;
 }
 
 /**

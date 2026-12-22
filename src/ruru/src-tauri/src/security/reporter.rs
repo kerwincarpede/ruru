@@ -319,10 +319,10 @@ impl Reporter {
     /// Adds the owner's response. Returns whether the report was in hand.
     pub fn respond(&mut self, id: &str, response: &Response) -> bool {
         if let Some(last) = self.last.as_mut().filter(|last| last.id == id) {
-            last.responses.push(response.clone());
+            response.clone().keep(&mut last.responses);
         }
         self.job(id)
-            .map(|job| job.report.responses.push(response.clone()))
+            .map(|job| response.clone().keep(&mut job.report.responses))
             .is_some()
     }
 

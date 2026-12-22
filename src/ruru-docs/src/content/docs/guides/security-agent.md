@@ -20,6 +20,17 @@ It is off until you turn it on, and only Ubuntu's `.deb` has it. Elsewhere the p
 
 The service starts when you sign in. To start it with the computer, before anyone signs in, run `sudo loginctl enable-linger $USER` once.
 
+### Short messages that open the incident
+
+Turn on [remote access](/ruru/guides/remote-access/) and each Gotify message becomes two to four short sentences, at most 300 characters, with one picture. Tap it to open the incident in your browser, with the other pictures, clips, timeline and report. You may need to sign in first.
+
+- **The first alert** says what was seen, when and on which camera.
+- **A camera joins:** the message names it and the time.
+- **The threat changes:** the message says what the AI saw and how confident it is, or **Not assessed** and why.
+- **It ends:** the message and the report are one, with the threat, the time, the cameras, a summary and what is most uncertain. It waits up to 2 minutes for the report. After that it goes without, and the report is only in Ruru.
+
+The picture still needs a [link address](#link-address). Without one, messages have only the link. Home Assistant and email still get the full report. With remote access off, messages stay as described below.
+
 ### Link address
 
 Gotify cannot store pictures, so its messages link to them on this computer. The agent serves only its saved pictures on that port. Each link holds a random code that cannot be guessed, and stops working after 7 days. Links use plain HTTP, so anyone who can read your network's traffic, or gets hold of a link, can see that picture. Use an address on your home network or VPN, and do not forward the port from the internet. If a firewall is on, allow the port on your home network, such as `sudo ufw allow from 192.168.1.0/24 to any port 8790 proto tcp`.
@@ -102,7 +113,7 @@ Choose the cameras and minutes under **Reports**, then **Analyse recent events**
 
 ### Open, export and delete
 
-**Export as HTML** saves one file with its pictures in your Downloads folder. **Delete** removes the report with its incident and pictures from this computer, and from **Last report** in Home Assistant. It does not take back what was sent to Gotify or by email.
+**Export as HTML** saves one file with its pictures in your Downloads folder. With remote access on, you can do both [in a browser](/ruru/guides/remote-access/#look-at-incidents) too. **Delete** removes the report with its incident and pictures from this computer, and from **Last report** in Home Assistant. It does not take back what was sent to Gotify or by email.
 
 ### Send by email
 

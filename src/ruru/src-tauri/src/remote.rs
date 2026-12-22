@@ -1,6 +1,5 @@
-//! Changing Ruru's settings from a browser, turned on in
-//! Settings › Remote access. Ruru serves its own Settings pages over HTTPS
-//! to a reverse proxy, such as Caddy, that the user runs and names; the
+//! Ruru in a browser, turned on in Settings › Remote access: its settings
+//! and the security agent's incidents. Ruru serves its own pages over HTTPS to a reverse proxy, such as Caddy, that the user runs and names; the
 //! proxy gives the browser a trusted certificate and address.
 //!
 //! Off until the user turns it on. It takes a password of its own, and can
@@ -9,7 +8,9 @@
 mod auth;
 mod browser;
 mod cert;
+mod clips;
 mod commands;
+mod files;
 mod server;
 
 use std::{
@@ -22,7 +23,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{AppHandle, Manager, State, async_runtime::JoinHandle};
 
-use crate::settings::{self, RemoteSettings, SharedSettings};
+use crate::{
+    security,
+    settings::{self, RemoteSettings, SharedSettings},
+};
+use clips::{Clips, Missing};
+use files::{File, Wanted};
 use server::{Access, Backend, Refused, SharedSessions};
 
 /// The server, or why it is not running.
@@ -144,19 +150,60 @@ fn access(remote: &RemoteSettings) -> Result<Access, String> {
 }
 
 /// Ruru itself, behind the server.
-struct Ruru(AppHandle);
+struct Ruru {
+    app: AppHandle,
+    clips: Clips,
+}
 
 impl Backend for Ruru {
     fn asset(&self, path: &str) -> Option<(Vec<u8>, String)> {
-        let asset = self.0.asset_resolver().get(path.into())?;
+        let asset = self.app.asset_resolver().get(path.into())?;
         Some((asset.bytes, asset.mime_type))
     }
 
     async fn run(&self, name: &str, args: Value) -> Result<Value, Refused> {
         let request = commands::Request::parse(name, args).ok_or(Refused::Unknown)?;
-        commands::run(&self.0, request)
+        commands::run(&self.app, request)
             .await
             .map_err(Refused::Failed)
+    }
+
+    async fn file(&self, wanted: Wanted) -> Result<File, Refused> {
+        match wanted {
+            Wanted::Picture { incident, token } => security::incident_picture(incident, token)
+                .await
+                .map(File::Picture)
+                .map_err(|_| Refused::Unknown),
+            Wanted::Report { incident } => security::incident_export(incident)
+                .await
+                .map(|(name, html)| File::Report { name, html })
+                .map_err(Refused::Failed),
+            Wanted::Clip {
+                incident,
+                camera,
+                at,
+                play,
+            } => {
+                let played = format!("{incident}/{camera}/{at}/{play}");
+                let recording = security::incident_recording(incident, camera, at)
+                    .await
+                    .map_err(Refused::Failed)?;
+                let base = settings::lock(&self.app.state::<SharedSettings>())
+                    .current()
+                    .frigate_url
+                    .clone()
+                    .ok_or_else(|| Refused::Failed("There is no Frigate address.".into()))?;
+                let url = clips::address(&base, &recording.camera, recording.from, recording.to)
+                    .map_err(Refused::Failed)?;
+                self.clips.get(&played, url).await.map(File::Clip).map_err(
+                    |missing| match missing {
+                        Missing::Gone if recording.fresh => Refused::NotYet,
+                        Missing::Gone => Refused::Gone,
+                        Missing::Failed(why) => Refused::Failed(why),
+                    },
+                )
+            }
+        }
     }
 }
 
@@ -196,6 +243,7 @@ async fn restart(app: &AppHandle, running: &mut Running) {
     }
     running.error = None;
     let remote = saved(app);
+    security::follow_remote(remote.clone()).await;
     if !remote.enabled {
         running.sessions = None;
         let forgotten =
@@ -245,7 +293,11 @@ async fn start(
     let listener = server::bind(access.proxy, remote.port)
         .await
         .map_err(|err| format!("Ruru can't listen on port {}: {err}", remote.port))?;
-    let backend = Ruru(app.clone());
+    let cache = app.path().app_cache_dir().map_err(|err| err.to_string())?;
+    let backend = Ruru {
+        app: app.clone(),
+        clips: Clips::new(cache.join(clips::FOLDER))?,
+    };
     Ok(tauri::async_runtime::spawn(server::serve(
         listener, tls, access, sessions, backend,
     )))

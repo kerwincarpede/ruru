@@ -18,10 +18,11 @@ use tokio::{
 
 use super::{
     Assessment, assess,
+    brief::{self, Brief},
     config::{Config, Connection, Controls, Files},
     frigate::{self, Layout, MAX_STILL, PastReview, Severity, StillError},
     gotify::{self, Gotify},
-    incident::{Assessed, Engine, Response, Shot, Still},
+    incident::{Assessed, Delivery, Engine, Response, Shot, Still},
     links, now, render,
     report::{self, Channel, Report, Written},
     reporter::Reporter,
@@ -697,6 +698,7 @@ impl Agent {
         let now = now();
         match input {
             Input::Review(event) => {
+                self.engine.notice(&event, now);
                 let wanted = match event.severity {
                     Severity::Alert => self.config.alerts,
                     Severity::Detection => self.config.detections,
@@ -719,34 +721,7 @@ impl Agent {
                     response: answer.response,
                     at: now,
                 };
-                let in_hand = self.reporter.respond(&answer.incident, &response);
-                let result = if let Some(incident) = self.engine.get_mut(&answer.incident) {
-                    incident.responses.push(response);
-                    Ok(())
-                } else {
-                    match self.store.load(&answer.incident) {
-                        Ok(mut incident) => {
-                            incident.responses.push(response);
-                            self.store.save(&incident)
-                        }
-                        Err(_) if in_hand => Ok(()),
-                        // A report on recent events has no incident.
-                        Err(_) => {
-                            self.store
-                                .load_report(&answer.incident)
-                                .and_then(|mut report| {
-                                    report.responses.push(response);
-                                    self.store.save_report(&report)
-                                })
-                        }
-                    }
-                };
-                self.fault(
-                    "request",
-                    result
-                        .err()
-                        .map(|err| format!("A response could not be saved: {err}")),
-                );
+                self.respond(&answer.incident, response);
             }
             Input::Analysis(on) => self.change_controls(|controls| controls.analysis = on),
             Input::Minutes(minutes) => self.change_controls(|controls| controls.minutes = minutes),
@@ -758,6 +733,34 @@ impl Agent {
             // Announce everything again.
             Input::HomeAssistantStarted => self.published.clear(),
         }
+    }
+
+    /// Keeps the owner's answer to incident or report `id`.
+    fn respond(&mut self, id: &str, response: Response) {
+        let in_hand = self.reporter.respond(id, &response);
+        let result = if let Some(incident) = self.engine.get_mut(id) {
+            response.keep(&mut incident.responses);
+            Ok(())
+        } else {
+            match self.store.load(id) {
+                Ok(mut incident) => {
+                    response.keep(&mut incident.responses);
+                    self.store.save(&incident)
+                }
+                Err(_) if in_hand => Ok(()),
+                // A report on recent events has no incident.
+                Err(_) => self.store.load_report(id).and_then(|mut report| {
+                    response.keep(&mut report.responses);
+                    self.store.save_report(&report)
+                }),
+            }
+        };
+        self.fault(
+            "request",
+            result
+                .err()
+                .map(|err| format!("A response could not be saved: {err}")),
+        );
     }
 
     fn request(&mut self, request: &Request) {
@@ -911,9 +914,18 @@ impl Agent {
         let now = now();
         if self.config.enabled {
             let gotify = self.gotify();
+            self.engine.brief = (!self.config.remote_address.is_empty()).then(|| Brief {
+                cameras: self
+                    .layout
+                    .as_ref()
+                    .map_or(0, |layout| layout.cameras.len()),
+                ai: self.config.ai.chosen(),
+                report: self.config.reports.gotify,
+            });
             self.engine.tick(now, gotify.is_some());
             self.start_fetch();
             self.start_assessment(now);
+            self.join_report();
             if self.sending.is_none()
                 && let Some(gotify) = gotify
                 && let Some((id, index, message)) = self.engine.start_send(now)
@@ -921,8 +933,11 @@ impl Agent {
                 // Written down as on its way before it can arrive.
                 if self.save() {
                     let links = &self.config.link_address;
-                    let body =
-                        gotify::payload(&message, (!links.is_empty()).then_some(links.as_str()));
+                    let body = gotify::payload(
+                        &message,
+                        (!links.is_empty()).then_some(links.as_str()),
+                        self.page(&id).as_deref(),
+                    );
                     let (http, events) = (self.gotify_http.clone(), self.events.clone());
                     async_runtime::spawn(async move {
                         let result = gotify::send(&http, &gotify, &body).await;
@@ -939,6 +954,24 @@ impl Agent {
         self.save();
         self.publish_states();
         self.report();
+    }
+
+    /// Where a browser opens incident `id`, while remote access is on.
+    fn page(&self, id: &str) -> Option<String> {
+        let address = &self.config.remote_address;
+        (!address.is_empty()).then(|| format!("{address}/incidents/{id}"))
+    }
+
+    /// Hands a finished report to the brief message that waits for it.
+    fn join_report(&mut self) {
+        let report = self
+            .engine
+            .awaits_report()
+            .and_then(|id| self.store.load_report(id).ok())
+            .filter(|report| report.written.is_some());
+        if let Some(report) = report {
+            self.engine.report_ready(&report);
+        }
     }
 
     /// Moves the reports on.
@@ -984,6 +1017,7 @@ impl Agent {
         let http = self.gotify_http.clone();
         let (events, files) = (self.events.clone(), self.files.clone());
         let links = self.config.link_address.clone();
+        let page = self.page(&id);
         async_runtime::spawn(async move {
             let result = match (channel, gotify) {
                 (Channel::Email, _) => match super::library::letter(&files, &report) {
@@ -992,7 +1026,13 @@ impl Agent {
                 },
                 (_, Some(gotify)) => {
                     let links = (!links.is_empty()).then_some(links.as_str());
-                    gotify::send(&http, &gotify, &render::gotify(&report, links)).await
+                    let body = match page {
+                        Some(page) => {
+                            gotify::brief(&brief::reported(&report), 2, links, Some(&page))
+                        }
+                        None => render::gotify(&report, links),
+                    };
+                    gotify::send(&http, &gotify, &body).await
                 }
                 (_, None) => Err("There is no Gotify server.".into()),
             };
@@ -1079,7 +1119,10 @@ impl Agent {
             if !self.config.enabled || !self.store.has(&incident.id) {
                 continue;
             }
-            let report = Report::of_incident(&incident, now());
+            let mut report = Report::of_incident(&incident, now());
+            if incident.ended_briefly() {
+                report.sends[Channel::Gotify as usize].state = Delivery::Dropped;
+            }
             match self.store.begin_report(&report) {
                 Ok(()) => self.reporter.add(report),
                 Err(err) => error = Some(format!("A report could not be saved: {err}")),
@@ -1309,6 +1352,9 @@ impl Agent {
         {
             self.report_recent(&recent.target, recent.minutes);
         }
+        for given in self.files.take_responses() {
+            self.respond(&given.incident, given.response);
+        }
         if !self.layout_busy
             && self.config.enabled
             && Instant::now() >= self.layout_due
@@ -1478,7 +1524,7 @@ async fn serve(files: Files) -> Result<bool, String> {
 mod tests {
     use super::*;
     use crate::security::{
-        incident::{Delivery, Verdict},
+        incident::Verdict,
         store::TestDir,
         testing::{broker, server},
         wire::Answer,
@@ -2050,6 +2096,90 @@ mod tests {
             assert_eq!(agent.reporter.last().unwrap().level(), "Not assessed");
             agent.start_assessment(start + 62);
             assert!(agent.asking.is_some(), "then the live one again");
+        });
+    }
+
+    #[test]
+    fn with_a_remote_address_the_end_and_its_report_are_one_brief_message() {
+        async_runtime::block_on(async {
+            let claim = json!([{ "text": "Someone climbs the gate.", "cites": ["P1"] }]);
+            let mut stand = stand(Some(json!({
+                "threat": "high", "confidence": "high", "summary": claim,
+                "observations": claim, "conclusions": claim,
+                "uncertainties": ["It is not clear whether they left."],
+            })))
+            .await;
+            let mut config = stand.files.config().unwrap();
+            config.remote_address = "https://ruru.example.net".into();
+            stand.files.save_config(&config).unwrap();
+            let mut engine = Engine::default();
+            let request = crate::security::testing::request("Gate beam");
+            let id = Store::new_id(now() - 300);
+            engine.request(&["yard".into()], &request, now() - 300, || id.clone());
+            let store = Store::open(stand.files.incidents()).unwrap();
+            store.save(&engine.take_changed()[0]).unwrap();
+            let agent = tokio::spawn(serve(stand.files.clone()));
+            let mut sent = Vec::new();
+            for _ in 0..2 {
+                let message = within("a message", stand.messages.recv()).await;
+                let body = message.split("\r\n\r\n").nth(1).unwrap();
+                let body: serde_json::Value = serde_json::from_str(body).unwrap();
+                assert_eq!(
+                    body["extras"]["client::notification"]["click"]["url"],
+                    format!("https://ruru.example.net/incidents/{id}")
+                );
+                sent.push(body);
+            }
+            assert_eq!(sent[0]["title"], "Gate beam");
+            assert_eq!(sent[1]["title"], "Ended: gate beam");
+            let end = sent[1]["message"].as_str().unwrap();
+            assert!(end.starts_with("High threat, "), "{end}");
+            assert!(
+                end.contains(
+                    "on Yard. Someone climbs the gate. It is not clear whether they left."
+                )
+            );
+            // Email still gets the whole report, and Gotify nothing more.
+            let letter = within("the email", stand.letters.recv()).await;
+            assert!(letter.contains("filename=\"report-"));
+            assert!(stand.messages.try_recv().is_err());
+            let gotify = Channel::Gotify as usize;
+            let report = store.load_report(&id).unwrap();
+            assert_eq!(report.sends[gotify].state, Delivery::Dropped);
+
+            // An answer from a browser is taken in by the running agent.
+            stand
+                .files
+                .leave_response(crate::security::config::Given {
+                    incident: id.clone(),
+                    response: Response {
+                        response: Verdict::Dismissed,
+                        at: now(),
+                    },
+                })
+                .unwrap();
+            stand.hear("report/attributes", "dismissed").await;
+            assert_eq!(store.load(&id).unwrap().responses.len(), 1);
+            // One given earlier goes before it.
+            let earlier = Response {
+                response: Verdict::Confirmed,
+                at: now() - 60,
+            };
+            let left = crate::security::config::Given {
+                incident: id.clone(),
+                response: earlier,
+            };
+            stand.files.leave_response(left).unwrap();
+            within("the earlier answer", async {
+                while store.load(&id).unwrap().responses.len() < 2 {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+                Some(())
+            })
+            .await;
+            let kept = store.load(&id).unwrap().responses;
+            assert_eq!(kept[1].response, Verdict::Dismissed);
+            agent.abort();
         });
     }
 

@@ -436,6 +436,8 @@ export interface Assessment {
   /** Null for **Not assessed**, which never means safe. */
   threat: "none" | "low" | "medium" | "high" | null;
   confidence: "low" | "medium" | "high" | null;
+  /** What happened in a few words. Absent when the AI gave none. */
+  title?: string;
   seen: string;
   why: string;
   model: string;
@@ -636,4 +638,104 @@ export function trySecurityReport(id: string, ai: AiInput, reportAi: AiInput | n
 /** Whether the server at `url` is the computer Ruru runs on. */
 export function onThisComputer(url: string): Promise<boolean> {
   return invoke<boolean>("security_on_this_computer", { url });
+}
+
+/** Mirrors `Verdict` in src-tauri/src/security.rs: what the owner answered to an incident. */
+export type Verdict = "confirmed" | "dismissed";
+
+/** Mirrors `IncidentItem` in src-tauri/src/security.rs: an incident in the browser's list, or a report on recent events. */
+export interface IncidentItem {
+  id: string;
+  title: string;
+  /** In Unix seconds, like every time here. */
+  started: number;
+  /** Null while it is open. */
+  ended: number | null;
+  /** It is a report asked for with **Analyse recent events**. */
+  recent: boolean;
+  cameras: string[];
+  /** Null for **Not assessed**. */
+  threat: Assessment["threat"];
+  /** The token of the picture that shows it best. */
+  picture: string | null;
+  summary: string;
+  /** The owner's last answer. */
+  response: Verdict | null;
+}
+
+/** Mirrors `IncidentPicture` in src-tauri/src/security.rs. */
+export interface IncidentPicture {
+  token: string;
+  camera: string;
+  at: number;
+}
+
+/** Mirrors `IncidentEvent` in src-tauri/src/security.rs. Its camera and start name its clip. */
+export interface IncidentEvent {
+  at: number;
+  until: number | null;
+  /** Empty for a request, which has no clip. */
+  camera: string;
+  what: string;
+}
+
+/** Mirrors `IncidentAssessment` in src-tauri/src/security.rs. */
+export interface IncidentAssessment extends Assessment {
+  /** The tokens of the pictures the AI was shown. */
+  pictures: string[];
+}
+
+/** Mirrors `IncidentResponse` in src-tauri/src/security.rs. */
+export interface IncidentResponse {
+  response: Verdict;
+  at: number;
+}
+
+/** Mirrors `Cite` in src-tauri/src/security.rs: a picture's token or an event's place. */
+export type Cite = { picture: string } | { event: number };
+
+/** Mirrors `Statement` in src-tauri/src/security.rs. */
+export interface Statement {
+  text: string;
+  cites: Cite[];
+}
+
+/** Mirrors `IncidentReport` in src-tauri/src/security.rs. */
+export interface IncidentReport {
+  /** It is done, assessed or not. */
+  finished: boolean;
+  threat: Assessment["threat"];
+  confidence: Assessment["confidence"];
+  summary: Statement[];
+  observations: Statement[];
+  conclusions: Statement[];
+  uncertainties: string[];
+  /** Why it was not assessed. */
+  why: string;
+  model: string;
+}
+
+/** Mirrors `IncidentDetail` in src-tauri/src/security.rs: one incident in depth. */
+export interface IncidentDetail extends IncidentItem {
+  /** Oldest first. */
+  pictures: IncidentPicture[];
+  events: IncidentEvent[];
+  assessments: IncidentAssessment[];
+  responses: IncidentResponse[];
+  /** Null while the incident is open. */
+  report: IncidentReport | null;
+}
+
+/** Every saved incident, newest first. Only in a browser, like the next two. */
+export function securityIncidents(): Promise<IncidentItem[]> {
+  return invoke<IncidentItem[]>("security_incidents");
+}
+
+export function securityIncident(id: string): Promise<IncidentDetail> {
+  return invoke<IncidentDetail>("security_incident", { id });
+}
+
+/** Saves the owner's answer. Resolves to the incident with it. */
+export function respondToIncident(id: string, response: Verdict): Promise<IncidentDetail> {
+  return invoke<IncidentDetail>("respond_to_incident", { id, response });
 }

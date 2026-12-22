@@ -1,6 +1,6 @@
 //! What a browser may ask for. Only these: the wall, host controls, reboot
-//! approval, the security agent and remote access itself stay on Ruru's
-//! computer.
+//! approval, the security agent's settings and remote access itself stay on
+//! Ruru's computer.
 
 use std::sync::{Mutex, PoisonError};
 
@@ -11,6 +11,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::{
     frigate,
     mqtt::{self, MqttInput},
+    security::{self, Verdict},
     settings::{self, DynamicWall, SharedSettings, UpdateChannel, WallOptions},
     update,
 };
@@ -63,6 +64,17 @@ pub enum Request {
     CheckUpdate,
     InstallUpdate,
     InstallState,
+    SecurityIncidents,
+    SecurityIncident {
+        id: String,
+    },
+    RespondToIncident {
+        id: String,
+        response: Verdict,
+    },
+    DeleteSecurityReport {
+        id: String,
+    },
 }
 
 impl Request {
@@ -194,6 +206,12 @@ async fn answer(app: &AppHandle, request: Request) -> Result<Value, String> {
             Ok(Value::Null)
         }
         Request::InstallState => json(app.state::<Install>().get()),
+        Request::SecurityIncidents => json(security::security_incidents().await?),
+        Request::SecurityIncident { id } => json(security::security_incident(id).await?),
+        Request::RespondToIncident { id, response } => {
+            json(security::respond_to_incident(id, response).await?)
+        }
+        Request::DeleteSecurityReport { id } => json(security::delete_security_report(id).await?),
     }
 }
 
@@ -221,6 +239,16 @@ mod tests {
         assert!(matches!(
             Request::parse("save_frigate_url", json!({ "url": "http://f" })),
             Some(Request::SaveFrigateUrl { url }) if url == "http://f"
+        ));
+        assert!(matches!(
+            Request::parse(
+                "respond_to_incident",
+                json!({ "id": "1000-ab", "response": "dismissed" })
+            ),
+            Some(Request::RespondToIncident {
+                response: Verdict::Dismissed,
+                ..
+            })
         ));
         let mqtt = json!({ "input": { "enabled": true, "host": "ha", "port": 1883, "tls": false, "username": "u", "discoveryPrefix": "homeassistant", "frigatePrefix": "frigate" }, "password": null });
         assert!(matches!(
@@ -258,6 +286,8 @@ mod tests {
     fn only_changes_reach_the_wall() {
         let reads = Request::parse("test_frigate", json!({ "url": "http://f" })).unwrap();
         assert!(!reads.changes_settings());
+        let deletes = Request::parse("delete_security_report", json!({ "id": "1" })).unwrap();
+        assert!(!deletes.changes_settings());
         let saves = Request::parse("set_auto_update", json!({ "enabled": true })).unwrap();
         assert!(saves.changes_settings());
     }

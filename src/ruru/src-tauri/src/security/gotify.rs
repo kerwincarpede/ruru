@@ -5,7 +5,11 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use super::incident::Outgoing;
+use super::{
+    brief::Words,
+    incident::{Outgoing, plain},
+    links::address,
+};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -16,14 +20,54 @@ pub struct Gotify {
     pub token: String,
 }
 
+/// The body Gotify takes for a brief message. Tapping it, or its picture,
+/// opens `page` in a browser.
+pub fn brief(words: &Words, priority: u8, links: Option<&str>, page: Option<&str>) -> Value {
+    let picture = links
+        .zip(words.picture.as_deref())
+        .map(|(base, token)| address(base, token));
+    let mut text = plain(&words.body);
+    text.push_str(&match (&picture, page) {
+        (Some(picture), Some(page)) => format!("\n\n[![Camera picture]({picture})]({page})"),
+        (Some(picture), None) => format!("\n\n![Camera picture]({picture})"),
+        (None, Some(page)) => format!("\n\n[Open in Ruru]({page})"),
+        (None, None) => String::new(),
+    });
+    let mut notification = json!({});
+    if let Some(picture) = &picture {
+        notification["bigImageUrl"] = json!(picture);
+    }
+    if let Some(open) = page.or(picture.as_deref()) {
+        notification["click"] = json!({ "url": open });
+    }
+    json!({
+        "title": words.title,
+        "message": text,
+        "priority": priority,
+        "extras": {
+            "client::display": { "contentType": "text/markdown" },
+            "client::notification": notification,
+        },
+    })
+}
+
 /// The body Gotify takes for `message`, with its stills linked under `links`.
-pub fn payload(message: &Outgoing, links: Option<&str>) -> Value {
+/// A brief one opens `page`.
+pub fn payload(message: &Outgoing, links: Option<&str>, page: Option<&str>) -> Value {
+    if message.brief {
+        let words = Words {
+            title: message.title.clone(),
+            body: message.body.clone(),
+            picture: message.pictures.first().cloned(),
+        };
+        return brief(&words, message.priority, links, page);
+    }
     let pictures: Vec<String> = links
         .map(|base| {
             message
                 .pictures
                 .iter()
-                .map(|token| super::links::address(base, token))
+                .map(|token| address(base, token))
                 .collect()
         })
         .unwrap_or_default();
@@ -104,7 +148,7 @@ mod tests {
 
     #[test]
     fn pictures_are_linked_only_when_a_link_address_is_set() {
-        let linked = payload(&message(), Some("http://wall:8790"));
+        let linked = payload(&message(), Some("http://wall:8790"), None);
         assert_eq!(linked["priority"], 8);
         assert_eq!(linked["title"], "Gate beam");
         assert_eq!(
@@ -113,9 +157,32 @@ mod tests {
         );
         let text = linked["message"].as_str().unwrap();
         assert!(text.contains("![Camera picture](http://wall:8790/s/t2.jpg)"));
-        let plain = payload(&message(), None);
+        let plain = payload(&message(), None, None);
         assert!(plain["extras"].get("client::notification").is_none());
         assert!(!plain["message"].as_str().unwrap().contains("!["));
+    }
+
+    #[test]
+    fn a_brief_message_has_one_picture_and_opens_its_incident() {
+        let mut message = message();
+        message.brief = true;
+        message.body = "Seen at 02:14 on *Yard*.".into();
+        let page = "https://ruru.example.net/incidents/1000-ab";
+        let linked = payload(&message, Some("http://wall:8790"), Some(page));
+        assert_eq!(
+            linked["message"],
+            format!(
+                "Seen at 02:14 on \\*Yard\\*.\n\n[![Camera picture](http://wall:8790/s/t1.jpg)]({page})"
+            )
+        );
+        let notification = &linked["extras"]["client::notification"];
+        assert_eq!(notification["click"]["url"], page);
+        assert_eq!(notification["bigImageUrl"], "http://wall:8790/s/t1.jpg");
+        let bare = payload(&message, None, Some(page));
+        assert!(!bare["message"].as_str().unwrap().contains("!["));
+        let notification = &bare["extras"]["client::notification"];
+        assert_eq!(notification["click"]["url"], page);
+        assert!(notification.get("bigImageUrl").is_none());
     }
 
     #[test]

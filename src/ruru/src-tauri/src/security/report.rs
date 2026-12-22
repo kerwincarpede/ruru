@@ -564,7 +564,7 @@ fn schema() -> Value {
             "summary": claims("The most important points, in two or three sentences."),
             "uncertainties": {
                 "type": "array",
-                "description": "What the pictures and events leave open.",
+                "description": "What the pictures and events leave open, the most important first. Each is one plain sentence.",
                 "items": { "type": "string" },
             },
             "threat": { "type": "string", "enum": ["none", "low", "medium", "high"] },

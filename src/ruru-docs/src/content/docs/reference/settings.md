@@ -42,7 +42,7 @@ Only in Ubuntu's `.deb`. See [Security agent](/ruru/guides/security-agent/).
 | **Cameras** | **All cameras**, or the ones you tick. |
 | **Gotify URL** and **Application token** | Where messages go. Leave the token empty to keep the saved one. |
 | **Test** | Sends a test message to Gotify, and says whether it worked. |
-| **Link address** | Where your phone reaches this computer for the pictures in Gotify messages, such as `http://192.168.1.10:8790`. Empty for messages without pictures. |
+| **Link address** | Where your phone reaches this computer for the pictures in Gotify messages, such as `http://192.168.1.10:8790`. Empty for messages without pictures. With [remote access](/ruru/guides/remote-access/) on, messages also open the incident in your browser. |
 | **AI** | Who assesses incidents: **None** (the default), **Ollama**, **OpenRouter**, **OpenAI** or **Claude Code**. Below it are its **Model**, and its **Ollama URL**, **API key** or **Claude Code token**. Leave a saved key empty to keep it. |
 | **Test** (beside the AI) | Sends the AI a drawn picture and shows its answer. |
 | **Live assessment instructions** | How the AI judges a threat. **Restore default** brings Ruru's own text back. |
@@ -75,7 +75,7 @@ Choose **Save** to apply these settings. Card highlighting and the Dynamic wall 
 
 | Setting | What it does |
 | --- | --- |
-| **Change settings from a browser** | Lets a browser change Ruru's settings through your reverse proxy. Off until you turn it on. |
+| **Change settings from a browser** | Lets a browser change Ruru's settings and open the security agent's incidents, through your reverse proxy. Off until you turn it on. |
 | **Address** | The `https://` address your proxy gives Ruru, such as `https://ruru.example.net`. |
 | **Password** | What the browser asks for, at least 12 characters. Leave it empty to keep the saved one. |
 | **Allowed proxy** | The proxy's IP address, the only one Ruru takes connections from. `127.0.0.1` when it runs on this computer. |
