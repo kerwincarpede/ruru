@@ -18,6 +18,8 @@ Only these places:
 4. **Your Gotify server**, only if you turn on the [security agent](/ruru/guides/security-agent/) and enter its address.
 5. **The AI you choose**, only if you choose one for the security agent: your Ollama server, OpenRouter, OpenAI, or Anthropic through Claude Code. See [What each AI gets](/ruru/guides/security-agent/#what-each-ai-gets).
 
+Ruru also takes connections only if you turn on [remote access](/ruru/guides/remote-access/), and then only from the reverse proxy you name, or if you give the security agent a link address.
+
 No analytics, no telemetry, no cloud account.
 
 ## How it works
@@ -27,6 +29,7 @@ No analytics, no telemetry, no cloud account.
 - **Video stays between Frigate and the screen:** it goes from Frigate to the tile without passing through Ruru's backend. Ruru never records, copies or re-encodes it.
 - **Home Assistant:** over MQTT, Ruru publishes its version, the maximised camera, whether it is full screen and shown, whether each camera's tile has a problem, and the installed and newest versions. It takes commands from Home Assistant to maximise a camera, restore the wall, change full screen, stop or start the streams, turn the display off or on, and install an update. The wall sends no video or snapshots. On the same broker it asks Frigate for its cameras' activity, with `<frigate prefix>/onConnect`, and reads Frigate's motion, object and review topics to draw activity on the tiles. It does not read Frigate's snapshots.
 - **Security agent:** when you turn it on in Ubuntu's `.deb`, a service apart from the wall reads pictures, never clips, from Frigate during an incident. It publishes the newest one and the incident's state to your MQTT broker, and sends messages to your Gotify server. With a link address set, it serves those pictures over plain HTTP on that port, at links that cannot be guessed and stop working after 7 days. If you choose an AI, it sends that AI up to 6 of the pictures, the incident's details and the instructions you wrote, at most 30 times an hour. A report on each incident goes to your Gotify server and MQTT broker unless you untick them, and by email through your own mail server only if you turn that on. The AI that writes it gets up to 10 of the pictures, the events, earlier assessments, your responses and your instructions. Incidents and reports stay on your computer for 30 days, or the days you choose.
+- **Remote access:** when you turn it on, Ruru serves its settings pages over HTTPS to the reverse proxy you name and refuses every other computer. A browser must sign in with the remote access password. It gets the settings and the names of your cameras, never video, pictures or saved passwords.
 - **Settings:** the Frigate address, full screen, the wall options, the update channel, whether updates install automatically, the Home Assistant connection, and each server's tile positions and sizes are saved in `settings.json` on your computer. The broker password goes in your computer's keychain, or in `settings.json` when there is no keychain Ruru can use. See [Settings](/ruru/reference/settings/#where-settings-are-kept).
 
 ## Open source

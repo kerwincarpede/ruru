@@ -1,5 +1,5 @@
-import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { invoke } from "./bridge";
 import type { Camera, FrigateStatus } from "./frigate";
 
 /** Mirrors `AppInfo` in src-tauri/src/lib.rs. */
@@ -180,6 +180,59 @@ export async function onOpenSettings(handler: () => void): Promise<() => void> {
   } catch {
     return () => {};
   }
+}
+
+/**
+ * Calls `handler` with the new settings after a browser changed them through
+ * remote access. Resolves to a function that stops listening; a backend
+ * without events gives a no-op.
+ */
+export async function onSettingsChanged(handler: (settings: Settings) => void): Promise<() => void> {
+  try {
+    return await listen<Settings>("settings-changed", (event) => handler(event.payload));
+  } catch {
+    return () => {};
+  }
+}
+
+/** Mirrors `RemoteAccess` in src-tauri/src/remote.rs: how changing settings from a browser is set up. */
+export interface RemoteAccess {
+  enabled: boolean;
+  /** The `https://` address the browser opens; empty until one is saved. */
+  address: string;
+  port: number;
+  /** The reverse proxy's IP address, the only one that may connect. */
+  proxy: string;
+  passwordSet: boolean;
+  /** Ruru is listening for the proxy. */
+  running: boolean;
+  /** Why it is not, when it should be. */
+  error: string | null;
+  /** The certificate the proxy must trust, as PEM; null until there is one. */
+  certificate: string | null;
+  /** Where that certificate is on this computer. */
+  certificatePath: string | null;
+  /** The name the proxy must check the certificate for. */
+  certificateName: string;
+}
+
+/** Mirrors `RemoteAccessInput` in src-tauri/src/remote.rs. A null `password` keeps the saved one. */
+export interface RemoteAccessInput {
+  enabled: boolean;
+  address: string;
+  port: number;
+  proxy: string;
+  password: string | null;
+}
+
+/** How remote access is set up. */
+export function remoteAccess(): Promise<RemoteAccess> {
+  return invoke<RemoteAccess>("remote_access");
+}
+
+/** Saves how remote access is set up, which signs every browser out. */
+export function saveRemoteAccess(input: RemoteAccessInput): Promise<RemoteAccess> {
+  return invoke<RemoteAccess>("save_remote_access", { input });
 }
 
 /** Asks the Frigate server at `url` for its version and camera count. */

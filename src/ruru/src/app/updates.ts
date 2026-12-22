@@ -1,6 +1,6 @@
-import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { AppInfo, UpdateChannel } from "./api";
+import { inBrowser, invoke, Unreachable } from "./bridge";
 
 /** An update this copy can install. */
 export interface AvailableUpdate {
@@ -42,7 +42,34 @@ export async function checkForUpdate(): Promise<AvailableUpdate | null> {
   const version = await invoke<string | null>("check_update");
   if (!version) return null;
   // A real update restarts Ruru before install_update returns.
-  return { version, install: () => invoke<void>("install_update") };
+  return { version, install: () => (inBrowser() ? installFromBrowser() : invoke<void>("install_update")) };
+}
+
+/** Mirrors `InstallState` in src-tauri/src/remote/commands.rs. */
+export type InstallState = { state: "idle" } | { state: "running" } | { state: "failed"; message: string };
+
+/** How often a browser asks how an install is going. */
+export const INSTALL_POLL_MS = 2_000;
+
+/**
+ * Starts an install from a browser and waits until Ruru has restarted on
+ * it. Restarting signs the browser out, which `invoke` reports, or leaves
+ * nothing installing. Rejects with the reason when the install fails.
+ */
+async function installFromBrowser(): Promise<void> {
+  await invoke<void>("install_update");
+  for (;;) {
+    await new Promise((resolve) => setTimeout(resolve, INSTALL_POLL_MS));
+    let install: InstallState;
+    try {
+      install = await invoke<InstallState>("install_state");
+    } catch (error) {
+      if (error instanceof Unreachable) continue;
+      throw error;
+    }
+    if (install.state === "failed") throw new Error(install.message);
+    if (install.state === "idle") return;
+  }
 }
 
 /**

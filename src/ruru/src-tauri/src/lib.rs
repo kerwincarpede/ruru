@@ -9,6 +9,7 @@ mod instance;
 mod menu;
 mod mqtt;
 mod playback;
+mod remote;
 /// The security agent's service and its settings.
 pub mod security;
 mod settings;
@@ -58,6 +59,7 @@ pub fn run() {
             let full_screen = settings::manage(app);
             mqtt::manage(app);
             app.manage(update::start_auto_updates(app.handle().clone()));
+            remote::manage(app);
             menu::install(app)?;
             if let Some(window) = app.get_webview_window("main") {
                 webview::enable_webrtc(&window)?;
@@ -96,6 +98,8 @@ pub fn run() {
             mqtt::report_tile_problem,
             playback::report_playback,
             mqtt::camera_activity,
+            remote::remote_access,
+            remote::save_remote_access,
             security::security_agent,
             security::save_security_agent,
             security::test_security_gotify,

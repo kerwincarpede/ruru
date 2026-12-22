@@ -1,0 +1,72 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import RemoteAccessPage from "./RemoteAccessPage";
+import type { RemoteAccess } from "../app/api";
+import { mockCommands } from "../test/mockCommands";
+
+const off: RemoteAccess = { enabled: false, address: "", port: 8791, proxy: "127.0.0.1", passwordSet: false, running: false, error: null, certificate: null, certificatePath: null, certificateName: "ruru.internal" };
+const on: RemoteAccess = { ...off, enabled: true, address: "https://ruru.example.net", proxy: "10.0.3.7", passwordSet: true, running: true, certificate: "-----BEGIN CERTIFICATE-----", certificatePath: "/config/certificate.pem" };
+
+const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+describe("RemoteAccessPage", () => {
+  it("turns on, then shows the certificate for the proxy", async () => {
+    const calls = mockCommands({ remote_access: () => off, save_remote_access: () => on });
+    render(<RemoteAccessPage onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByLabelText("Change settings from a browser"));
+    expect(screen.queryByLabelText("Certificate")).not.toBeInTheDocument();
+    type("Address", "https://ruru.example.net");
+    type("Password", "correct horse battery");
+    type("Allowed proxy", "10.0.3.7");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/Remote access is on/)).toHaveTextContent("port 8791");
+    expect(calls[calls.length - 1]).toEqual({
+      cmd: "save_remote_access",
+      payload: { input: { enabled: true, address: "https://ruru.example.net", port: 8791, proxy: "10.0.3.7", password: "correct horse battery" } },
+    });
+    expect(screen.getByLabelText("Certificate")).toHaveValue("-----BEGIN CERTIFICATE-----");
+    expect(screen.getByText(/for the name ruru.internal/)).toHaveTextContent("/config/certificate.pem");
+    expect(screen.getByLabelText("Password")).toHaveValue("");
+  });
+
+  it("keeps the saved password when none is typed", async () => {
+    const calls = mockCommands({ remote_access: () => on, save_remote_access: () => on });
+    render(<RemoteAccessPage onClose={vi.fn()} />);
+    expect(await screen.findByPlaceholderText("Saved")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls[calls.length - 1]).toMatchObject({ cmd: "save_remote_access", payload: { input: { password: null } } }));
+  });
+
+  it("refuses a port that is not one, before saving", async () => {
+    const calls = mockCommands({ remote_access: () => on });
+    render(<RemoteAccessPage onClose={vi.fn()} />);
+    await screen.findByLabelText("Port");
+    type("Port", "80");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a port from 1024 to 65535.");
+    expect(calls).toHaveLength(1);
+  });
+
+  it("shows why a save failed, and why the server is not running", async () => {
+    mockCommands({
+      remote_access: () => ({ ...on, running: false, error: "Ruru can't listen on port 8791" }),
+      save_remote_access: () => {
+        throw new Error("Choose a password for remote access.");
+      },
+    });
+    render(<RemoteAccessPage onClose={vi.fn()} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("can't listen on port 8791");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Choose a password for remote access.")).toBeInTheDocument();
+  });
+
+  it("says so when it can't be loaded, and closes", async () => {
+    const onClose = vi.fn();
+    mockCommands({});
+    render(<RemoteAccessPage onClose={onClose} />);
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+});

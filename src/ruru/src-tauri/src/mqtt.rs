@@ -1035,6 +1035,22 @@ pub(crate) fn saved_password(mqtt: &MqttSettings) -> Result<Option<String>, Stri
     password::load(&Keychain, mqtt)
 }
 
+/// Whether `input` would hand the saved password to a broker other than the
+/// saved one, or drop its TLS. Someone changing settings remotely must enter
+/// the password again for that, so a stolen session can't collect it.
+pub(crate) fn sends_password_elsewhere(
+    input: &MqttInput,
+    password: Option<&str>,
+    saved: &MqttSettings,
+) -> bool {
+    let change = PasswordChange::from_page(&input.username, password.map(Into::into));
+    change == PasswordChange::Keep
+        && saved.password_storage != settings::PasswordStorage::None
+        && (clean_host(&input.host).unwrap_or_default() != saved.host
+            || input.port != saved.port
+            || (saved.tls && !input.tls))
+}
+
 /// Connects to the broker once with what the user entered, for Test
 /// connection. Without a new password, the saved one is used.
 #[tauri::command]
@@ -1167,6 +1183,40 @@ mod tests {
             username: " ruru ".into(),
             discovery_prefix: "homeassistant/".into(),
             frigate_prefix: " frigate".into(),
+        }
+    }
+
+    #[test]
+    fn the_saved_password_only_goes_to_the_saved_broker() {
+        let saved = MqttSettings {
+            host: "homeassistant.local".into(),
+            port: 1883,
+            tls: true,
+            username: "ruru".into(),
+            password_storage: settings::PasswordStorage::Keychain,
+            ..MqttSettings::default()
+        };
+        let same = MqttInput {
+            tls: true,
+            ..input()
+        };
+        assert!(!sends_password_elsewhere(&same, None, &saved));
+        for elsewhere in [
+            MqttInput {
+                host: "evil.example".into(),
+                ..same.clone()
+            },
+            MqttInput {
+                port: 1884,
+                ..same.clone()
+            },
+            input(),
+        ] {
+            assert!(sends_password_elsewhere(&elsewhere, None, &saved));
+            assert!(sends_password_elsewhere(&elsewhere, Some(""), &saved));
+            assert!(!sends_password_elsewhere(&elsewhere, Some("new"), &saved));
+            let nothing_saved = MqttSettings::default();
+            assert!(!sends_password_elsewhere(&elsewhere, None, &nothing_saved));
         }
     }
 

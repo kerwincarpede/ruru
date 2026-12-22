@@ -71,6 +71,19 @@ Only in Ubuntu's `.deb`. See [Security agent](/ruru/guides/security-agent/).
 
 Choose **Save** to apply these settings. Card highlighting and the Dynamic wall use activity from the MQTT broker configured in **Settings → Home Assistant**.
 
+## Remote access
+
+| Setting | What it does |
+| --- | --- |
+| **Change settings from a browser** | Lets a browser change Ruru's settings through your reverse proxy. Off until you turn it on. |
+| **Address** | The `https://` address your proxy gives Ruru, such as `https://ruru.example.net`. |
+| **Password** | What the browser asks for, at least 12 characters. Leave it empty to keep the saved one. |
+| **Allowed proxy** | The proxy's IP address, the only one Ruru takes connections from. `127.0.0.1` when it runs on this computer. |
+| **Port** | Where Ruru listens for the proxy. 8791 by default. |
+| **Certificate** | What the proxy must trust, for the name `ruru.internal`. Shown once remote access has been turned on. |
+
+Saving this page signs every browser out. It can only be changed on Ruru's computer. See [Remote access](/ruru/guides/remote-access/).
+
 ## Updates
 
 | Setting | What it does |
@@ -100,6 +113,8 @@ Ruru saves everything but the security agent's settings in `settings.json` in it
 | Linux | `~/.config/com.kerwincarpede.ruru/` |
 
 The MQTT broker password is kept in your computer's keychain: the macOS Keychain, Windows Credential Manager, or the Secret Service (such as GNOME Keyring) on Linux. When there is no keychain Ruru can use, including a locked one that would ask for its password, the password goes in `settings.json`, and **Settings → Home Assistant** says so.
+
+The remote access password is kept in `settings.json` as a salted hash, which can't be turned back into the password. Its certificate and private key are in the `remote-access` folder beside it.
 
 The security agent keeps its settings, a copy of the broker password, the Gotify token, the AIs' keys, the mail password, and its incidents and reports in the `security-agent` folder beside `settings.json`, in files only your desktop account can read.
 

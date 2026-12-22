@@ -2,7 +2,7 @@ import type { InvokeArgs } from "@tauri-apps/api/core";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import type { AppInfo } from "../app/api";
 import type { Camera, FrigateStatus } from "../app/frigate";
-import type { Activity, AiInput, Assessment, DynamicWall, HostControlsCredentials, HostControlsStatus, MailInput, MqttInput, PastIncident, ReportItem, SavedLayout, SecurityAgent, SecurityInput, Settings, StreamPlayback, UpdateChannel, WallOptions, WallReport } from "../app/api";
+import type { Activity, AiInput, Assessment, DynamicWall, HostControlsCredentials, HostControlsStatus, MailInput, MqttInput, PastIncident, RemoteAccess, RemoteAccessInput, ReportItem, SavedLayout, SecurityAgent, SecurityInput, Settings, StreamPlayback, UpdateChannel, WallOptions, WallReport } from "../app/api";
 
 /** The Rust commands the page can call, by name, typed by hand from src-tauri/src/. */
 type Commands = {
@@ -32,6 +32,8 @@ type Commands = {
   report_tile_problem: (args: { camera: string; problem: boolean }) => null;
   report_playback: (args: { streams: StreamPlayback[] }) => null;
   camera_activity: () => Activity;
+  remote_access: () => RemoteAccess;
+  save_remote_access: (args: { input: RemoteAccessInput }) => RemoteAccess;
   security_agent: () => SecurityAgent;
   save_security_agent: (args: { input: SecurityInput }) => SecurityAgent;
   test_security_gotify: (args: { url: string; token: string | null }) => null;
