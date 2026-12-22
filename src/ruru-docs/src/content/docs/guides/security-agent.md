@@ -72,7 +72,7 @@ Run Ollama on another computer. On the one that shows the wall, its work is outs
 ### When it assesses
 
 - When an incident starts, and again when there is a new picture, event or camera, at most once a minute. A request's pictures from the last minutes get up to 3 seconds to be part of the first question.
-- One question at a time, and at most 30 in any hour. Reports, **Test** and **Try on a past incident** count too. Settings and Home Assistant show the last hour's count.
+- One question at a time, and at most 30 in any hour. Reports, the [second AI](#a-second-ai-checks-it)'s check of each, **Test** and **Try on a past incident** count too. Settings and Home Assistant show the last hour's count.
 - Home Assistant gets every result. Gotify gets a message when the threat level changes, at priority 8 when it becomes high and silently otherwise. The last message of the incident repeats the last assessment.
 
 When the AI fails, takes longer than 60 seconds, gives an answer Ruru cannot use, or the hour's limit is reached, the result is **Not assessed**, with the reason. Ruru asks again a minute later while the incident is open. **Not assessed** never means it is safe. If the level was high before a failure, high again after it is sent silently.
@@ -88,7 +88,7 @@ Each can be up to 4,000 characters. **Restore default** brings Ruru's own text b
 
 ### What each AI gets
 
-Every live question has up to 6 still pictures, the camera names and times, what Frigate detected, the reasons in requests, and your two texts. A report has up to 10 pictures, the events, earlier assessments and your responses, with **Report instructions** and **What is normal at home**. It never has clips, addresses, passwords, the names in **Settings → People** or your Gotify or Home Assistant details. The AI gets no tools, so it can only answer.
+Every live question has up to 6 still pictures, the camera names and times, what Frigate detected, the reasons in requests, and your two texts. A report has up to 25 pictures, close-ups of what Frigate followed among them, with the path each person, animal or vehicle took through a camera's view, the events, the most serious live assessment and your responses, and **Report instructions** and **What is normal at home**. The second AI gets the same, and the draft. Ruru makes the pictures smaller first, which costs less and answers sooner. It never has clips, addresses, passwords, the names in **Settings → People** or your Gotify or Home Assistant details. The AI gets no tools, so it can only answer.
 
 | AI | Where that goes |
 | --- | --- |
@@ -104,14 +104,21 @@ When an incident ends, the agent writes a report. It is in **Settings → Securi
 A report has:
 
 - **Summary**, with the threat level.
+- **A diagram** of what happened, when a [second AI](#a-second-ai-checks-it) checks the report: a simple map of the places that matter, and each step in order.
 - **What the cameras recorded**, apart from **What it probably means**.
 - **Timeline** of Frigate's events, requests, pictures, live assessments and your response.
-- **Pictures**, up to 10.
+- **Pictures**, mostly from the moments Frigate saw someone or something best and as they moved, not only one a minute.
 - **What is uncertain**, including cameras without a picture.
 
-Every statement in the first two cites a picture or an event. Ruru leaves out any that do not, and says how many. It can still be wrong, so look at the pictures yourself.
+Every statement in the summary and under those two headings cites a picture or an event. Ruru leaves out any that do not, and says how many. It can still be wrong, so look at the pictures yourself.
 
 **AI for reports** is the AI you chose above unless you pick another, which has its own model and key. It has 2 minutes to answer. Without an AI, or when it fails or the hour's limit is reached, the report has the facts Ruru collected and is marked **Not assessed**. That does not mean it is safe. A live assessment goes before a report, and can interrupt it, but only once. Then it is the report's turn. In [a browser](/ruru/guides/remote-access/#look-at-incidents) you can read it while it is being written.
+
+### A second AI checks it
+
+One AI writes the report. A second then compares it with the same pictures, corrects what is wrong or missing, gives it a title and draws the diagram. The page says who checked it and what they changed. In the diagram, a step nobody could see but that follows from the rest is marked as worked out.
+
+With **Claude Code** this is on to begin with, and uses `claude-opus-5-6`, so a cheaper model such as `claude-sonnet-5-6` can do most of the work. **Reviewer model** picks another model of the same AI. With the other AIs it is off until you turn on **Have a second AI check each report** and enter one. The second AI has 2 minutes too. When it fails, or the hour's limit is reached, you get the first AI's report without a diagram, and **What is uncertain** says it was not checked.
 
 **Report instructions** say what a report should cover. **Restore default** and the fixed rules work as they do for live assessments. **Try reports on a past incident** writes a saved report again with what is on the page, beside the saved one. It sends and saves nothing.
 
@@ -167,7 +174,7 @@ Publish to `ruru/<device id>/security/response` to save your answer with the inc
 {"incident": "<id>", "response": "confirmed"}
 ```
 
-`response` is `confirmed` or `dismissed`. It is only saved, and shown in the report. It does not change the incident or any message. The `id` of **Last report** works too.
+`response` is `confirmed` (**Real concern** in a browser) or `dismissed` (**All fine**). It is only saved, and shown in the report. It does not change the incident or any message. The `id` of **Last report** works too.
 
 ## Example automations
 

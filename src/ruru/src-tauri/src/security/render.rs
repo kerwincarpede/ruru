@@ -51,8 +51,8 @@ fn cited(claim: &Claim) -> String {
 
 fn answered(response: &Response) -> &'static str {
     match response.response {
-        Verdict::Confirmed => "Confirmed",
-        Verdict::Dismissed => "Dismissed",
+        Verdict::Confirmed => "Real concern",
+        Verdict::Dismissed => "All fine",
     }
 }
 
@@ -131,6 +131,10 @@ fn parts(report: &Report) -> Vec<Part> {
                 lines: claims(&findings.summary),
                 prose: true,
             });
+            let steps = steps(report);
+            if !steps.is_empty() {
+                parts.push(list("Step by step", steps));
+            }
             let observed = claims(&findings.observations);
             parts.push(list(
                 "What the cameras recorded",
@@ -140,10 +144,6 @@ fn parts(report: &Report) -> Vec<Part> {
                     observed
                 },
             ));
-            let steps = steps(report);
-            if !steps.is_empty() {
-                parts.push(list("Step by step", steps));
-            }
             let mut concluded = claims(&findings.conclusions);
             concluded.push(format!("Confidence: {}.", findings.confidence.name()));
             parts.push(list("What it probably means", concluded));
@@ -395,7 +395,7 @@ p{margin:.4rem 0}ul{margin:0;padding-left:1.2rem}li{margin:.3rem 0}\
 .level{display:inline-block;padding:.15rem .6rem;border:1px solid var(--line);border-radius:6px;background:var(--card);font-weight:600}\
 .high{border-color:#c62828;background:#c62828;color:#fff}.medium{border-color:#b26a00;background:#b26a00;color:#fff}\
 .facts,footer{color:var(--muted);font-size:.92rem}figure{margin:1rem 0}img{display:block;max-width:100%;border-radius:8px}\
-.map{display:block;width:100%;height:auto;margin:1rem 0;font:600 13px system-ui,sans-serif}.map rect{fill:var(--card);stroke:var(--line)}.map text{fill:var(--text);text-anchor:middle}.map .way{fill:none;stroke:var(--muted);stroke-width:2}.map .guess{stroke-dasharray:4 5}.map circle{fill:var(--text)}.map .step{fill:var(--page)}\
+.map{display:block;max-width:100%;height:auto;margin:1rem 0;font:600 13px system-ui,sans-serif}.map rect{fill:var(--card);stroke:var(--line)}.map text{fill:var(--text);text-anchor:middle}.map .way{fill:none;stroke:var(--muted);stroke-width:2}.map .guess{stroke-dasharray:4 5}.map circle{fill:var(--text)}.map .step{fill:var(--page)}\
 figcaption{margin-top:.35rem;color:var(--muted);font-size:.92rem}footer{margin-top:1.5rem;padding-top:.75rem;border-top:1px solid var(--line)}";
 
 pub fn html(report: &Report, picture: impl Fn(&str) -> Option<Vec<u8>>) -> String {
@@ -491,7 +491,7 @@ mod tests {
             "What it probably means",
             "Timeline",
             "Yard: Alert: Person",
-            "Confirmed.",
+            "Real concern.",
             "It is dark.",
             "data:image/jpeg;base64,/9j/",
         ] {

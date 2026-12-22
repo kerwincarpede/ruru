@@ -174,6 +174,10 @@ fn laid_out(drawn: Vec<DrawnPlace>) -> Vec<(String, DiagramPlace)> {
             },
         ));
     }
+    let left = places.iter().map(|(_, place)| place.column).min();
+    for (_, place) in &mut places {
+        place.column -= left.unwrap_or(1) - 1;
+    }
     places
 }
 
@@ -327,6 +331,15 @@ pub mod tests {
                 (report.stills[1].shows, Some(0), 3, "Goes on", true),
             ]
         );
+    }
+
+    #[test]
+    fn an_empty_first_column_is_left_out() {
+        let mut drawn: Drawn = serde_json::from_str(&drawn(finished().from)).unwrap();
+        drawn.places.retain(|place| place.id != "post");
+        let diagram = drawn.checked(&finished()).unwrap();
+        let columns: Vec<_> = diagram.places.iter().map(|place| place.column).collect();
+        assert_eq!(columns, [1, 1, 2]);
     }
 
     #[test]

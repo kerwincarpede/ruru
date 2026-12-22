@@ -705,7 +705,7 @@ mod tests {
             "before the agent has it"
         );
         assert_eq!(store.load(&report.id).unwrap().responses.len(), 1);
-        assert!(export(&files, &report.id).unwrap().1.contains("Dismissed."));
+        assert!(export(&files, &report.id).unwrap().1.contains("All fine."));
         let left = files.take_responses();
         assert_eq!(left[0].response.response, Verdict::Dismissed);
         assert!(files.take_responses().is_empty(), "taken once");
@@ -735,7 +735,7 @@ mod tests {
         assert_eq!(shown.responses.len(), 3);
         assert!(shown.responses.is_sorted_by_key(|response| response.at));
         let html = export(&files, &report.id).unwrap().1;
-        assert!(html.find("Dismissed.") < html.rfind("Confirmed."));
+        assert!(html.find("All fine.") < html.rfind("Real concern."));
     }
 
     #[test]

@@ -12,16 +12,20 @@ fn corner(column: u8, row: u8) -> (usize, usize) {
 
 pub fn svg(diagram: &Diagram) -> String {
     let rows = diagram.places.iter().map(|place| place.row).max();
-    let (width, _) = corner(4, 1);
+    let columns = diagram.places.iter().map(|place| place.column).max();
+    let (width, _) = corner(columns.unwrap_or(1) + 1, 1);
     let (_, height) = corner(1, rows.unwrap_or(1) + 1);
     let mut out = format!(
-        "<svg class=\"map\" viewBox=\"0 0 {width} {height}\" role=\"img\" aria-label=\"A map of what happened. The steps are listed below.\">"
+        "<svg class=\"map\" width=\"{width}\" viewBox=\"0 0 {width} {height}\" role=\"img\" aria-label=\"A map of what happened. The steps are listed below.\">"
     );
-    let mut boxes = String::new();
+    let (mut boxes, mut names) = (String::new(), String::new());
     for place in &diagram.places {
         let (x, y) = corner(place.column, place.row);
         boxes.push_str(&format!(
-            "<rect x=\"{x}\" y=\"{y}\" width=\"{WIDTH}\" height=\"{HEIGHT}\" rx=\"8\"/><text x=\"{}\" y=\"{}\">{}</text>",
+            "<rect x=\"{x}\" y=\"{y}\" width=\"{WIDTH}\" height=\"{HEIGHT}\" rx=\"8\"/>"
+        ));
+        names.push_str(&format!(
+            "<text x=\"{}\" y=\"{}\">{}</text>",
             x + WIDTH / 2,
             y + 24,
             super::render::escape(&place.name),
@@ -73,6 +77,7 @@ pub fn svg(diagram: &Diagram) -> String {
         .collect();
     out.push_str(&boxes);
     out.push_str(&ways);
+    out.push_str(&names);
     out.push_str(&numbers);
     out.push_str("</svg>");
     out

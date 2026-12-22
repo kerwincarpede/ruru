@@ -57,7 +57,7 @@ const PATIENCE: Duration = if cfg!(test) {
     Duration::from_secs(20)
 };
 const KEEP_WORK: Duration = Duration::from_secs(10 * 60);
-pub const CONTENT_POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'sha256-S6qS95F+jC1+SOoamxfsHPym/8vPJM4PbQRnJ3pCcWo='; font-src 'self' data:; img-src 'self' data:; media-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+pub const CONTENT_POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'sha256-KUscj53IzdEvUzJOplSoJL06/jXxXWa3vmEf2BX9a0I='; font-src 'self' data:; img-src 'self' data:; media-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refused {
