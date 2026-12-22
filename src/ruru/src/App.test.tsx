@@ -9,7 +9,6 @@ import { findUpdate } from "./app/updates";
 import { mockCommands, type CommandHandlers } from "./test/mockCommands";
 import { forgetFailures, retryDelay, STALL_MS } from "./wall/player";
 
-// Only the startup check is faked; Settings › Updates checks through the mocked commands.
 vi.mock("./app/updates", async (importOriginal) => ({ ...(await importOriginal<typeof import("./app/updates")>()), findUpdate: vi.fn() }));
 
 const findUpdateMock = vi.mocked(findUpdate);
@@ -369,7 +368,6 @@ describe("App", () => {
     expect(screen.getByRole("menuitemcheckbox", { name: "Fit to window" })).toBeChecked();
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Fit to window" }));
     fireEvent.click(screen.getByRole("button", { name: "Edit layout" }));
-    // The saved lock shows in Edit layout, and changing it is saved too.
     expect(screen.getByRole("checkbox", { name: "Lock to 16:9" })).not.toBeChecked();
     expect(screen.getByRole("checkbox", { name: "Fit to window" })).not.toBeChecked();
     fireEvent.click(screen.getByRole("checkbox", { name: "Lock to 16:9" }));
@@ -389,12 +387,10 @@ describe("App", () => {
     expect(garage).not.toHaveClass("has-motion");
     await act(() => emit("camera-activity", { garage: { motion: true, objects: { car: 2, person: 1 }, review: "alert" } }));
     expect(garage).toHaveClass("has-motion", "is-alert");
-    // The default style draws in the gap around the tile, so its cell knows too.
     expect(garage.parentElement).toHaveClass("wall-cell", "has-motion", "is-alert");
     expect(garage.closest(".wall")).toHaveClass("activity-ring");
     expect(within(garage).getByRole("list", { name: "Objects in view" })).toHaveTextContent("Car ×2Person");
     expect(within(garage).getByText("· Alert")).toBeInTheDocument();
-    // Each event holds every camera's activity, so the maingate is quiet now.
     expect(maingate).not.toHaveClass("has-motion");
     await act(() => emit("camera-activity", {}));
     expect(garage).not.toHaveClass("has-motion");
@@ -489,7 +485,6 @@ describe("App", () => {
       expect(status).toHaveTextContent("Nothing answered at http://frigate:5000.");
       expect(status).toHaveTextContent("Could not reach Frigate at http://frigate:5000: timed out");
       expect(attempts()).toBe(1);
-      // No focus event: the retries come on their own, 2 s then 5 s apart.
       await advance(RETRY_DELAYS_MS[0] - 1);
       expect(attempts()).toBe(1);
       await advance(1);
@@ -500,7 +495,6 @@ describe("App", () => {
       expect(attempts()).toBe(3);
       expect(screen.getByRole("figure", { name: "Garage" })).toBeInTheDocument();
       expect(screen.queryByRole("status", { name: "Ruru can't reach Frigate" })).not.toBeInTheDocument();
-      // Once found, Ruru stops asking until the window comes back into focus.
       await advance(RETRY_DELAYS_MS.reduce((sum, ms) => sum + ms, 0) * 2);
       expect(attempts()).toBe(3);
     } finally {
@@ -588,7 +582,6 @@ describe("App", () => {
         });
       render(<App />);
       await advance(0);
-      // Past the 10 s step, so the old server would next wait 30 s.
       for (const delay of RETRY_DELAYS_MS.slice(0, 3)) await advance(delay);
       expect(attemptsAt(URL_SAVED)).toBe(4);
       fireEvent.keyDown(window, { key: ",", ctrlKey: true });
@@ -680,7 +673,6 @@ describe("App", () => {
     const saved: SavedLayout[] = [];
     wall({
       save_layout: ({ server, layout }) => {
-        // Layouts are kept per server.
         expect(server).toBe(URL_SAVED);
         saved.push(layout);
         return null;
@@ -689,7 +681,6 @@ describe("App", () => {
     render(<App />);
     await screen.findByRole("figure", { name: "Garage" });
     fireEvent.click(screen.getByRole("button", { name: "Edit layout" }));
-    // Edit layout gives the toolbar its own row, clear of the tiles' Hide buttons.
     expect(screen.getByRole("main")).toHaveClass("is-editing");
 
     fireEvent.click(screen.getByRole("button", { name: "Hide Garage" }));
@@ -765,7 +756,6 @@ describe("App", () => {
   });
 });
 
-/** A WebSocket stand-in that records the stream each tile asks go2rtc for. */
 class FakeSocket {
   static all: FakeSocket[] = [];
   readyState = 0;
@@ -797,7 +787,6 @@ describe("App streams", () => {
   beforeEach(() => {
     findUpdateMock.mockReset().mockResolvedValue(null);
     FakeSocket.all = [];
-    // A test that waits out the connecting screen leaves failed streams behind.
     forgetFailures();
     vi.stubGlobal("WebSocket", FakeSocket);
     vi.stubGlobal("RTCPeerConnection", FakePeer);
@@ -831,12 +820,10 @@ describe("App streams", () => {
     wall();
     render(<App />);
     fireEvent.doubleClick(await screen.findByRole("figure", { name: "Garage" }));
-    // The window is wide enough for Automatic to pick main.
     expect(FakeSocket.open().sort()).toEqual(["garage", "maingate_sub"]);
     const maingate = FakeSocket.all.filter((socket) => socket.url.includes("maingate_sub"));
     fireEvent.keyDown(window, { key: "Escape" });
     expect(FakeSocket.open().sort()).toEqual(["garage_sub", "maingate_sub"]);
-    // Restoring did not reconnect the other tiles.
     expect(FakeSocket.all.filter((socket) => socket.url.includes("maingate_sub"))).toEqual(maingate);
     expect(maingate).toHaveLength(1);
   });
@@ -870,7 +857,6 @@ describe("App streams", () => {
     act(() => {
       video().dispatchEvent(new Event("error"));
     });
-    // A decode failure after the first retry gives up on the stream.
     await waitFor(() => {
       act(() => {
         video().dispatchEvent(new Event("error"));
@@ -887,7 +873,6 @@ describe("App streams", () => {
     const reports = () => calls.filter((call) => call.cmd === "report_wall_state").map((call) => (call.payload as { report: { maximised: string | null } }).report);
     await act(() => emit("wall-command", { kind: "maximise", camera: "garage" }));
     expect(FakeSocket.open().sort()).toEqual(["garage", "maingate_sub"]);
-    // Home Assistant hears the camera it maximised.
     await waitFor(() => expect(reports()[reports().length - 1].maximised).toBe("garage"));
     await act(() => emit("wall-command", { kind: "restore" }));
     expect(FakeSocket.open().sort()).toEqual(["garage_sub", "maingate_sub"]);
@@ -901,7 +886,6 @@ describe("App streams", () => {
     const changes = () => calls.filter((call) => call.cmd === "set_full_screen").map((call) => call.payload);
     await act(() => emit("wall-command", { kind: "fullScreen", on: true }));
     await waitFor(() => expect(changes()).toEqual([{ fullScreen: true }]));
-    // Asking for the state the window is already in changes nothing.
     await act(() => emit("wall-command", { kind: "fullScreen", on: true }));
     fireEvent.contextMenu(screen.getByRole("main"));
     expect(screen.getByRole("menuitem", { name: "Exit full screen" })).toBeInTheDocument();
@@ -935,16 +919,13 @@ describe("App streams", () => {
     const reports = () => calls.filter((call) => call.cmd === "report_wall_state").map((call) => (call.payload as { report: { dynamicWall: boolean } }).report);
     await act(() => emit("wall-command", { kind: "dynamicWall", on: true }));
     await waitFor(() => expect(saves()).toEqual([{ options: { ...DEFAULT_WALL_OPTIONS, dynamicWall: true } }]));
-    // Home Assistant hears the switch it turned.
     await waitFor(() => expect(reports()[reports().length - 1].dynamicWall).toBe(true));
-    // Asking for what is already saved saves nothing.
     await act(() => emit("wall-command", { kind: "dynamicWall", on: true }));
     expect(saves()).toHaveLength(1);
     fireEvent.contextMenu(screen.getByRole("main"));
     fireEvent.click(screen.getByRole("menuitem", { name: "Settings…" }));
     fireEvent.click(await screen.findByRole("button", { name: "Appearance" }));
     expect(screen.getByRole("checkbox", { name: "Dynamic wall" })).toBeChecked();
-    // A change while Settings is open shows there too.
     await act(() => emit("wall-command", { kind: "dynamicWall", on: false }));
     expect(screen.getByRole("checkbox", { name: "Dynamic wall" })).not.toBeChecked();
     await waitFor(() => expect(saves()).toEqual([{ options: { ...DEFAULT_WALL_OPTIONS, dynamicWall: true } }, { options: DEFAULT_WALL_OPTIONS }]));
@@ -964,7 +945,6 @@ describe("App streams", () => {
     await waitFor(() => expect(reports()[reports().length - 1].dynamicWall).toBe(true));
   });
 
-  /** Makes the tile's video for `stream` start playing: jsdom never decodes. */
   const play = (stream: string) => {
     const video = document.querySelector<HTMLVideoElement>(`video[data-stream="${stream}"]`);
     if (!video) throw new Error(`No video plays ${stream}`);
@@ -1008,7 +988,6 @@ describe("App streams", () => {
 
   it("covers the wall once most of its tiles have been reconnecting for a while, and uncovers it as they come back", async () => {
     vi.useFakeTimers();
-    // Reconnecting falls back to MSE, which jsdom lacks.
     vi.stubGlobal("MediaSource", Object.assign(class extends EventTarget {
       readyState = "closed";
     }, { isTypeSupported: () => true }));
@@ -1022,7 +1001,6 @@ describe("App streams", () => {
       play("garage_sub");
       play("maingate_sub");
       const down = () => screen.queryByRole("status", { name: "Reconnecting to Frigate" });
-      // A second at a time, so the wall draws between the players' timers.
       const wait = async (ms: number) => {
         for (let left = ms; left > 0; left -= 1000) {
           await act(async () => {
@@ -1030,14 +1008,12 @@ describe("App streams", () => {
           });
         }
       };
-      // Both pictures stop moving, so both tiles reconnect.
       await wait(STALL_MS);
       expect(screen.getByRole("figure", { name: "Garage" })).toHaveClass("is-reconnecting");
       expect(down()).not.toBeInTheDocument();
       await wait(WALL_DOWN_AFTER_MS);
       expect(down()).toHaveTextContent("2 of 2 cameras lost their video");
       expect(screen.getByRole("listitem", { name: "Garage: reconnecting" })).toBeInTheDocument();
-      // Half the wall back is enough to show it again.
       await wait(retryDelay(0));
       play("garage_sub");
       expect(down()).not.toBeInTheDocument();
@@ -1065,7 +1041,6 @@ describe("App streams", () => {
     fireEvent.click(screen.getByRole("button", { name: "Edit layout" }));
     fireEvent.contextMenu(screen.getByRole("main"));
     fireEvent.click(screen.getByRole("menuitem", { name: "Stop streams" }));
-    // Editing stops with the streams, and nothing offers it until they start.
     expect(screen.queryByRole("button", { name: "Edit layout" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Done" })).not.toBeInTheDocument();
     fireEvent.contextMenu(screen.getByRole("main"));
@@ -1074,7 +1049,6 @@ describe("App streams", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     fireEvent.click(screen.getByRole("button", { name: "Start streams" }));
     expect(await screen.findByRole("figure", { name: "Garage" })).toBeInTheDocument();
-    // The cameras connect again from scratch.
     expect(screen.getByRole("status", { name: "Connecting to your cameras" })).toHaveTextContent("0 of 2");
     expect(FakeSocket.open().sort()).toEqual(["garage_sub", "maingate_sub"]);
   });
@@ -1106,14 +1080,12 @@ describe("App streams", () => {
     expect(maingate).toHaveClass("is-maximised");
     expect(maingate.parentElement).toHaveClass("is-takeover");
     expect(FakeSocket.open().sort()).toEqual(["garage_sub", "maingate", "yard_sub"]);
-    // Escape puts the takeover away; the camera stays a hero while Frigate sees the person.
     fireEvent.keyDown(window, { key: "Escape" });
     expect(maingate).not.toHaveClass("is-maximised");
     expect(maingate.parentElement).toHaveClass("is-hero");
     expect(maingate.closest(".wall")).toHaveClass("is-dynamic");
     fireEvent.keyDown(window, { key: "Escape" });
     expect(maingate.parentElement).not.toHaveClass("is-hero");
-    // The unaffected camera kept its original connection.
     expect(FakeSocket.all.filter((socket) => socket.url.includes("garage_sub"))).toEqual(garage);
     expect(FakeSocket.open().sort()).toEqual(["garage_sub", "maingate_sub", "yard_sub"]);
   });
@@ -1134,10 +1106,8 @@ describe("App streams", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     expect(maingate).not.toHaveClass("is-maximised");
     expect(garage.parentElement).toHaveClass("is-hero");
-    // Every camera going quiet leaves the hero for its hold and grace.
     await act(() => emit("camera-activity", {}));
     expect(garage.parentElement).toHaveClass("is-hero");
-    // A lost Home Assistant connection clears it at once.
     await act(() => emit("camera-activity-lost"));
     expect(garage.parentElement).not.toHaveClass("is-hero");
   });

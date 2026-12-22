@@ -95,7 +95,6 @@ describe("fitWidth", () => {
   });
 
   it("narrows a wall too tall for the window until its height fits exactly", () => {
-    // Two rows of 16:9 tiles on a wide but short window.
     const width = fitWidth(1600, 600, 24);
     expect(width).toBeLessThan(1600);
     expect(gridHeight(width, 24)).toBeCloseTo(600, 6);

@@ -1,6 +1,3 @@
-//! A report as people read it: Markdown for Gotify and Home Assistant, plain
-//! text for the body of an email, and one HTML file that needs nothing else.
-
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 
@@ -12,13 +9,9 @@ use super::{
 };
 use crate::mqtt::discovery::camera_label;
 
-/// The most characters Home Assistant takes as a state.
 const MAX_STATE: usize = 255;
-/// The most bytes of Markdown in Home Assistant's attributes, which it does
-/// not record past 16 KiB in all.
 const MAX_ATTRIBUTE: usize = 6 * 1024;
 
-/// The report in one line.
 pub fn headline(report: &Report) -> String {
     let text = format!("{}: {}", report.level(), report.title);
     if text.chars().count() > MAX_STATE {
@@ -44,7 +37,6 @@ fn period(report: &Report) -> String {
     }
 }
 
-/// `P1` as **Picture 1**, as the lists below call it.
 fn cited(claim: &Claim) -> String {
     claim
         .cites
@@ -64,8 +56,6 @@ fn answered(response: &Response) -> &'static str {
     }
 }
 
-/// Everything with a time, in order: when, what it is called, and what
-/// happened.
 fn timeline(report: &Report) -> Vec<(String, String, String)> {
     let at_camera = |camera: &str| camera_label(camera);
     let mut entries: Vec<(u64, String, String)> = Vec::new();
@@ -115,15 +105,12 @@ fn timeline(report: &Report) -> Vec<(String, String, String)> {
         .collect()
 }
 
-/// One part of a report: its heading and its lines.
 struct Part {
     heading: &'static str,
     lines: Vec<String>,
-    /// Lines are sentences on their own, not a list.
     prose: bool,
 }
 
-/// The parts every form of a report has, in order, without markup.
 fn parts(report: &Report) -> Vec<Part> {
     let list = |heading, lines| Part {
         heading,
@@ -224,7 +211,6 @@ fn footer(report: &Report) -> String {
     }
 }
 
-/// The report as Markdown, without its pictures.
 fn markdown(report: &Report) -> String {
     let mut out = format!("**{}**\n\n", report.level());
     for fact in facts(report) {
@@ -245,8 +231,6 @@ fn markdown(report: &Report) -> String {
     out
 }
 
-/// The body Gotify takes, silent like an update, with the pictures linked
-/// under `links`.
 pub fn gotify(report: &Report, links: Option<&str>) -> Value {
     let mut text = markdown(report);
     let mut extras = json!({ "client::display": { "contentType": "text/markdown" } });
@@ -275,7 +259,6 @@ pub fn gotify(report: &Report, links: Option<&str>) -> Value {
     })
 }
 
-/// What Home Assistant shows beside **Last report**.
 pub fn attributes(report: &Report) -> Value {
     let mut text = markdown(report);
     if text.len() > MAX_ATTRIBUTE {
@@ -283,7 +266,6 @@ pub fn attributes(report: &Report) -> Value {
         while !text.is_char_boundary(end) {
             end -= 1;
         }
-        // At a line's end, so no escape or emphasis is cut in half.
         text.truncate(text[..end].rfind('\n').unwrap_or(end));
         text.push_str("\n\n…");
     }
@@ -302,7 +284,6 @@ pub fn attributes(report: &Report) -> Value {
     })
 }
 
-/// The summary's sentences, or why there are none.
 fn summary(report: &Report) -> String {
     match (report.findings(), &report.written) {
         (Some(findings), _) => findings
@@ -316,7 +297,6 @@ fn summary(report: &Report) -> String {
     }
 }
 
-/// The report as plain text.
 pub fn text(report: &Report) -> String {
     let mut out = format!("{}\n\n{}\n", headline(report), facts(report).join("\n"));
     for part in parts(report) {
@@ -345,7 +325,6 @@ fn caption(index: usize, still: &Still) -> String {
     )
 }
 
-/// What the exported or attached file is called.
 pub fn file_name(report: &Report) -> String {
     format!(
         "ruru-report-{}.html",
@@ -378,8 +357,6 @@ p{margin:.4rem 0}ul{margin:0;padding-left:1.2rem}li{margin:.3rem 0}\
 .facts,footer{color:var(--muted);font-size:.92rem}figure{margin:1rem 0}img{display:block;max-width:100%;border-radius:8px}\
 figcaption{margin-top:.35rem;color:var(--muted);font-size:.92rem}footer{margin-top:1.5rem;padding-top:.75rem;border-top:1px solid var(--line)}";
 
-/// The report as one HTML file with its pictures inside. `picture` gives a
-/// still's JPEG by its token.
 pub fn html(report: &Report, picture: impl Fn(&str) -> Option<Vec<u8>>) -> String {
     let class = report
         .findings()

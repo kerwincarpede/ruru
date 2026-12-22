@@ -1,7 +1,3 @@
-//! The reports still to finish: gathered, written by the AI and sent, one
-//! step at a time. No network, clock or files here; the agent carries out
-//! what this asks for.
-
 use super::{
     What,
     frigate::PastReview,
@@ -9,13 +5,9 @@ use super::{
     report::{Channel, Report, Written},
 };
 
-/// How long an unsent report is worth sending, in seconds.
 const LIFE: u64 = 24 * 60 * 60;
-/// The longest wait between two tries, in seconds. A mail server may lock an
-/// account that signs in wrongly too often.
 const MAX_WAIT: u64 = 15 * 60;
 
-/// What an unwritten report waits for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Stage {
     Events,
@@ -23,15 +15,10 @@ enum Stage {
     Words,
 }
 
-/// How a report shares the AI with live assessments. Each report lets one of
-/// them go first, so neither can keep the other from its turn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Turn {
-    /// The next live assessment goes first, and may interrupt this.
     After,
-    /// It was interrupted for a live assessment that has yet to begin.
     Interrupted,
-    /// One went first. Now it is this report's turn.
     Next,
 }
 
@@ -65,15 +52,11 @@ fn settled(send: &super::report::Send) -> bool {
 #[derive(Debug, Default)]
 pub struct Reporter {
     jobs: Vec<Job>,
-    /// The newest finished report, for Home Assistant.
     last: Option<Report>,
-    /// Reports changed since [`Reporter::take_changed`].
     changed: Vec<String>,
 }
 
 impl Reporter {
-    /// Picks up the saved reports after a restart. One found on its way may
-    /// have arrived, so it is not sent again.
     pub fn resume(saved: Vec<Report>) -> Self {
         let mut reporter = Self::default();
         for mut report in saved {
@@ -84,14 +67,12 @@ impl Reporter {
                 }
             }
             reporter.finished(&report);
-            // Gathering starts over; what Frigate said is asked for again.
             if report.written.is_none() {
                 report.events.retain(|event| event.camera.is_empty());
                 report.no_events = None;
             }
             reporter.jobs.push(Job::new(report));
         }
-        // Oldest first, as they were made.
         reporter.jobs.sort_by_key(|job| job.report.created);
         reporter
     }
@@ -115,14 +96,12 @@ impl Reporter {
         self.jobs.push(Job::new(report));
     }
 
-    /// Whether the same recent events are being reported on already.
     pub fn busy_with(&self, title: &str) -> bool {
         self.jobs.iter().any(|job| {
             job.report.recent && job.report.written.is_none() && job.report.title == title
         })
     }
 
-    /// The reports to save. Those with nothing left to do are then forgotten.
     pub fn take_changed(&mut self) -> Vec<Report> {
         let changed = std::mem::take(&mut self.changed);
         let out = self
@@ -136,7 +115,6 @@ impl Reporter {
         out
     }
 
-    /// The report being written now: the oldest that is not.
     fn current(&self, stage: Stage) -> Option<&Job> {
         self.jobs
             .iter()
@@ -144,19 +122,16 @@ impl Reporter {
             .filter(|job| job.stage == stage)
     }
 
-    /// The report being put together, and what for: its events or pictures.
     pub fn gathering(&self) -> Option<(&str, What)> {
         let what = |stage| match stage {
             Stage::Events => Some(What::Events),
             Stage::Stills => Some(What::Pictures),
-            // The agent knows whether the AI has begun.
             Stage::Words => None,
         };
         let job = self.jobs.iter().find(|job| job.report.written.is_none())?;
         Some((&job.report.id, what(job.stage)?))
     }
 
-    /// The report whose events to ask Frigate for.
     pub fn wants_events(&self) -> Option<&Report> {
         self.current(Stage::Events).map(|job| &job.report)
     }
@@ -172,21 +147,17 @@ impl Reporter {
         }
     }
 
-    /// The next still to fetch.
     pub fn next_shot(&self) -> Option<(String, Shot)> {
         let job = self.current(Stage::Stills)?;
         Some((job.report.id.clone(), job.shots.first()?.clone()))
     }
 
-    /// Whether `shot` is one this asked for, not the incident with the same
-    /// id.
     pub fn wants(&self, id: &str, shot: &Shot) -> bool {
         self.jobs
             .iter()
             .any(|job| job.report.id == id && job.shots.contains(shot))
     }
 
-    /// The still arrived, or could not be had.
     pub fn shot(&mut self, id: &str, shot: &Shot, still: Option<Still>) {
         if let Some(job) = self.job(id) {
             job.shots.retain(|waiting| waiting != shot);
@@ -196,13 +167,10 @@ impl Reporter {
         }
     }
 
-    /// The report ready for the AI.
     pub fn wants_words(&self) -> Option<&Report> {
         self.current(Stage::Words).map(|job| &job.report)
     }
 
-    /// Whether a live assessment may take the AI from this report, which then
-    /// waits for another turn. That happens once.
     pub fn interrupt(&mut self, id: &str) -> bool {
         self.jobs
             .iter_mut()
@@ -211,7 +179,6 @@ impl Reporter {
             .is_some()
     }
 
-    /// A live assessment began, so the report waiting for the AI is next.
     pub fn went_after(&mut self) {
         if let Some(id) = self.wants_words().map(|report| report.id.clone())
             && let Some(job) = self.jobs.iter_mut().find(|job| job.report.id == id)
@@ -220,7 +187,6 @@ impl Reporter {
         }
     }
 
-    /// Whether the report waiting for the AI goes before a live assessment.
     pub fn is_next(&self) -> bool {
         self.current(Stage::Words)
             .is_some_and(|job| job.turn == Turn::Next)
@@ -234,7 +200,6 @@ impl Reporter {
         }
     }
 
-    /// Gives up on channels that are `off`, and on what is too old to send.
     pub fn tick(&mut self, now: u64, off: impl Fn(Channel) -> bool) {
         for job in &mut self.jobs {
             if job.report.written.is_none() {
@@ -251,9 +216,6 @@ impl Reporter {
         }
     }
 
-    /// The next report to send over Gotify or email, now marked as on its
-    /// way. Save it before sending. One in `held` still has messages of its
-    /// incident ahead of it.
     pub fn start_send(
         &mut self,
         now: u64,
@@ -277,8 +239,6 @@ impl Reporter {
         Some((channel, job.report.clone()))
     }
 
-    /// How sending went. A failure is tried again after 2 seconds, doubling
-    /// to 15 minutes.
     pub fn sent(&mut self, id: &str, channel: Channel, delivered: bool, now: u64) {
         let Some(job) = self.job(id) else { return };
         let send = &mut job.report.sends[channel as usize];
@@ -291,13 +251,10 @@ impl Reporter {
         }
     }
 
-    /// The newest finished report.
     pub fn last(&self) -> Option<&Report> {
         self.last.as_ref()
     }
 
-    /// The newest report's id while Home Assistant has yet to get its
-    /// picture.
     pub fn wants_picture(&self) -> Option<&str> {
         let id = &self.last.as_ref()?.id;
         self.jobs
@@ -309,10 +266,7 @@ impl Reporter {
             .map(|_| id.as_str())
     }
 
-    /// Home Assistant has report `id`, which takes the place of any before it.
-    /// One written since is still to be shown.
     pub fn shown(&mut self, id: &str) {
-        // They are written in this order.
         let Some(at) = self.jobs.iter().position(|job| job.report.id == id) else {
             return;
         };
@@ -329,7 +283,6 @@ impl Reporter {
         }
     }
 
-    /// Adds the owner's response. Returns whether the report was in hand.
     pub fn respond(&mut self, id: &str, response: &Response) -> bool {
         if let Some(last) = self.last.as_mut().filter(|last| last.id == id) {
             response.clone().keep(&mut last.responses);
@@ -339,8 +292,6 @@ impl Reporter {
             .is_some()
     }
 
-    /// Drops reports the owner deleted. `saved` gives the newest that is
-    /// left. Returns whether the newest one went.
     pub fn forget(&mut self, id: &str, saved: impl FnOnce() -> Vec<Report>) -> bool {
         self.jobs.retain(|job| job.report.id != id);
         if self.last.as_ref().is_none_or(|last| last.id != id) {
@@ -353,7 +304,6 @@ impl Reporter {
         true
     }
 
-    /// The reports in hand.
     pub fn ids(&self) -> Vec<String> {
         let last = self.last.iter().map(|last| last.id.clone());
         let mut ids: Vec<String> = self.jobs.iter().map(|job| job.report.id.clone()).collect();
@@ -361,7 +311,6 @@ impl Reporter {
         ids
     }
 
-    /// Finishes everything without sending, as when the agent is turned off.
     pub fn abandon(&mut self) {
         for job in &mut self.jobs {
             job.report.written.get_or_insert_with(|| {
@@ -426,7 +375,6 @@ mod tests {
             Channel::Gotify
         );
 
-        // Found on its way after a crash, it may have arrived.
         let saved = reporter.take_changed();
         let mut reporter = Reporter::resume(saved);
         assert!(reporter.start_send(9999, |_| false).is_none());
@@ -498,7 +446,6 @@ mod tests {
             let mut report = waiting();
             report.id = id.into();
             reporter.add(report);
-            // All in the same second.
             written(&mut reporter, id);
         }
         reporter.shown("1000-ab");

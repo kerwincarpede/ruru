@@ -49,7 +49,7 @@ It also has controls:
 | **Check for updates** | A button that checks your update channel now, rather than waiting for the next check. |
 | **Display** | A switch that turns the screen off and on. Only where Ruru can do it: see [Display](#display). |
 
-The wall’s entities show as unavailable while Ruru is disconnected. With [Ubuntu host controls](#ubuntu-host-controls) on, the agent’s entities follow the agent’s own connection. Problem sensors follow the cameras on the wall: hiding a camera removes its sensor, and showing it adds it back. Tiles reconnect on their own, so there are no Reconnect buttons; Ruru removes any an earlier version added. **Maximise** offers only the cameras on the wall.
+The wall’s entities show as unavailable while Ruru is disconnected. With [Ubuntu host controls](#ubuntu-host-controls) on, the agent’s entities follow the agent’s own connection. Problem sensors follow the cameras on the wall: hiding a camera removes its sensor, and showing it adds it back. **Maximise** offers only the cameras on the wall.
 
 ## Updates from Home Assistant
 

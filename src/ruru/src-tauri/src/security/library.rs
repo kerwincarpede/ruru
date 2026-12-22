@@ -1,6 +1,3 @@
-//! The saved reports as Settings lists, opens, exports and deletes them, and
-//! **Try on a past incident** for reports.
-
 use std::{
     fs,
     io::{self, Write},
@@ -23,14 +20,12 @@ fn store(files: &Files) -> Result<Store, String> {
     Store::open(files.incidents()).map_err(|err| format!("Could not open the saved reports: {err}"))
 }
 
-/// A report with the responses its incident has by now.
 fn load(store: &Store, id: &str) -> Result<Report, String> {
     store
         .load_report(id)
         .map_err(|err| format!("Could not read that report: {err}"))
 }
 
-/// Every report, newest first. Blocks.
 pub fn list(files: &Files) -> Result<Vec<ReportItem>, String> {
     if !files.incidents().exists() {
         return Ok(Vec::new());
@@ -56,8 +51,6 @@ fn html(store: &Store, report: &Report) -> String {
     })
 }
 
-/// A report as HTML, with `other` words in place of its own when given.
-/// Blocks.
 pub fn open(files: &Files, id: &str, other: Option<Written>) -> Result<String, String> {
     let store = store(files)?;
     let mut report = load(&store, id)?;
@@ -67,8 +60,6 @@ pub fn open(files: &Files, id: &str, other: Option<Written>) -> Result<String, S
     Ok(html(&store, &report))
 }
 
-/// Saves a report in `folder` for the owner only, giving back its path.
-/// Blocks.
 pub fn export(files: &Files, id: &str, folder: &Path) -> Result<String, String> {
     let store = store(files)?;
     let report = load(&store, id)?;
@@ -100,8 +91,6 @@ pub fn export(files: &Files, id: &str, folder: &Path) -> Result<String, String> 
     Err("That report was already exported many times.".into())
 }
 
-/// Deletes a report, its incident and their pictures. The agent notices.
-/// Blocks.
 pub fn delete(files: &Files, id: &str) -> Result<(), String> {
     let store = store(files)?;
     if store.load(id).is_ok_and(|incident| incident.is_open()) {
@@ -112,11 +101,9 @@ pub fn delete(files: &Files, id: &str) -> Result<(), String> {
         .map_err(|err| format!("The report could not be deleted: {err}"))
 }
 
-/// The email for a report: its text, with the whole of it attached.
 pub fn letter(files: &Files, report: &Report) -> Result<Letter, String> {
     let store = store(files)?;
     let name = render::file_name(report);
-    // A longer name is split over header lines, which some mail apps misread.
     let short = name.trim_start_matches("ruru-").to_string();
     Ok(Letter {
         id: report.id.clone(),
@@ -126,7 +113,6 @@ pub fn letter(files: &Files, report: &Report) -> Result<Letter, String> {
     })
 }
 
-/// Has the AI write a saved report again. It saves nothing.
 pub async fn again(files: Files, id: &str, ai: Ai, texts: Texts) -> Result<Written, String> {
     let report = load(&store(&files)?, id)?;
     if report.written.is_none() {

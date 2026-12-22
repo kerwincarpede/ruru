@@ -13,31 +13,18 @@ import UpdatesPage from "./UpdatesPage";
 
 interface SettingsDialogProps {
   settings: Settings;
-  /** The running version, for the Updates page, and whether this copy brings the security agent. */
   info: AppInfo | null;
-  /** The Frigate URL was saved; the wall uses the new one. */
   onSaved: (settings: Settings) => void;
-  /** The update channel was saved. */
   onChannelSaved: (settings: Settings) => void;
-  /** The Home Assistant connection was saved. */
   onMqttSaved: (settings: Settings) => void;
-  /** The appearance settings were saved; the wall uses the new options. */
   onWallSaved: (options: WallOptions) => void;
-  /** The appearance settings were saved with the Dynamic wall's choices. */
   onDynamicWallSaved?: (settings: Settings) => void;
-  /** The cameras on the current server's wall, in wall order, for the Dynamic wall. */
   wallCameras?: string[];
-  /** Every camera on the current server, for the security agent. */
   serverCameras?: string[];
-  /** The object labels Frigate tracks on those cameras, for the Dynamic wall's hero objects. */
   wallObjects?: string[];
-  /** The current server's saved layout. */
   wallLayout?: SavedLayout;
-  /** The wall area's size, for the Dynamic wall preview. */
   wallSize?: WallSize;
-  /** Install updates automatically was turned on or off. */
   onAutoUpdateSaved: (settings: Settings) => void;
-  /** A check on the Updates page found an update, or found none. */
   onUpdate: (update: AvailableUpdate | null) => void;
   onClose: () => void;
 }
@@ -52,7 +39,6 @@ const PAGES: { page: Page; title: string; icon: string }[] = [
   { page: "updates", title: "Updates", icon: "M20 10a8 8 0 1 0-1 7 M20 4v6h-6" },
 ];
 
-/** Settings over the wall, with a page for each group of options. */
 export default function SettingsDialog({ settings, info, onSaved, onChannelSaved, onAutoUpdateSaved, onMqttSaved, onWallSaved, onDynamicWallSaved, wallCameras = [], serverCameras = [], wallObjects = [], wallLayout, wallSize, onUpdate, onClose }: SettingsDialogProps) {
   const [page, setPage] = useState<Page>("frigate");
   const [frigateDraft, setFrigateDraft] = useState<string | null>(null);

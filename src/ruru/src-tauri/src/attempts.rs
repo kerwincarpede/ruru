@@ -1,14 +1,8 @@
-//! Counting wrong passwords, so guessing one from a browser takes too long to
-//! be worth it.
-
 use std::time::{Duration, Instant};
 
-/// Wrong passwords in a row before the next has to wait.
 const MAX_FAILURES: u32 = 5;
-/// How long it waits, and again after each further wrong one.
 const PAUSE: Duration = Duration::from_secs(60);
 
-/// The wrong passwords so far, in a row.
 #[derive(Debug, Default)]
 pub struct Attempts {
     failures: u32,
@@ -23,12 +17,10 @@ impl Attempts {
         }
     }
 
-    /// Whether no password may be tried at `now`.
     pub fn paused(&self, now: Instant) -> bool {
         self.paused_until.is_some_and(|until| until > now)
     }
 
-    /// Counts a wrong password.
     pub fn failed(&mut self, now: Instant) {
         self.failures = self.failures.saturating_add(1);
         if self.failures >= MAX_FAILURES {
@@ -36,7 +28,6 @@ impl Attempts {
         }
     }
 
-    /// Starts again after a right one.
     pub fn passed(&mut self) {
         *self = Self::new();
     }

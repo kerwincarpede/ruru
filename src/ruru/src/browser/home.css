@@ -1,4 +1,3 @@
-/* Home: what needs an answer, the last 24 hours, and how Ruru is doing. */
 .home-hero {
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 0.85fr);
@@ -167,7 +166,6 @@
   margin-top: 12px;
 }
 
-/* The last 24 hours, with the pictures over it where there is room. */
 .home-day {
   margin-top: 34px;
 }
@@ -181,7 +179,6 @@
   height: 142px;
 }
 
-/* As wide as `CARD` in bands.ts. */
 .band-card {
   position: absolute;
   bottom: 0;

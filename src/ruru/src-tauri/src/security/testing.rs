@@ -1,5 +1,3 @@
-//! What the agent's tests share: a stand-in HTTP server and requests.
-
 use std::time::Duration;
 
 use bytes::BytesMut;
@@ -22,8 +20,6 @@ pub fn request(reason: &str) -> Request {
     }
 }
 
-/// Answers one HTTP request, giving the server's address and what it was
-/// sent.
 pub async fn answer_once(status: &str, body: &'static [u8]) -> (String, JoinHandle<String>) {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -42,8 +38,6 @@ pub async fn answer_once(status: &str, body: &'static [u8]) -> (String, JoinHand
     (url, seen)
 }
 
-/// A stand-in MQTT broker for one client. It gives back its port, what the
-/// client publishes, and a way to publish to the client.
 pub async fn broker() -> (
     u16,
     UnboundedReceiver<(String, Vec<u8>, bool)>,
@@ -60,8 +54,6 @@ pub async fn broker() -> (
         loop {
             let mut out = BytesMut::new();
             tokio::select! {
-                // Read slowly, as a busy broker does, so messages still wait
-                // on the connection when a client hangs up early.
                 read = stream.read(&mut chunk) => {
                     let read = read.unwrap_or(0);
                     if read == 0 {
@@ -113,8 +105,6 @@ pub async fn broker() -> (
     (port, published, publish)
 }
 
-/// A stand-in HTTP server that answers every request with what `respond`
-/// gives for its request line, and passes on each whole request.
 pub async fn server(
     respond: impl Fn(&str) -> Vec<u8> + Send + 'static,
 ) -> (String, UnboundedReceiver<String>) {
@@ -152,8 +142,6 @@ pub async fn server(
     (url, requests)
 }
 
-/// A stand-in mail server that answers each finished message with `verdict`
-/// and passes the message on.
 pub async fn mail_server(verdict: &'static str) -> (u16, UnboundedReceiver<String>) {
     use tokio::io::AsyncBufReadExt;
 

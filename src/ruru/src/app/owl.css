@@ -1,7 +1,3 @@
-/* Ruru's owl. Its colours follow the theme on the window's background, and
-   always use the dark set on the wall, which is near-black in both themes.
-   Every movement is slow and occasional, and all of it stops under
-   prefers-reduced-motion. */
 .owl {
   --owl-brow: #7a5532;
   --owl-beak: #b08a55;
@@ -68,8 +64,6 @@
   transform-origin: center;
 }
 
-/* Awake: a blink every few seconds, a double-blink once a cycle, and very
-   rarely a wink with the left eye. */
 .owl.is-awake .owl-eye {
   animation: owl-blink-awake 21s ease-in-out infinite;
 }
@@ -78,7 +72,6 @@
   animation: owl-wink 47s ease-in-out infinite;
 }
 
-/* Scanning: look left, look right, then stop dead and stare out for a beat. */
 .owl.is-scanning .owl-pupil {
   animation: owl-scan 9s ease-in-out infinite;
 }
@@ -87,7 +80,6 @@
   animation: owl-blink 9s ease-in-out 4s infinite;
 }
 
-/* Counting: the pupils glance towards the camera that last connected. */
 .owl.is-counting .owl-pupil {
   transform: translateX(var(--owl-look));
   transition: transform 450ms ease;
@@ -97,8 +89,6 @@
   animation: owl-blink 7s ease-in-out infinite;
 }
 
-/* Drowsy: the lids sink as if nodding off. The owl is drawn again on each
-   retry, so they snap open and start sinking again. */
 .owl.is-drowsy .owl-glow {
   opacity: calc(var(--owl-glow) * 0.5);
 }
@@ -112,7 +102,6 @@
   transform: translateY(4px);
 }
 
-/* Puzzled: a glance left, a glance right, then a small shrug of the brows. */
 .owl.is-puzzled .owl-pupil {
   animation: owl-glance 10s ease-in-out infinite;
 }
@@ -121,7 +110,6 @@
   animation: owl-shrug 10s ease-in-out infinite;
 }
 
-/* Closed and asleep: shut eyes are a curved lash line, never a dark disc. */
 .owl:is(.is-closed, .is-asleep) .owl-glow,
 .owl:is(.is-closed, .is-asleep) .owl-eye {
   opacity: 0;
@@ -131,7 +119,6 @@
   opacity: 1;
 }
 
-/* Closed: now and then the right eye peeks open and shuts again. */
 .owl.is-closed .owl-r .owl-eye {
   animation: owl-peek 13s ease-in-out infinite;
 }
@@ -140,7 +127,6 @@
   animation: owl-peek-lash 13s ease-in-out infinite;
 }
 
-/* Asleep: the brows rise and fall with each breath, and a "z" drifts up. */
 .owl.is-asleep .owl-brows {
   animation: owl-breathe 5s ease-in-out infinite;
 }
@@ -149,7 +135,6 @@
   animation: owl-z 10s ease-out infinite;
 }
 
-/* Dim: small and quiet beside the live tiles, with a slow sleepy blink. */
 .owl.is-dim {
   opacity: 0.5;
 }
@@ -162,8 +147,6 @@
   animation: owl-sleepy-blink 11s ease-in-out infinite;
 }
 
-/* Searching: quick looks left and right while the glow swells and fades,
-   like a call going out and waiting for an answer. */
 .owl.is-searching .owl-pupil {
   animation: owl-search 3.2s ease-in-out infinite;
 }
@@ -239,7 +222,6 @@
   58% {
     transform: translateX(-13px);
   }
-  /* Stop dead and stare. */
   61%,
   80% {
     transform: translateX(0) translateY(2px);

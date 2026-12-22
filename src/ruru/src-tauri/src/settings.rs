@@ -1,11 +1,3 @@
-//! Ruru's settings, stored as `settings.json` in the app config folder: the
-//! Frigate URL, whether the window is full screen, how the wall is drawn,
-//! the update channel, whether updates install by themselves, the Home
-//! Assistant (MQTT) connection, and one wall layout per Frigate server.
-//!
-//! Missing keys fall back to their defaults and unknown keys are ignored, so
-//! settings files from other versions still load.
-
 use std::{
     collections::BTreeMap,
     fmt, fs, io,
@@ -16,19 +8,13 @@ use std::{
 use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager, State, WebviewWindow};
 
-/// The settings file's name inside the app config folder.
 pub const SETTINGS_FILE: &str = "settings.json";
 
-/// The most tiles a saved layout may hold.
 pub const MAX_TILES: usize = 256;
-/// The widest or tallest a tile may be, in grid units.
 pub const MAX_TILE_SPAN: u32 = 48;
-/// The furthest a tile may sit from the grid's origin, in grid units.
 pub const MAX_TILE_OFFSET: u32 = 10_000;
-/// The longest camera name a layout may name.
 const MAX_CAMERA_NAME: usize = 200;
 
-/// A feed selected explicitly instead of the wall and maximised defaults.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum StreamChoice {
@@ -36,9 +22,6 @@ pub enum StreamChoice {
     Sub,
 }
 
-/// One tile's place on the wall, in grid units.
-///
-/// Mirrored by `TilePlacement` in `src/app/api.ts`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TilePlacement {
@@ -51,10 +34,6 @@ pub struct TilePlacement {
     pub stream: Option<StreamChoice>,
 }
 
-/// The wall layout saved for one Frigate server: where each tile sits and
-/// which cameras the user hid.
-///
-/// Mirrored by `SavedLayout` in `src/app/api.ts`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SavedLayout {
@@ -62,71 +41,39 @@ pub struct SavedLayout {
     pub hidden: Vec<String>,
 }
 
-/// How the wall is drawn, chosen in Edit layout and the right-click menu.
-/// The same for every Frigate server.
-///
-/// Mirrored by `WallOptions` in `src/app/api.ts`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct WallOptions {
-    /// Resizing a tile keeps it 16:9.
     pub lock_ratio: bool,
-    /// The wall shrinks to fit the window's height as well as its width.
     pub fit_to_window: bool,
-    /// Enlarged cameras temporarily play their main stream.
     pub main_when_enlarged: bool,
-    /// Each tile shows its stream info overlay.
     pub stream_info: bool,
-    /// Each tile shows Frigate's motion, objects and alerts, heard over the
-    /// Home Assistant connection.
     pub activity: bool,
-    /// How a tile marks motion and alerts, chosen in Settings › Home Assistant.
     #[serde(deserialize_with = "lenient")]
     pub activity_style: ActivityStyle,
-    /// The wall rearranges itself around cameras where Frigate sees
-    /// objects, set in Settings › Appearance. Off until the user turns it on.
     pub dynamic_wall: bool,
 }
 
-/// The most hero slots a wall has.
 pub const MAX_HERO_SLOTS: usize = 2;
-/// The most object labels a wall can leave out of its heroes.
 pub const MAX_IGNORED_OBJECTS: usize = 64;
-/// The longest object label Ruru keeps.
 const MAX_OBJECT_LABEL: usize = 64;
 
-/// One Frigate server's Dynamic wall choices, set in Settings › Appearance.
-///
-/// Mirrored by `DynamicWall` in `src/app/api.ts`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct DynamicWall {
-    /// The cameras whose tiles active cameras swap into. Empty for the
-    /// automatic hero layout.
     pub hero_slots: Vec<String>,
-    /// The cameras that take the whole wall while Frigate sees a person.
     pub priority_cameras: Vec<String>,
-    /// Object labels, such as `dog`, that do not make a camera a hero.
     pub ignored_objects: Vec<String>,
 }
 
-/// How a tile marks Frigate's motion and alerts. Each keeps the picture as
-/// clear as it can; they differ in how much they stand out.
-///
-/// Mirrored by `ActivityStyle` in `src/app/api.ts`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ActivityStyle {
-    /// An outline in the gap between tiles, outside the picture.
     #[default]
     Ring,
-    /// A thin outline just inside the picture's edge.
     Outline,
-    /// Marks on the picture's four corners only.
     Corners,
-    /// A thin bar along the picture's top edge.
     Strip,
-    /// Only the tile's name and object chips change colour.
     Caption,
 }
 
@@ -144,21 +91,14 @@ impl Default for WallOptions {
     }
 }
 
-/// Which releases Ruru updates to, chosen in Settings › Updates.
-///
-/// Mirrored by `UpdateChannel` in `src/app/api.ts`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum UpdateChannel {
-    /// Releases the owner has promoted. Every copy starts here.
     #[default]
     Stable,
-    /// Every merge to main, as soon as it is built.
     Edge,
 }
 
-/// Reads a stored choice leniently: anything Ruru does not know, such as a
-/// channel from a newer version, is the default rather than a broken file.
 fn lenient<'de, D, T>(deserializer: D) -> Result<T, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -168,57 +108,32 @@ where
     Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
-/// Where the MQTT broker's password is kept.
-///
-/// Mirrored by `PasswordStorage` in `src/app/api.ts`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PasswordStorage {
-    /// No password is saved.
     #[default]
     None,
-    /// The system keychain holds it.
     Keychain,
-    /// No keychain could take it, so it is in `settings.json`.
     File,
 }
 
-/// The MQTT broker port when none is saved.
 pub const DEFAULT_MQTT_PORT: u16 = 1883;
-/// Home Assistant's default MQTT discovery prefix.
 pub const DEFAULT_DISCOVERY_PREFIX: &str = "homeassistant";
-/// Frigate's default MQTT topic prefix.
 pub const DEFAULT_FRIGATE_PREFIX: &str = "frigate";
 
-/// The connection to the MQTT broker in Home Assistant, set in
-/// Settings › Home Assistant. Off until the user turns it on.
-///
-/// Mirrored by `MqttSettings` in `src/app/api.ts`, which never sees
-/// `password`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct MqttSettings {
-    /// Ruru connects to the broker.
     pub enabled: bool,
-    /// The broker's host name or IP address.
     pub host: String,
     pub port: u16,
-    /// Connect over TLS, checking the broker's certificate.
     pub tls: bool,
-    /// Empty for a broker without a login.
     pub username: String,
-    /// Where Home Assistant looks for discovery messages.
     pub discovery_prefix: String,
-    /// Where Frigate publishes its topics.
     pub frigate_prefix: String,
-    /// This install's id in topics and in Home Assistant, made once by
-    /// [`new_device_id`] and kept.
     pub device_id: String,
-    /// Where the password is kept.
     #[serde(deserialize_with = "lenient")]
     pub password_storage: PasswordStorage,
-    /// The password, only when no keychain could take it. Never sent to the
-    /// page: see [`Settings::for_page`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub password: Option<String>,
 }
@@ -240,12 +155,8 @@ impl Default for MqttSettings {
     }
 }
 
-/// A new device id: twelve lowercase hex digits, random enough that two
-/// installs on one broker never share one.
 pub fn new_device_id() -> String {
     use std::hash::{BuildHasher, Hasher};
-    // RandomState is seeded from the system's randomness; the time and
-    // process id only add to it.
     let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -255,22 +166,15 @@ pub fn new_device_id() -> String {
     format!("{:012x}", hasher.finish() & 0xffff_ffff_ffff)
 }
 
-/// The port remote access listens on when none is saved.
 pub const DEFAULT_REMOTE_PORT: u16 = 8791;
 
-/// Changing settings from a browser, set in Settings › Remote access. Off
-/// until the user turns it on. The page only sees it through
-/// `RemoteAccess` in `remote.rs`, which leaves the password out.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct RemoteSettings {
     pub enabled: bool,
-    /// The `https://` address the browser opens, without a trailing slash.
     pub address: String,
     pub port: u16,
-    /// The IP address of the reverse proxy, the only one that may connect.
     pub proxy: String,
-    /// The password, hashed by `remote::auth`. Empty until one is set.
     pub password_hash: String,
 }
 
@@ -286,39 +190,23 @@ impl Default for RemoteSettings {
     }
 }
 
-/// Everything Ruru remembers between launches.
-///
-/// Mirrored by `Settings` in `src/app/api.ts`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
-    /// The Frigate server's address, normalised by [`normalise_frigate_url`].
-    /// None until the user saves one.
     pub frigate_url: Option<String>,
-    /// The window was full screen when Ruru last changed it.
     pub full_screen: bool,
-    /// How the wall is drawn.
     pub wall: WallOptions,
-    /// Which releases the update check offers.
     #[serde(deserialize_with = "lenient")]
     pub update_channel: UpdateChannel,
-    /// The Home Assistant (MQTT) connection.
     pub mqtt: MqttSettings,
-    /// Updates install, and Ruru restarts on them, without asking. Off until
-    /// the user turns it on in Settings › Updates.
     pub auto_update: bool,
-    /// Layouts by normalised Frigate URL.
     pub layouts: BTreeMap<String, SavedLayout>,
-    /// Dynamic wall hero slots and priority cameras by normalised Frigate URL.
     pub dynamic_walls: BTreeMap<String, DynamicWall>,
-    /// Remote access. Left out for the page: see [`Settings::for_page`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remote: Option<RemoteSettings>,
 }
 
 impl Settings {
-    /// The settings as the page may see them: without a password kept in
-    /// the file, or anything about remote access.
     pub fn for_page(&self) -> Settings {
         let mut settings = self.clone();
         settings.mqtt.password = None;
@@ -327,7 +215,6 @@ impl Settings {
     }
 }
 
-/// Why settings could not be read, written or changed.
 #[derive(Debug)]
 pub enum SettingsError {
     Io(io::Error),
@@ -359,9 +246,6 @@ impl From<serde_json::Error> for SettingsError {
     }
 }
 
-/// A Frigate URL as typed, made into the one form Ruru stores and requests
-/// from: trimmed, `http` or `https` with a host, without a query, fragment
-/// or trailing slash. The same server always gets the same layout key.
 pub fn normalise_frigate_url(input: &str) -> Result<String, SettingsError> {
     let invalid =
         || SettingsError::Invalid("Enter a Frigate URL starting with http:// or https://.".into());
@@ -378,12 +262,10 @@ pub fn normalise_frigate_url(input: &str) -> Result<String, SettingsError> {
     Ok(url.as_str().trim_end_matches('/').to_string())
 }
 
-/// A camera name the page may send: not blank and not too long.
 pub fn valid_camera_name(name: &str) -> bool {
     !name.trim().is_empty() && name.len() <= MAX_CAMERA_NAME
 }
 
-/// Checks a layout sent by the page before it is saved.
 pub fn validate_layout(layout: &SavedLayout) -> Result<(), SettingsError> {
     if layout.tiles.len() > MAX_TILES || layout.hidden.len() > MAX_TILES {
         return Err(SettingsError::Invalid(format!(
@@ -417,7 +299,6 @@ pub fn validate_layout(layout: &SavedLayout) -> Result<(), SettingsError> {
     Ok(())
 }
 
-/// Checks a server's Dynamic wall choices sent by the page before they are saved.
 pub fn validate_dynamic_wall(dynamic: &DynamicWall) -> Result<(), SettingsError> {
     let slots = &dynamic.hero_slots;
     if slots.len() > MAX_HERO_SLOTS || (slots.len() == 2 && slots[0] == slots[1]) {
@@ -456,7 +337,6 @@ pub fn validate_dynamic_wall(dynamic: &DynamicWall) -> Result<(), SettingsError>
     Ok(())
 }
 
-/// Reads settings from `path`. A missing file gives the defaults.
 pub fn load(path: &Path) -> Result<Settings, SettingsError> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
@@ -466,8 +346,6 @@ pub fn load(path: &Path) -> Result<Settings, SettingsError> {
     Ok(serde_json::from_str(&text)?)
 }
 
-/// Writes settings to `path`, creating its folder. The file is replaced in
-/// one step, so a crash never leaves it half written.
 pub fn save(path: &Path, settings: &Settings) -> Result<(), SettingsError> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
@@ -480,8 +358,6 @@ pub fn save(path: &Path, settings: &Settings) -> Result<(), SettingsError> {
     Ok(())
 }
 
-/// The current settings and the file they live in. Without a file (no config
-/// folder could be found) changes last until Ruru quits.
 #[derive(Debug, Default)]
 pub struct SettingsStore {
     path: Option<PathBuf>,
@@ -489,8 +365,6 @@ pub struct SettingsStore {
 }
 
 impl SettingsStore {
-    /// Loads settings from `path`. An unreadable file is reported and the
-    /// defaults are used; the file is only overwritten on the next change.
     pub fn open(path: Option<PathBuf>) -> Self {
         let current = match &path {
             Some(path) => load(path).unwrap_or_else(|err| {
@@ -505,13 +379,10 @@ impl SettingsStore {
         Self { path, current }
     }
 
-    /// The settings as they are now.
     pub fn current(&self) -> &Settings {
         &self.current
     }
 
-    /// Applies `change` and saves the result. A failed save keeps the old
-    /// settings, so memory and the file never disagree.
     fn update(&mut self, change: impl FnOnce(&mut Settings)) -> Result<&Settings, SettingsError> {
         let mut next = self.current.clone();
         change(&mut next);
@@ -522,20 +393,15 @@ impl SettingsStore {
         Ok(&self.current)
     }
 
-    /// Saves the Frigate URL, normalised.
     pub fn set_frigate_url(&mut self, input: &str) -> Result<&Settings, SettingsError> {
         let url = normalise_frigate_url(input)?;
         self.update(|settings| settings.frigate_url = Some(url))
     }
 
-    /// Saves whether the window is full screen.
     pub fn set_full_screen(&mut self, full_screen: bool) -> Result<&Settings, SettingsError> {
         self.update(|settings| settings.full_screen = full_screen)
     }
 
-    /// Records the window's real full-screen state, which also changes
-    /// outside Ruru's own toggle (the macOS green button, View > Enter Full
-    /// Screen). Returns whether it differed from what was saved.
     pub fn follow_full_screen(&mut self, full_screen: bool) -> Result<bool, SettingsError> {
         if self.current.full_screen == full_screen {
             return Ok(false);
@@ -544,12 +410,10 @@ impl SettingsStore {
         Ok(true)
     }
 
-    /// Saves how the wall is drawn.
     pub fn set_wall_options(&mut self, wall: WallOptions) -> Result<&Settings, SettingsError> {
         self.update(|settings| settings.wall = wall)
     }
 
-    /// Saves which releases the update check offers.
     pub fn set_update_channel(
         &mut self,
         channel: UpdateChannel,
@@ -557,9 +421,6 @@ impl SettingsStore {
         self.update(|settings| settings.update_channel = channel)
     }
 
-    /// Saves the Home Assistant connection, giving it a device id the first
-    /// time. A saved id is never replaced, so Home Assistant keeps seeing the
-    /// same device.
     pub fn set_mqtt(&mut self, mut mqtt: MqttSettings) -> Result<&Settings, SettingsError> {
         mqtt.device_id = match self.current.mqtt.device_id.as_str() {
             "" if mqtt.device_id.is_empty() => new_device_id(),
@@ -569,19 +430,14 @@ impl SettingsStore {
         self.update(|settings| settings.mqtt = mqtt)
     }
 
-    /// Saves how remote access is set up.
     pub fn set_remote(&mut self, remote: RemoteSettings) -> Result<&Settings, SettingsError> {
         self.update(|settings| settings.remote = Some(remote))
     }
 
-    /// Saves whether updates install by themselves.
     pub fn set_auto_update(&mut self, auto_update: bool) -> Result<&Settings, SettingsError> {
         self.update(|settings| settings.auto_update = auto_update)
     }
 
-    /// Saves how the wall is drawn and, for the Frigate server at `server`,
-    /// the Dynamic wall's hero slots and priority cameras, together: a
-    /// failed check or save changes neither.
     pub fn set_dynamic_wall(
         &mut self,
         wall: WallOptions,
@@ -598,7 +454,6 @@ impl SettingsStore {
         })
     }
 
-    /// Saves the layout for the Frigate server at `server`.
     pub fn set_layout(
         &mut self,
         server: &str,
@@ -611,9 +466,6 @@ impl SettingsStore {
         })
     }
 
-    /// Saves a layout arranged away from the wall, which started from
-    /// `before`. Returns `false`, changing nothing, when the saved layout is
-    /// no longer that one.
     pub fn replace_layout(
         &mut self,
         server: &str,
@@ -634,11 +486,8 @@ impl SettingsStore {
     }
 }
 
-/// The store as the app manages it.
 pub type SharedSettings = Mutex<SettingsStore>;
 
-/// Opens `settings.json` in the app config folder and hands the store to the
-/// app, returning whether the window should start full screen.
 pub fn manage(app: &tauri::App) -> bool {
     let path = app
         .path()
@@ -651,12 +500,8 @@ pub fn manage(app: &tauri::App) -> bool {
     full_screen
 }
 
-/// The event the page hears, with the new state, when the window enters or
-/// leaves full screen.
 pub const FULL_SCREEN_EVENT: &str = "full-screen-changed";
 
-/// Keeps the saved full-screen setting, and the page, in step with the
-/// window however full screen changes. The window resizes on every change.
 pub fn track_full_screen(window: &WebviewWindow) {
     let tracked = window.clone();
     window.on_window_event(move |event| {
@@ -675,19 +520,16 @@ pub fn track_full_screen(window: &WebviewWindow) {
 }
 
 pub(crate) fn lock(state: &SharedSettings) -> std::sync::MutexGuard<'_, SettingsStore> {
-    // A panic while holding the lock leaves the settings as they were.
     state
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// The saved settings.
 #[tauri::command]
 pub fn get_settings(state: State<'_, SharedSettings>) -> Settings {
     lock(&state).current().for_page()
 }
 
-/// Saves the Frigate URL the user entered and returns the settings with it.
 #[tauri::command]
 pub async fn save_frigate_url(
     state: State<'_, SharedSettings>,
@@ -702,7 +544,6 @@ pub async fn save_frigate_url(
     Ok(page)
 }
 
-/// Makes the window full screen, or not, and remembers it for next launch.
 #[tauri::command]
 pub async fn set_full_screen(
     window: WebviewWindow,
@@ -718,7 +559,6 @@ pub async fn set_full_screen(
         .map_err(|err| err.to_string())
 }
 
-/// Saves the wall layout for the Frigate server at `server`.
 #[tauri::command]
 pub async fn save_layout(
     state: State<'_, SharedSettings>,
@@ -731,8 +571,6 @@ pub async fn save_layout(
         .map_err(|err| err.to_string())
 }
 
-/// Saves how the wall is drawn: Lock to 16:9, Fit to window, stream info,
-/// activity and the Dynamic wall toggle.
 #[tauri::command]
 pub async fn save_wall_options(
     state: State<'_, SharedSettings>,
@@ -744,8 +582,6 @@ pub async fn save_wall_options(
         .map_err(|err| err.to_string())
 }
 
-/// Saves Settings › Appearance with the Dynamic wall choices for the
-/// Frigate server at `server`, in one step, and returns the new settings.
 #[tauri::command]
 pub async fn save_dynamic_wall(
     state: State<'_, SharedSettings>,
@@ -759,8 +595,6 @@ pub async fn save_dynamic_wall(
         .map_err(|err| err.to_string())
 }
 
-/// Saves the update channel the user picked and returns the settings with it.
-/// The page checks the new channel straight after.
 #[tauri::command]
 pub async fn set_update_channel(
     state: State<'_, SharedSettings>,
@@ -776,12 +610,10 @@ pub async fn set_update_channel(
 mod tests {
     use super::*;
 
-    /// A fresh folder for one test, removed when it is dropped.
     struct TempDir(PathBuf);
 
     impl TempDir {
         fn new(name: &str) -> Self {
-            // Only path-safe characters: Windows refuses ':' and braces.
             static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
             let dir = std::env::temp_dir().join(format!(
                 "ruru-settings-{name}-{}-{}",
@@ -888,7 +720,6 @@ mod tests {
         assert!(defaults.lock_ratio && defaults.fit_to_window && !defaults.stream_info);
         assert!(defaults.activity);
         assert_eq!(Settings::default().wall, defaults);
-        // A file from before the options, or with only some of them, keeps the rest.
         let partial: Settings =
             serde_json::from_str(r#"{"wall": {"streamInfo": true, "lockRatio": false}}"#).unwrap();
         assert_eq!(
@@ -1031,7 +862,6 @@ mod tests {
         };
         store.set_frigate_url("http://a").unwrap();
         assert!(store.replace_layout("http://a/", None, layout(1)).unwrap());
-        // The wall changed since, so nothing is saved.
         assert!(!store.replace_layout("http://a", None, layout(2)).unwrap());
         assert_eq!(store.current().layouts["http://a"], layout(1));
         assert!(
@@ -1060,7 +890,6 @@ mod tests {
             auto_update: true,
             layouts: BTreeMap::new(),
             dynamic_walls: BTreeMap::new(),
-            // Also something the page never sees.
             remote: Some(RemoteSettings::default()),
         };
         settings.layouts.insert(
@@ -1093,7 +922,6 @@ mod tests {
                 "dynamicWalls": {}
             })
         );
-        // The file keeps the password the page never sees.
         assert_eq!(
             serde_json::to_value(&settings).unwrap()["mqtt"]["password"],
             "secret"
@@ -1109,7 +937,6 @@ mod tests {
         assert_eq!(mqtt.frigate_prefix, "frigate");
         assert_eq!(mqtt.password_storage, PasswordStorage::None);
         assert!(mqtt.device_id.is_empty() && mqtt.password.is_none());
-        // A file from before MQTT, or with only some of it, keeps the rest.
         let partial: Settings = serde_json::from_str(
             r#"{"mqtt": {"enabled": true, "host": "ha.local", "passwordStorage": "vault"}}"#,
         )
@@ -1135,7 +962,6 @@ mod tests {
             id.chars()
                 .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
         );
-        // Saving again, even with another id, keeps the first one.
         let again = MqttSettings {
             device_id: "ffffffffffff".into(),
             ..mqtt
@@ -1262,7 +1088,6 @@ mod tests {
         let reopened = SettingsStore::open(Some(dir.file()));
         assert_eq!(reopened.current().wall, wall);
         assert_eq!(reopened.current().dynamic_walls["http://a"], choices);
-        // Without a server only the options change.
         let off = WallOptions::default();
         let saved = store
             .set_dynamic_wall(off, None, DynamicWall::default())
@@ -1334,7 +1159,6 @@ mod tests {
     #[test]
     fn a_failed_save_keeps_the_old_settings() {
         let dir = TempDir::new("unwritable");
-        // A folder where the file should be makes the rename fail.
         fs::create_dir_all(dir.file()).unwrap();
         let mut store = SettingsStore {
             path: Some(dir.file()),

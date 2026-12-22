@@ -134,7 +134,6 @@ button:disabled {
   opacity: 0.6;
 }
 
-/* The toolbar fades in while the pointer moves and away when it rests. */
 .toolbar {
   position: fixed;
   top: 0.75rem;
@@ -157,8 +156,6 @@ button:disabled {
   pointer-events: auto;
 }
 
-/* In Edit layout the toolbar takes its own row above the wall, so it never
-   covers a tile's Hide button however many buttons it holds. */
 .window.is-editing .toolbar {
   position: sticky;
   top: 0;
@@ -185,7 +182,6 @@ button:disabled {
   font-size: 0.85rem;
 }
 
-/* The running version, at the start of the Edit layout toolbar. */
 .toolbar-version {
   margin-right: auto;
   color: var(--on-wall);
@@ -208,7 +204,6 @@ button:disabled {
   color: var(--danger);
 }
 
-/* A dialog over the window: Settings. */
 .dialog-backdrop {
   position: fixed;
   inset: 0;
@@ -309,8 +304,6 @@ button:disabled {
   text-align: center;
 }
 
-/* Floats over the bottom of the window, so it shows over a full wall, a
-   maximised camera and Settings, where Updates can start an install too. */
 .update-prompt {
   position: fixed;
   right: 1rem;
@@ -380,8 +373,6 @@ button:disabled {
   height: auto;
 }
 
-/* The owl in the middle of the wall, with what the wall is doing: looking for
-   cameras, connecting them, stuck, empty or with its streams off. */
 .wall-notice {
   flex: 1;
   display: flex;
@@ -394,7 +385,6 @@ button:disabled {
   text-align: center;
 }
 
-/* Covers the wall while its tiles connect underneath. */
 .wall-notice.is-overlay {
   position: fixed;
   inset: 0;
@@ -477,7 +467,6 @@ button:disabled {
   outline-offset: 2px;
 }
 
-/* One dot per camera, lit as its tile starts playing. */
 .wall-notice-dots {
   display: flex;
   gap: 0.5rem;

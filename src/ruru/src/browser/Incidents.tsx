@@ -15,7 +15,6 @@ import WeekChart from "./WeekChart";
 
 function Filters({ items, filter, onChange }: { items: IncidentItem[]; filter: Filter; onChange: (filter: Filter) => void }) {
   const cameras = camerasIn(items);
-  // One chosen earlier can have lost its last incident.
   if (filter.camera && !cameras.includes(filter.camera)) cameras.push(filter.camera);
   return (
     <div className="filters" role="group" aria-label="Filters">
@@ -47,7 +46,6 @@ function Filters({ items, filter, onChange }: { items: IncidentItem[]; filter: F
   );
 }
 
-/** The incidents under the day each began. */
 function Days({ items, now, lit }: { items: IncidentItem[]; now: number; lit: string | null }) {
   const days = new Map<string, IncidentItem[]>();
   for (const item of items) {
@@ -70,7 +68,6 @@ interface ListProps {
   supported: boolean;
   filter: Filter;
   onFilter: (filter: Filter) => void;
-  /** Something to say above the list, such as that one was deleted. */
   notice: string;
 }
 
@@ -125,11 +122,9 @@ function List({ supported, filter, onFilter, notice }: ListProps) {
   );
 }
 
-/** The incidents, or the one called `id`. The filters stay while one is open. */
 export default function Incidents({ id, supported }: { id: string; supported: boolean }) {
   const [filter, setFilter] = useState(NO_FILTER);
   const [deleted, setDeleted] = useState<string | null>(null);
-  // Said once, on the way back from it.
   if (deleted !== null && id && id !== deleted) setDeleted(null);
   const narrow = (next: Filter) => {
     setFilter(next);

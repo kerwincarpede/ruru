@@ -1,9 +1,3 @@
-//! Home Assistant MQTT discovery: the retained configs that make one install
-//! a device with its state sensors, a problem sensor per camera, the wall's
-//! controls, an update entity with a button that checks for one now and,
-//! where Ruru can turn the
-//! screen off, a Display switch, and the state they read.
-
 use serde_json::{Value, json};
 
 use super::commands::{
@@ -12,12 +6,9 @@ use super::commands::{
 };
 use super::topics::{Topics, object_id};
 
-/// Where Home Assistant links the device's "Visit" button.
 const SUPPORT_URL: &str = "https://kerwincarpede.github.io/ruru/";
-/// Where the update entity links its release notes.
 const RELEASES_URL: &str = "https://github.com/kerwincarpede/ruru/releases";
 
-/// One message to publish.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Message {
     pub topic: String,
@@ -35,16 +26,13 @@ impl Message {
     }
 }
 
-/// The device as Home Assistant shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Device {
-    /// "Ruru on <computer name>", or "Ruru" when the name is not known.
     pub name: String,
     pub version: String,
 }
 
 impl Device {
-    /// This install, running `version`, named after the computer it runs on.
     pub fn this_install(version: String) -> Self {
         Self {
             name: device_name(computer_name().as_deref()),
@@ -53,7 +41,6 @@ impl Device {
     }
 }
 
-/// The device's name for a computer called `computer`.
 pub fn device_name(computer: Option<&str>) -> String {
     match computer.map(str::trim).filter(|name| !name.is_empty()) {
         Some(name) => format!("Ruru on {name}"),
@@ -61,20 +48,15 @@ pub fn device_name(computer: Option<&str>) -> String {
     }
 }
 
-/// The computer's name, as the system reports it, without a `.local` or
-/// other domain suffix.
 fn computer_name() -> Option<String> {
     short_name(&gethostname::gethostname().to_string_lossy())
 }
 
-/// A host name up to its first dot, or `None` when it is blank.
 fn short_name(host: &str) -> Option<String> {
     let name = host.trim().split('.').next().unwrap_or_default().trim();
     (!name.is_empty()).then(|| name.to_string())
 }
 
-/// A camera name as people read it: `front_yard` is "Front yard". The same
-/// as `cameraLabel` in `src/app/frigate.ts`.
 pub fn camera_label(name: &str) -> String {
     let words = name
         .split(['_', '-'])
@@ -88,7 +70,6 @@ pub fn camera_label(name: &str) -> String {
     }
 }
 
-/// What every one of the device's entities shares.
 pub(crate) fn base(
     topics: &Topics,
     device: &Device,
@@ -119,7 +100,6 @@ pub(crate) fn base(
     }
 }
 
-/// One entity reading a field of the state topic.
 fn state_entity(
     topics: &Topics,
     device: &Device,
@@ -143,8 +123,6 @@ fn state_entity(
     )
 }
 
-/// The device's own entities: its version, the maximised camera, and
-/// whether the window is full screen and shown.
 pub fn device_configs(topics: &Topics, device: &Device) -> Vec<Message> {
     vec![
         state_entity(
@@ -182,12 +160,8 @@ pub fn device_configs(topics: &Topics, device: &Device) -> Vec<Message> {
     ]
 }
 
-/// What ends the discovery object id of every problem sensor.
 pub const PROBLEM_SUFFIX: &str = "_problem";
 
-/// The wall's controls that do not depend on the cameras: the Restore button,
-/// the Full screen, Streams and Dynamic wall switches, the update entity and
-/// the Check for updates button.
 pub fn control_configs(topics: &Topics, device: &Device) -> Vec<Message> {
     let mut restore = base(topics, device, RESTORE, "Restore");
     restore.insert("command_topic".into(), topics.command(RESTORE).into());
@@ -266,8 +240,6 @@ pub fn control_configs(topics: &Topics, device: &Device) -> Vec<Message> {
     ]
 }
 
-/// The switch that turns the display off and on. Offered only where Ruru
-/// can do it; it reads the display topic.
 pub fn display_config(topics: &Topics, device: &Device) -> Message {
     let mut config = base(topics, device, DISPLAY, "Display");
     config.insert("state_topic".into(), topics.display().into());
@@ -283,9 +255,6 @@ pub fn display_config(topics: &Topics, device: &Device) -> Message {
     )
 }
 
-/// Removes the Display switch from Home Assistant, where Ruru can't turn
-/// the screen off, in case an earlier run offered it: its config and its
-/// retained state.
 pub fn display_removal(topics: &Topics) -> Vec<Message> {
     vec![
         Message::retained(topics.discovery("switch", DISPLAY), ""),
@@ -293,13 +262,10 @@ pub fn display_removal(topics: &Topics) -> Vec<Message> {
     ]
 }
 
-/// The retained message the Display switch reads.
 pub fn display_state(topics: &Topics, on: bool) -> Message {
     Message::retained(topics.display(), on_off(on))
 }
 
-/// The select that maximises a camera: `none`, then each camera on the wall
-/// in its order. It reads the maximised camera from the state topic.
 pub fn maximise_config(topics: &Topics, device: &Device, cameras: &[String]) -> Message {
     let mut config = base(topics, device, MAXIMISE, "Maximise");
     let options: Vec<&str> = std::iter::once(NONE)
@@ -316,24 +282,16 @@ pub fn maximise_config(topics: &Topics, device: &Device, cameras: &[String]) -> 
     )
 }
 
-/// What ends the discovery object id of the per-camera Reconnect buttons
-/// earlier versions offered. Tiles reconnect on their own, so any still on
-/// the broker are removed.
 pub const RECONNECT_SUFFIX: &str = "_reconnect";
 
-/// Removes a Reconnect button an earlier version left on the broker, known
-/// by its object id.
 pub fn retired_reconnect(topics: &Topics, object: &str) -> Message {
     Message::retained(topics.discovery("button", object), "")
 }
 
-/// The discovery object of a camera's problem sensor.
 pub fn problem_object(camera: &str) -> String {
     format!("{}{PROBLEM_SUFFIX}", object_id(camera))
 }
 
-/// The problem sensor for one camera: on while its tile can't play or has
-/// been reconnecting for a while.
 pub fn camera_config(topics: &Topics, device: &Device, camera: &str) -> Message {
     let object = problem_object(camera);
     let mut config = base(
@@ -352,14 +310,10 @@ pub fn camera_config(topics: &Topics, device: &Device, camera: &str) -> Message 
     )
 }
 
-/// Removes a camera's problem sensor from Home Assistant, and its retained
-/// state from the broker.
 pub fn camera_removal(topics: &Topics, camera: &str) -> Vec<Message> {
     stale_problem(topics, &problem_object(camera))
 }
 
-/// Removes a problem sensor known only by its object id, such as one left
-/// on the broker by an earlier run: its config and its retained state.
 pub fn stale_problem(topics: &Topics, object: &str) -> Vec<Message> {
     let camera = object.strip_suffix(PROBLEM_SUFFIX).unwrap_or(object);
     vec![
@@ -368,23 +322,16 @@ pub fn stale_problem(topics: &Topics, object: &str) -> Vec<Message> {
     ]
 }
 
-/// `ON` or `OFF`, as the binary sensors read them.
 pub fn on_off(on: bool) -> &'static str {
     if on { "ON" } else { "OFF" }
 }
 
-/// The wall as the state sensors read it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WallState {
-    /// The camera filling the window, if any.
     pub maximised: Option<String>,
     pub full_screen: bool,
-    /// The window is on screen: not minimised or hidden.
     pub window_shown: bool,
-    /// The tiles play their streams; off, they show snapshots and use no
-    /// network.
     pub streams: bool,
-    /// The Dynamic wall is turned on in Settings › Appearance.
     pub dynamic_wall: bool,
 }
 
@@ -400,7 +347,6 @@ impl Default for WallState {
     }
 }
 
-/// The retained state message every state sensor reads.
 pub fn state(topics: &Topics, device: &Device, wall: &WallState) -> Message {
     let payload = json!({
         "version": device.version,
@@ -413,17 +359,12 @@ pub fn state(topics: &Topics, device: &Device, wall: &WallState) -> Message {
     Message::retained(topics.state(), payload.to_string())
 }
 
-/// What the update entity shows.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UpdateInfo {
-    /// The newer version the last check found, if any.
     pub latest: Option<String>,
-    /// Installing it now, as Home Assistant asked.
     pub installing: bool,
 }
 
-/// The retained message the update entity reads. Without a newer version,
-/// the latest is the version running.
 pub fn update_state(topics: &Topics, device: &Device, update: &UpdateInfo) -> Message {
     let latest = update.latest.as_deref().unwrap_or(&device.version);
     let release_url = match &update.latest {
@@ -440,7 +381,6 @@ pub fn update_state(topics: &Topics, device: &Device, update: &UpdateInfo) -> Me
     Message::retained(topics.update(), payload.to_string())
 }
 
-/// The retained message for a camera's problem sensor.
 pub fn problem(topics: &Topics, camera: &str, problem: bool) -> Message {
     Message::retained(topics.problem(camera), on_off(problem))
 }
@@ -486,7 +426,6 @@ mod tests {
             payload(&configs[2]),
             fixture(include_str!("fixtures/discovery-full-screen.json"))
         );
-        // Every entity belongs to the one device and follows its availability.
         for config in &configs {
             let config = payload(config);
             assert_eq!(config["device"]["identifiers"][0], "ruru_0123456789ab");

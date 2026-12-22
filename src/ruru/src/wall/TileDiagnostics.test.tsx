@@ -9,20 +9,17 @@ it("shows frames shown and dropped, recently and since connecting, and starts ag
   const element = document.createElement("video");
   let frames = 100, drops = 5, generation = 1;
   const probe = vi.fn(() => ({ transport: "WebRTC", status: "connected" as const, generation, fallback: false, target: undefined }));
-  // The player's counters: the connection's stats for WebRTC, the frames shown on screen for MSE.
   const counts = vi.fn(async () => ({ shown: frames, dropped: drops }));
   const { unmount } = render(<TileDiagnostics video={{ current: element }} player={{ current: { connection: probe, frames: counts } }} stream="example_sub" state="playing" />);
   await act(() => vi.advanceTimersByTimeAsync(0));
   expect(screen.getByText("WebRTC · connected")).toBeInTheDocument();
   expect(screen.getByText("Dropped — in 10 s · 5 since connecting (4.8%)")).toBeInTheDocument();
-  // WebRTC has no buffer to report.
   expect(screen.queryByText(/behind/)).not.toBeInTheDocument();
   frames += 15;
   drops += 1;
   await act(() => vi.advanceTimersByTimeAsync(1000));
   expect(screen.getByText("15.0 fps")).toBeInTheDocument();
   expect(screen.getByText("Dropped 1 in 10 s · 6 since connecting (5.0%)")).toBeInTheDocument();
-  // Ten seconds on, the drop has left the recent window.
   for (let i = 0; i < 11; i++) {
     frames += 15;
     await act(() => vi.advanceTimersByTimeAsync(1000));
@@ -53,7 +50,6 @@ it("shows how far behind an MSE tile plays and means to play", async () => {
   await act(() => vi.advanceTimersByTimeAsync(0));
   expect(screen.getByText("MSE fallback · connected")).toBeInTheDocument();
   expect(screen.getByText("1.1 s behind · aiming for 1.1 s")).toBeInTheDocument();
-  // Without counters there is nothing to say about dropped frames.
   expect(screen.queryByText(/Dropped/)).not.toBeInTheDocument();
 });
 

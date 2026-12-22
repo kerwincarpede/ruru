@@ -31,33 +31,25 @@ import SignIn from "./SignIn";
 import { LIVE_MS, useLive } from "./useLive";
 import WallPage from "./WallPage";
 
-/** The wall's size for the Dynamic wall preview; the browser can't know the real one. */
 const PREVIEW_SIZE = { width: 1920, height: 1080 };
 
-/** How often the cameras are asked for again while Frigate can't be reached. */
 export const CAMERAS_RETRY_MS = 10_000;
 
-/** What the server said when the page at `path` was opened. */
 interface Loaded {
   path: string;
-  /** Which opening of a page this is, so a save that outlasts its page leaves the next one alone. */
   visit: number;
-  /** Goes up with each save, so the page starts again from what was saved. */
   revision: number;
   settings: Settings;
   info: AppInfo;
   browsers: SignedInBrowser[];
-  /** The page was just saved. */
   saved: boolean;
 }
 
-/** How the services beside the wall are doing, once known, or null where that could not be read. */
 interface Services {
   host?: HostControlsStatus | null;
   agent?: SecurityAgent | null;
 }
 
-/** The cameras on the Frigate server at `url`, or that it can't be reached. */
 type Cameras = { url: string; found: Camera[] | null };
 
 function message(error: unknown): string {
@@ -66,7 +58,6 @@ function message(error: unknown): string {
 
 const count = (number: number, one: string) => (number === 1 ? `1 ${one}` : `${number} ${one}s`);
 
-/** The pages this copy of Ruru has. Only the Ubuntu .deb brings the two services. */
 const offered = (info: AppInfo) => SETTINGS_PAGES.filter(({ page }) => info.securityAgent || (page !== "host-controls" && page !== "security-agent"));
 
 function hostSummary(host?: HostControlsStatus | null): string {
@@ -85,7 +76,6 @@ function agentSummary(agent?: SecurityAgent | null): string {
   return ai && ai.value !== "none" ? `On, ${ai.name}` : "On";
 }
 
-/** What each page is set to, for the list of them. */
 function summary(page: SettingsPage, { settings, info, browsers }: Loaded, cameras: Cameras | null, services: Services): string {
   switch (page) {
     case "host-controls":
@@ -114,12 +104,10 @@ const SECTIONS: { section: Section; title: string; icon: IconName }[] = [
   { section: SETTINGS, title: "Settings", icon: "settings" },
 ];
 
-/** How often the incidents are read again on a page that only counts them. */
 const COUNT_MS = 30_000;
 
 const noIncidents = () => Promise.resolve<IncidentItem[]>([]);
 
-/** What a screen reader says as things change, wherever they are on the page. */
 function Announced() {
   return (
     <p className="visually-hidden" aria-live="polite">
@@ -130,21 +118,16 @@ function Announced() {
 
 interface FrameProps {
   section: Section;
-  /** Incidents has a place in the navigation. */
   incidents: boolean;
-  /** This copy of Ruru has the security agent. */
   agent: boolean;
-  /** The page shows one incident, so it takes the whole window. */
   one?: boolean;
   children: ReactNode;
 }
 
-/** The app's sections, along the top or the bottom of a phone, and the open one. */
 function Frame({ section, incidents, agent, one = false, children }: FrameProps) {
   const listed = !one && (section === HOME || section === INCIDENTS);
   const { value: items, error } = useLive(agent ? securityIncidents : noIncidents, listed ? LIVE_MS : COUNT_MS, agent);
   const waiting = items?.filter(waits).length ?? 0;
-  // Only one that begins while the page is open is news.
   const newest = items?.[0];
   const seen = useRef<string | null>(null);
   useEffect(() => {
@@ -196,7 +179,6 @@ function Frame({ section, incidents, agent, one = false, children }: FrameProps)
   );
 }
 
-/** Ruru in a browser: every page has an address, and opens once signed in. */
 export default function BrowserApp({ reload = () => window.location.reload() }: { reload?: () => void }) {
   const path = usePath();
   const [signedOut, setSignedOut] = useState(false);
@@ -204,13 +186,9 @@ export default function BrowserApp({ reload = () => window.location.reload() }: 
   const [failure, setFailure] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [cameras, setCameras] = useState<Cameras | null>(null);
-  // Counts the times the cameras alone are asked for again.
   const [look, setLook] = useState(0);
   const visits = useRef(0);
-  // Changes saved while a page loads, whose settings may be from before them.
   const missed = useRef<((settings: Settings) => Settings)[]>([]);
-  // What Home's last update check found, kept so opening it again asks less.
-  // A check on the Updates page may know better, so Home then asks again.
   const [release, setRelease] = useState<Release | null>(null);
   const [services, setServices] = useState<Services>({});
   const url = loaded?.settings.frigateUrl ?? null;
@@ -222,9 +200,6 @@ export default function BrowserApp({ reload = () => window.location.reload() }: 
   }, []);
   useEffect(() => connectBrowser(leave), [leave]);
 
-  // The settings are read again for each page, since Ruru's own window and
-  // Home Assistant change them too. The first answer says whether this
-  // browser is signed in.
   useEffect(() => {
     if (signedOut) return;
     let current = true;
@@ -254,7 +229,6 @@ export default function BrowserApp({ reload = () => window.location.reload() }: 
       setCameras({ url, found });
       if (!found) retry = setTimeout(ask, CAMERAS_RETRY_MS);
     };
-    // Without them the Dynamic wall's choices stay hidden.
     const ask = () => void frigateCameras(url).then(answer, () => answer(null));
     ask();
     return () => {
@@ -263,11 +237,8 @@ export default function BrowserApp({ reload = () => window.location.reload() }: 
     };
   }, [url, path, attempt, look]);
 
-  // The pages of the services say how they are doing too, so the list follows a change there.
   const showHost = useCallback((host: HostControlsStatus | null) => setServices((now) => ({ ...now, host })), []);
   const showAgent = useCallback((agent: SecurityAgent | null) => setServices((now) => ({ ...now, agent })), []);
-  // Apart from the settings, since these ask the system and can take a while.
-  // Only the list in Settings shows them.
   const listed = (loaded?.info.securityAgent ?? false) && sectionAt(path) === SETTINGS;
   useEffect(() => {
     if (!listed) return;
@@ -288,7 +259,6 @@ export default function BrowserApp({ reload = () => window.location.reload() }: 
   const section = sectionAt(path);
   const title = SETTINGS_PAGES.find((item) => item.page === page)?.title ?? SECTIONS.find((item) => item.section === section)?.title;
   useEffect(() => {
-    // An incident names itself.
     if (signedOut) document.title = "Sign in · Ruru";
     else if (incident === null) document.title = `${title} · Ruru`;
   }, [title, incident, signedOut]);
@@ -350,7 +320,6 @@ export default function BrowserApp({ reload = () => window.location.reload() }: 
     );
   }
 
-  // The page starts again from what was saved, unless another has opened since.
   const savedAs = (next: (settings: Settings) => Settings) => change(next, { revision: loaded.revision + 1, saved: true });
   const saved = (settings: Settings) => savedAs(() => settings);
   const signOutHere = async () => {
@@ -368,7 +337,6 @@ export default function BrowserApp({ reload = () => window.location.reload() }: 
     const found = (cameras?.url === url && cameras?.found) || [];
     const onWall = url ? wallPlacements(found.map((camera) => camera.name), layout).map((tile) => tile.camera) : [];
     const objects = [...new Set(found.filter((camera) => onWall.includes(camera.name)).flatMap((camera) => camera.trackedObjects ?? []))].sort();
-    // The list has the first page beside it where there is room.
     switch (page ?? "frigate") {
       case "frigate":
         return <FrigatePage remote url={settings.frigateUrl} onSaved={saved} />;
@@ -412,7 +380,6 @@ export default function BrowserApp({ reload = () => window.location.reload() }: 
           </>
         );
       case "updates":
-        // The new version brings its own page.
         return <UpdatesPage remote info={info} channel={settings.updateChannel} autoUpdate={settings.autoUpdate} onChannelSaved={update} onAutoUpdateSaved={update} onUpdate={() => setRelease(null)} onInstalled={reload} />;
     }
   };

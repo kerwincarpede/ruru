@@ -1,39 +1,20 @@
-//! Turning the screen off and on, for Home Assistant's Display switch. Each
-//! platform has its own way: a system message on Windows, `pmset` and
-//! `caffeinate` on macOS, `xset` on Linux X11 and `wlopm` on wlroots Wayland
-//! compositors such as labwc and Sway. Anywhere else, and where the tool is
-//! missing or the display server can't do it, the switch is not offered.
-//!
-//! Every call here may start a process and wait for it, so callers run them
-//! off the main thread.
-
 use std::{fmt, process::Command};
 
-/// How this computer turns its screen off and on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
-    /// `SC_MONITORPOWER` through `WM_SYSCOMMAND`.
     Windows,
-    /// `pmset displaysleepnow` to sleep, `caffeinate -u` to wake.
     MacOs,
-    /// DPMS through `xset`.
     X11,
-    /// The wlr output power protocol through `wlopm`.
     Wlroots,
 }
 
-/// The kind of Linux desktop session Ruru runs in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LinuxSession {
     X11,
     Wayland,
-    /// No display server Ruru can tell, such as a console.
     Unknown,
 }
 
-/// The Linux session from its environment. Wayland wins over X11: under
-/// Wayland `DISPLAY` points at Xwayland, whose DPMS does not reach the
-/// screen.
 pub fn linux_session(
     session_type: Option<&str>,
     wayland_display: Option<&str>,
@@ -54,8 +35,6 @@ pub fn linux_session(
     }
 }
 
-/// The method for operating system `os`, as `std::env::consts::OS` names
-/// it, in Linux session `session`.
 pub fn method_for(os: &str, session: LinuxSession) -> Option<Method> {
     match os {
         "windows" => Some(Method::Windows),
@@ -69,7 +48,6 @@ pub fn method_for(os: &str, session: LinuxSession) -> Option<Method> {
     }
 }
 
-/// One program to run, with its arguments.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Program {
     pub name: &'static str,
@@ -93,13 +71,10 @@ impl fmt::Display for Program {
 }
 
 impl Method {
-    /// The programs that turn the screen on, or off, in order. Windows needs
-    /// none: it uses a system message.
     pub fn programs(self, on: bool) -> Vec<Program> {
         match (self, on) {
             (Self::Windows, _) => Vec::new(),
             (Self::MacOs, false) => vec![Program::new("pmset", &["displaysleepnow"])],
-            // Declares the user active for a second, which wakes the screen.
             (Self::MacOs, true) => vec![Program::new("caffeinate", &["-u", "-t", "1"])],
             (Self::X11, false) => vec![Program::new("xset", &["dpms", "force", "off"])],
             (Self::X11, true) => vec![Program::new("xset", &["dpms", "force", "on"])],
@@ -108,9 +83,6 @@ impl Method {
         }
     }
 
-    /// The program that shows whether the method works here, if it needs
-    /// one. `xset q` lists DPMS only when the X server has it; `wlopm` alone
-    /// lists the outputs, and fails when the compositor lacks the protocol.
     pub fn probe(self) -> Option<Program> {
         match self {
             Self::Windows | Self::MacOs => None,
@@ -119,7 +91,6 @@ impl Method {
         }
     }
 
-    /// Whether the probe's result says the method works.
     pub fn probe_passed(self, succeeded: bool, stdout: &str) -> bool {
         match self {
             Self::Windows | Self::MacOs => true,
@@ -129,15 +100,10 @@ impl Method {
     }
 }
 
-/// Why the screen can't be turned off and on here.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unsupported {
-    /// Not Windows, macOS, or a Linux X11 or Wayland session.
     Platform,
-    /// The tool is not installed.
     Missing(&'static str),
-    /// The display server can't do it: no DPMS on X11, or a Wayland
-    /// compositor without wlroots' output power protocol.
     Server(Method),
 }
 
@@ -156,12 +122,9 @@ impl fmt::Display for Unsupported {
     }
 }
 
-/// Why turning the screen off or on failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DisplayError {
-    /// The program could not be started.
     Start(String, String),
-    /// The program ran and failed.
     Failed(String, String),
 }
 
@@ -175,8 +138,6 @@ impl fmt::Display for DisplayError {
     }
 }
 
-/// The method for this computer, or why there is none. It may run a probe,
-/// so it blocks.
 pub fn support() -> Result<Method, Unsupported> {
     let var = |key: &str| std::env::var(key).ok();
     let session = linux_session(
@@ -204,7 +165,6 @@ pub fn support() -> Result<Method, Unsupported> {
     }
 }
 
-/// Turns the screen on, or off, with `method`. It blocks until done.
 pub fn set(method: Method, on: bool) -> Result<(), DisplayError> {
     if method == Method::Windows {
         return windows::set(on);
@@ -229,9 +189,7 @@ mod windows {
     const HWND_BROADCAST: isize = 0xffff;
     const WM_SYSCOMMAND: u32 = 0x0112;
     const SC_MONITORPOWER: usize = 0xF170;
-    /// `SC_MONITORPOWER`'s argument to turn the screen off.
     const POWER_OFF: isize = 2;
-    /// `SC_MONITORPOWER`'s argument to turn the screen on.
     const POWER_ON: isize = -1;
     const MOUSEEVENTF_MOVE: u32 = 0x0001;
 
@@ -241,12 +199,8 @@ mod windows {
         fn mouse_event(flags: u32, dx: i32, dy: i32, data: u32, extra: usize);
     }
 
-    /// Posts rather than sends, since a broadcast send waits on every
-    /// window and can hang on one that does not answer.
     pub fn set(on: bool) -> Result<(), DisplayError> {
         let power = if on { POWER_ON } else { POWER_OFF };
-        // SAFETY: PostMessageW takes plain values and copies them; nothing
-        // is borrowed past the call.
         let posted = unsafe { PostMessageW(HWND_BROADCAST, WM_SYSCOMMAND, SC_MONITORPOWER, power) };
         if posted == 0 {
             return Err(DisplayError::Failed(
@@ -255,9 +209,6 @@ mod windows {
             ));
         }
         if on {
-            // Recent Windows ignores SC_MONITORPOWER's on; a mouse nudge
-            // there and back wakes the screen instead.
-            // SAFETY: mouse_event takes plain values and returns nothing.
             unsafe {
                 mouse_event(MOUSEEVENTF_MOVE, 1, 0, 0, 0);
                 mouse_event(MOUSEEVENTF_MOVE, -1, 0, 0, 0);
@@ -271,7 +222,6 @@ mod windows {
 mod windows {
     use super::DisplayError;
 
-    /// Never reached: `support` offers the Windows method only on Windows.
     pub fn set(_on: bool) -> Result<(), DisplayError> {
         Err(DisplayError::Failed(
             "SC_MONITORPOWER".into(),
@@ -317,7 +267,6 @@ mod tests {
             linux_session(Some("wayland"), Some("wayland-0"), Some(":0")),
             LinuxSession::Wayland
         );
-        // Xwayland's DISPLAY does not make a Wayland session X11.
         assert_eq!(
             linux_session(None, Some("wayland-1"), Some(":0")),
             LinuxSession::Wayland

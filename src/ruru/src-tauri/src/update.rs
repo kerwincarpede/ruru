@@ -1,22 +1,3 @@
-//! Checking for, and installing, updates from the channel picked in
-//! Settings › Updates.
-//!
-//! Stable reads the `latest.json` of the release GitHub marks as latest (the
-//! endpoint in `plugins.updater` in tauri.conf.json). Edge reads
-//! `edge.json` on the repository's `updates` branch, a copy of the newest
-//! release's manifest. Each manifest's packages are signed with the key in
-//! tauri.conf.json, and the updater refuses anything else. Only a newer
-//! version counts as an update, so a copy moved from Edge back to Stable keeps
-//! its version until Stable passes it.
-//!
-//! With Install updates automatically turned on, a background thread checks
-//! at startup, every [`AUTO_CHECK_INTERVAL`] and whenever the setting is
-//! turned on, then installs what it finds and restarts Ruru without asking.
-//!
-//! A debug build run with `RURU_FAKE_UPDATE` set offers a fake update
-//! instead, so the prompt and Home Assistant's update entity can be seen
-//! without a newer release.
-
 use std::{
     sync::{
         Mutex, MutexGuard,
@@ -31,16 +12,11 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::settings::{self, Settings, SharedSettings, UpdateChannel};
 
-/// Stable's manifest: the one on the release GitHub marks as latest.
 pub const STABLE_ENDPOINT: &str =
     "https://github.com/kerwincarpede/ruru/releases/latest/download/latest.json";
-/// Edge's manifest: a copy of the newest release's, which release.yml keeps on
-/// the `updates` branch. Reading it needs no GitHub API call, so the API's
-/// hourly limit cannot stop a check.
 const EDGE_ENDPOINT: &str =
     "https://raw.githubusercontent.com/kerwincarpede/ruru/updates/edge.json";
 
-/// Where `channel`'s manifest is.
 fn endpoint(channel: UpdateChannel) -> &'static str {
     match channel {
         UpdateChannel::Stable => STABLE_ENDPOINT,
@@ -48,9 +24,6 @@ fn endpoint(channel: UpdateChannel) -> &'static str {
     }
 }
 
-/// The update the last check found, and the channel it came from, kept until
-/// it is installed or a later check replaces it. The page's checks and Home
-/// Assistant's share it.
 pub struct Pending<T>(Mutex<Option<(UpdateChannel, T)>>);
 
 impl<T> Default for Pending<T> {
@@ -61,19 +34,15 @@ impl<T> Default for Pending<T> {
 
 impl<T> Pending<T> {
     fn lock(&self) -> MutexGuard<'_, Option<(UpdateChannel, T)>> {
-        // A panic while holding the lock leaves the update as it was.
         self.0
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// Keeps what a check of `channel` found, or forgets the last one.
     fn keep(&self, channel: UpdateChannel, found: Option<T>) {
         *self.lock() = found.map(|update| (channel, update));
     }
 
-    /// Takes the update to install. Refused when there is none, or when the
-    /// channel is no longer `channel`, the one saved now.
     fn take(&self, channel: UpdateChannel) -> Result<T, String> {
         let found = self.lock().take();
         let Some((checked, update)) = found else {
@@ -85,7 +54,6 @@ impl<T> Pending<T> {
         Ok(update)
     }
 
-    /// Puts back an update whose download failed, so it can be tried again.
     fn put_back(&self, channel: UpdateChannel, update: T) {
         let mut pending = self.lock();
         if pending.is_none() {
@@ -94,17 +62,12 @@ impl<T> Pending<T> {
     }
 }
 
-/// The pending update as the app manages it.
 pub type PendingUpdate = Pending<Update>;
 
-/// The channel saved in Settings.
 fn saved_channel(state: &SharedSettings) -> UpdateChannel {
     settings::lock(state).current().update_channel
 }
 
-/// Checks the saved channel for a version newer than this copy and keeps it
-/// as the pending update. Returns its version, or `None` when this copy is up
-/// to date.
 pub async fn check(app: &AppHandle) -> Result<Option<String>, String> {
     let channel = saved_channel(&app.state::<SharedSettings>());
     let failed = |err: tauri_plugin_updater::Error| format!("Could not check for updates: {err}");
@@ -123,10 +86,6 @@ pub async fn check(app: &AppHandle) -> Result<Option<String>, String> {
     Ok(version)
 }
 
-/// Takes the pending update, if the channel has not changed since it was
-/// found, and downloads it, returning the channel too. The page hears how
-/// far the download is, then that the update is installing. A failed
-/// download keeps it pending, and the page hears why.
 async fn download(
     app: &AppHandle,
     automatic: bool,
@@ -165,7 +124,6 @@ async fn download(
     }
 }
 
-/// How much of a download has arrived, as a whole percentage.
 #[derive(Debug, Default)]
 struct Progress {
     received: u64,
@@ -173,8 +131,6 @@ struct Progress {
 }
 
 impl Progress {
-    /// Counts a chunk of `chunk` bytes out of `total`, returning the new
-    /// percentage when it moved on. Without a total there is none.
     fn add(&mut self, chunk: usize, total: Option<u64>) -> Option<u8> {
         self.received = self
             .received
@@ -189,8 +145,6 @@ impl Progress {
     }
 }
 
-/// Tells the page what one install of `version` is doing, whoever started
-/// it.
 struct Announcer<'a> {
     app: &'a AppHandle,
     version: String,
@@ -199,7 +153,6 @@ struct Announcer<'a> {
 
 impl Announcer<'_> {
     fn announce(&self, status: UpdateStatus) {
-        // A page that is not listening misses nothing it can act on.
         let _ = self.app.emit(UPDATE_STATUS_EVENT, status);
     }
 
@@ -225,15 +178,11 @@ impl Announcer<'_> {
     }
 }
 
-/// Checks the saved channel for a version newer than this copy. Returns its
-/// version, or `None` when this copy is up to date.
 #[tauri::command]
 pub async fn check_update(app: AppHandle) -> Result<Option<String>, String> {
     check(&app).await
 }
 
-/// Downloads and installs the update the last check found, then restarts
-/// Ruru on it. Refused when the channel changed since that check.
 #[tauri::command]
 pub async fn install_update(app: AppHandle) -> Result<(), String> {
     let (channel, update, bytes, announcer) = download(&app, false).await?;
@@ -241,9 +190,6 @@ pub async fn install_update(app: AppHandle) -> Result<(), String> {
         .inspect_err(|message| announcer.failed(message))
 }
 
-/// The update Home Assistant's update entity offers: the fake update's
-/// version in a debug build run with `RURU_FAKE_UPDATE`, or what a check of
-/// the saved channel finds.
 pub async fn check_for_home_assistant(app: &AppHandle) -> Result<Option<String>, String> {
     match fake_update() {
         Some(version) => Ok(Some(version)),
@@ -251,34 +197,19 @@ pub async fn check_for_home_assistant(app: &AppHandle) -> Result<Option<String>,
     }
 }
 
-/// How an install that Home Assistant asked for ended, when Ruru is still
-/// running.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Installed {
-    /// The fake update: full screen is saved, and nothing else changes.
     Faked,
-    /// Installed; Ruru is restarting on the new version.
     Restarting,
 }
 
-/// What finishing an install needs from the app, so tests can stand in for it.
 trait Relaunch {
-    /// Saves whether the next launch starts full screen, returning what was
-    /// saved before.
     fn save_full_screen(&mut self, full_screen: bool) -> Result<bool, String>;
-    /// Installs the downloaded update.
     fn install(&mut self, bytes: Vec<u8>) -> Result<(), String>;
-    /// Starts Ruru again on the installed version.
     fn restart(&mut self) -> Result<(), String>;
-    /// Keeps the update pending after its install failed, so it can be
-    /// tried again.
     fn keep_pending(&mut self);
 }
 
-/// Installs a downloaded update so that Ruru comes back full screen: full
-/// screen is saved first, because some installers end Ruru themselves, and
-/// put back if the install fails. A failed install, such as a cancelled
-/// password prompt, leaves the update pending.
 fn relaunch_full_screen(steps: &mut impl Relaunch, bytes: Vec<u8>) -> Result<Installed, String> {
     let before = match steps.save_full_screen(true) {
         Ok(before) => before,
@@ -298,17 +229,13 @@ fn relaunch_full_screen(steps: &mut impl Relaunch, bytes: Vec<u8>) -> Result<Ins
     Ok(Installed::Restarting)
 }
 
-/// The fake update's install: full screen is saved as a real one would save
-/// it, and Ruru keeps running.
 fn fake_install(steps: &mut impl Relaunch) -> Result<Installed, String> {
     steps.save_full_screen(true)?;
     Ok(Installed::Faked)
 }
 
-/// The running app, finishing an install.
 struct AppRelaunch<'a> {
     app: &'a AppHandle,
-    /// The update being installed, and the channel it came from.
     update: Option<(UpdateChannel, Update)>,
 }
 
@@ -344,9 +271,6 @@ impl Relaunch for AppRelaunch<'_> {
     }
 }
 
-/// Installs the pending update because Home Assistant asked, and restarts
-/// Ruru full screen on it. In a debug build run with `RURU_FAKE_UPDATE`, only
-/// saves full screen.
 pub async fn install_for_home_assistant(app: &AppHandle) -> Result<Installed, String> {
     if fake_update().is_some() {
         return fake_install(&mut AppRelaunch { app, update: None });
@@ -374,29 +298,20 @@ pub async fn install_for_home_assistant(app: &AppHandle) -> Result<Installed, St
     installed
 }
 
-/// How often automatic updates check, after the check at startup.
 pub const AUTO_CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 
-/// The event the page hears while an update downloads and installs, or
-/// after one failed, whether the user, Home Assistant or Install updates
-/// automatically started it.
 pub const UPDATE_STATUS_EVENT: &str = "update-status";
 
-/// What an install is doing, for the page's notice.
-///
-/// Mirrored by `UpdateStatus` in `src/app/updates.ts`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "camelCase")]
 pub enum UpdateStatus {
-    /// Downloading, `percent` of the way when the size is known.
     Downloading {
         version: String,
         percent: Option<u8>,
     },
-    /// Downloaded and installing; Ruru restarts when it is done.
-    Installing { version: String },
-    /// The install failed and the update stays pending. An automatic one is
-    /// tried again at the next check.
+    Installing {
+        version: String,
+    },
     Failed {
         version: String,
         message: String,
@@ -404,8 +319,6 @@ pub enum UpdateStatus {
     },
 }
 
-/// Wakes the automatic-update thread so it checks straight away, such as
-/// when the setting is turned on.
 pub struct AutoUpdater(Mutex<mpsc::Sender<()>>);
 
 impl AutoUpdater {
@@ -414,13 +327,10 @@ impl AutoUpdater {
             .0
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        // The thread only stops with the app, so a failed send changes nothing.
         let _ = sender.send(());
     }
 }
 
-/// Calls `tick` at once, then each time `wake` is sent to or `interval`
-/// passes, until every sender is gone.
 fn every(interval: Duration, wake: &mpsc::Receiver<()>, mut tick: impl FnMut()) {
     loop {
         tick();
@@ -431,10 +341,6 @@ fn every(interval: Duration, wake: &mpsc::Receiver<()>, mut tick: impl FnMut()) 
     }
 }
 
-/// Starts the automatic-update thread and returns the handle that wakes it,
-/// for the app to manage. Each check does nothing unless Install updates
-/// automatically is on. Needs the settings and the pending update to be
-/// managed first.
 pub fn start_auto_updates(app: AppHandle) -> AutoUpdater {
     let (sender, wake) = mpsc::channel();
     std::thread::spawn(move || {
@@ -453,13 +359,8 @@ pub fn start_auto_updates(app: AppHandle) -> AutoUpdater {
     AutoUpdater(Mutex::new(sender))
 }
 
-/// Checks the saved channel and installs what it offers, telling the page.
-/// Restarts Ruru when the install succeeds; a failed one stays pending for
-/// the next try. The pending update is taken to install it, so the user,
-/// Home Assistant and this thread never install the same update twice.
 async fn auto_update(app: &AppHandle) -> Result<(), String> {
     if let Some(version) = fake_update() {
-        // Nothing to install: the notice shows and Ruru keeps running.
         let _ = app.emit(UPDATE_STATUS_EVENT, UpdateStatus::Installing { version });
         return Ok(());
     }
@@ -491,8 +392,6 @@ fn install_and_restart(
     crate::host_controls::restart_after_update(app)
 }
 
-/// Saves whether updates install by themselves and returns the settings with
-/// it. Turning it on checks straight away.
 #[tauri::command]
 pub async fn set_auto_update(
     state: State<'_, SharedSettings>,
@@ -509,15 +408,10 @@ pub async fn set_auto_update(
     Ok(saved)
 }
 
-/// The environment variable that fakes an update in a debug build.
 pub const FAKE_UPDATE_VAR: &str = "RURU_FAKE_UPDATE";
 
-/// The version offered when `RURU_FAKE_UPDATE` is `1` rather than a version.
 pub const FAKE_UPDATE_VERSION: &str = "99.0.0";
 
-/// The version a fake update offers, from the variable's value: `None` in a
-/// release build or when unset or empty, `99.0.0` for `1`, and the value
-/// itself otherwise (`RURU_FAKE_UPDATE=0.2.0`).
 pub fn fake_update_version(value: Option<&str>, debug: bool) -> Option<String> {
     if !debug {
         return None;
@@ -529,14 +423,10 @@ pub fn fake_update_version(value: Option<&str>, debug: bool) -> Option<String> {
     }
 }
 
-/// The fake update's version, reading `RURU_FAKE_UPDATE` through `lookup`
-/// (an environment lookup by name).
 fn fake_update_from(lookup: impl Fn(&str) -> Option<String>, debug: bool) -> Option<String> {
     fake_update_version(lookup(FAKE_UPDATE_VAR).as_deref(), debug)
 }
 
-/// The fake update's version, or `None` to check for a real one. Always
-/// `None` in a release build, whatever the environment says.
 #[tauri::command]
 pub fn fake_update() -> Option<String> {
     fake_update_from(|name| std::env::var(name).ok(), cfg!(debug_assertions))
@@ -565,7 +455,6 @@ mod tests {
         every(Duration::from_millis(1), &wake, || {
             ticks += 1;
             if ticks == 3 {
-                // With no sender left, the schedule ends after this tick.
                 sender.take();
             }
         });
@@ -676,7 +565,6 @@ mod tests {
         );
     }
 
-    /// An environment holding only `name=value`.
     fn env(name: &'static str, value: &'static str) -> impl Fn(&str) -> Option<String> {
         move |asked| (asked == name).then(|| value.to_string())
     }
@@ -713,7 +601,6 @@ mod tests {
                 .unwrap_err()
                 .contains("channel changed")
         );
-        // A check that finds nothing forgets the last update.
         pending.keep(UpdateChannel::Stable, Some("1.0.0"));
         pending.keep(UpdateChannel::Stable, None);
         assert!(pending.take(UpdateChannel::Stable).is_err());
@@ -729,7 +616,6 @@ mod tests {
         assert_eq!(pending.take(UpdateChannel::Edge), Ok("1.1.0"));
     }
 
-    /// Records what an install did, in order.
     #[derive(Default)]
     struct Steps {
         full_screen: bool,
@@ -793,7 +679,6 @@ mod tests {
             ]
         );
         assert!(!steps.full_screen);
-        // Full screen that was already saved stays saved.
         let mut steps = Steps {
             full_screen: true,
             fail_install: true,

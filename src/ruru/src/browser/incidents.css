@@ -1,6 +1,3 @@
-/* What stands for an incident on any page, and the list of them. */
-
-/* The meter's bars, the words, then the colour: a threat never rests on colour alone. */
 .browser :is(.threat, .mark, .chip, .answer) {
   --c: var(--unknown);
 }
@@ -101,7 +98,6 @@
   text-align: center;
 }
 
-/* An incident on a band of time: as long as it lasted, as tall as its threat. */
 .mark {
   --tall: 0.75;
   position: absolute;
@@ -137,7 +133,6 @@
   border-radius: 5px;
 }
 
-/* Wider than it looks, to be easier to hit. */
 .mark::before {
   content: "";
   position: absolute;
@@ -154,7 +149,6 @@
   opacity: 0.22;
 }
 
-/* Rows */
 .browser .items {
   margin-top: 8px;
   padding: 0;
@@ -247,7 +241,6 @@
   gap: 3px;
 }
 
-/* The list */
 .incidents .page-head {
   align-items: center;
   justify-content: space-between;
@@ -277,7 +270,6 @@
   margin-top: 24px;
 }
 
-/* A week, a line for each day. */
 .days {
   margin-top: 16px;
 }
@@ -429,7 +421,6 @@
   color: inherit;
 }
 
-/* 16 px text, below which an iPhone zooms in on a field. */
 .browser select.chip {
   padding-right: 34px;
   font-size: 1rem;
@@ -523,7 +514,6 @@
     width: 100%;
   }
 
-  /* The days stand up, so that each is wide enough for a thumb. */
   .days {
     position: relative;
     display: grid;
@@ -596,7 +586,6 @@
     height: 1px;
   }
 
-  /* The whole day is the button. */
   .browser .day-row button,
   .browser .day-row.is-on button {
     position: absolute;

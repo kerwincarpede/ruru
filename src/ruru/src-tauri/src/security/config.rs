@@ -1,7 +1,3 @@
-//! The agent's own settings, in owner-only files apart from `settings.json`
-//! because they hold a broker password and a Gotify token. The wall writes
-//! them; the agent follows changes while it runs.
-
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -25,24 +21,15 @@ use crate::{
 
 const SETTINGS: &str = "agent.json";
 const CONTROLS: &str = "controls.json";
-/// What **Analyse recent events** in Settings asks of the agent.
 const RECENT: &str = "recent.json";
-/// What the owner answered in a browser, for the agent to take in.
 const RESPONSES: &str = "responses.json";
-/// What the agent is doing, for a browser that follows it.
 const LIVE: &str = "live.json";
-/// While this file exists the service starts at sign-in.
 const ACTIVE: &str = "active";
 
-/// Home Assistant's name for every enabled camera.
 pub const ALL_CAMERAS: &str = "All cameras";
-/// What comes before a group's name in **Cameras to analyse**.
 pub const GROUP: &str = "Group: ";
-/// The most minutes a request may look back.
 pub const MAX_MINUTES: u8 = 60;
 
-/// The saved Home Assistant connection, copied so the agent never waits for
-/// a locked keychain.
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Connection {
@@ -67,7 +54,6 @@ impl Connection {
         }
     }
 
-    /// Whether Home Assistant would see `other` as the same device.
     pub fn same_device(&self, other: &Self) -> bool {
         (
             &self.host,
@@ -83,48 +69,34 @@ impl Connection {
     }
 }
 
-/// What the owner chose in Settings › Security agent.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
     pub enabled: bool,
-    /// `None` while **Connect to Home Assistant** is off.
     pub connection: Option<Connection>,
     pub frigate_url: Option<String>,
-    /// The cameras whose reviews open incidents. Empty for every camera.
     pub cameras: Vec<String>,
     pub alerts: bool,
     pub detections: bool,
     pub gotify_url: String,
     pub gotify_token: String,
-    /// Where phones reach the stills, such as `http://192.168.1.10:8790`.
-    /// Empty to serve none.
     pub link_address: String,
-    /// Where a browser opens Ruru, such as `https://ruru.example.net`. Empty
-    /// while remote access is off.
     pub remote_address: String,
     pub ai: Ai,
-    /// The owner's **Live assessment instructions**. `None` for Ruru's own, so
-    /// better ones arrive with an update.
     pub instructions: Option<String>,
-    /// **What is normal at home**, in the same way.
     pub normal: Option<String>,
     pub reports: Reports,
 }
 
-/// How reports are written, where they go and how long they stay.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Reports {
-    /// `None` for the AI that assesses incidents live.
     pub ai: Option<Ai>,
-    /// The owner's **Report instructions**, `None` for Ruru's own.
     pub instructions: Option<String>,
     pub gotify: bool,
     pub home_assistant: bool,
     pub email: bool,
     pub mail: Mail,
-    /// How long incidents and reports are kept.
     pub keep_days: u16,
 }
 
@@ -142,7 +114,6 @@ impl Default for Reports {
     }
 }
 
-/// A report asked for in Settings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Recent {
     pub target: String,
@@ -150,7 +121,6 @@ pub struct Recent {
     pub at: u64,
 }
 
-/// An answer to an incident, given in a browser.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Given {
     pub incident: String,
@@ -179,7 +149,6 @@ impl Default for Config {
 }
 
 impl Config {
-    /// The texts the AI is given.
     pub fn texts(&self) -> Texts {
         let or = |text: &Option<String>, own: &str| text.clone().unwrap_or_else(|| own.into());
         Texts {
@@ -188,7 +157,6 @@ impl Config {
         }
     }
 
-    /// The texts the AI that writes reports is given.
     pub fn report_texts(&self) -> Texts {
         Texts {
             instructions: self
@@ -205,14 +173,11 @@ impl Config {
     }
 }
 
-/// What both Settings and Home Assistant change.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Controls {
-    /// Frigate's reviews open incidents. Requests work either way.
     pub analysis: bool,
     pub minutes: u8,
-    /// [`ALL_CAMERAS`], a group after [`GROUP`], or a camera's name.
     pub target: String,
 }
 
@@ -226,7 +191,6 @@ impl Default for Controls {
     }
 }
 
-/// The agent's folder.
 #[derive(Clone)]
 pub struct Files(PathBuf);
 
@@ -244,17 +208,14 @@ impl Files {
         self.0.join("incidents")
     }
 
-    /// When the AI was asked in the last hour.
     pub fn usage(&self) -> PathBuf {
         self.0.join("usage.json")
     }
 
-    /// Held while the AI is asked, so there is one question at a time.
     pub fn asking(&self) -> PathBuf {
         self.0.join("asking.lock")
     }
 
-    /// An empty folder for Claude Code to run in. Not created here.
     pub fn claude(&self) -> PathBuf {
         self.0.join("claude")
     }
@@ -263,28 +224,22 @@ impl Files {
         self.0.join("layout.json")
     }
 
-    /// What the agent is doing now.
     pub fn live(&self) -> PathBuf {
         self.0.join(LIVE)
     }
 
-    /// Where answers wait for the agent.
     pub fn waiting(&self) -> PathBuf {
         self.0.join(RESPONSES)
     }
 
-    /// Only the agent writes it, so it takes no lock.
     pub fn save_live(&self, live: &Live) -> Result<(), String> {
         self.write(LIVE, live)
     }
 
-    /// What the agent is doing now, or nothing when it says nothing.
     pub fn live_now(&self) -> Live {
         read(&self.live()).unwrap_or_default()
     }
 
-    /// Held over every change, so the wall and the agent never overwrite each
-    /// other's. Blocks.
     pub fn lock(&self) -> Result<fs::File, String> {
         let open = || -> io::Result<fs::File> {
             private_dir(&self.0)?;
@@ -299,7 +254,6 @@ impl Files {
         read(&self.0.join(SETTINGS))
     }
 
-    /// Whether the agent was ever set up here.
     pub fn exists(&self) -> bool {
         self.0.join(SETTINGS).exists()
     }
@@ -312,7 +266,6 @@ impl Files {
         read(&self.0.join(CONTROLS))
     }
 
-    /// Changes the shared controls. Takes the lock itself.
     pub fn change_controls(&self, change: impl FnOnce(&mut Controls)) -> Result<Controls, String> {
         let _lock = self.lock()?;
         let mut controls = self.controls().unwrap_or_default();
@@ -321,13 +274,11 @@ impl Files {
         Ok(controls)
     }
 
-    /// Leaves a request for the agent, which looks every second.
     pub fn ask_recent(&self, recent: &Recent) -> Result<(), String> {
         let _lock = self.lock()?;
         self.write(RECENT, recent)
     }
 
-    /// Takes the request Settings left, if any.
     pub fn take_recent(&self) -> Option<Recent> {
         let path = self.0.join(RECENT);
         let bytes = fs::read(&path).ok()?;
@@ -335,7 +286,6 @@ impl Files {
         serde_json::from_slice(&bytes).ok()
     }
 
-    /// Leaves the owner's answer for the agent.
     pub fn leave_response(&self, given: Given) -> Result<(), String> {
         let _lock = self.lock()?;
         let mut waiting = self.responses();
@@ -343,12 +293,10 @@ impl Files {
         self.write(RESPONSES, &waiting)
     }
 
-    /// The answers the agent has yet to take in, oldest first.
     pub fn responses(&self) -> Vec<Given> {
         read(&self.0.join(RESPONSES)).unwrap_or_default()
     }
 
-    /// Takes the answers left for the agent.
     pub fn take_responses(&self) -> Vec<Given> {
         let path = self.0.join(RESPONSES);
         if !path.exists() {
@@ -360,7 +308,6 @@ impl Files {
         let waiting = self.responses();
         match fs::remove_file(&path) {
             Ok(()) => waiting,
-            // They are taken later rather than twice.
             Err(_) => Vec::new(),
         }
     }
@@ -389,7 +336,6 @@ impl Files {
     }
 }
 
-/// A JSON file, or the default when there is none.
 fn read<T: DeserializeOwned + Default>(path: &Path) -> Result<T, String> {
     match fs::read(path) {
         Ok(bytes) => serde_json::from_slice(&bytes)

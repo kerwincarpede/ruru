@@ -140,7 +140,6 @@ describe("Home", () => {
     answers["command/check_update"] = () => "2.1.0";
     await act(() => vi.advanceTimersByTimeAsync(RELEASE_MS + 2 * STATUS_MS));
     expect(status().getByText("2.1.0 is ready to install")).toBeInTheDocument();
-    // Ruru installs it by itself and restarts.
     answers["command/check_update"] = () => null;
     answers["command/ruru_status"] = () => ({ ...good, version: "2.1.0" });
     await act(() => vi.advanceTimersByTimeAsync(2 * STATUS_MS));

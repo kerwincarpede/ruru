@@ -30,9 +30,6 @@ pub(super) struct Config {
     pub password: String,
     pub device_id: String,
     pub discovery_prefix: String,
-    /// The agent signs in with the wall's saved account, so that account
-    /// can't change while host controls are on. Setups from before sharing
-    /// was offered have their own account.
     #[serde(default)]
     pub shared: bool,
     migrations: Vec<Migration>,
@@ -58,7 +55,6 @@ fn config_root() -> Result<PathBuf, String> {
         .ok_or_else(|| "Could not locate the user configuration directory.".into())
 }
 
-/// Ruru's folder for settings, without needing a running app.
 pub(crate) fn app_config_dir() -> Result<PathBuf, String> {
     Ok(config_root()?.join(DESKTOP_ID))
 }
@@ -350,8 +346,6 @@ fn finish_disable(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Resolves an interrupted migration before the local launcher decides whether
-/// to delegate to the wall service. The journal can exist without credentials.
 pub(super) fn recover_before_open() -> Result<bool, String> {
     let dir = directory()?;
     if !dir.join(PREPARING).exists() && !dir.join(DISABLING).exists() {
@@ -360,8 +354,6 @@ pub(super) fn recover_before_open() -> Result<bool, String> {
     let Some(_lock) = lock_migration(&dir)? else {
         return Ok(false);
     };
-    // A failed restore must leave the ordinary launcher usable so Settings
-    // can surface the journal and offer a retry.
     if let Err(error) = preparing(&dir).and_then(|()| finish_disable(&dir)) {
         eprintln!("Ruru host controls: {error}");
     }
@@ -452,7 +444,6 @@ fn read_agent_status(data: &[u8], active_pid: u32) -> Option<(bool, bool, Option
     (pid == active_pid).then_some((connected, reboot_applied, message))
 }
 
-// A running agent from the host-controls release predates live reboot settings.
 pub(super) fn upgrade_reboot_agent() -> Result<(), String> {
     let legacy = system::agent_pid()
         .zip(
@@ -521,9 +512,6 @@ pub(super) fn status() -> HostControlsStatus {
     }
 }
 
-/// The agent's settings: the saved broker, signed in with the wall's saved
-/// account and `wall_password` when `credentials` share it, or with an
-/// account of its own.
 fn new_config(
     saved: MqttSettings,
     credentials: HostControlsCredentials,
@@ -563,9 +551,6 @@ fn new_config(
     })
 }
 
-/// The agent's settings, reading the wall's saved password when the agent
-/// shares its account. The agent keeps its own copy because it runs while
-/// the wall is closed and must never wait on a keychain prompt.
 async fn resolve(
     saved: MqttSettings,
     credentials: HostControlsCredentials,
@@ -633,8 +618,6 @@ pub(super) async fn enable(
         let result = install_wall(&dir, &config.migrations)
             .and_then(|()| schedule_takeover())
             .and_then(|()| write_private(&dir.join(ACTIVE), &data).map_err(|err| err.to_string()));
-        // An active file commits the setup. If the process is interrupted
-        // before it exists, the journal instead describes what to restore.
         if result.is_ok() {
             let _ = fs::remove_file(journal);
         } else {
@@ -658,8 +641,6 @@ pub(super) async fn disable() -> Result<Option<String>, String> {
         if active.exists() {
             let config = read_config()?;
             check_restore(&dir, &config.migrations)?;
-            // Commit to disable before stopping the agent. If restoration
-            // subsequently fails, startup will not redirect into that service.
             fs::rename(active, dir.join(DISABLING)).map_err(|err| err.to_string())?;
         }
         finish_disable(&dir)
@@ -682,9 +663,6 @@ pub(super) async fn disable() -> Result<Option<String>, String> {
     Ok(None)
 }
 
-/// Refuses a wall connection change the agent would not follow: another
-/// broker, or, when the agent shares the wall's account, another username or
-/// `new_password`. An agent with its own account keeps it to itself.
 pub(crate) fn check_wall_broker(
     input: &crate::mqtt::MqttInput,
     new_password: Option<&str>,
@@ -773,7 +751,6 @@ mod tests {
         assert_eq!(config.broker().address(), "broker.test:8883");
         assert_eq!(config.discovery_prefix, "hass");
         assert_eq!(config.device_id, "device");
-        // A broker without logins needs no password.
         let open = MqttSettings {
             username: String::new(),
             ..saved_broker()

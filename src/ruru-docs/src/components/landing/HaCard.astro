@@ -1,7 +1,4 @@
 ---
-// Ruru's device as a Home Assistant dashboard shows it, with an automation
-// that maximises the front door during an alert. Its values change in step
-// with the wall (see HeroWall.astro).
 ---
 
 <div class="ha" role="group" aria-label="Home Assistant: the Ruru device and an automation">
@@ -29,8 +26,6 @@
 </div>
 
 <style>
-	/* ---------- Home Assistant card ---------- */
-
 	.ha { box-sizing: border-box; width: 100%; padding: 16px; border: 1px solid var(--ru-hair-strong); border-radius: 18px; background: rgba(20, 22, 27, 0.92); backdrop-filter: blur(14px); box-shadow: 0 30px 80px -24px rgba(0, 0, 0, 0.85); font-family: var(--ru-font-sans); color: var(--ru-text); }
 	.ha-hd { display: flex; align-items: center; gap: 11px; margin-bottom: 10px; }
 	.ha-ic { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 11px; background: rgba(143, 184, 255, 0.12); }

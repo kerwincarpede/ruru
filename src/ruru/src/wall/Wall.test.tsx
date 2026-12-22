@@ -24,8 +24,6 @@ type GridProps = {
 
 const grid = vi.hoisted(() => ({ props: null as GridProps | null }));
 
-// react-grid-layout measures the DOM to drag, which jsdom cannot; this
-// stand-in hands the test the callbacks the wall gives it.
 vi.mock("react-grid-layout", () => ({
   default: (props: GridProps) => {
     grid.props = props;
@@ -83,7 +81,6 @@ describe("Wall", () => {
     const { rerender } = render(<Wall {...props} layout={undefined} />);
     expect(grid.props?.compactType).toBe("vertical");
     const saved = grid.props?.layout;
-    // One hero leaves room beside it, which compacting would fill.
     rerender(<Wall {...props} layout={undefined} dynamic={{ kind: "heroes", heroes: ["cam4"] }} />);
     const one = automaticHeroItems(names, ["cam4"], size);
     expect(one).not.toBeNull();
@@ -141,7 +138,6 @@ describe("Wall", () => {
     expect(cam4).toHaveClass("is-maximised");
     expect(cam4.parentElement).toHaveClass("is-takeover", "is-maximised", "is-hero");
 
-    // A takeover with no active heroes leaves the saved overview layout underneath.
     rerender(<Wall {...props} layout={undefined} dynamic={{ kind: "takeover", camera: "cam4", heroes: [] }} />);
     expect(grid.props?.layout).toEqual(toGridItems(wallPlacements(names, undefined)));
     expect(grid.props?.compactType).toBe("vertical");
@@ -190,17 +186,14 @@ describe("Wall", () => {
     const { rerender, unmount } = render(<Wall {...props} layout={undefined} />);
     expect(automatic.get("cam4")).toBe("sub");
 
-    // Becoming a large hero or taking over the wall keeps the saved-layout stream.
     rerender(<Wall {...props} layout={undefined} dynamic={{ kind: "heroes", heroes: ["cam4"] }} />);
     expect(automatic.get("cam4")).toBe("sub");
     rerender(<Wall {...props} layout={undefined} dynamic={{ kind: "takeover", camera: "cam4", heroes: ["cam4"] }} />);
     expect(automatic.get("cam4")).toBe("sub");
 
-    // Manually maximising uses window width and switches Automatic to main.
     rerender(<Wall {...props} layout={undefined} maximised="cam4" dynamic={{ kind: "takeover", camera: "cam4", heroes: ["cam4"] }} />);
     expect(automatic.get("cam4")).toBe("main");
 
-    // A tile whose saved layout is already wide enough plays main in overview too.
     const wide = {
       tiles: names.map((name, index) => ({ camera: name, x: 0, y: index * 24, w: 24, h: 24 })),
       hidden: [],

@@ -1,7 +1,3 @@
-//! The HTTPS server behind the user's reverse proxy. It drops connections
-//! from anywhere but the proxy, answers only for the saved address, and
-//! hands signed-in requests to its [`Backend`].
-
 use std::{
     collections::HashMap,
     convert::Infallible,
@@ -35,82 +31,50 @@ use super::{
     files::{self, Contents, File, Wanted},
 };
 
-/// The session cookie. The prefix makes browsers insist on HTTPS and this
-/// exact host.
 const COOKIE: &str = "__Host-ruru";
-/// The largest request body.
 const MAX_BODY: usize = 64 * 1024;
-/// Connections answered at once.
 const CONNECTIONS: usize = 64;
-/// Browsers told of changes at once. Each holds a connection.
 const FOLLOWERS: usize = 16;
-/// How often to look for a change to tell them of.
 const LOOK_EVERY: Duration = Duration::from_millis(300);
-/// How often to write to one when nothing changes, so neither the proxy nor
-/// this server takes the connection for a dead one.
 const QUIET: Duration = Duration::from_secs(15);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
-/// How long a connection may wait for its next request: longer than the two
-/// minutes Caddy keeps one, so Caddy never sends on one just closed.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(180);
-/// How long a request's body may take to arrive.
 const BODY_TIMEOUT: Duration = Duration::from_secs(30);
 const CROSS_ORIGIN: header::HeaderName =
     header::HeaderName::from_static("cross-origin-resource-policy");
-/// How long a request may take before the browser has to ask for its answer
-/// again. Phones give up on one after a minute, and an AI can need longer.
 const PATIENCE: Duration = if cfg!(test) {
     Duration::from_millis(200)
 } else {
     Duration::from_secs(20)
 };
-/// How long the answer to slower work is kept after a browser last asked for it.
 const KEEP_WORK: Duration = Duration::from_secs(10 * 60);
-/// The hash allows the styles of a security agent's report, which the page
-/// shows in a frame of its own. A test in `security/render.rs` compares them.
 pub const CONTENT_POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'sha256-RCHJLFztkQA34mqV2e/m5js6yI9m1lgQ+DuhSGZ2A4o='; font-src 'self' data:; img-src 'self' data:; media-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
-/// Why a request to the backend failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refused {
-    /// A browser may not ask for this.
     Unknown,
-    /// Frigate no longer has the recording.
     Gone,
-    /// Frigate has yet to save the recording.
     NotYet,
-    /// It needs the remote access password again.
     Unconfirmed,
-    /// It was tried and failed, with a message for the user.
     Failed(String),
 }
 
-/// What the server serves: Ruru in the app, a fake in tests.
 pub trait Backend: Send + Sync + 'static {
-    /// A page file and its media type.
     fn asset(&self, path: &str) -> Option<(Vec<u8>, String)>;
-    /// Carries out a signed-in browser's request. `confirmed` when the
-    /// remote access password came with it.
     fn run(
         &self,
         name: &str,
         args: Value,
         confirmed: bool,
     ) -> impl Future<Output = Result<Value, Refused>> + Send;
-    /// A number that is another one after the incidents changed.
     fn changed(&self) -> impl Future<Output = u64> + Send;
-    /// One of an incident's files, for a signed-in browser.
     fn file(&self, wanted: Wanted) -> impl Future<Output = Result<File, Refused>> + Send;
 }
 
-/// Who may connect, and as what.
 #[derive(Debug, Clone)]
 pub struct Access {
-    /// The only address connections are taken from.
     pub proxy: IpAddr,
-    /// The page's origin, such as `https://ruru.example.net`.
     pub origin: String,
-    /// The host in that origin, as browsers send it.
     pub host: String,
     pub password_hash: String,
 }
@@ -119,23 +83,15 @@ struct Shared<B> {
     access: Access,
     backend: B,
     sessions: SharedSessions,
-    /// One password is checked at a time, so guesses can't pile up.
     signing_in: tokio::sync::Mutex<()>,
-    /// Requests still being carried out, or done since, by the name the
-    /// browser asks for them with, and when it last did.
     work: Mutex<HashMap<String, (Instant, Work)>>,
     followers: Arc<Semaphore>,
 }
 
-/// A request being carried out, with its answer once it is done. It goes on
-/// when the browser leaves, so nothing is left half changed, and the answer
-/// can be read again when one got lost on the way.
 type Work = watch::Receiver<Option<Result<Value, Refused>>>;
 
-/// The browsers signed in, which outlive the server when it restarts.
 pub type SharedSessions = Arc<Mutex<Sessions>>;
 
-/// Locks the sessions, whatever happened to the last holder.
 pub fn lock(sessions: &SharedSessions) -> MutexGuard<'_, Sessions> {
     sessions.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -145,7 +101,6 @@ impl<B> Shared<B> {
         lock(&self.sessions)
     }
 
-    /// The slow work, without what no browser has asked for lately.
     fn work(&self) -> MutexGuard<'_, HashMap<String, (Instant, Work)>> {
         let now = Instant::now();
         let mut kept = self.work.lock().unwrap_or_else(PoisonError::into_inner);
@@ -153,7 +108,6 @@ impl<B> Shared<B> {
         kept
     }
 
-    /// The work called `id`, which stays for the next time.
     fn asked_again(&self, id: &str) -> Option<Work> {
         let mut kept = self.work();
         let (since, work) = kept.get_mut(id)?;
@@ -162,8 +116,6 @@ impl<B> Shared<B> {
     }
 }
 
-/// Listens on `port` where `proxy` can reach it: this computer alone when
-/// the proxy runs on it.
 pub async fn bind(proxy: IpAddr, port: u16) -> std::io::Result<TcpListener> {
     let ip: IpAddr = match proxy {
         IpAddr::V4(ip) if ip.is_loopback() => ip.into(),
@@ -174,7 +126,6 @@ pub async fn bind(proxy: IpAddr, port: u16) -> std::io::Result<TcpListener> {
     TcpListener::bind(SocketAddr::new(ip, port)).await
 }
 
-/// Answers the proxy until it is dropped, which also ends every connection.
 pub async fn serve<B: Backend>(
     listener: TcpListener,
     tls: Arc<rustls::ServerConfig>,
@@ -197,7 +148,6 @@ pub async fn serve<B: Backend>(
         while connections.try_join_next().is_some() {}
         let (stream, peer) = match listener.accept().await {
             Ok(accepted) => accepted,
-            // Such as too many open files; give it time to pass.
             Err(_) => {
                 tokio::time::sleep(Duration::from_secs(1)).await;
                 continue;
@@ -226,7 +176,6 @@ async fn connection<B: Backend>(stream: TcpStream, acceptor: TlsAcceptor, shared
         let shared = shared.clone();
         async move { Ok::<_, Infallible>(respond(&shared, request).await) }
     });
-    // A dropped connection is the proxy's business.
     let _ = hyper::server::conn::http1::Builder::new()
         .timer(TokioTimer::new())
         .header_read_timeout(IDLE_TIMEOUT)
@@ -249,7 +198,6 @@ fn message(status: StatusCode, text: &str) -> Answer {
     answer(status, "text/plain; charset=utf-8", text.to_string())
 }
 
-/// The answer to a request the backend did not carry out.
 fn refused(refused: Refused, unknown: &str) -> Answer {
     match refused {
         Refused::Failed(text) => message(StatusCode::UNPROCESSABLE_ENTITY, &text),
@@ -277,7 +225,6 @@ fn cookie(token: &str, seconds: u64) -> Option<HeaderValue> {
     .ok()
 }
 
-/// The session token in a request's cookies.
 fn token(headers: &HeaderMap) -> Option<&str> {
     headers
         .get_all(header::COOKIE)
@@ -287,8 +234,6 @@ fn token(headers: &HeaderMap) -> Option<&str> {
         .find_map(|pair| pair.trim().strip_prefix(COOKIE)?.strip_prefix('='))
 }
 
-/// The host a request was made to, without its port. Caddy's `{host}`
-/// leaves the port out, so it can't be compared.
 fn asked_host(headers: &HeaderMap) -> Option<&str> {
     let host = headers.get(header::HOST)?.to_str().ok()?;
     match host.rsplit_once(':') {
@@ -298,9 +243,6 @@ fn asked_host(headers: &HeaderMap) -> Option<&str> {
 }
 
 async fn respond<B: Backend>(shared: &Arc<Shared<B>>, request: Request<Incoming>) -> Answer {
-    // The body is read before anything is refused. Hyper closes a connection
-    // whose request was not read to its end, and a proxy that sends its next
-    // request on it would answer the browser with a 502.
     let (request, body) = request.into_parts();
     let mut answer = match read(body).await {
         Ok(body) => route(shared, &request, &body).await,
@@ -316,7 +258,6 @@ async fn respond<B: Backend>(shared: &Arc<Shared<B>>, request: Request<Incoming>
         (header::CONTENT_SECURITY_POLICY, CONTENT_POLICY),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         (header::REFERRER_POLICY, "same-origin"),
-        // Other websites may not show what is here.
         (CROSS_ORIGIN, "same-origin"),
     ] {
         headers.insert(name, HeaderValue::from_static(value));
@@ -327,7 +268,6 @@ async fn respond<B: Backend>(shared: &Arc<Shared<B>>, request: Request<Incoming>
     answer
 }
 
-/// The whole body, or why it is refused.
 async fn read(body: Incoming) -> Result<Bytes, (StatusCode, &'static str)> {
     let body = Limited::new(body, MAX_BODY).collect();
     match tokio::time::timeout(BODY_TIMEOUT, body).await {
@@ -358,8 +298,6 @@ async fn route<B: Backend>(shared: &Arc<Shared<B>>, request: &Parts, body: &[u8]
     if request.method != Method::POST {
         return message(StatusCode::METHOD_NOT_ALLOWED, "Not allowed.");
     }
-    // Browsers name the page a request came from, so another website can't
-    // use this one's session.
     let origin = request.headers.get(header::ORIGIN);
     if !origin.is_some_and(|origin| origin == shared.access.origin.as_str()) {
         return message(
@@ -381,7 +319,6 @@ async fn route<B: Backend>(shared: &Arc<Shared<B>>, request: &Parts, body: &[u8]
         let Ok(Confirmed { password, args }) = serde_json::from_slice(body) else {
             return message(StatusCode::BAD_REQUEST, "The request is not valid.");
         };
-        // Not 401, which would sign this browser out.
         if let Some(refusal) = check_password(shared, password, StatusCode::FORBIDDEN).await {
             return refusal;
         }
@@ -434,7 +371,6 @@ async fn route<B: Backend>(shared: &Arc<Shared<B>>, request: &Parts, body: &[u8]
     }
 }
 
-/// Carries out the command called `name` and answers with what it gives.
 async fn command<B: Backend>(
     shared: &Arc<Shared<B>>,
     name: &str,
@@ -450,15 +386,12 @@ async fn command<B: Backend>(
     wait(shared, work, None).await
 }
 
-/// Answers with what `work` gives, or, when it takes long, with the name to
-/// ask for it again: `id` once it has one.
 async fn wait<B>(shared: &Shared<B>, mut work: Work, id: Option<String>) -> Answer {
     let done = tokio::time::timeout(PATIENCE, work.wait_for(Option::is_some))
         .await
         .map(|done| done.map(|result| result.clone()));
     let result = match done {
         Ok(Ok(result)) => result,
-        // It ended without an answer.
         Ok(Err(_)) => {
             return message(StatusCode::INTERNAL_SERVER_ERROR, "Ruru could not do this.");
         }
@@ -478,13 +411,10 @@ async fn wait<B>(shared: &Shared<B>, mut work: Work, id: Option<String>) -> Answ
     }
 }
 
-/// The browsers signed in, for the one with `token`.
 fn browsers<B>(shared: &Shared<B>, token: &str) -> Answer {
     ok(&json!(shared.sessions().browsers(token, auth::now())))
 }
 
-/// Whether `path` is one the page shows itself, by reading its address.
-/// Mirrored by the addresses in `src/browser/address.ts`.
 fn is_page(path: &str) -> bool {
     let name = match path {
         "/" | "/wall" | "/wall/" | "/settings" | "/incidents" | "/incidents/" => return true,
@@ -499,8 +429,6 @@ fn is_page(path: &str) -> bool {
     })
 }
 
-/// Tells a signed-in browser each time the incidents changed, for as long as
-/// it listens. It says no more than that; the browser then asks.
 fn changes<B: Backend>(shared: &Arc<Shared<B>>, request: &Parts) -> Answer {
     if request.method != Method::GET {
         return message(StatusCode::METHOD_NOT_ALLOWED, "Not allowed.");
@@ -519,14 +447,12 @@ fn changes<B: Backend>(shared: &Arc<Shared<B>>, request: &Parts) -> Answer {
     tokio::spawn(follow(shared.clone(), token.to_string(), send, place));
     let mut answer = answer(StatusCode::OK, "text/event-stream", Bytes::new());
     *answer.body_mut() = Contents::Endless(blocks);
-    // nginx would hold the words back until it has many.
     let buffering = header::HeaderName::from_static("x-accel-buffering");
     let headers = answer.headers_mut();
     headers.insert(buffering, HeaderValue::from_static("no"));
     answer
 }
 
-/// Writes to a browser that listens until it leaves or is signed out.
 async fn follow<B: Backend>(
     shared: Arc<Shared<B>>,
     token: String,
@@ -537,8 +463,6 @@ async fn follow<B: Backend>(
     let mut said = Instant::now();
     while shared.sessions().holds(&token, auth::now()) {
         let stamp = Some(shared.backend.changed().await);
-        // One that connects again may have missed something, so it hears of a
-        // change at once.
         let words = match seen {
             None => "retry: 3000\ndata: changed\n\n",
             _ if seen != stamp => "data: changed\n\n",
@@ -563,7 +487,6 @@ async fn follow<B: Backend>(
     }
 }
 
-/// One of an incident's files, only for a browser that is signed in.
 async fn file<B: Backend>(shared: &Shared<B>, request: &Parts, name: &str) -> Answer {
     if !matches!(request.method, Method::GET | Method::HEAD) {
         return message(StatusCode::METHOD_NOT_ALLOWED, "Not allowed.");
@@ -619,8 +542,6 @@ fn set_range(answer: &mut Answer, range: &str) {
     }
 }
 
-/// The page and its files. They hold nothing private, so they need no
-/// sign-in.
 fn page<B: Backend>(shared: &Shared<B>, method: &Method, path: &str) -> Answer {
     if !matches!(*method, Method::GET | Method::HEAD) {
         return message(StatusCode::METHOD_NOT_ALLOWED, "Not allowed.");
@@ -635,7 +556,6 @@ fn page<B: Backend>(shared: &Shared<B>, method: &Method, path: &str) -> Answer {
     let Some((bytes, media)) = shared.backend.asset(file) else {
         return message(StatusCode::NOT_FOUND, "Not found.");
     };
-    // Tauri answers an unknown file with the page itself.
     if bundled && media.starts_with("text/html") {
         return message(StatusCode::NOT_FOUND, "Not found.");
     }
@@ -646,7 +566,6 @@ fn page<B: Backend>(shared: &Shared<B>, method: &Method, path: &str) -> Answer {
     };
     let mut answer = answer(StatusCode::OK, &media, bytes);
     if bundled {
-        // Their names change with their contents.
         answer.headers_mut().insert(
             header::CACHE_CONTROL,
             HeaderValue::from_static("public, max-age=31536000, immutable"),
@@ -655,8 +574,6 @@ fn page<B: Backend>(shared: &Shared<B>, method: &Method, path: &str) -> Answer {
     answer
 }
 
-/// The page marked as a browser's, so its colours are there before its
-/// script runs. `src/browser/theme.css` has them.
 fn for_browsers(html: Vec<u8>) -> Vec<u8> {
     match String::from_utf8(html) {
         Ok(html) => html
@@ -669,19 +586,16 @@ fn for_browsers(html: Vec<u8>) -> Vec<u8> {
 #[derive(Deserialize)]
 struct SignIn {
     password: String,
-    /// Keep me signed in was ticked.
     #[serde(default)]
     keep: bool,
 }
 
-/// A command with the remote access password typed again.
 #[derive(Deserialize)]
 struct Confirmed {
     password: String,
     args: Value,
 }
 
-/// Slow work, by the name it was given.
 #[derive(Deserialize)]
 struct Asked {
     id: String,
@@ -692,8 +606,6 @@ struct SignOutBrowser {
     id: String,
 }
 
-/// Checks the remote access password, or gives the answer that refuses it,
-/// which has the status `wrong` for a wrong one.
 async fn check_password<B>(
     shared: &Shared<B>,
     password: String,
@@ -720,8 +632,6 @@ async fn check_password<B>(
     }
 }
 
-/// Signs `browser` in when the password is right. `before` is the token it
-/// already had, if any, whose session the new one replaces.
 async fn sign_in<B: Backend>(
     shared: &Shared<B>,
     body: &[u8],
@@ -768,12 +678,10 @@ mod tests {
 
     const ORIGIN: &str = "https://ruru.example.net";
     const PASSWORD: &str = "correct horse battery";
-    /// Longer than one block, so it is sent in parts.
     const CLIP: &[u8] = &[7; 200_000];
     const PICTURE: &str = "/files/1000-ab/0123456789abcdef0123456789abcdef.jpg";
     const RECORDING: &str = "/files/1000-ab/clip-0-0-yard.mp4";
 
-    /// The page as browsers get it.
     const PAGE: &str = "<html class=\"is-browser\" lang=\"en\">";
 
     struct Fake {
@@ -785,7 +693,6 @@ mod tests {
         fn asset(&self, path: &str) -> Option<(Vec<u8>, String)> {
             match path {
                 "/assets/app.js" => Some((b"js".to_vec(), "text/javascript".into())),
-                // As Tauri does for what it does not have.
                 _ => Some((b"<html lang=\"en\">".to_vec(), "text/html".into())),
             }
         }
@@ -859,7 +766,6 @@ mod tests {
             stamp: stamp.clone(),
         };
         task.spawn(serve(listener, tls, access, sessions, fake));
-        // As a proxy does: trust that one certificate, and check its name.
         let root = reqwest::Certificate::from_pem(identity.certificate.as_bytes()).unwrap();
         let client = reqwest::Client::builder()
             .no_proxy()
@@ -900,7 +806,6 @@ mod tests {
             self.post("/api/sign-in", &body).send().await.unwrap()
         }
 
-        /// Loads a file as the browser with `cookie`.
         async fn fetch(&self, cookie: &str, path: &str, range: Option<&str>) -> reqwest::Response {
             let mut request = self
                 .client
@@ -913,13 +818,11 @@ mod tests {
             request.send().await.unwrap()
         }
 
-        /// Sends a request as the browser with `cookie`.
         async fn ask(&self, cookie: &str, path: &str, body: &Value) -> reqwest::Response {
             let request = self.post(path, body).header("Cookie", cookie);
             request.send().await.unwrap()
         }
 
-        /// Signs in and returns the cookie to send back.
         async fn cookie(&self) -> String {
             self.cookie_for(false, "Max-Age=43200").await
         }
@@ -982,7 +885,6 @@ mod tests {
         }
     }
 
-    /// The next words sent to a browser that listens.
     async fn next(answer: &mut reqwest::Response) -> Option<String> {
         let words = tokio::time::timeout(Duration::from_secs(5), answer.chunk());
         let words = words.await.expect("it stayed silent").unwrap()?;
@@ -1022,7 +924,6 @@ mod tests {
         }
         let more = server.fetch(&cookie, "/changes", None).await;
         assert_eq!(more.status(), 503);
-        // Everything else is still answered.
         assert_eq!(server.get("/").await.status(), 200);
         listening.clear();
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -1049,7 +950,6 @@ mod tests {
         assert_eq!(server.ask(&kept, echo, &json!({})).await.status(), 401);
     }
 
-    /// Reads one whole answer, returning its head in lower case.
     async fn read_answer(stream: &mut (impl AsyncRead + Unpin)) -> std::io::Result<String> {
         let mut head = Vec::new();
         while !head.ends_with(b"\r\n\r\n") {
@@ -1064,7 +964,6 @@ mod tests {
         Ok(head)
     }
 
-    /// A connection as a proxy keeps it, to send several requests on.
     async fn connect(server: &Running) -> impl AsyncRead + AsyncWrite + Unpin + use<> {
         let pem = std::fs::read(server.dir.0.join(cert::CERTIFICATE)).unwrap();
         let mut roots = rustls::RootCertStore::empty();
@@ -1108,7 +1007,6 @@ mod tests {
         ] {
             stream.write_all(head.as_bytes()).await.unwrap();
             stream.flush().await.unwrap();
-            // The body follows a moment later, as it may through a proxy.
             tokio::time::sleep(Duration::from_millis(50)).await;
             stream.write_all(b"{}").await.unwrap();
             stream.flush().await.unwrap();
@@ -1293,7 +1191,6 @@ mod tests {
             assert_eq!(wrong.text().await.unwrap(), "The password is not right.");
         }
         assert_eq!(ask(&cookie, PASSWORD).await.status(), 429);
-        // It is still signed in.
         let echo = server.ask(&cookie, "/api/command/echo", &args).await;
         assert_eq!(echo.status(), 200);
     }
@@ -1308,13 +1205,11 @@ mod tests {
         let named: Value = serde_json::from_str(&first.text().await.unwrap()).unwrap();
         let again = json!({ "id": named["work"] });
         assert_eq!(server.ask("", "/api/work", &again).await.status(), 401);
-        // A browser that loses its connection while it waits.
         let dropped = server.ask(&cookie, "/api/work", &again);
         assert!(
             tokio::time::timeout(PATIENCE / 10, dropped).await.is_err(),
             "it was not done yet"
         );
-        // The answer is still there, also when the first one got lost.
         for _ in 0..2 {
             let done = server.ask(&cookie, "/api/work", &again).await;
             assert_eq!(done.status(), 200);
@@ -1330,7 +1225,6 @@ mod tests {
     async fn other_addresses_and_other_websites_are_refused() {
         let server = start("127.0.0.1").await;
         let cookie = server.cookie().await;
-        // Without the Host header set, it is the certificate's name.
         let misdirected = server.client.get(server.url("/")).send().await.unwrap();
         assert_eq!(misdirected.status(), 421);
         for origin in [None, Some("https://evil.example"), Some("null")] {
@@ -1366,7 +1260,6 @@ mod tests {
             assert_eq!(server.sign_in("wrong password").await.status(), 401);
         }
         assert_eq!(server.sign_in(PASSWORD).await.status(), 429);
-        // Whoever is signed in stays signed in.
         let request = server.post("/api/command/echo", &json!({}));
         let answer = request.header("Cookie", &cookie).send().await.unwrap();
         assert_eq!(answer.status(), 200);

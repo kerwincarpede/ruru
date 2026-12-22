@@ -1,7 +1,3 @@
-//! Frigate's recorded clips, kept for as long as a browser plays them.
-//! Frigate makes a clip as it sends it and cannot start in the middle, which
-//! an iPhone insists on, so the whole of it is fetched first.
-
 use std::{
     fs,
     io::{self, Write},
@@ -15,30 +11,20 @@ use std::{
 
 use super::cert::private_file;
 
-/// The folder in the app cache folder.
 pub const FOLDER: &str = "remote-clips";
-/// How many clips are kept at once.
 const KEPT: usize = 4;
-/// The largest clip, in bytes.
 const MAX_CLIP: u64 = 1024 * 1024 * 1024;
-/// How long Frigate has to make and send one.
 const TIMEOUT: Duration = Duration::from_secs(180);
-/// How much is gathered before it is written, in bytes.
 const BLOCK: usize = 1024 * 1024;
 
-/// Numbers the files. Every server counts on from the last one: a fetch can
-/// outlast the server that began it, and deletes its own file, not a new one.
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
-/// Why there is no clip.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Missing {
-    /// Frigate has deleted the recording, or never made one.
     Gone,
     Failed(String),
 }
 
-/// A clip on disk, deleted with its last user.
 #[derive(Debug)]
 pub struct Clip {
     pub path: PathBuf,
@@ -56,12 +42,10 @@ type Slot = Arc<tokio::sync::Mutex<Option<Arc<Clip>>>>;
 pub struct Clips {
     folder: PathBuf,
     client: reqwest::Client,
-    /// By what is played, the last used at the end.
     kept: Mutex<Vec<(String, Slot)>>,
 }
 
 impl Clips {
-    /// Starts with an empty `folder`, whatever a crash left there.
     pub fn new(folder: PathBuf) -> Result<Self, String> {
         let _ = fs::remove_dir_all(&folder);
         Ok(Self {
@@ -83,9 +67,6 @@ impl Clips {
         slot
     }
 
-    /// The clip kept as `played`, or else the one at `url`. Browsers ask for
-    /// one many times over, and give up and ask again, so it is fetched once
-    /// and to the end.
     pub async fn get(&self, played: &str, url: url::Url) -> Result<Arc<Clip>, Missing> {
         let slot = self.slot(played);
         let mut held = slot.lock_owned().await;
@@ -105,7 +86,6 @@ impl Clips {
     }
 }
 
-/// Where Frigate at `base` gives what `camera` recorded between two moments.
 pub fn address(base: &str, camera: &str, from: u64, to: u64) -> Result<url::Url, String> {
     let mut url = url::Url::parse(base).map_err(|err| err.to_string())?;
     url.path_segments_mut()
@@ -116,7 +96,6 @@ pub fn address(base: &str, camera: &str, from: u64, to: u64) -> Result<url::Url,
     Ok(url)
 }
 
-/// Runs file work off the async threads.
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> io::Result<T> + Send + 'static,
 ) -> Result<T, Missing> {
@@ -147,7 +126,6 @@ async fn fetch(client: &reqwest::Client, url: url::Url, path: PathBuf) -> Result
         .map_err(lost)?;
     match response.status().as_u16() {
         200..=299 => {}
-        // Frigate says 400 or 404 when it has no recording of that time.
         400 | 404 => return Err(Missing::Gone),
         status => {
             return Err(Missing::Failed(format!(
@@ -155,7 +133,6 @@ async fn fetch(client: &reqwest::Client, url: url::Url, path: PathBuf) -> Result
             )));
         }
     }
-    // Made first, so a part of a clip is deleted when the rest fails.
     let mut clip = Clip {
         path: path.clone(),
         size: 0,
@@ -194,8 +171,6 @@ pub mod tests {
     use super::super::cert::tests::TempDir;
     use super::*;
 
-    /// A stand-in Frigate that answers as `status` with `body` in chunks and
-    /// no length, and counts its requests.
     pub async fn frigate(status: &'static str, body: &'static [u8]) -> (String, Arc<AtomicU64>) {
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
@@ -227,7 +202,6 @@ pub mod tests {
         let (base, count) = frigate("200 OK", b"0123456789").await;
         let clips = Clips::new(dir.0.clone()).unwrap();
         let url = |from| address(&base, "yard", from, 20).unwrap();
-        // Asked again as its event goes on, it stays the same clip.
         let (first, again) = tokio::join!(clips.get("a", url(0)), clips.get("a", url(9)));
         let first = first.unwrap();
         assert_eq!((first.size, again.unwrap().size), (10, 10));

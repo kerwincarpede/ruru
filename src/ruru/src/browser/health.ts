@@ -4,30 +4,22 @@ import { versionLabel } from "../app/updates";
 import { settingsAddress, WALL } from "./address";
 import { dateValue } from "./times";
 
-/** What an update check found, and when. */
 export interface Release {
   channel: UpdateChannel;
-  /** The version running then. After an update the check says nothing. */
   installed: string;
-  /** In milliseconds since 1970. */
   at: number;
-  /** The newer version, null when there is none, or undefined when the check failed. */
   version: string | null | undefined;
 }
 
-/** One line under Status. */
 export interface Row {
   name: string;
   value: string;
-  /** Something is wrong that someone should look at. */
   problem?: boolean;
-  /** Where to change it. */
   to?: string;
 }
 
 const count = (number: number, one: string) => (number === 1 ? `1 ${one}` : `${number} ${one}s`);
 
-/** How long something has been running: "Up 14 hours". */
 export function uptime(seconds: number): string {
   const minutes = Math.floor(seconds / 60);
   if (minutes < 1) return "Just started";
@@ -36,12 +28,10 @@ export function uptime(seconds: number): string {
   return `Up ${hours < 48 ? count(hours, "hour") : count(Math.floor(hours / 24), "day")}`;
 }
 
-/** The wall shows its cameras live, so its tiles say how they are. */
 export function wallPlays({ wall }: RuruStatus): boolean {
   return wall.reported && wall.shown && wall.streams;
 }
 
-/** Below the heading: "11 cameras on the wall", or why none are showing. */
 export function camerasOnWall({ wall }: RuruStatus): string {
   if (!wall.reported) return "The wall has no cameras yet";
   if (!wall.streams) return "The wall’s streams are stopped, so no camera is showing";
@@ -58,7 +48,6 @@ function agentRow(agent: AgentHealth): Row {
   return { ...row, value: agent.analysis ? "Watching" : "On, but not starting on alerts" };
 }
 
-/** How each part of Ruru is doing. `reachable` is whether Frigate answers. */
 export function statusRows(status: RuruStatus, settings: Settings, info: AppInfo, reachable: boolean, release: Release | null, now = Date.now() / 1000): Row[] {
   const { wall } = status;
   const rows: Row[] = [];

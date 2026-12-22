@@ -11,9 +11,6 @@ use std::{
 
 pub(super) const WALL: &str = "ruru.service";
 pub(super) const AGENT: &str = "ruru-host-agent.service";
-/// How long a managed wall waits at login for GNOME's Wayland display.
-/// A cold session can take most of a minute before the compositor listens,
-/// and GTK and EGL setup then need the rest of the unit's `TimeoutStartSec`.
 const DISPLAY_WAIT: Duration = Duration::from_secs(60);
 
 pub(crate) fn ctl(args: &[&str]) -> Result<String, String> {
@@ -92,20 +89,16 @@ pub(super) fn wall() -> Result<Wall, String> {
     Wall::parse(&output)
 }
 
-/// Waits for systemd's job and confirms the requested state by reading it back.
 pub(super) fn change_wall(on: bool) -> Result<(), String> {
     let goal = if on { Phase::Running } else { Phase::Stopped };
     if wall()?.phase == goal {
         return Ok(());
     }
-    // Share this lock with the updater through the entire systemd stop job.
-    // The updater fails before invoking the package manager if Stop won.
     let _stop = if on {
         None
     } else {
         Some(lock_wall_operation()?)
     };
-    // Fail instead of replacing an already queued update restart.
     ctl(&["--job-mode=fail", if on { "start" } else { "stop" }, WALL])?;
     let observed = wall()?;
     if observed.phase == goal {
@@ -120,7 +113,6 @@ pub(super) fn change_wall(on: bool) -> Result<(), String> {
     }
 }
 
-/// Waits for the graphical session before Tauri tries to initialise GTK.
 pub(super) fn prepare_managed_wall() -> Result<(), String> {
     let runtime =
         env::var_os("XDG_RUNTIME_DIR").ok_or("Could not locate the session runtime directory.")?;
@@ -129,16 +121,12 @@ pub(super) fn prepare_managed_wall() -> Result<(), String> {
         return Ok(());
     }
 
-    // The user manager imports the display environment during GNOME startup.
-    // A service already started during login keeps its old environment.
     let deadline = Instant::now() + DISPLAY_WAIT;
     while Instant::now() < deadline {
         if let Some(environment) =
             manager_environment().and_then(|entries| display_environment(runtime, &entries))
         {
             let mut wall = Command::new("/usr/bin/ruru");
-            // Keep the service's PID, cgroup, notify socket and invocation
-            // while giving GTK the environment from the session now listening.
             wall.args(env::args_os().skip(1))
                 .env_remove("DISPLAY")
                 .env_remove("XAUTHORITY")
@@ -224,9 +212,6 @@ pub(super) fn notify_ready() -> Result<(), String> {
     }
 }
 
-// Forward a local open to the same session endpoint as Tauri's installed
-// single-instance plugin. Starting a separate client process with the whole
-// Tauri app would race with a simultaneous Home Assistant Stop command.
 pub(super) fn open_wall() -> Result<(), String> {
     ctl(&["start", WALL])?;
     let output = Command::new("/usr/bin/busctl")
@@ -355,7 +340,6 @@ mod tests {
             .and_then(|value| value.parse().ok())
             .expect("ruru.service sets TimeoutStartSec in seconds");
         assert!(unit.lines().any(|line| line == "Type=notify"));
-        // Leave at least a minute for Tauri, GTK and EGL after the display appears.
         assert!(Duration::from_secs(start) >= DISPLAY_WAIT + Duration::from_secs(60));
     }
 

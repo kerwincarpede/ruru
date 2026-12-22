@@ -111,11 +111,9 @@ describe("an incident", () => {
     const lead = within(screen.getByRole("heading", { name: "What happened" }).closest("section")!);
     fireEvent.click(lead.getByRole("button", { name: "Picture 1" }));
     expect(viewer().getByRole("img")).toHaveAttribute("src", `/files/1000-ab/${tokens[0]}.jpg`);
-    // The driveway's is third in time, though it is listed second.
     fireEvent.click(lead.getByRole("button", { name: "Event 3 Alert: Person, Driveway" }));
     expect(moment()).toHaveTextContent(exactClock(started + 100));
     expect(viewer().getByRole("img")).toHaveAttribute("alt", expect.stringMatching(/^Picture 3, Driveway/));
-    // One that is gone is left out.
     const recorded = within(screen.getByRole("heading", { name: "What the cameras recorded" }).closest("section")!);
     expect(recorded.getAllByRole("button")).toHaveLength(1);
     expect(screen.getByText("Whether they left.")).toBeInTheDocument();
@@ -159,7 +157,6 @@ describe("an incident", () => {
     await open();
     const lanes = screen.getByRole("slider", { name: "Moment" });
     const bar = lanes.querySelector('[data-event="1"]')!;
-    // The names take the first 124 pixels.
     const tap = (target: Element, clientX: number) => {
       fireEvent.pointerDown(target, { clientX, button: 0 });
       fireEvent.pointerUp(target, { clientX });
@@ -207,7 +204,6 @@ describe("an incident", () => {
     const address = `/files/1000-ab/clip-${started + 5}-${started + 70}-front_gate.mp4`;
     expect(video).toHaveAttribute("src", address);
     expect(calls).toContainEqual({ path: address, headers: { Range: "bytes=0-0" } });
-    // It starts at the picture, five seconds and more into the recording.
     fireEvent.loadedMetadata(video);
     expect(video.currentTime).toBe(60);
     press("Speed, 1 times");
@@ -268,7 +264,6 @@ describe("an incident", () => {
     for (const left of [60, 90, 120]) {
       lanes.scrollLeft = left;
       fireEvent.scroll(lanes);
-      // Browsers tell the time after a move, playing or not.
       fireEvent.timeUpdate(video);
       moments.push(lanes.getAttribute("aria-valuenow"));
     }
@@ -316,7 +311,6 @@ describe("an incident", () => {
     await next(seen);
     expect(viewer().getByRole("img")).toHaveAttribute("alt", expect.stringMatching(/^Picture 1,/));
     expect(screen.getByText("Looking at 1 picture")).toBeInTheDocument();
-    // It follows the newest picture until another is chosen.
     await next({ ...seen, pictures: detail.pictures.slice(0, 2) });
     expect(viewer().getByRole("img")).toHaveAttribute("alt", expect.stringMatching(/^Picture 2,/));
     fireEvent.click(screen.getByRole("button", { name: "Picture 1" }));
@@ -327,7 +321,6 @@ describe("an incident", () => {
     press("1 new. Show latest");
     expect(viewer().getByRole("img")).toHaveAttribute("alt", expect.stringMatching(/^Picture 3,/));
 
-    // The report's parts come one by one. What the AI saw stays until the summary is there.
     const report = { ...detail.report!, finished: false, threat: null, confidence: null, summary: [], conclusions: [], uncertainties: [] };
     const writing = { ...detail, doing: { what: "writing", since: started + 300, pictures: 3 } };
     await next({ ...writing, report });

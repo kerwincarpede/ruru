@@ -11,60 +11,35 @@ import { useLasting } from "../app/useLasting";
 interface TileProps {
   base: string;
   camera: Camera;
-  /** The saved stream choice; undefined plays Automatic, which follows the tile's size. */
   choice?: StreamKind;
   preferMain?: boolean;
-  /** False while the window is hidden, so no stream runs. */
   live: boolean;
-  /** The tile fills the window. */
   maximised?: boolean;
-  /** True while a Dynamic wall takeover fills the window, so Automatic keeps the saved-layout stream. */
   takeover?: boolean;
-  /** The tile's width in CSS pixels in the saved overview layout; when given, Automatic uses it instead of measuring the cell. */
   savedWidth?: number;
-  /** Bumped to reconnect the tile's stream. */
   reconnect?: number;
-  /** Bumped when cameras are rediscovered, so the snapshot is fetched again. */
   refresh?: number;
   editing?: boolean;
   streamInfo?: boolean;
-  /** What Frigate says is happening on the camera; undefined draws no activity. */
   activity?: CameraActivity;
   onOpen?: () => void;
   onHide?: () => void;
-  /** Told what Automatic plays on this tile whenever that changes. */
   onAutomatic?: (stream: StreamKind) => void;
-  /** Told, while the window is shown, whether the tile has a problem: it can't play, or has been reconnecting for {@link PROBLEM_AFTER_MS}. `playing` is whether its video moves; a tile that starts over has neither. */
   onProblem?: (problem: boolean, playing: boolean) => void;
-  /** Told each time the tile starts playing video. */
   onPlaying?: () => void;
-  /** Told whether the tile is reconnecting or frozen right now, as soon as that changes. */
   onReconnecting?: (reconnecting: boolean) => void;
 }
 
-/** How long a tile reconnects, or stays frozen, before it counts as a problem. */
 export const PROBLEM_AFTER_MS = 30_000;
-/**
- * How long a reconnecting tile keeps its dimmed last frame. After that, or
- * at once when it has no frame of its own, the tile shows the owl instead,
- * so the wall never passes off an old picture as the camera's view.
- */
 export const KEEP_FROZEN_MS = 30_000;
-/** How long the outgoing video stays opaque behind the new stream after a handover. */
 export const HANDOVER_RETIRE_MS = 250;
-/** Incoming `requestVideoFrameCallback` frames required before swapping streams in front. */
 const HANDOVER_FRAMES = 2;
 
 const hasVideoFrameCallback = () =>
   typeof HTMLVideoElement !== "undefined" && typeof HTMLVideoElement.prototype.requestVideoFrameCallback === "function";
 
-/** A player state with a picture on screen. */
 const showing = (state: PlayerState) => state === "playing" || state === "stalled";
 
-/**
- * One go2rtc player on `video`, running while `stream` is set and the window
- * is live. `replacing` says how far behind the picture it takes over from is.
- */
 function usePlayer(video: RefObject<HTMLVideoElement | null>, base: string, stream: string | null, live: boolean, reconnect: number, onState: (state: PlayerState, player: Go2rtcPlayer) => void, replacing: () => number | undefined) {
   const [state, setState] = useState<PlayerState>("connecting");
   const [connection, setConnection] = useState(0);
@@ -84,8 +59,6 @@ function usePlayer(video: RefObject<HTMLVideoElement | null>, base: string, stre
       stream,
       video: element,
       onState: (next) => {
-        // Retry clears the video and fallback starts a fresh transport. A
-        // queued frame from the old connection cannot qualify the new one.
         if (next === "connecting" || next === "retrying" || next === "failed") {
           setConnection(++connectionRef.current);
         }
@@ -105,12 +78,6 @@ function usePlayer(video: RefObject<HTMLVideoElement | null>, base: string, stre
   return { state, player, connection, connectionRef };
 }
 
-/**
- * The tile's width in device pixels, for Automatic. When `savedWidth` is
- * given, Automatic follows the saved layout instead of the rendered cell so
- * Dynamic wall hero moves do not switch streams. The first width counts at
- * once and later changes wait to settle; null until measured.
- */
 function useDeviceWidth(tile: RefObject<HTMLElement | null>, savedWidth?: number): number | null {
   const fixed = savedWidth !== undefined;
   const [measured, setMeasured] = useState<number | null>(() => (typeof ResizeObserver === "undefined" ? 0 : null));
@@ -128,7 +95,6 @@ function useDeviceWidth(tile: RefObject<HTMLElement | null>, savedWidth?: number
       window.addEventListener("resize", onResize);
       return () => window.removeEventListener("resize", onResize);
     }
-    // The grid cell keeps its size while the tile is maximised over the window.
     const element = tile.current?.parentElement ?? tile.current;
     if (!element || typeof ResizeObserver === "undefined") return;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -144,7 +110,6 @@ function useDeviceWidth(tile: RefObject<HTMLElement | null>, savedWidth?: number
       measure();
     });
     observer.observe(element);
-    // Moving to a screen with another pixel ratio resizes the window, not the tile.
     window.addEventListener("resize", settle);
     return () => {
       clearTimeout(timer);
@@ -155,7 +120,6 @@ function useDeviceWidth(tile: RefObject<HTMLElement | null>, savedWidth?: number
   return fixed ? (settledWidth ?? desiredWidth) : measured;
 }
 
-/** The time, updated every second while `active`, and a function to read it now. */
 function useClock(active: boolean) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -173,17 +137,10 @@ function useClock(active: boolean) {
 
 type Slots = { front: 0 | 1; streams: [string | null, string | null]; retiring: boolean; handover: number };
 
-/** How far behind the newest frame the picture in front is, for the player in `slot` when that slot is out of sight. */
 function lagInFront(slot: 0 | 1, front: RefObject<0 | 1>, players: RefObject<RefObject<Go2rtcPlayer | null>[]>): number | undefined {
   return front.current === slot ? undefined : players.current[front.current]?.current?.lag();
 }
 
-/**
- * One camera: its snapshot until the video plays, then the live stream. A
- * change of stream plays the new one out of sight and swaps it in once a
- * frame shows, so the picture never stops moving; a stream the webview
- * cannot decode gives way to the camera's other stream.
- */
 export default function Tile({ base, camera, choice, preferMain = false, live, maximised = false, takeover = false, savedWidth, reconnect = 0, refresh = 0, editing = false, streamInfo = false, activity, onOpen, onHide, onAutomatic, onProblem, onPlaying, onReconnecting }: TileProps) {
   const figure = useRef<HTMLElement>(null);
   const videoA = useRef<HTMLVideoElement>(null);
@@ -193,8 +150,6 @@ export default function Tile({ base, camera, choice, preferMain = false, live, m
   const label = cameraLabel(camera.name);
   const nameOf = (kind: StreamKind) => (kind === "main" ? camera.mainStream : camera.subStream);
 
-  // Automatic: main once the tile is well wider than the sub stream's picture.
-  // Track the overview choice during a temporary promotion, including its size hysteresis.
   const useWindowWidth = maximised && !takeover && !preferMain;
   const measured = useDeviceWidth(figure, savedWidth);
   const [subWidth, setSubWidth] = useState(() => knownWidth(base, camera.subStream));
@@ -211,7 +166,6 @@ export default function Tile({ base, camera, choice, preferMain = false, live, m
   const fallback = twoStreams && isUndecodable(base, nameOf(wanted)) && !isUndecodable(base, nameOf(other));
   const target = measured === null && !useWindowWidth && !preferMain ? null : nameOf(fallback ? other : wanted);
 
-  // The frozen frame of a stalled or reconnecting stream, and when it last moved.
   const [frozenAt, setFrozenAt] = useState<number | null>(null);
   const [frozen, setFrozen] = useState(false);
   const [clock, tick] = useClock(frozenAt !== null && live);
@@ -227,7 +181,6 @@ export default function Tile({ base, camera, choice, preferMain = false, live, m
     const lastFrame = player.lastFrameAt();
     if (lastFrame !== undefined) setFrozenAt(lastFrame);
     const now = tick();
-    // Called before the player clears the video, so its last frame can be kept.
     if (state !== "retrying" || lastFrame === undefined || now - lastFrame >= KEEP_FROZEN_MS) return;
     const video = slot === 0 ? videoA.current : videoB.current;
     const canvas = freeze.current;
@@ -241,8 +194,6 @@ export default function Tile({ base, camera, choice, preferMain = false, live, m
     canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
     canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
     context.drawImage(video, 0, 0, canvas.width, canvas.height);
-    // Hardware-decoded video on WebKitGTK can draw a transparent canvas
-    // (alpha === 0); show the owl straight away instead of an empty frame.
     if (typeof context.getImageData === "function") {
       try {
         const alpha = context.getImageData(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1).data[3];
@@ -253,14 +204,12 @@ export default function Tile({ base, camera, choice, preferMain = false, live, m
           return;
         }
       } catch {
-        // A tainted canvas cannot be read back; keep the frame as drawn.
       }
     }
     setFrozen(true);
   }, [tick]);
 
   const [slots, setSlots] = useState<Slots>({ front: 0, streams: [null, null], retiring: false, handover: 0 });
-  // A stream swapped in starts as far behind as the one in front, so the picture never steps back in time.
   const playerRefs = useRef<RefObject<Go2rtcPlayer | null>[]>([]);
   const behindFrontA = useCallback(() => lagInFront(0, front, playerRefs), []);
   const behindFrontB = useCallback(() => lagInFront(1, front, playerRefs), []);
@@ -284,9 +233,6 @@ export default function Tile({ base, camera, choice, preferMain = false, live, m
   };
   let next = slots;
   if (target !== frontStream) {
-    // The stream already starting out of sight takes over once two frames have
-    // painted (or once playing where rVFC is missing), keeping the old video
-    // opaque underneath briefly. When nothing is showing, switch at once.
     if (backStream === target && !slots.retiring && live && showing(frontState) && backState === "playing" && backReady) {
       next = set(target, frontStream, back, true);
     } else if (backStream === target && (!live || !showing(frontState))) {
@@ -304,7 +250,6 @@ export default function Tile({ base, camera, choice, preferMain = false, live, m
     front.current = slots.front;
   }, [slots.front]);
 
-  // Wait for two painted incoming frames before swapping the new stream in front.
   const incoming = !slots.retiring && backStream !== null && backStream === target && live &&
     backState !== "retrying" && backState !== "failed";
   const backVideo = back === 0 ? videoA : videoB;
@@ -335,8 +280,6 @@ export default function Tile({ base, camera, choice, preferMain = false, live, m
     };
   }, [incoming, backVideo, slots.handover, reconnect, connection, connectionRef]);
 
-  // Keep the outgoing video opaque behind the new front video for HANDOVER_RETIRE_MS,
-  // then tear it down so the freshly promoted layer never flashes through.
   useEffect(() => {
     if (!slots.retiring) return;
     const timer = setTimeout(() => {
@@ -358,20 +301,16 @@ export default function Tile({ base, camera, choice, preferMain = false, live, m
   else if (stale) status = `${frontState === "stalled" ? "Frozen" : "Reconnecting"} · ${age} s old`;
   else if (live && frontState === "retrying") status = "Reconnecting…";
 
-  // Trouble lasts from a freeze or a dropped stream until a frame plays again,
-  // through the reconnect attempts in between.
   const [troubled, setTroubled] = useState(false);
   const troubleNow = live && frontState !== "playing" && (troubled || frontState === "stalled" || frontState === "retrying");
   if (troubled !== troubleNow) setTroubled(troubleNow);
   const reconnecting = troubleNow && !failed;
   const lastingTrouble = useLasting(reconnecting, PROBLEM_AFTER_MS);
   const problem = failed || lastingTrouble;
-  // The dimmed last frame stays up only while it is recent; then the owl takes over.
   const held = playing || (stale && frozen);
   const recent = frozenAt !== null && clock - frozenAt < KEEP_FROZEN_MS;
   const keepFrozen = live && recent && !failed && frontState !== "playing";
   if (frozen && !keepFrozen) setFrozen(false);
-  // Returning to the live picture or the owl retires the canvas backing bitmap.
   useEffect(() => {
     const canvas = freeze.current;
     if (!keepFrozen && canvas?.width) {
@@ -399,7 +338,6 @@ export default function Tile({ base, camera, choice, preferMain = false, live, m
   useEffect(() => {
     if (playing) reportPlaying.current?.();
   }, [playing]);
-  // While the window is hidden nothing plays, so the last report stands.
   const moving = frontState === "playing";
   useEffect(() => {
     if (live) reportProblem.current?.(problem, moving);
@@ -413,7 +351,6 @@ export default function Tile({ base, camera, choice, preferMain = false, live, m
     }
   };
 
-  // Frigate has no snapshot for a camera that is offline or still starting.
   const [noSnapshot, setNoSnapshot] = useState(false);
   const waiting = noSnapshot && !playing && !(stale && frozen) && !lost;
   const objects = Object.entries(activity?.objects ?? {}).filter(([, count]) => count > 0);

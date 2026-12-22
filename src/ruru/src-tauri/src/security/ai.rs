@@ -1,7 +1,3 @@
-//! Asking the AI the owner chose: Ollama, OpenRouter or OpenAI over chat
-//! completions, or Claude Code as a child process. It gets words and pictures
-//! and no tools. The pictures go to that AI and nowhere else.
-
 use std::{
     env, io,
     net::{ToSocketAddrs, UdpSocket},
@@ -22,43 +18,31 @@ use tokio::{
 use super::{AiInput, Provider, store::private_dir};
 use crate::settings::normalise_frigate_url;
 
-/// How long the AI has for one answer, reading the pictures included.
 const TIMEOUT: Duration = Duration::from_secs(60);
-/// The most an answer may think and write, in tokens.
 const MAX_TOKENS: u32 = 4096;
-/// The largest reply read, in bytes. One sent as it is written comes in very
-/// many small wrappings, which are not kept.
 const MAX_REPLY: usize = 1024 * 1024;
 const MAX_STREAM: usize = 32 * 1024 * 1024;
 
-/// Hears an answer while it is being written: all there is of it each time.
 pub type Hear<'a> = &'a (dyn Fn(&str) + Sync);
 
-/// The AI the owner chose.
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(Debug))]
 #[serde(default)]
 pub struct Ai {
     pub provider: Provider,
     pub model: String,
-    /// Where Ollama is. Empty for the others.
     pub url: String,
-    /// The API key, or Claude Code's token from `claude setup-token`.
     pub key: String,
 }
 
-/// What the AI is asked.
 pub struct Question {
-    /// Ruru's fixed rules.
     pub rules: String,
-    /// The owner's instructions and what is known about the incident.
     pub text: String,
     pub pictures: Vec<Picture>,
     pub schema: Value,
 }
 
 pub struct Picture {
-    /// What it shows, sent just before it.
     pub label: String,
     pub jpeg: Vec<u8>,
 }
@@ -78,13 +62,10 @@ impl Ai {
         }
     }
 
-    /// The AI and its model, for people.
     pub fn label(&self) -> String {
         format!("{} ({})", self.name(), self.model)
     }
 
-    /// Checks what the page sent and puts it here. A missing key keeps the
-    /// saved one, but only for the AI it was saved for.
     pub fn set(&mut self, input: AiInput) -> Result<(), String> {
         let AiInput {
             provider,
@@ -100,7 +81,6 @@ impl Ai {
         if model.is_empty() {
             return Err("Enter the AI’s model.".into());
         }
-        // A leading dash would be an option to Claude Code.
         if model.len() > 200 || model.starts_with('-') || !is_graphic(&model) {
             return Err("That model name is not valid.".into());
         }
@@ -132,14 +112,10 @@ impl Ai {
         Ok(())
     }
 
-    /// Asks for an answer in the question's schema, giving back its text. An
-    /// error is for the owner to read.
     pub async fn ask(&self, question: &Question, claude: &Path) -> Result<String, String> {
         self.ask_within(TIMEOUT, question, claude, None).await
     }
 
-    /// [`Ai::ask`] with a time limit of its own, and with `hear`, if any,
-    /// following the answer.
     pub async fn ask_within(
         &self,
         limit: Duration,
@@ -164,7 +140,6 @@ impl Ai {
                 }
             }
         };
-        // Dropping the work closes the connection or ends the process.
         tokio::time::timeout(limit, answer)
             .await
             .unwrap_or_else(|_| {
@@ -176,8 +151,6 @@ impl Ai {
             })
     }
 
-    /// The chat completions request. `stream` has the answer sent as it is
-    /// written.
     fn body(&self, question: &Question, stream: bool) -> Value {
         let mut content = vec![json!({ "type": "text", "text": question.text })];
         for picture in &question.pictures {
@@ -211,8 +184,6 @@ impl Ai {
             }
             Provider::OpenRouter => {
                 body["max_tokens"] = MAX_TOKENS.into();
-                // Only companies that follow the schema and do not keep or
-                // learn from what they are sent.
                 body["provider"] = json!({
                     "require_parameters": true,
                     "data_collection": "deny",
@@ -230,9 +201,7 @@ impl Ai {
         hear: Option<Hear<'_>>,
     ) -> Result<String, String> {
         let client = crate::frigate::client_builder()
-            // `ask` keeps the time.
             .timeout(TIMEOUT * 2)
-            // Pictures go to the address the owner chose, not where it points.
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|err| err.to_string())?;
@@ -272,7 +241,6 @@ impl Ai {
     fn refused(&self, status: u16) -> String {
         let name = self.name();
         match (status, self.provider) {
-            // Ollama has no keys. Something in front of it may ask for one.
             (401 | 403, Provider::Ollama) => format!(
                 "Ollama’s address refused Ruru with HTTP {status}. Check the Ollama URL, and that it lets this computer in without signing in."
             ),
@@ -292,9 +260,6 @@ impl Ai {
         }
     }
 
-    /// Runs Claude Code once in `folder`, with no tools and nothing of the
-    /// account's own set-up. The rules show in the process list; what the
-    /// owner wrote and the pictures go over standard input.
     async fn claude(
         &self,
         program: &Path,
@@ -357,8 +322,6 @@ impl Ai {
         if !self.key.is_empty() {
             command.env("CLAUDE_CODE_OAUTH_TOKEN", &self.key);
         }
-        // SAFETY: between fork and exec this only opens, writes and closes a
-        // file, without allocating or taking a lock.
         unsafe { command.pre_exec(killed_first) };
         let mut child = command
             .spawn()
@@ -370,7 +333,6 @@ impl Ai {
         let output = async {
             let (mut line, mut last) = (Vec::new(), Vec::new());
             let mut written = String::new();
-            // Of all it says about itself, only its result is kept.
             while stdout.read_until(b'\n', &mut line).await? > 0 {
                 if let Ok(said) = serde_json::from_slice::<Value>(&line) {
                     if said["type"] == "result" {
@@ -387,7 +349,6 @@ impl Ai {
             io::Result::Ok(last)
         };
         let write = async {
-            // One that stops early explains itself on standard output.
             let _ = stdin.write_all(input.as_bytes()).await;
             drop(stdin);
         };
@@ -401,21 +362,15 @@ impl Ai {
     }
 }
 
-/// A chat completion as it comes in: one JSON object, or the events of a
-/// streamed one. Something that cannot stream answers in one piece.
 #[derive(Default)]
 struct Reply {
-    /// What has yet to make a whole line.
     rest: Vec<u8>,
-    /// What came outside events.
     plain: Vec<u8>,
-    /// What the events add up to.
     text: String,
     failed: bool,
 }
 
 impl Reply {
-    /// Takes in the next bytes, returning whether [`Reply::text`] grew.
     fn take(&mut self, bytes: &[u8]) -> bool {
         let before = self.text.len();
         self.rest.extend_from_slice(bytes);
@@ -428,13 +383,11 @@ impl Reply {
 
     fn line(&mut self, line: &[u8]) {
         let Some(data) = line.strip_prefix(b"data:") else {
-            // Lines with a colon first only keep the connection open.
             if !line.starts_with(b":") {
                 self.plain.extend_from_slice(line);
             }
             return;
         };
-        // The last one is no JSON.
         if let Ok(event) = serde_json::from_slice::<Value>(data) {
             self.failed |= !event["error"].is_null();
             if let Some(more) = event["choices"][0]["delta"]["content"].as_str() {
@@ -447,7 +400,6 @@ impl Reply {
         self.rest.len() + self.plain.len() + self.text.len()
     }
 
-    /// The whole answer, once all of it came.
     fn answer(mut self) -> Option<String> {
         let rest = std::mem::take(&mut self.rest);
         self.line(&rest);
@@ -463,8 +415,6 @@ impl Reply {
     }
 }
 
-/// Adds what Claude Code `said` to the answer it is writing, returning
-/// whether that grew. It may begin another one.
 fn follow_claude(said: &Value, written: &mut String) -> bool {
     let event = &said["event"];
     if event["content_block"]["type"] == "tool_use" {
@@ -479,21 +429,15 @@ fn is_graphic(text: &str) -> bool {
     text.bytes().all(|byte| byte.is_ascii_graphic())
 }
 
-/// Makes the process, and all it starts, what the kernel ends when the memory
-/// limit is reached, not the agent. Raising it needs no privilege.
 fn killed_first() -> io::Result<()> {
-    // Without it the AI still works.
     let _ = std::fs::write("/proc/self/oom_score_adj", "1000");
     Ok(())
 }
 
-/// Whether a signal ended the process, or the program its script ran.
 fn killed(status: ExitStatus) -> bool {
     status.signal().is_some() || status.code() == Some(128 + 9)
 }
 
-/// The answer in what Claude Code wrote: one JSON object a line, the last of
-/// them its result.
 fn read_claude(output: &[u8]) -> Result<String, String> {
     let result = output
         .split(|byte| *byte == b'\n')
@@ -522,8 +466,6 @@ fn read_claude(output: &[u8]) -> Result<String, String> {
     })
 }
 
-/// The folders to look for programs in: the service's own, then where Claude
-/// Code's installers put it, which a service's `PATH` often lacks.
 fn folders() -> Vec<PathBuf> {
     let mut folders: Vec<PathBuf> = env::var_os("PATH")
         .map(|path| env::split_paths(&path).collect())
@@ -545,14 +487,11 @@ fn find_claude() -> Option<PathBuf> {
         .find(|path| path.is_absolute() && path.is_file())
 }
 
-/// The child's `PATH`. Node is often beside a Claude Code from npm.
 fn search_path(program: &Path) -> std::ffi::OsString {
     let beside = program.parent().map(Path::to_path_buf);
     env::join_paths(beside.into_iter().chain(folders())).unwrap_or_else(|_| "/usr/bin:/bin".into())
 }
 
-/// Whether `url` names this computer: an address it can bind is its own.
-/// Looks the name up, so it blocks.
 pub fn on_this_computer(url: &str) -> bool {
     let Some(host) = normalise_frigate_url(url)
         .ok()
@@ -647,7 +586,6 @@ mod tests {
                     .await;
                 assert!(result.unwrap_err().contains(error), "{status}");
             }
-            // A server that takes the connection and never answers.
             let silent = tokio::net::TcpListener::bind(("127.0.0.1", 0))
                 .await
                 .unwrap();
@@ -660,7 +598,6 @@ mod tests {
         });
     }
 
-    /// Asks while listening, giving the answer and what was heard of it.
     async fn listen(ai: &Ai) -> (Result<String, String>, Vec<String>) {
         let heard = std::sync::Mutex::new(Vec::new());
         let hear = |text: &str| heard.lock().unwrap().push(text.to_string());
@@ -680,7 +617,6 @@ mod tests {
             assert_eq!(heard.last().unwrap(), "{\"a\":1}");
             assert!(seen.recv().await.unwrap().contains("\"stream\":true"));
 
-            // Something that cannot stream answers in one piece.
             let (url, _seen) = answer_once(
                 "200 OK",
                 b"{\"choices\":[{\"message\":{\"content\":\"yes\"}}]}",
@@ -689,7 +625,6 @@ mod tests {
             let (answer, heard) = listen(&ai(Provider::Ollama, &url)).await;
             assert_eq!((answer.unwrap().as_str(), heard.len()), ("yes", 0));
 
-            // A failure halfway is no answer.
             let (url, _seen) = answer_once(
                 "200 OK",
                 b"data: {\"choices\":[{\"delta\":{\"content\":\"{\"}}]}\n\ndata: {\"error\":{\"code\":502},\"choices\":[{\"delta\":{\"content\":\"\"}}]}\n\n",
@@ -712,9 +647,6 @@ mod tests {
         }
     }
 
-    /// Writes a stand-in for `claude` from another process. Held open for
-    /// writing here, a test starting a program beside this one could keep it
-    /// from running.
     fn write_program(path: &Path, script: &str) {
         let status = std::process::Command::new("/bin/sh")
             .args(["-c", "printf %s \"$2\" > \"$1\" && chmod 700 \"$1\"", "sh"])
@@ -794,7 +726,6 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"","structu
     fn claude_code_and_what_it_starts_run_out_of_memory_before_the_agent() {
         let dir = TestDir::new();
         let program = dir.0.join("claude");
-        // `read` is the shell's own, `cat` a program it starts.
         write_program(
             &program,
             r#"#!/bin/sh

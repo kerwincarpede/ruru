@@ -12,12 +12,9 @@ const HELPER: &str = "/usr/share/ruru/host-controls/authorize-reboot";
 const PKEXEC: &str = "/usr/bin/pkexec";
 const LOGIND: &str = "org.freedesktop.login1";
 const MANAGER: &str = "org.freedesktop.login1.Manager";
-/// Wrong administrator passwords from browsers.
 static ATTEMPTS: Mutex<Attempts> = Mutex::new(Attempts::new());
 static SHUTDOWN_LOCK: OnceLock<fs::File> = OnceLock::new();
 
-// Each opt-in has its own generation. A quick off/on still opens a
-// fresh MQTT session, even if the agent did not observe the off setting.
 #[derive(PartialEq, Eq)]
 pub(super) enum Setting {
     Enabled(Vec<u8>),
@@ -143,7 +140,6 @@ pub(super) fn capability() -> Result<Capability, String> {
     decode_capability(&logind("CanReboot", &[], false)?)
 }
 
-/// Whether an administrator still has to approve reboot, or why they can't.
 fn needs_approval() -> Result<bool, String> {
     if setting()? != Some(true) {
         return Err("Enable host reboot before authorising it.".into());
@@ -158,7 +154,6 @@ fn needs_approval() -> Result<bool, String> {
     Ok(true)
 }
 
-/// Approves reboot with an administrator's password, from a browser.
 pub(super) fn approve(password: &str) -> Result<(), String> {
     if needs_approval()? {
         let unit = approval::unit();
@@ -235,9 +230,7 @@ pub(super) fn request(generation: Option<&[u8]>) -> Result<(), String> {
         || {
             let operation = system::lock_wall_operation()?;
             check_inhibitors(&logind("ListInhibitors", &[], true)?)?;
-            // Logind's final permission and inhibitor checks still apply.
             logind("RebootWithFlags", &["t", "1"], false)?;
-            // Keep new installs out between accepting reboot and shutdown.
             let _ = SHUTDOWN_LOCK.set(operation);
             Ok(())
         },

@@ -1,6 +1,5 @@
 import type { StreamKind } from "./streams";
 
-/** One choice in the right-click menu. `kind` makes it a radio button or a checkbox. */
 export interface MenuItem {
   label: string;
   onSelect: () => void;
@@ -8,10 +7,6 @@ export interface MenuItem {
   kind?: "radio" | "checkbox";
 }
 
-/**
- * A group of menu items. A `label` shows as a heading above the group;
- * `name` only names it for assistive technology.
- */
 export interface MenuSection {
   label?: string;
   name?: string;
@@ -19,14 +14,10 @@ export interface MenuSection {
 }
 
 export interface TileMenuOptions {
-  /** The camera's name as people read it. */
   label: string;
   maximised: boolean;
-  /** The camera has separate main and sub streams to choose between. */
   twoStreams: boolean;
-  /** The saved stream choice; undefined is Automatic. */
   choice: StreamKind | undefined;
-  /** What Automatic plays on this tile right now. */
   automatic: StreamKind;
   streamInfo: boolean;
   onMaximise: () => void;
@@ -38,7 +29,6 @@ export interface TileMenuOptions {
 
 const STREAM_NAMES: Record<StreamKind, string> = { main: "Main", sub: "Sub" };
 
-/** The right-click menu's sections for one camera's tile, above the wall's own items. */
 export function tileMenu(options: TileMenuOptions): MenuSection[] {
   const sections: MenuSection[] = [
     {

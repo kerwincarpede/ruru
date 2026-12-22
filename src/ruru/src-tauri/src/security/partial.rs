@@ -1,13 +1,8 @@
-//! What can already be read of a JSON object that is still being written.
-
-/// The object `text` begins, closed after the last member, or element of a
-/// list in it, that is finished. `None` before the first of them.
 pub fn finished(text: &str) -> Option<String> {
     let mut open: Vec<char> = Vec::new();
     let mut end: Option<(usize, String)> = None;
     let (mut quoted, mut escaped, mut value) = (false, false, false);
     for (at, c) in text.char_indices() {
-        // Whether a value ends with this character.
         let mut done = false;
         if quoted {
             match c {
@@ -15,7 +10,6 @@ pub fn finished(text: &str) -> Option<String> {
                 '\\' => escaped = true,
                 '"' => {
                     quoted = false;
-                    // A member's name is not one.
                     done = value || open.last() == Some(&']');
                 }
                 _ => {}
@@ -39,7 +33,6 @@ pub fn finished(text: &str) -> Option<String> {
                 _ => {}
             }
         }
-        // Deeper than a list in the object, what holds it is not finished.
         if done && open.len() <= 2 {
             end = Some((at + c.len_utf8(), open.iter().rev().collect()));
             if open.is_empty() {

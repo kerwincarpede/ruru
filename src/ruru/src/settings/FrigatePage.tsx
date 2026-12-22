@@ -3,29 +3,22 @@ import { saveFrigateUrl, testFrigate, type Settings } from "../app/api";
 import type { FrigateStatus } from "../app/frigate";
 
 interface FrigatePageProps {
-  /** The saved address, or null before there is one. */
   url: string | null;
-  /** What was typed before moving to another page and back. */
   draft?: string | null;
   onDraft?: (url: string) => void;
-  /** The address was saved; the wall uses the new one. */
   onSaved: (settings: Settings) => void;
-  /** Closes Settings, in Ruru's window. */
   onClose?: () => void;
-  /** The page is open in a browser, in the browser's design. */
   remote?: boolean;
 }
 
 type Test = { kind: "idle" } | { kind: "testing" } | { kind: "ok"; status: FrigateStatus } | { kind: "failed"; message: string };
 
-/** The error's message for the user. Commands reject with a string. */
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
 const cameras = (count: number) => (count === 1 ? "1 camera" : `${count} cameras`);
 
-/** Settings › Frigate: the server whose cameras the wall shows. */
 export default function FrigatePage({ url: saved, draft, onDraft, onSaved, onClose, remote = false }: FrigatePageProps) {
   const [url, setUrl] = useState(draft ?? saved ?? "");
   const [test, setTest] = useState<Test>({ kind: "idle" });

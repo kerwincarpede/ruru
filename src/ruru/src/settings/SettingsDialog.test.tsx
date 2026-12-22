@@ -18,7 +18,6 @@ function open(settings = empty) {
   const onWallSaved = vi.fn();
   const props = { info, onSaved, onChannelSaved, onAutoUpdateSaved, onMqttSaved, onWallSaved, onUpdate, onClose };
   const { rerender } = render(<SettingsDialog settings={settings} {...props} />);
-  // The window passes the saved settings back in, as App does.
   const passBack = (saved: Settings) => rerender(<SettingsDialog settings={saved} {...props} />);
   onChannelSaved.mockImplementation(passBack);
   onAutoUpdateSaved.mockImplementation(passBack);

@@ -1,12 +1,5 @@
-//! The MQTT topics one install publishes and listens on. Everything Ruru
-//! owns sits under `ruru/<device id>/`; discovery sits under Home
-//! Assistant's prefix.
-
-/// The first level of every topic Ruru owns.
 pub const ROOT: &str = "ruru";
 
-/// What a topic level may hold: no wildcards, separators or nulls, and no
-/// spaces, so the same name works as a Home Assistant object id.
 pub fn object_id(name: &str) -> String {
     let id: String = name
         .chars()
@@ -21,7 +14,6 @@ pub fn object_id(name: &str) -> String {
     if id.is_empty() { "_".into() } else { id }
 }
 
-/// The topics for one install.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Topics {
     device_id: String,
@@ -36,7 +28,6 @@ impl Topics {
         }
     }
 
-    /// The id Home Assistant knows this install by.
     pub fn device_id(&self) -> &str {
         &self.device_id
     }
@@ -45,46 +36,34 @@ impl Topics {
         format!("{ROOT}/{}/{rest}", self.device_id)
     }
 
-    /// `online` while Ruru is connected; the broker sets `offline`, the last
-    /// will, when the connection drops.
     pub fn availability(&self) -> String {
         self.own("availability")
     }
 
-    /// The wall's state as one JSON object, read by every state sensor.
     pub fn state(&self) -> String {
         self.own("state")
     }
 
-    /// `ON` while the camera's tile has a problem, `OFF` otherwise.
     pub fn problem(&self, camera: &str) -> String {
         self.own(&format!("problem/{}", object_id(camera)))
     }
 
-    /// What the update check found, as one JSON object, read by the update
-    /// entity.
     pub fn update(&self) -> String {
         self.own("update")
     }
 
-    /// `ON` or `OFF`, as Ruru last turned the display, read by the Display
-    /// switch.
     pub fn display(&self) -> String {
         self.own("display")
     }
 
-    /// Where Home Assistant sends command `name`, such as `maximise`.
     pub fn command(&self, name: &str) -> String {
         self.own(&format!("command/{name}"))
     }
 
-    /// Every command topic, to subscribe to.
     pub fn commands(&self) -> String {
         self.command("+")
     }
 
-    /// The command a message on `topic` carries, if it is one of this
-    /// install's command topics.
     pub fn command_name<'a>(&self, topic: &'a str) -> Option<&'a str> {
         topic
             .strip_prefix(ROOT)?
@@ -94,7 +73,6 @@ impl Topics {
             .filter(|name| !name.is_empty() && !name.contains('/'))
     }
 
-    /// Where one entity's discovery config is retained.
     pub fn discovery(&self, component: &str, object: &str) -> String {
         format!(
             "{}/{component}/{}/{}/config",
@@ -104,8 +82,6 @@ impl Topics {
         )
     }
 
-    /// Every discovery config of `component` for this device, as a
-    /// subscription filter.
     pub fn configs(&self, component: &str) -> String {
         format!(
             "{}/{component}/{}/+/config",
@@ -113,7 +89,6 @@ impl Topics {
         )
     }
 
-    /// The object id in one of this device's `component` discovery topics.
     pub fn config_object<'a>(&self, topic: &'a str, component: &str) -> Option<&'a str> {
         let object = topic
             .strip_prefix(self.discovery_prefix.as_str())?
@@ -126,8 +101,6 @@ impl Topics {
         (!object.is_empty() && !object.contains('/')).then_some(object)
     }
 
-    /// Home Assistant says `online` here when it starts, asking for
-    /// discovery again.
     pub fn home_assistant_status(&self) -> String {
         format!("{}/status", self.discovery_prefix)
     }

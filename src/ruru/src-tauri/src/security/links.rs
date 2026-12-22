@@ -1,6 +1,3 @@
-//! The small HTTP server phones load stills from: `GET /s/<token>.jpg` and
-//! nothing else. A token is 128 random bits and stops working after 7 days.
-
 use std::{
     collections::HashMap,
     net::{Ipv4Addr, Ipv6Addr},
@@ -15,15 +12,12 @@ use tokio::{
     sync::Semaphore,
 };
 
-/// How long a link works after its still was saved, in seconds.
 pub const LIFE: u64 = 7 * 24 * 60 * 60;
-/// How many phones are answered at once.
 const CONNECTIONS: usize = 16;
 const READ_TIMEOUT: Duration = Duration::from_secs(5);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_REQUEST: usize = 8 * 1024;
 
-/// The stills that may be served, by token.
 #[derive(Clone, Default)]
 pub struct Index(Arc<Mutex<HashMap<String, (PathBuf, u64)>>>);
 
@@ -48,12 +42,10 @@ impl Index {
     }
 }
 
-/// The link to a still, under the owner's link address.
 pub fn address(base: &str, token: &str) -> String {
     format!("{base}/s/{token}.jpg")
 }
 
-/// Checks a link address as typed, giving it back in one form.
 pub fn normalise(input: &str) -> Result<String, String> {
     let trimmed = input.trim();
     if trimmed.is_empty() {
@@ -78,12 +70,10 @@ pub fn normalise(input: &str) -> Result<String, String> {
     Ok(url.as_str().trim_end_matches('/').to_string())
 }
 
-/// The port in a normalised link address.
 pub fn port(address: &str) -> Option<u16> {
     url::Url::parse(address).ok()?.port()
 }
 
-/// Listens on `port` for IPv6 and IPv4, or IPv4 alone where IPv6 is off.
 pub async fn bind(port: u16) -> std::io::Result<TcpListener> {
     match TcpListener::bind((Ipv6Addr::UNSPECIFIED, port)).await {
         Ok(listener) => Ok(listener),
@@ -92,7 +82,6 @@ pub async fn bind(port: u16) -> std::io::Result<TcpListener> {
     }
 }
 
-/// Answers phones until it is aborted.
 pub async fn serve(listener: TcpListener, index: Index) {
     let slots = Arc::new(Semaphore::new(CONNECTIONS));
     loop {
@@ -107,13 +96,11 @@ pub async fn serve(listener: TcpListener, index: Index) {
                     let _ = answer(stream, &index).await;
                 });
             }
-            // Such as too many open files; give it time to pass.
             Err(_) => tokio::time::sleep(Duration::from_secs(1)).await,
         }
     }
 }
 
-/// The still a request line asks for, and whether it wants the picture itself.
 fn asked(line: &str) -> Option<(&str, bool)> {
     let mut parts = line.split(' ');
     let picture = match parts.next()? {

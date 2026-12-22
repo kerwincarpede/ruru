@@ -18,18 +18,13 @@ import { Busy, ItemThreat } from "./Threat";
 import { moment, span } from "./times";
 import { useLive } from "./useLive";
 
-/** How often the status is read again. */
 export const STATUS_MS = 5000;
-/** How long an update check counts, so that an old answer never stays up. */
 export const RELEASE_MS = 10 * 60 * 1000;
-/** How many incidents Home lists, and how many more without an answer it names. */
 const RECENT = 3;
 
-/** The incident to answer first, and the others without an answer. */
 function Unanswered({ item, others }: { item: IncidentItem; others: IncidentItem[] }) {
   const going = item.ended === null;
   const when = going ? `Since ${moment(item.started).replace("Today ", "")}` : span(item.started, item.ended ?? item.started);
-  // The owl looks at what needs an answer.
   useEffect(() => lookAt(document.querySelector(".hero-picture")), [item.id]);
   return (
     <section className={`home-hero${going ? " is-going" : ""}`} aria-label="Unanswered incident">
@@ -92,7 +87,6 @@ function StatusRow({ row }: { row: Row }) {
   );
 }
 
-/** What is wrong, each with where to put it right. */
 function Problems({ rows }: { rows: Row[] }) {
   return (
     <ul className="problems" aria-label="Problems">
@@ -114,13 +108,11 @@ function Problems({ rows }: { rows: Row[] }) {
 interface HomeProps {
   settings: Settings;
   info: AppInfo;
-  /** Frigate answers, as far as is known. */
   reachable: boolean;
   release: Release | null;
   onRelease: (release: Release) => void;
 }
 
-/** Home: whether everything is well, and what needs an answer. */
 export default function Home({ settings, info, reachable, release, onRelease }: HomeProps) {
   const agent = info.securityAgent;
   const channel = settings.updateChannel;
@@ -129,8 +121,6 @@ export default function Home({ settings, info, reachable, release, onRelease }: 
   const { lit, watch } = useLit();
   const now = useNow(true);
 
-  // The status is read while the page is in view, so its time tells when the
-  // last check is too old.
   const installed = status?.version;
   const current = release?.channel === channel && release.installed === installed && statusAt * 1000 - release.at < RELEASE_MS ? release : null;
   const checked = current !== null;
@@ -150,7 +140,6 @@ export default function Home({ settings, info, reachable, release, onRelease }: 
   }, [channel, installed, checked, onRelease]);
 
   const waiting = incidents?.filter(waits) ?? [];
-  // What goes on now comes first, then the newest.
   const first = waiting.find((item) => item.ended === null) ?? waiting[0];
   const rows = status ? statusRows(status, settings, info, reachable, current) : [];
   const problems = rows.filter((row) => row.problem);

@@ -27,7 +27,6 @@ describe("what Ruru is doing", () => {
 
   it("tells one without an answer yet from one that got none", () => {
     expect([pending(open), pending({ ...open, threat: "low" }), pending(done)]).toEqual([true, false, false]);
-    // A report that is still being written may yet have one.
     const writing = { ...done, threat: null };
     expect([pending(writing), pending({ ...writing, doing: { what: "writing", since: 1090, pictures: 2 } })]).toEqual([false, true]);
     expect(some(2)).toBe("2 pictures");

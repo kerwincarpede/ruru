@@ -2,16 +2,9 @@ import type { UpdateStatus } from "./updates";
 
 interface Props {
   status: UpdateStatus;
-  /** The user put away the notice of a failed install. */
   onClose: () => void;
 }
 
-/**
- * Says what an update is doing, whether the user, Home Assistant or Install
- * updates automatically started it. While it downloads and installs there is
- * nothing to choose; Ruru restarts on its own. A failed install can be put
- * away.
- */
 export default function UpdateNotice({ status, onClose }: Props) {
   if (status.state === "downloading") {
     const { percent } = status;

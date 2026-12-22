@@ -2,50 +2,37 @@ import type { IncidentDetail, IncidentEvent, IncidentPicture } from "../app/api"
 import { eventFor } from "./incidentData";
 import { clock, exactClock } from "./times";
 
-/** A stretch of an incident's time as the lanes draw it. */
 export interface Stretch {
   from: number;
   to: number;
-  /** Nothing happened, so it is drawn narrow whatever it lasted. */
   quiet: boolean;
-  /** Where it starts, in pixels, and how wide it is. */
   x: number;
   width: number;
 }
 
-/** Between moments and pixels on an incident's lanes. */
 export interface Scale {
   from: number;
   to: number;
   stretches: Stretch[];
   width: number;
-  /** Pixels a second, outside the quiet stretches. */
   pace: number;
-  /** The seconds that are drawn in full. */
   seconds: number;
   x: (at: number) => number;
   at: (x: number) => number;
 }
 
-/** What is left around things that happened, in seconds, when quiet time is folded. */
 const MARGIN = 8;
-/** How wide a folded stretch is, in pixels. */
 export const FOLD = 58;
-/** The narrowest picture worth drawing. Closer ones become marks. */
 const NARROW = 13;
-/** How wide **Now** is, in pixels. */
 const NOW = 34;
-/** The narrowest event that has room for its words. */
 export const WORDS = 92;
 
 export const clamp = (value: number, least: number, most: number) => Math.min(most, Math.max(least, value));
 
-/** When `event` ends on the lanes: `end` for one that goes on, and at once for a request. */
 export function untilOf(event: IncidentEvent, end: number): number {
   return event.until ?? (event.camera ? Math.max(event.at, end) : event.at);
 }
 
-/** From the first thing to the last. An open incident has room ahead, added in steps so that the lanes stay still. */
 function extent(incident: IncidentDetail, now: number): { from: number; to: number } {
   const { started, ended, events, pictures } = incident;
   const starts = [...events, ...pictures].map(({ at }) => at);
@@ -58,7 +45,6 @@ function extent(incident: IncidentDetail, now: number): { from: number; to: numb
   return { from, to: Math.max(ended, from + 10, ...starts, ...events.map((event) => event.until ?? event.at)) };
 }
 
-/** The spells in which something happened, joined where less than `gap` seconds lie between them. */
 function spells(incident: IncidentDetail, to: number): { spells: [number, number][]; gap: number } {
   const parts: [number, number][] = [
     ...incident.events.map((event): [number, number] => [event.at, untilOf(event, to)]),
@@ -76,7 +62,6 @@ function spells(incident: IncidentDetail, to: number): { spells: [number, number
   return { spells: joined, gap };
 }
 
-/** The scale of `incident` over `width` pixels, with long quiet stretches narrow when `fold`. */
 export function makeScale(incident: IncidentDetail, now: number, width: number, fold: boolean): Scale {
   const { from, to } = extent(incident, now);
   const parts: { from: number; to: number; quiet: boolean }[] = [];
@@ -129,10 +114,8 @@ export function makeScale(incident: IncidentDetail, now: number, width: number, 
   };
 }
 
-/** Seconds between two times along the top. */
 const STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14_400];
 
-/** The times along the top of the lanes, with room for each. */
 export function ticks(scale: Scale): { at: number; x: number; label: string }[] {
   const step = STEPS.find((seconds) => seconds * scale.pace >= 86) ?? STEPS[STEPS.length - 1];
   const room = step < 60 ? 66 : 48;
@@ -147,45 +130,35 @@ export function ticks(scale: Scale): { at: number; x: number; label: string }[] 
   return found;
 }
 
-/** The event a picture belongs to: one on its own camera. */
 export function eventOf(events: IncidentEvent[], picture: IncidentPicture): number | null {
   const index = eventFor(events, picture);
   return index !== null && events[index].camera === picture.camera ? index : null;
 }
 
-/** An event as its camera's lane draws it. */
 export interface Bar {
-  /** Its place among the incident's events. */
   index: number;
   event: IncidentEvent;
-  /** Which line of the lane it is on, since events can happen at once. */
   line: number;
   x: number;
   width: number;
-  /** Too short for its words, which go beside it when `words` is set. */
   thin: boolean;
   words: boolean;
-  /** Where the words begin after a short one. */
   after: number;
   going: boolean;
 }
 
-/** A picture as its camera's lane draws it. */
 export interface Shot {
   picture: IncidentPicture;
   line: number;
   x: number;
   width: number;
-  /** Too close to the next to show, so a mark stands for it. */
   mark: boolean;
 }
 
-/** What is on the lane of `camera`. */
 export function lane(incident: IncidentDetail, camera: string, scale: Scale, end: number): { lines: number; bars: Bar[]; shots: Shot[] } {
   const { events } = incident;
   const own = events.map((event, index) => ({ event, index })).filter(({ event }) => event.camera === camera);
   own.sort((a, b) => a.event.at - b.event.at);
-  // Events at once on one camera get a line each.
   const ends: number[] = [];
   const lines = new Map<number, number>();
   for (const { event, index } of own) {
@@ -206,7 +179,6 @@ export function lane(incident: IncidentDetail, camera: string, scale: Scale, end
     const thin = width < WORDS;
     const last = pictures[belongs.lastIndexOf(index)];
     const going = event.until === null && incident.ended === null;
-    // One that goes on ends at **Now**, which stands where its words would.
     const after = thin && last ? Math.max(width + (going ? NOW : 0), scale.x(last.at) + 21 - x) : width + (thin && going ? NOW : 0);
     return { index, event, line, x, width, thin, words: !thin || limit - x - after >= 108, after, going };
   });
@@ -222,22 +194,18 @@ export function lane(incident: IncidentDetail, camera: string, scale: Scale, end
   return { lines: Math.max(1, ends.length), bars, shots };
 }
 
-/** A place **Previous** and **Next** stop at. */
 export type Stop = { at: number; picture: string } | { at: number; event: number };
 
-/** Every picture and event, oldest first. */
 export function stops(incident: IncidentDetail): Stop[] {
   const all: Stop[] = [...incident.pictures.map(({ at, token }) => ({ at, picture: token })), ...incident.events.map(({ at }, event) => ({ at, event }))];
   return all.sort((a, b) => a.at - b.at);
 }
 
-/** A moment that is pointed at, before it is chosen. */
 export interface Pointed {
   at: number;
   picture: IncidentPicture | undefined;
 }
 
-/** The picture nearest to `at`, on `camera` when it has any. */
 export function nearest(pictures: IncidentPicture[], at: number, camera: string | null): IncidentPicture | undefined {
   const own = pictures.filter((picture) => picture.camera === camera);
   return (own.length > 0 ? own : pictures).reduce<IncidentPicture | undefined>((best, picture) => (!best || Math.abs(picture.at - at) < Math.abs(best.at - at) ? picture : best), undefined);

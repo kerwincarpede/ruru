@@ -2,8 +2,6 @@
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 
-// Served from GitHub Pages at https://kerwincarpede.github.io/ruru/, so every
-// link inside the site starts with the /ruru base.
 const section = (label, directory) => ({ label, items: [{ autogenerate: { directory } }] });
 
 export default defineConfig({
@@ -18,7 +16,6 @@ export default defineConfig({
 			editLink: {
 				baseUrl: 'https://github.com/kerwincarpede/ruru/edit/main/src/ruru-docs/',
 			},
-			// The app's font and the site's colours, shared with the landing page.
 			customCss: [
 				'@fontsource-variable/instrument-sans',
 				'@fontsource-variable/geist-mono',

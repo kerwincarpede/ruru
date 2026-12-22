@@ -9,18 +9,14 @@ import { useAsked } from "./useAsked";
 
 interface ReportSettingsProps {
   saved: SecurityAgent;
-  /** The live AI and texts on the page, which reports use too. */
   live: AiDraft;
   draft: ReportDraft;
   onChange: (draft: ReportDraft) => void;
-  /** The last **Test** of the mail server. */
   mailTest: Test;
   onMailTest: (test: Test) => void;
-  /** The page is open in a browser. */
   remote?: boolean;
 }
 
-/** How reports are written, where they go and how long they stay. */
 export default function ReportSettings({ saved, live, draft, onChange, mailTest, onMailTest, remote = false }: ReportSettingsProps) {
   const Section = remote ? "h2" : "h4";
   const settings = saved.report;
@@ -103,7 +99,6 @@ export default function ReportSettings({ saved, live, draft, onChange, mailTest,
   );
 }
 
-/** How a **Test** on the page is going. */
 export type Test = { kind: "idle" } | { kind: "testing" } | { kind: "ok" } | { kind: "failed"; message: string };
 
 const SECURITY: { value: MailSecurity; name: string }[] = [
@@ -112,7 +107,6 @@ const SECURITY: { value: MailSecurity; name: string }[] = [
   { value: "none", name: "None" },
 ];
 
-/** The mail server reports go through, with its **Test**. */
 function MailFields({ mail, passwordSaved, passwordKept, onChange, test, onTest: setTest }: { mail: MailDraft; passwordSaved: boolean; passwordKept: boolean; onChange: (mail: MailDraft) => void; test: Test; onTest: (test: Test) => void }) {
   const change = (part: Partial<MailDraft>) => {
     onChange({ ...mail, ...part });
@@ -197,7 +191,6 @@ function MailFields({ mail, passwordSaved, passwordKept, onChange, test, onTest:
   );
 }
 
-/** Has a saved report written again with what is on the page, beside the saved one. */
 function TryReport({ live, draft, ready, remote }: { live: AiDraft; draft: ReportDraft; ready: boolean; remote: boolean }) {
   const [Section, Heading] = remote ? (["h2", "h3"] as const) : (["h4", "h5"] as const);
   const [reports, setReports] = useState<ReportItem[] | null>(null);
@@ -213,7 +206,6 @@ function TryReport({ live, draft, ready, remote }: { live: AiDraft; draft: Repor
         setReports(finished);
         setChosen(finished[0]?.id ?? "");
       })
-      // The list of reports above says what is wrong.
       .catch(() => {});
     return () => {
       active = false;

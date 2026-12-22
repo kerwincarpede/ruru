@@ -28,7 +28,6 @@ describe("the status", () => {
     ];
     const troubled = { ...wall, problems: ["yard"], recovered };
     expect(rows({ wall: troubled }).slice(2, 5)).toEqual(["! Yard camera: Not playing", "Garage camera: Reconnected 2 times today", "Front gate camera: Reconnected once today"]);
-    // Nothing plays, so nothing is known to be wrong.
     expect(rows({ wall: { ...troubled, streams: false } })).not.toContain("! Yard camera: Not playing");
   });
 

@@ -1,6 +1,3 @@
-//! The agent's side of MQTT: its Home Assistant entities, and the commands,
-//! requests and responses it takes.
-
 use rumqttc::Publish;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -22,14 +19,10 @@ use crate::{
     settings::{MAX_TILES, valid_camera_name},
 };
 
-/// The longest reason a request may give, in characters.
 const MAX_REASON: usize = 200;
-/// **Threat level** when there is no answer, which never means safe.
 const NOT_ASSESSED: &str = "not assessed";
-/// The largest message taken on the agent's own topics.
 const MAX_PAYLOAD: usize = 64 * 1024;
 
-/// What a request asks for: cameras by name, or one of Frigate's groups.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Request {
@@ -65,8 +58,6 @@ impl Request {
         Ok(request)
     }
 
-    /// The request behind **Analyse recent events**, for one of
-    /// [`targets`].
     pub fn recent(target: &str, minutes: u8, reason: &str) -> Self {
         let (cameras, group) = match target.strip_prefix(GROUP) {
             Some(group) => (Vec::new(), Some(group.to_string())),
@@ -81,9 +72,6 @@ impl Request {
         }
     }
 
-    /// The cameras to look at. Without Frigate's list, named cameras are
-    /// taken at their word, so an alarm is still passed on while Frigate is
-    /// down.
     pub fn resolve(&self, layout: Option<&Layout>) -> Result<Vec<String>, String> {
         let Some(layout) = layout else {
             return if self.cameras.is_empty() {
@@ -124,7 +112,6 @@ pub struct Answer {
     pub response: Verdict,
 }
 
-/// One message the agent acts on.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Input {
     Review(ReviewEvent),
@@ -170,9 +157,6 @@ impl Wire {
         ]
     }
 
-    /// Reads a message. Retained and redelivered ones are stale and give
-    /// `Ok(None)`, as does anything Ruru does not follow; a malformed request
-    /// or response says what is wrong with it.
     pub fn read(&self, publish: &Publish) -> Result<Option<Input>, String> {
         if publish.retain || publish.dup {
             return Ok(None);
@@ -207,7 +191,6 @@ impl Wire {
                 _ => None,
             }
         } else if publish.topic == self.topic("command/minutes") {
-            // Home Assistant sends numbers as `10` or `10.0`.
             text.parse::<f64>()
                 .ok()
                 .filter(|n| n.fract() == 0.0 && (1.0..=f64::from(MAX_MINUTES)).contains(n))
@@ -237,7 +220,6 @@ impl Wire {
         )
     }
 
-    /// The entities' retained configs.
     pub fn discovery(&self, layout: Option<&Layout>, controls: &Controls) -> Vec<Message> {
         vec![
             self.entity(
@@ -344,7 +326,6 @@ impl Wire {
                     "content_type": "image/jpeg",
                 }),
             ),
-            // Not `_problem`: the wall deletes problem sensors it does not know.
             self.entity(
                 "binary_sensor",
                 "agent_fault",
@@ -358,7 +339,6 @@ impl Wire {
         ]
     }
 
-    /// The states the entities read, apart from the picture.
     pub fn states(
         &self,
         controls: &Controls,
@@ -379,8 +359,6 @@ impl Wire {
         ]
     }
 
-    /// What the AI last said about the newest incident, and how often it was
-    /// asked in the last hour.
     pub fn assessments(
         &self,
         incident: Option<&str>,
@@ -407,7 +385,6 @@ impl Wire {
         ]
     }
 
-    /// The newest report, or that there is none.
     pub fn report(&self, report: Option<&Report>) -> Vec<Message> {
         let (state, attributes) = match report {
             Some(report) => (render::headline(report), render::attributes(report)),
@@ -419,7 +396,6 @@ impl Wire {
         ]
     }
 
-    /// Empties everything the agent retained, so Home Assistant forgets it.
     pub fn cleanup(&self) -> Vec<Message> {
         let mut messages = self.discovery(None, &Controls::default());
         messages.extend(self.states(&Controls::default(), "none", Value::Null, None));
@@ -435,7 +411,6 @@ impl Wire {
     }
 }
 
-/// One of [`targets`] within a sentence.
 pub fn target_label(target: &str) -> String {
     match target.strip_prefix(GROUP) {
         Some(group) => group.into(),
@@ -444,8 +419,6 @@ pub fn target_label(target: &str) -> String {
     }
 }
 
-/// What **Cameras to analyse** offers. The current choice stays, even when
-/// Frigate no longer has it.
 pub fn targets(layout: Option<&Layout>, controls: &Controls) -> Vec<String> {
     let mut targets = vec![ALL_CAMERAS.to_string()];
     if let Some(layout) = layout {

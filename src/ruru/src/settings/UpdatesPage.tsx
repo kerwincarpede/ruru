@@ -5,19 +5,12 @@ import { checkForUpdate, UPDATE_CHANNELS, versionLabel, type AvailableUpdate } f
 interface UpdatesPageProps {
   info: AppInfo | null;
   channel: UpdateChannel;
-  /** Install updates automatically is on. */
   autoUpdate: boolean;
-  /** The channel was saved; the window uses the new settings. */
   onChannelSaved: (settings: Settings) => void;
-  /** Install updates automatically was saved; the window uses the new settings. */
   onAutoUpdateSaved: (settings: Settings) => void;
-  /** A check found an update, for the window's prompt after Settings closes. */
   onUpdate?: (update: AvailableUpdate | null) => void;
-  /** Closes Settings, in Ruru's window. */
   onClose?: () => void;
-  /** An update was installed and Ruru has restarted, where this page outlives that. */
   onInstalled?: () => void;
-  /** The page is open in a browser, in the browser's design. */
   remote?: boolean;
 }
 
@@ -29,12 +22,10 @@ type Check =
   | { kind: "installing"; update: AvailableUpdate }
   | { kind: "failed"; message: string; update?: AvailableUpdate };
 
-/** The error's message for the user. Commands reject with a string. */
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Settings › Updates: the version, the update channel, automatic updates and a check on demand. */
 export default function UpdatesPage({ info, channel, autoUpdate, onChannelSaved, onAutoUpdateSaved, onUpdate, onClose, onInstalled, remote = false }: UpdatesPageProps) {
   const [Title, Section] = remote ? (["h1", "h2"] as const) : (["h3", "h4"] as const);
   const [check, setCheck] = useState<Check>({ kind: "idle" });
@@ -54,7 +45,6 @@ export default function UpdatesPage({ info, channel, autoUpdate, onChannelSaved,
     }
   };
 
-  // Switching forgets what the old channel offered and checks the new one at once.
   const changeChannel = async (next: UpdateChannel) => {
     setSaving(true);
     setCheck({ kind: "idle" });
@@ -71,7 +61,6 @@ export default function UpdatesPage({ info, channel, autoUpdate, onChannelSaved,
     await runCheck();
   };
 
-  // Turning it on hands installing to the backend, which checks straight away.
   const changeAutoUpdate = async (enabled: boolean) => {
     setSaving(true);
     try {
@@ -89,7 +78,6 @@ export default function UpdatesPage({ info, channel, autoUpdate, onChannelSaved,
   const install = async (update: AvailableUpdate) => {
     setCheck({ kind: "installing", update });
     try {
-      // A real update restarts Ruru before this resolves.
       await update.install();
       onInstalled?.();
       onUpdate?.(null);

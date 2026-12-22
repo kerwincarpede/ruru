@@ -10,7 +10,6 @@ describe("inboundVideoFrames", () => {
       { type: "inbound-rtp", kind: "audio", framesDecoded: 7 },
       { type: "inbound-rtp", kind: "video", framesDecoded: 120, framesDropped: 3 },
     ))).toEqual({ shown: 120, dropped: 3 });
-    // Older webviews name the kind `mediaType` and may leave drops out.
     expect(inboundVideoFrames(report({ type: "inbound-rtp", mediaType: "video", framesDecoded: 5 }))).toEqual({ shown: 5, dropped: 0 });
   });
 
@@ -43,7 +42,6 @@ describe("recentDrops", () => {
     expect(recentDrops([], at(0, 3))).toBeUndefined();
     expect(recentDrops([at(0, 1), at(5, 2)], at(12, 7))).toBe(5);
     expect(recentDrops([at(0, 1), at(5, 2)], at(10, 7))).toBe(6);
-    // A counter that went back was reset, and counts from there.
     expect(recentDrops([at(0, 9)], at(4, 2))).toBe(2);
   });
 });

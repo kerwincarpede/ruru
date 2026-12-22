@@ -1,6 +1,3 @@
-//! Sending to the owner's Gotify server. Gotify cannot store pictures or
-//! edit messages, so pictures are links.
-
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -13,15 +10,12 @@ use super::{
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Where messages go.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Gotify {
     pub url: String,
     pub token: String,
 }
 
-/// The body Gotify takes for a brief message. Tapping it, or its picture,
-/// opens `page` in a browser.
 pub fn brief(words: &Words, priority: u8, links: Option<&str>, page: Option<&str>) -> Value {
     let picture = links
         .zip(words.picture.as_deref())
@@ -51,8 +45,6 @@ pub fn brief(words: &Words, priority: u8, links: Option<&str>, page: Option<&str
     })
 }
 
-/// The body Gotify takes for `message`, with its stills linked under `links`.
-/// A brief one opens `page`.
 pub fn payload(message: &Outgoing, links: Option<&str>, page: Option<&str>) -> Value {
     if message.brief {
         let words = Words {
@@ -90,8 +82,6 @@ pub fn payload(message: &Outgoing, links: Option<&str>, page: Option<&str>) -> V
     })
 }
 
-/// The client for Gotify. It follows no redirects, which would hand the token
-/// to another server.
 pub fn client() -> Result<reqwest::Client, String> {
     crate::frigate::client_builder()
         .redirect(reqwest::redirect::Policy::none())
@@ -99,7 +89,6 @@ pub fn client() -> Result<reqwest::Client, String> {
         .map_err(|err| err.to_string())
 }
 
-/// Posts one message.
 pub async fn send(client: &reqwest::Client, gotify: &Gotify, body: &Value) -> Result<(), String> {
     let response = client
         .post(format!("{}/message", gotify.url))
@@ -120,7 +109,6 @@ pub async fn send(client: &reqwest::Client, gotify: &Gotify, body: &Value) -> Re
     }
 }
 
-/// The message behind **Test**.
 pub fn test_payload() -> Value {
     json!({
         "title": "Ruru security agent",

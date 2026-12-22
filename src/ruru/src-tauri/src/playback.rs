@@ -1,13 +1,9 @@
-//! Local MSE playback counters for tracking pauses, skips and dropped frames.
-
 use serde::Deserialize;
 
 use crate::settings::MAX_TILES;
 
-// systemd-journald's default maximum stderr stream record size, including newline.
 const JOURNAL_LINE_BYTES: usize = 48 * 1024;
 
-/// One minute of counters for a stream. Mirrors `StreamPlayback` in src/app/api.ts.
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StreamPlayback {
@@ -22,7 +18,6 @@ pub struct StreamPlayback {
     target_s: f64,
 }
 
-/// Writes one local journal line for the wall, carrying only numeric stream data.
 #[tauri::command]
 pub fn report_playback(streams: Vec<StreamPlayback>) -> Result<(), String> {
     let line = journal_line(&streams)?;
@@ -31,7 +26,6 @@ pub fn report_playback(streams: Vec<StreamPlayback>) -> Result<(), String> {
 }
 
 fn journal_line(streams: &[StreamPlayback]) -> Result<String, String> {
-    // Allow main and sub streams plus recently replaced streams.
     if streams.is_empty() || streams.len() > MAX_TILES * 4 {
         return Err("Invalid playback stream count.".into());
     }
@@ -42,8 +36,6 @@ fn journal_line(streams: &[StreamPlayback]) -> Result<String, String> {
     }) {
         return Err("Invalid playback lag.".into());
     }
-    // Keep field names out of each row so a whole wall switching streams fits
-    // in one line. The schema and order are documented with the investigation.
     let rows: Vec<_> = streams
         .iter()
         .map(|stream| {

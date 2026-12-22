@@ -4,18 +4,13 @@ import { message } from "./securityText";
 
 interface PasswordDialogProps {
   title: string;
-  /** What the button that goes ahead says. */
   action: string;
-  /** What happens, or can go wrong, when it does. */
   children?: ReactNode;
-  /** Asks for the password of an administrator of Ruru's computer too. */
   administrator?: boolean;
-  /** Goes ahead. When it rejects, the dialog stays open and says why. */
   onConfirm: (password: string, administratorPassword: string) => Promise<void>;
   onClose: () => void;
 }
 
-/** Asks for the remote access password again, before a browser changes something that needs it. */
 export default function PasswordDialog({ title, action, children, administrator = false, onConfirm, onClose }: PasswordDialogProps) {
   const [password, setPassword] = useState("");
   const [administratorPassword, setAdministratorPassword] = useState("");
@@ -55,7 +50,6 @@ export default function PasswordDialog({ title, action, children, administrator 
             <input
               id="confirm-administrator"
               type="password"
-              // Browsers save a password in spite of "off", but not a code.
               autoComplete="one-time-code"
               aria-describedby="confirm-administrator-hint"
               value={administratorPassword}

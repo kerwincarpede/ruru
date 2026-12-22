@@ -5,11 +5,6 @@ export type Asked<T> = { kind: "idle" } | { kind: "asking" } | { kind: "answered
 
 const IDLE = { kind: "idle" } as const;
 
-/**
- * A question to the AI about the page as it is, which is what `drafts` hold. An edit clears the
- * answer, and one that arrives after the edit is dropped, so an answer never sits beside texts it
- * was not made with.
- */
 export function useAsked<T>(...drafts: object[]) {
   const [last, setLast] = useState<{ drafts: object[]; asked: Asked<T> }>({ drafts, asked: IDLE });
   const current = (then: object[]) => then.length === drafts.length && then.every((draft, index) => draft === drafts[index]);

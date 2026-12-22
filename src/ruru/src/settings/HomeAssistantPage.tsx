@@ -4,33 +4,26 @@ import HostControls from "./HostControls";
 
 interface HomeAssistantPageProps {
   mqtt: MqttSettings;
-  /** The connection was saved; the window uses the new settings. */
   onSaved: (settings: Settings) => void;
-  /** Closes Settings, in Ruru's window. */
   onClose?: () => void;
-  /** The page is open in a browser, in its design; host controls have a page of their own there. */
   remote?: boolean;
 }
 
-/** MQTT's usual ports, without and with TLS. */
 const PLAIN_PORT = 1883;
 const TLS_PORT = 8883;
 
 type Test = { kind: "idle" } | { kind: "testing" } | { kind: "ok"; address: string } | { kind: "failed"; message: string };
 
-/** The error's message for the user. Commands reject with a string. */
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** The port as typed, or null when it is not one. */
 function parsePort(text: string): number | null {
   if (!/^\d+$/.test(text.trim())) return null;
   const port = Number(text.trim());
   return port >= 1 && port <= 65535 ? port : null;
 }
 
-/** Settings › Home Assistant: the MQTT broker in Home Assistant that Ruru connects to. */
 export default function HomeAssistantPage({ mqtt, onSaved, onClose, remote = false }: HomeAssistantPageProps) {
   const [Title, Section] = remote ? (["h1", "h2"] as const) : (["h3", "h4"] as const);
   const [enabled, setEnabled] = useState(mqtt.enabled);
@@ -38,7 +31,6 @@ export default function HomeAssistantPage({ mqtt, onSaved, onClose, remote = fal
   const [port, setPort] = useState(String(mqtt.port));
   const [tls, setTls] = useState(mqtt.tls);
   const [username, setUsername] = useState(mqtt.username);
-  // Null until typed in. Left empty, the saved password stays.
   const [password, setPassword] = useState<string | null>(null);
   const [discoveryPrefix, setDiscoveryPrefix] = useState(mqtt.discoveryPrefix);
   const [frigatePrefix, setFrigatePrefix] = useState(mqtt.frigatePrefix);
@@ -49,7 +41,6 @@ export default function HomeAssistantPage({ mqtt, onSaved, onClose, remote = fal
   const keychain = remote ? "the keychain on Ruru’s computer" : "this computer’s keychain";
   const saved = mqtt.passwordStorage !== "none" && !password;
 
-  // The page scrolls, so a result below the fold is brought into view.
   const result = useRef<HTMLDivElement>(null);
   const shown = test.kind === "ok" || test.kind === "failed" || saveError !== null;
   useEffect(() => {
@@ -92,7 +83,6 @@ export default function HomeAssistantPage({ mqtt, onSaved, onClose, remote = fal
     }
   };
 
-  // Turning TLS on or off moves a port left at the usual one to the other usual one.
   const changeTls = (next: boolean) => {
     setTls(next);
     if (parsePort(port) === (next ? PLAIN_PORT : TLS_PORT)) setPort(String(next ? TLS_PORT : PLAIN_PORT));

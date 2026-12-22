@@ -1,5 +1,4 @@
 #!/bin/sh
-# Invoked by pkexec, or by sudo from a browser, after an administrator's password.
 set -eu
 umask 022
 PATH=/usr/sbin:/usr/bin:/sbin:/bin

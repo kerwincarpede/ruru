@@ -10,12 +10,10 @@ interface WallMenuProps {
   onClose: () => void;
 }
 
-/** Space kept between the menu and the window's edge. */
 const EDGE = 4;
 
 const ROLES = { radio: "menuitemradio", checkbox: "menuitemcheckbox" } as const;
 
-/** The wall's right-click menu, drawn in the page at the pointer and kept inside the window. */
 export default function WallMenu({ x, y, sections, onClose }: WallMenuProps) {
   const menu = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -38,7 +36,6 @@ export default function WallMenu({ x, y, sections, onClose }: WallMenuProps) {
     };
   }, [onClose]);
 
-  // Opened near the right or bottom edge, the menu moves by its measured size to stay in the window.
   useLayoutEffect(() => {
     const element = menu.current;
     if (!element) return;
@@ -58,7 +55,6 @@ export default function WallMenu({ x, y, sections, onClose }: WallMenuProps) {
     else if (event.key === "Escape" || event.key === "Tab") onClose();
     else return;
     event.preventDefault();
-    // Escape closes only the menu, not a maximised camera behind it.
     event.stopPropagation();
   };
 

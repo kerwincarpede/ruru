@@ -60,7 +60,6 @@ class FakeSocket {
 class FakePeer {
   static all: FakePeer[] = [];
   connectionState = "new";
-  /** The stats report's inbound video, when a test gives the peer one. */
   inbound: { framesDecoded: number; framesDropped?: number } | null = null;
   transceivers: string[] = [];
   remote: unknown = null;
@@ -107,7 +106,6 @@ class FakeBuffer extends EventTarget {
   }
 }
 
-/** A FakePeer with `getStats`, which WebKit's WebRTC relies on for frame counts. */
 class StatsPeer extends FakePeer {
   async getStats() {
     const report = new Map<string, unknown>([["audio", { type: "inbound-rtp", kind: "audio", framesDecoded: 0 }]]);
@@ -140,7 +138,6 @@ class FakeMediaSource extends EventTarget {
   }
 }
 
-/** A video element whose picture state a test sets: jsdom never decodes. */
 type TestVideo = HTMLVideoElement & { ready: number; paused: boolean };
 
 function video(): TestVideo {
@@ -156,7 +153,6 @@ function video(): TestVideo {
   return element;
 }
 
-/** Makes the element report `frames()` decoded frames, as WebKit and Chromium do. */
 function countFrames(element: HTMLVideoElement, frames: () => number) {
   element.getVideoPlaybackQuality = () => ({ totalVideoFrames: frames(), droppedVideoFrames: 0 }) as VideoPlaybackQuality;
 }
@@ -226,7 +222,6 @@ describe("Go2rtcPlayer", () => {
     const socket = FakeSocket.all[0];
     expect(socket.url).toBe("wss://frigate.test/live/webrtc/api/ws?src=garage_sub");
     const peer = FakePeer.all[0];
-    // Video only: tiles are muted.
     expect(peer.transceivers).toEqual(["video"]);
 
     socket.open();
@@ -254,17 +249,13 @@ describe("Go2rtcPlayer", () => {
     peer.ontrack?.({ streams: [], track: videoTrack });
     const media = element.srcObject as unknown as { tracks: unknown[] };
     peer.ontrack?.({ streams: [], track: audioTrack });
-    // The audio track joins the video's stream instead of replacing it.
     expect(element.srcObject).toBe(media);
     expect(media.tracks).toEqual([videoTrack, audioTrack]);
     peer.state("connected");
-    // Connected is not playing until the first frame plays.
     expect(states).toEqual(["connecting"]);
     element.dispatchEvent(new Event("playing"));
     expect(states).toEqual(["connecting", "playing"]);
 
-    // Connected WebRTC with a moving picture outlives the timeout, the
-    // stall watchdog and the signalling socket.
     for (let i = 1; i <= 10; i++) {
       element.currentTime = i;
       vi.advanceTimersByTime(STALL_CHECK_MS);
@@ -301,7 +292,6 @@ describe("Go2rtcPlayer", () => {
     vi.advanceTimersByTime(WEBRTC_TIMEOUT_MS);
     expect(FakePeer.all[0].closed).toBe(true);
     expect(FakeSocket.all[1].url).toBe("wss://frigate.test/live/mse/api/ws?src=garage_sub");
-    // Later attempts skip WebRTC.
     FakeSocket.all[1].onclose?.();
     vi.advanceTimersByTime(1000);
     expect(FakeSocket.all[2].url).toContain("/live/mse/");
@@ -318,7 +308,6 @@ describe("Go2rtcPlayer", () => {
     expect(FakeSocket.all[1].url).toContain("/live/mse/");
     first.stop();
 
-    // go2rtc refusing one stream says nothing about the server's WebRTC.
     const second = make();
     second.start();
     expect(FakeSocket.all[2].url).toContain("/live/webrtc/");
@@ -342,19 +331,16 @@ describe("Go2rtcPlayer", () => {
     vi.advanceTimersByTime(WEBRTC_TIMEOUT_MS);
     first.stop();
 
-    // A new player for the same server goes straight to MSE...
     const second = make();
     second.start();
     expect(FakeSocket.all[FakeSocket.all.length - 1]?.url).toContain("/live/mse/");
     expect(second.connection().fallback).toBe(true);
     second.stop();
-    // ...but another server still tries WebRTC.
     const other = new Go2rtcPlayer({ base: "https://other.test", stream: "garage_sub", video: video() });
     other.start();
     expect(FakeSocket.all[FakeSocket.all.length - 1]?.url).toContain("/live/webrtc/");
     other.stop();
 
-    // Once the memory expires, WebRTC is tried again.
     vi.advanceTimersByTime(FAILURE_MEMORY_MS);
     const third = make();
     third.start();
@@ -366,7 +352,6 @@ describe("Go2rtcPlayer", () => {
   it("keeps a WebRTC tile whose connection decodes frames, though the element counts none", async () => {
     vi.stubGlobal("RTCPeerConnection", StatsPeer);
     const element = video();
-    // WebKit's counters stay at zero for a MediaStream.
     countFrames(element, () => 0);
     const player = make(element);
     player.start();
@@ -382,7 +367,6 @@ describe("Go2rtcPlayer", () => {
     expect(states).toEqual(["connecting", "playing"]);
     expect(await player.frames()).toEqual({ shown: 240, dropped: 1 });
 
-    // Frozen: stalled first, then reconnected.
     await vi.advanceTimersByTimeAsync(STALE_MS);
     expect(states[states.length - 1]).toBe("stalled");
     peer.inbound = { framesDecoded: 250 };
@@ -429,7 +413,6 @@ describe("Go2rtcPlayer", () => {
     vi.advanceTimersByTime(RETRY_MAX_MS * 2);
     expect(FakeSocket.all).toHaveLength(sockets);
 
-    // Any other error is reconnected as before, and the memory expires.
     error = { code: 2 };
     states = [];
     player.start();
@@ -471,11 +454,9 @@ describe("Go2rtcPlayer", () => {
 
     const source = FakeMediaSource.last as FakeMediaSource;
     socket.message(JSON.stringify({ type: "mse", value: 'video/mp4; codecs="avc1.640029"' }));
-    // A live stream has no end, so catching up never ends playback.
     expect(source.duration).toBe(NaN);
     const chunk = new ArrayBuffer(4);
     socket.message(chunk);
-    // Bytes are not a picture: the tile plays once the video does.
     expect(states).toEqual(["connecting"]);
     element.dispatchEvent(new Event("playing"));
     expect(states).toEqual(["connecting", "playing"]);
@@ -511,7 +492,6 @@ describe("Go2rtcPlayer", () => {
     vi.advanceTimersByTime(STALL_CHECK_MS);
     const movedAt = player.lastFrameAt();
     expect(movedAt).toBe(Date.now());
-    // Frozen from here on.
     vi.advanceTimersByTime(STALE_MS);
     expect(states[states.length - 1]).toBe("stalled");
     vi.advanceTimersByTime(STALL_MS - STALL_CHECK_MS - STALE_MS);
@@ -543,7 +523,6 @@ describe("Go2rtcPlayer", () => {
     const player = make(element);
     player.start();
     for (let i = 0; i < 20; i++) {
-      // A 5 fps camera whose counter WebKit resets now and then.
       frames = i % 4 === 3 ? 2 : frames + 10;
       vi.advanceTimersByTime(STALL_CHECK_MS);
     }
@@ -558,7 +537,6 @@ describe("Go2rtcPlayer", () => {
     element.getVideoPlaybackQuality = () => ({ totalVideoFrames: element.currentTime * 25, droppedVideoFrames: element.currentTime * 25 }) as VideoPlaybackQuality;
     const player = make(element);
     player.start();
-    // WebKit says playing and the clock moves, but nothing is decoded.
     element.dispatchEvent(new Event("playing"));
     for (let i = 1; i <= STALL_MS / STALL_CHECK_MS; i++) {
       element.currentTime = i;
@@ -615,7 +593,6 @@ describe("Go2rtcPlayer", () => {
     player.stop();
   });
 
-  /** An MSE player on `element`, whose buffered range is whatever `range` returns. */
   function mse(element: TestVideo, range: () => { start: number; end: number }) {
     vi.stubGlobal("MediaSource", FakeMediaSource);
     Object.defineProperty(element, "buffered", {
@@ -670,13 +647,11 @@ describe("Go2rtcPlayer", () => {
     expect(element.cancelVideoFrameCallback).toHaveBeenCalledWith(2);
   });
 
-  /** Sends go2rtc's init segment, then `count` frames `interval` seconds apart from `from`, as 90 kHz fragments. */
   function stream(socket: FakeSocket, count: number, interval = 1 / 15, from = 0, sps: number[] | null = SPS_SUB) {
     if (from === 0) socket.message(initSegment(90000, sps));
     for (let i = 0; i < count; i++) socket.message(fragment(Math.round((from + i * interval) * 90000)));
   }
 
-  /** The target for SPS_SUB (8 frames held back) at 15 fps. */
   const SUB_TARGET = targetLag(8, 1 / 15);
 
   it("sets each stream's distance behind from its decoder's hold-back and frame rate", () => {
@@ -692,7 +667,6 @@ describe("Go2rtcPlayer", () => {
     const { player, socket, update } = mse(element, () => range);
     expect(element.autoplay).toBe(false);
     element.paused = true;
-    // The frame interval is not known yet, so even plenty of video waits.
     socket.message(initSegment(90000));
     socket.message(fragment(0));
     range = { start: 0, end: 3 };
@@ -764,27 +738,23 @@ describe("Go2rtcPlayer", () => {
     stream(socket, 6);
     element.currentTime = 2 - SUB_TARGET;
     update();
-    // A burst of frames puts it further behind for a moment: no skip.
     range = { start: 0, end: 2 + OVERRUN_S + 0.1 };
     update();
     vi.advanceTimersByTime(OVERRUN_MS - 100);
     range = { start: 0, end: 2.1 };
     update();
     expect(element.currentTime).toBeCloseTo(2 - SUB_TARGET);
-    // Behind for a second: one skip to the target.
     range = { start: 0, end: 3 };
     update();
     vi.advanceTimersByTime(OVERRUN_MS);
     update();
     expect(element.currentTime).toBeCloseTo(3 - SUB_TARGET);
     expect(element.pause).not.toHaveBeenCalled();
-    // While the webview seeks, nothing else moves it.
     Object.defineProperty(element, "seeking", { configurable: true, value: true });
     range = { start: 0, end: 30 };
     update();
     expect(element.currentTime).toBeCloseTo(3 - SUB_TARGET);
     Object.defineProperty(element, "seeking", { configurable: true, value: false });
-    // Further behind than the video kept: it moves straight away.
     update();
     expect(element.currentTime).toBeCloseTo(30 - SUB_TARGET);
     expect(element.playbackRate).toBe(1);
@@ -800,14 +770,12 @@ describe("Go2rtcPlayer", () => {
     element.currentTime = 2 - SUB_TARGET;
     update();
     expect(element.play).toHaveBeenCalledTimes(1);
-    // A late frame brings it close for a moment: no pause.
     element.currentTime = 2 - SUB_TARGET + UNDERRUN_S + 0.05;
     update();
     vi.advanceTimersByTime(UNDERRUN_MS - 100);
     element.currentTime = 2 - SUB_TARGET;
     update();
     expect(element.pause).not.toHaveBeenCalled();
-    // Close for a second: it pauses until it is back at the target.
     element.currentTime = 2 - SUB_TARGET + UNDERRUN_S + 0.05;
     update();
     vi.advanceTimersByTime(UNDERRUN_MS);
@@ -820,7 +788,6 @@ describe("Go2rtcPlayer", () => {
     range = { start: 0, end: element.currentTime + SUB_TARGET };
     update();
     expect(element.play).toHaveBeenCalledTimes(2);
-    // Resuming is not a fresh start: no jump.
     expect(element.currentTime).toBeCloseTo(2 - SUB_TARGET + UNDERRUN_S + 0.05);
     player.stop();
   });
@@ -851,7 +818,6 @@ describe("Go2rtcPlayer", () => {
     element.currentTime = KEEP_S + 2 - SUB_TARGET;
     update();
     expect(buffer.removed).toEqual([[0, 2]]);
-    // A failed trim is tried again on the next update.
     buffer.remove = () => {
       throw new Error("busy");
     };
@@ -869,10 +835,8 @@ describe("Go2rtcPlayer", () => {
     let range = { start: 0, end: 2 };
     const { player, socket, update } = mse(element, () => range);
     const shown = (presentedFrames: number | undefined, mediaTime?: number) => callbacks[callbacks.length - 1](0, { presentedFrames, mediaTime });
-    // Before the first frame, the webview's own counters stand in.
     expect(await player.frames()).toEqual({ shown: 7, dropped: 0 });
     socket.message(initSegment(90000));
-    // go2rtc's first two fragments can be a millisecond apart: one frame on screen.
     socket.message(fragment(0));
     socket.message(fragment(90));
     stream(socket, 9, 1 / 15, 1 / 15);
@@ -880,29 +844,23 @@ describe("Go2rtcPlayer", () => {
     shown(1, 0.001);
     shown(2, 1 / 15);
     expect(await player.frames()).toEqual({ shown: 2, dropped: 0 });
-    // Two frames had their turn, one was shown.
     shown(3, 3 / 15);
     expect(await player.frames()).toEqual({ shown: 3, dropped: 1 });
-    // Shown frames the callbacks skipped over are not dropped.
     shown(5, 5 / 15);
     expect(await player.frames()).toEqual({ shown: 5, dropped: 1 });
-    // A counter the webview reset, or none at all, counts as one frame.
     shown(1, 6 / 15);
     shown(0, 7 / 15);
     shown(undefined, 8 / 15);
     expect(await player.frames()).toEqual({ shown: 8, dropped: 1 });
-    // Frames a skip jumps over are not dropped either.
     element.currentTime = 8 / 15;
     range = { start: 0, end: 30 };
     stream(socket, 2, 1 / 15, 28);
     update();
     expect(element.currentTime).toBeCloseTo(30 - SUB_TARGET);
-    // Until the next frame shows, the counts stand.
     expect(await player.frames()).toEqual({ shown: 8, dropped: 1 });
     shown(1, 28);
     shown(2, 28 + 1 / 15);
     expect(await player.frames()).toEqual({ shown: 10, dropped: 1 });
-    // A callback without a frame time cannot say what was dropped.
     shown(3);
     expect(await player.frames()).toEqual({ shown: 11, dropped: 1 });
     player.stop();

@@ -1,7 +1,3 @@
-//! Connecting to the broker: the options every connection uses, how long to
-//! wait between attempts, the TLS setup, and the one-off check behind
-//! Test connection.
-
 use std::{sync::Arc, time::Duration};
 
 use rumqttc::{
@@ -12,26 +8,14 @@ use rumqttc::{
 
 use super::MqttError;
 
-/// How long Test connection waits for the broker to accept it.
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-/// How often Ruru tells the broker it is still there. The broker publishes
-/// the last will after one and a half of these without a word.
 const KEEP_ALIVE: Duration = Duration::from_secs(30);
-/// The first wait before connecting again, doubled after each failure.
 const FIRST_BACKOFF: Duration = Duration::from_secs(1);
-/// The longest wait between attempts.
 const MAX_BACKOFF: Duration = Duration::from_secs(60);
-/// Messages that can queue for the broker: every camera's discovery and
-/// problem, with room to spare.
 pub const QUEUE: usize = 4 * crate::settings::MAX_TILES + 64;
-/// The largest message Ruru takes in. Frigate's `camera_activity` lists
-/// every camera with its settings and tracked objects, well past the 10 KiB
-/// rumqttc allows by default; a larger one would drop the connection.
 const MAX_INCOMING: usize = 1024 * 1024;
-/// The largest message Ruru sends, rumqttc's default.
 const MAX_OUTGOING: usize = 10 * 1024;
 
-/// Where and how to connect.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Broker {
     pub host: String,
@@ -42,7 +26,6 @@ pub struct Broker {
 }
 
 impl Broker {
-    /// `host:port`, for messages.
     pub fn address(&self) -> String {
         if self.host.contains(':') {
             format!("[{}]:{}", self.host, self.port)
@@ -52,8 +35,6 @@ impl Broker {
     }
 }
 
-/// How long to wait before connection attempt `attempt` (from 0) after a
-/// failure: one second, doubling to a minute.
 pub fn backoff(attempt: u32) -> Duration {
     FIRST_BACKOFF
         .checked_mul(2u32.saturating_pow(attempt))
@@ -61,11 +42,8 @@ pub fn backoff(attempt: u32) -> Duration {
         .min(MAX_BACKOFF)
 }
 
-/// Rustls trusting the system's root certificates, with the ring provider
-/// that `frigate.rs` also installs.
 fn tls() -> Result<TlsConfiguration, MqttError> {
     if rustls::crypto::CryptoProvider::get_default().is_none() {
-        // Another thread may install it first; either provider is the same.
         let _ = rustls::crypto::ring::default_provider().install_default();
     }
     let mut roots = RootCertStore::empty();
@@ -82,8 +60,6 @@ fn tls() -> Result<TlsConfiguration, MqttError> {
     Ok(TlsConfiguration::Rustls(Arc::new(config)))
 }
 
-/// The options for connecting to `broker` as `client_id`, with `will`
-/// published by the broker if the connection drops.
 pub fn options(
     broker: &Broker,
     client_id: &str,
@@ -109,7 +85,6 @@ pub fn options(
     Ok(options)
 }
 
-/// A failed connection, as the user reads it.
 pub fn describe(broker: &Broker, err: &ConnectionError) -> MqttError {
     let address = broker.address();
     match err {
@@ -132,7 +107,6 @@ pub fn describe(broker: &Broker, err: &ConnectionError) -> MqttError {
     }
 }
 
-/// Connects to `broker` once and disconnects, for Test connection.
 pub async fn test(broker: &Broker) -> Result<(), MqttError> {
     let id = format!("ruru-test-{}", crate::settings::new_device_id());
     let (client, mut events) = AsyncClient::new(options(broker, &id, None)?, 10);
@@ -148,7 +122,6 @@ pub async fn test(broker: &Broker) -> Result<(), MqttError> {
     tokio::time::timeout(CONNECT_TIMEOUT, connect)
         .await
         .map_err(|_| MqttError::Timeout(broker.address()))??;
-    // Say goodbye so the broker does not log a dropped client.
     if client.try_disconnect().is_ok() {
         let _ = tokio::time::timeout(Duration::from_secs(1), events.poll()).await;
     }

@@ -1,7 +1,3 @@
-//! Approving reboot from a browser. The packaged helper runs through `sudo`
-//! with the administrator password on standard input, where no process list or
-//! log shows it. The password is used once and kept nowhere.
-
 use std::{
     fs,
     io::{Read, Write},
@@ -14,19 +10,13 @@ use std::{
 
 use crate::attempts::Attempts;
 
-/// The longest password handed to `sudo`.
 const MAX_PASSWORD: usize = 1024;
-/// How long `sudo` may take, such as for a login check that hangs.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub const LIMIT: Duration = Duration::from_secs(60);
-/// How much later systemd ends the unit, should Ruru not have done so.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 const FALLBACK: Duration = Duration::from_secs(15);
-/// How long ending it may hold up the answer.
 const ENDING: Duration = Duration::from_secs(5);
 
-/// A name for one [`sudo`] unit, unlike any other's, since one that hung may
-/// still be there.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn unit() -> String {
     let now = SystemTime::now()
@@ -39,12 +29,6 @@ pub fn unit() -> String {
     )
 }
 
-/// The helper through `sudo`, which must ask for the password (`-k`) and read
-/// it from standard input (`-S`). It answers in English, for [`read`].
-///
-/// It runs in `unit`, one of its own, for [`end`] to end. `RuntimeMaxSec` only
-/// matters if Ruru stops first: systemd signals each process as Ruru's account,
-/// which may not reach root's.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn sudo(helper: &str, unit: &str, limit: Duration) -> Command {
     let mut command = Command::new("/usr/bin/systemd-run");
@@ -60,8 +44,6 @@ pub fn sudo(helper: &str, unit: &str, limit: Duration) -> Command {
     command
 }
 
-/// The file that ends everything in `unit`, whose control group is `group`.
-/// `None` when the unit is not running.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn kill_file(unit: &str, group: &str) -> Option<PathBuf> {
     let group = group.trim();
@@ -69,9 +51,6 @@ fn kill_file(unit: &str, group: &str) -> Option<PathBuf> {
         .then(|| PathBuf::from(format!("/sys/fs/cgroup{group}/cgroup.kill")))
 }
 
-/// Ends `unit` with everything in it. Ruru may not signal root's `sudo`, but
-/// the unit's control group belongs to Ruru's account, and the kernel ends all
-/// of it without looking at whose each process is.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn end(unit: &str) {
     let shown = Command::new("/usr/bin/systemctl")
@@ -90,16 +69,11 @@ pub fn end(unit: &str) {
 enum Answer {
     Approved,
     Wrong,
-    /// The password was right, but the account may not use `sudo`.
     NoRights,
-    /// `systemd-run` could not start `sudo`, so no password was tried.
     NotAsked,
     Failed,
 }
 
-/// How `systemd-run` starts its answer when it could not start `sudo`, such as
-/// without a user bus. Only these exact ones, since anything else may be a
-/// wrong password.
 const NOT_STARTED: [&str; 5] = [
     "failed to connect to bus:",
     "failed to connect to user scope bus",
@@ -108,8 +82,6 @@ const NOT_STARTED: [&str; 5] = [
     "failed to find executable /usr/bin/sudo",
 ];
 
-/// What `sudo` said, from both the one in C and the one in Rust that newer
-/// Ubuntu releases have.
 fn read(approved: bool, said: &str) -> Answer {
     let said = said.to_lowercase();
     let any = |texts: &[&str]| texts.iter().any(|text| said.contains(text));
@@ -141,9 +113,6 @@ fn read(approved: bool, said: &str) -> Answer {
     }
 }
 
-/// Waits for `child` until `limit` has passed, then ends it, with `end` for
-/// what it started. Gives how it ended and what it said, or `None` when it took
-/// too long.
 fn finish(
     mut child: Child,
     limit: Duration,
@@ -164,7 +133,6 @@ fn finish(
             return Ok(Some((status, said.unwrap_or_default())));
         }
         if Instant::now() >= until {
-            // Apart, so one that won't end can't hold up the caller for long.
             let (ends, ended) = mpsc::channel();
             thread::spawn(move || {
                 end();
@@ -179,9 +147,6 @@ fn finish(
     }
 }
 
-/// Runs `command`, a [`sudo`] one, with `password`, for at most `limit`, after
-/// which `end` ends what the command itself can't. Counts wrong passwords in `attempts`, which it holds so guesses go one at a
-/// time. Blocks.
 pub fn approve(
     mut command: Command,
     password: &str,
@@ -195,7 +160,6 @@ pub fn approve(
     if attempts.paused(now()) {
         return Err("Too many wrong administrator passwords. Try again in a minute.".into());
     }
-    // A second line would be a second guess.
     if password.is_empty() || password.len() > MAX_PASSWORD || password.contains(char::is_control) {
         return Err(WRONG.into());
     }
@@ -208,11 +172,9 @@ pub fn approve(
         .spawn()
         .map_err(unavailable)?;
     if let Some(mut stdin) = child.stdin.take() {
-        // One that gave up before reading says why on standard error.
         let _ = stdin.write_all(format!("{password}\n").as_bytes());
     }
     let Some((status, said)) = finish(child, limit, end).map_err(unavailable)? else {
-        // Otherwise guesses that hang would never pause.
         attempts.failed(now());
         return Err("Ruru’s computer took too long to check the password. Try again, or approve reboot at the computer.".into());
     };
@@ -230,7 +192,6 @@ pub fn approve(
             attempts.failed(now());
             Err(WRONG.into())
         }
-        // It may be a wrong password in words Ruru doesn't know.
         Answer::Failed => {
             attempts.failed(now());
             Err("Reboot was not approved. Approve it at Ruru’s computer.".into())
@@ -247,8 +208,6 @@ mod tests {
         super::approve(command, password, attempts, LIMIT, || ())
     }
 
-    /// Stands in for `sudo`: takes "right", and turns down everything else in
-    /// the words of the real one.
     fn stand_in(then: &str) -> Command {
         let script = format!(
             "read -r password; if [ \"$password\" = right ]; then {then}; fi\n\
@@ -267,7 +226,6 @@ mod tests {
         let args: Vec<_> = command.get_args().collect();
         assert!(args.ends_with(&["/usr/bin/sudo", "-k", "-S", "/helper"].map(OsStr::new)));
         assert!(args.contains(&OsStr::new("--unit=ruru-1.service")));
-        // Later than Ruru's own limit, which says that it took too long.
         assert!(args.contains(&OsStr::new("--property=RuntimeMaxSec=75")));
     }
 

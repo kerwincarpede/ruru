@@ -1,23 +1,3 @@
-//! The connection to the MQTT broker in Home Assistant, turned on in
-//! Settings › Home Assistant. Each install becomes one Home Assistant device,
-//! found through MQTT discovery, with its availability, the wall's state and
-//! a problem sensor per camera. It also follows Frigate's topics on the same
-//! broker, so each tile can show its camera's motion, objects and alerts.
-//!
-//! Home Assistant controls the wall through the device's select, buttons and
-//! switches: each command is checked here and handed to the page, which
-//! carries it out. The device's update entity offers the update a check of
-//! the saved channel finds, every six hours while connected or at once when
-//! its Check for updates button is pressed, and installs it when asked,
-//! restarting Ruru full screen. Where this computer can turn its
-//! screen off, the device also has a Display switch, carried out here.
-//!
-//! The page reports the wall's state and each tile's problems; this module
-//! keeps the latest and publishes it whenever it changes or the connection
-//! comes back. The connection retries on its own, waiting longer after each
-//! failure, and the broker marks the device offline through the last will
-//! when Ruru goes away.
-
 mod activity;
 pub(crate) mod client;
 mod commands;
@@ -48,35 +28,19 @@ use discovery::{Device, Message, UpdateInfo, WallState};
 use password::{Keychain, PasswordChange};
 use topics::Topics;
 
-/// The longest host name DNS allows.
 const MAX_HOST: usize = 253;
-/// The longest topic prefix Ruru accepts.
 const MAX_PREFIX: usize = 100;
-/// The longest username or password Ruru accepts.
 const MAX_LOGIN: usize = 1024;
-/// The problem sensors' discovery component and object id suffix.
 const PROBLEM: (&str, &str) = ("binary_sensor", discovery::PROBLEM_SUFFIX);
-/// The discovery component and object id suffix of the Reconnect buttons
-/// earlier versions offered, removed whenever the broker still holds one.
 const RECONNECT: (&str, &str) = ("button", discovery::RECONNECT_SUFFIX);
-/// How often the update entity checks for a newer version while connected.
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
-/// How often Ruru looks whether a check is due.
 const CHECK_TICK: Duration = Duration::from_secs(10 * 60);
 
-/// Why the broker could not be reached or the settings saved.
 #[derive(Debug)]
 pub enum MqttError {
-    /// The page sent something that is not a valid setting.
     Invalid(String),
-    /// No connection to the broker.
-    Unreachable {
-        address: String,
-        message: String,
-    },
-    /// The broker said no.
+    Unreachable { address: String, message: String },
     Refused(String),
-    /// The broker, at this address, did not answer in time.
     Timeout(String),
     Tls(String),
     Settings(SettingsError),
@@ -99,10 +63,6 @@ impl fmt::Display for MqttError {
 
 impl std::error::Error for MqttError {}
 
-/// The connection settings the page sends from Settings › Home Assistant.
-/// The device id and password storage are Rust's to keep.
-///
-/// Mirrored by `MqttInput` in `src/app/api.ts`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MqttInput {
@@ -115,7 +75,6 @@ pub struct MqttInput {
     pub frigate_prefix: String,
 }
 
-/// A topic prefix as typed, without spaces, wildcards or outer slashes.
 fn clean_prefix(input: &str, what: &str) -> Result<String, MqttError> {
     let prefix = input.trim().trim_matches('/');
     let bad = prefix.is_empty()
@@ -131,8 +90,6 @@ fn clean_prefix(input: &str, what: &str) -> Result<String, MqttError> {
     Ok(prefix.to_string())
 }
 
-/// A broker host as typed: a host name or IP address, without a scheme or
-/// port. Brackets around an IPv6 address are dropped.
 fn clean_host(input: &str) -> Result<String, MqttError> {
     let host = input.trim();
     let host = host
@@ -153,8 +110,6 @@ fn clean_host(input: &str) -> Result<String, MqttError> {
 }
 
 impl MqttInput {
-    /// The input made safe to save: trimmed and checked. A connection that
-    /// is off may be saved without a host.
     pub fn validated(self, need_host: bool) -> Result<Self, MqttError> {
         let host = if need_host || !self.host.trim().is_empty() {
             clean_host(&self.host)?
@@ -177,7 +132,6 @@ impl MqttInput {
         })
     }
 
-    /// The saved connection, changed to this input.
     fn apply_to(self, mqtt: MqttSettings) -> MqttSettings {
         MqttSettings {
             enabled: self.enabled,
@@ -192,7 +146,6 @@ impl MqttInput {
     }
 }
 
-/// Checks a password the page sent.
 fn checked_password(password: Option<String>) -> Result<Option<String>, MqttError> {
     match password {
         Some(password) if password.len() > MAX_LOGIN => {
@@ -202,25 +155,15 @@ fn checked_password(password: Option<String>) -> Result<Option<String>, MqttErro
     }
 }
 
-/// The wall as the page last reported it, and what the update check found.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Wall {
     state: WallState,
-    /// Every camera on the Frigate server, in Frigate's order.
     cameras: Vec<String>,
-    /// Cameras whose tile has a problem now.
     problems: BTreeSet<String>,
-    /// Cameras that had a problem and have not played since. A problem also
-    /// goes when its tile starts over, such as with the streams, which says
-    /// nothing about the camera.
     down: BTreeSet<String>,
-    /// When each camera played again after a problem, in Unix seconds, oldest first.
     recovered: BTreeMap<String, Vec<u64>>,
-    /// The page has reported the cameras at least once, so a problem sensor
-    /// for a camera not in `cameras` is really stale.
     reported: bool,
     update: UpdateInfo,
-    /// Ruru turned the display off and has not turned it back on.
     display_off: bool,
 }
 
@@ -230,23 +173,14 @@ impl Wall {
     }
 }
 
-/// One connection's view of what Home Assistant has been told.
 #[derive(Debug)]
 struct Session {
     topics: Topics,
     device: Device,
-    /// Connected to the broker now. Nothing is queued while it is not:
-    /// everything is published again on connecting.
     connected: bool,
-    /// The cameras whose problem sensor has been announced.
     announced: BTreeSet<String>,
-    /// The problem sensors the broker holds a config for, from this or an
-    /// earlier run, by object id.
     on_broker: BTreeSet<String>,
-    /// The cameras the Maximise select offers, in order, once announced.
     options: Option<Vec<String>>,
-    /// How this computer turns its screen off, if it can: only then is the
-    /// Display switch offered.
     display: Option<Method>,
     agent_owns_display: bool,
 }
@@ -265,10 +199,6 @@ impl Session {
         }
     }
 
-    /// Everything Home Assistant needs on connecting, or when it restarts:
-    /// online, the device's sensors and controls, each camera's problem
-    /// sensor, removals for cameras that are gone, the
-    /// Display switch or its removal, and the current state.
     fn announce(&mut self, wall: &Wall) -> Vec<Message> {
         if !self.connected {
             return Vec::new();
@@ -297,10 +227,6 @@ impl Session {
         messages
     }
 
-    /// The Maximise select when its cameras changed, the problem sensors for
-    /// cameras that are new, with their state, and removals for cameras that
-    /// are gone. With `all`, every camera counts
-    /// as new.
     fn cameras_changed(&mut self, wall: &Wall, all: bool) -> Vec<Message> {
         if !self.connected {
             return Vec::new();
@@ -333,9 +259,6 @@ impl Session {
         messages
     }
 
-    /// Notes a discovery config the broker sent, and removes it if it is a
-    /// problem sensor for a camera no longer on the wall, or a Reconnect
-    /// button an earlier version offered.
     fn config_seen(&mut self, topic: &str, payload: &[u8], wall: &Wall) -> Vec<Message> {
         let (component, suffix) = RECONNECT;
         if let Some(object) = self
@@ -364,8 +287,6 @@ impl Session {
         self.prune(wall)
     }
 
-    /// Removes problem sensors the broker still holds for cameras that are
-    /// not on the wall, such as one hidden while Ruru was disconnected.
     fn prune(&mut self, wall: &Wall) -> Vec<Message> {
         if !self.connected || !wall.reported {
             return Vec::new();
@@ -395,7 +316,6 @@ impl Session {
         )]
     }
 
-    /// The Display switch's state, where it is offered.
     fn display(&self, wall: &Wall) -> Vec<Message> {
         if !self.connected || self.agent_owns_display || self.display.is_none() {
             return Vec::new();
@@ -418,28 +338,18 @@ impl Session {
     }
 }
 
-/// Display commands waiting to run, one at a time in the order they came.
-/// Only the latest wanted state is kept: a command that has not started yet
-/// is overtaken by a newer one, so the screen and the switch end up as the
-/// last command asked.
 #[derive(Debug, Default)]
 struct DisplayQueue {
-    /// The latest command not started yet.
     wanted: Option<(Method, bool)>,
-    /// A worker is running commands now.
     running: bool,
 }
 
 impl DisplayQueue {
-    /// Queues a command. True when no worker is running, so the caller
-    /// starts one.
     fn push(&mut self, method: Method, on: bool) -> bool {
         self.wanted = Some((method, on));
         !std::mem::replace(&mut self.running, true)
     }
 
-    /// The next command for the worker, or `None` once there is none, which
-    /// stops the worker.
     fn next(&mut self) -> Option<(Method, bool)> {
         let next = self.wanted.take();
         self.running = next.is_some();
@@ -447,7 +357,6 @@ impl DisplayQueue {
     }
 }
 
-/// The running connection.
 struct Link {
     client: AsyncClient,
     session: Session,
@@ -472,25 +381,17 @@ impl Link {
 #[derive(Default)]
 struct Inner {
     wall: Wall,
-    /// Display commands from Home Assistant, kept across connections.
     display: DisplayQueue,
-    /// Bumped on every restart, so a connection that was replaced stops
-    /// touching the state.
     generation: u64,
     task: Option<JoinHandle<()>>,
-    /// Looks every so often whether an update check is due.
     ticker: Option<JoinHandle<()>>,
     link: Option<Link>,
-    /// When the update entity last checked, kept across connections.
     last_check: Option<Instant>,
-    /// A check is running now.
     checking: bool,
-    /// What Frigate last said about each camera, while connected.
     activity: Activity,
 }
 
 impl Inner {
-    /// The link of connection `generation`, if it is still the current one.
     fn current(&self, generation: u64) -> bool {
         self.generation == generation
     }
@@ -502,17 +403,12 @@ impl Inner {
         self.link.as_mut().map(|link| (link, &self.wall))
     }
 
-    /// Connected to the broker now.
     fn connected(&self) -> bool {
         self.link
             .as_ref()
             .is_some_and(|link| link.session.connected)
     }
 
-    /// Takes in how an install from Home Assistant ended, returning whether
-    /// to check for updates again. A failed or refused install makes a check
-    /// due now, so the update entity offers only what can be installed, such
-    /// as nothing once the channel changed.
     fn install_ended(&mut self, installed: Result<Installed, String>) -> bool {
         self.wall.update.installing = false;
         match installed {
@@ -529,14 +425,10 @@ impl Inner {
         }
     }
 
-    /// Makes a check due now, as the Check for updates button asked. A check
-    /// already running counts: it is as fresh as a new one.
     fn check_requested(&mut self) {
         self.last_check = None;
     }
 
-    /// Records that the display was turned on, or off, and tells Home
-    /// Assistant on the current connection.
     fn display_done(&mut self, on: bool) {
         self.wall.display_off = !on;
         let generation = self.generation;
@@ -546,7 +438,6 @@ impl Inner {
         }
     }
 
-    /// Publishes the update entity's state on the current connection.
     fn publish_update(&mut self) {
         let generation = self.generation;
         if let Some((link, wall)) = self.link(generation) {
@@ -556,64 +447,50 @@ impl Inner {
     }
 }
 
-/// Whether the update entity should check again: never checked, or
-/// `CHECK_EVERY` has passed since the last check at `now`.
 fn check_due(last_check: Option<Instant>, now: Instant) -> bool {
     last_check.is_none_or(|last| now.saturating_duration_since(last) >= CHECK_EVERY)
 }
 
-/// The wall's latest state and the connection, as the app manages them.
 #[derive(Default)]
 pub struct MqttState(Mutex<Inner>);
 
 impl MqttState {
-    /// The state at launch. The saved Dynamic wall setting is known before
-    /// the page first reports, so Home Assistant never hears it wrong while
-    /// the wall is still loading.
     fn starting(saved: &Settings) -> Self {
         let mut inner = Inner::default();
         inner.wall.state.dynamic_wall = saved.wall.dynamic_wall;
         Self(Mutex::new(inner))
     }
 
-    /// How the wall is doing, and whether the broker is connected.
     pub fn health(&self) -> (WallHealth, bool) {
         let inner = self.lock();
         (inner.wall.health(), inner.connected())
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
-        // A panic while holding the lock leaves the state as it was.
         self.0
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 }
 
-/// Hands the state to the app and connects if the connection is on.
 pub fn manage(app: &tauri::App) {
     let state = MqttState::starting(settings::lock(&app.state::<SharedSettings>()).current());
     app.manage(state);
     restart(app.handle());
 }
 
-/// Tells the page every camera's activity.
 fn emit_activity(app: &AppHandle, activity: &Activity) {
     if let Err(err) = app.emit(activity::EVENT, activity) {
         eprintln!("Ruru: camera activity could not reach the page: {err}");
     }
 }
 
-/// Tells the page the activity's connection is gone.
 fn emit_activity_lost(app: &AppHandle) {
     if let Err(err) = app.emit(activity::LOST_EVENT, ()) {
         eprintln!("Ruru: lost camera activity could not reach the page: {err}");
     }
 }
 
-/// Forgets Frigate's activity, if connection `generation` is still the
-/// current one, and tells the page the connection is gone and, if there was
-/// any activity, that it is cleared.
 fn forget_activity(app: &AppHandle, generation: u64) {
     let state = app.state::<MqttState>();
     let (current, cleared) = {
@@ -629,8 +506,6 @@ fn forget_activity(app: &AppHandle, generation: u64) {
     }
 }
 
-/// Drops the connection and, if Settings › Home Assistant has it on,
-/// connects again with the saved settings.
 pub fn restart(app: &AppHandle) {
     let mqtt = settings::lock(&app.state::<SharedSettings>())
         .current()
@@ -646,7 +521,6 @@ pub fn restart(app: &AppHandle) {
         task.abort();
     }
     inner.link = None;
-    // What the old connection heard is gone with it.
     emit_activity_lost(app);
     if inner.activity.clear() {
         emit_activity(app, &Activity::default());
@@ -670,7 +544,6 @@ pub fn restart(app: &AppHandle) {
         let password = match password {
             Ok(Ok(password)) => password,
             Ok(Err(err)) => {
-                // Connect anyway: the broker says whether it needed one.
                 eprintln!("Ruru: {err}");
                 None
             }
@@ -692,8 +565,6 @@ pub fn restart(app: &AppHandle) {
     }));
 }
 
-/// Keeps one connection up until it is replaced, publishing everything
-/// again on each connect and following Frigate's activity.
 async fn run(
     app: AppHandle,
     generation: u64,
@@ -767,8 +638,6 @@ async fn run(
                 if let Err(err) = client.try_subscribe(home_assistant.clone(), QoS::AtLeastOnce) {
                     eprintln!("Ruru: could not follow Home Assistant's status: {err}");
                 }
-                // The retained configs show problem sensors left from earlier
-                // runs, and Reconnect buttons from earlier versions.
                 for configs in [&problem_configs, &reconnect_configs] {
                     if let Err(err) = client.try_subscribe(configs.clone(), QoS::AtLeastOnce) {
                         eprintln!("Ruru: could not read the device's discovery configs: {err}");
@@ -780,7 +649,6 @@ async fn run(
                 follow_frigate(&client, &frigate);
                 check_if_due(&app);
             }
-            // Home Assistant restarted and forgot its devices.
             Ok(Event::Incoming(Packet::Publish(publish)))
                 if publish.topic == home_assistant && &publish.payload[..] == b"online" =>
             {
@@ -788,7 +656,6 @@ async fn run(
             }
             Ok(Event::Incoming(Packet::Publish(publish))) => {
                 if let Some(name) = own.command_name(&publish.topic) {
-                    // A retained command would run again on every connect.
                     if !publish.retain {
                         take_command(&app, generation, name, &publish.payload);
                     }
@@ -817,7 +684,6 @@ async fn run(
                         link.session.connected = false;
                     }
                 }
-                // Nothing Frigate said can be trusted until it says it again.
                 forget_activity(&app, generation);
                 eprintln!("Ruru: MQTT: {}", client::describe(&broker, &err));
                 tokio::time::sleep(client::backoff(attempt)).await;
@@ -827,8 +693,6 @@ async fn run(
     }
 }
 
-/// Follows Frigate's activity topics and asks Frigate for every camera's
-/// activity now. Subscribing first means the answer is not missed.
 fn follow_frigate(client: &AsyncClient, frigate: &FrigateTopics) {
     for topic in frigate.subscriptions() {
         if let Err(err) = client.try_subscribe(topic, QoS::AtMostOnce) {
@@ -840,7 +704,6 @@ fn follow_frigate(client: &AsyncClient, frigate: &FrigateTopics) {
     }
 }
 
-/// Takes in one message from Frigate and tells the page if anything changed.
 fn take_activity(app: &AppHandle, generation: u64, update: activity::Update) {
     let state = app.state::<MqttState>();
     let changed = {
@@ -852,9 +715,6 @@ fn take_activity(app: &AppHandle, generation: u64, update: activity::Update) {
     }
 }
 
-/// Carries out one command from Home Assistant, if it is valid: a change to
-/// the wall goes to the page, Check for updates checks the update channel
-/// now, Install starts installing the update, and the Display switch turns the screen off or on where it is offered.
 fn take_command(app: &AppHandle, generation: u64, name: &str, payload: &[u8]) {
     let (parsed, display) = {
         let state = app.state::<MqttState>();
@@ -893,8 +753,6 @@ fn take_command(app: &AppHandle, generation: u64, name: &str, payload: &[u8]) {
     }
 }
 
-/// Runs the queued display commands one after another until none is left,
-/// so two commands never run at once and finish out of order.
 async fn run_display_commands(app: AppHandle) {
     loop {
         let next = app.state::<MqttState>().lock().display.next();
@@ -906,7 +764,6 @@ async fn run_display_commands(app: AppHandle) {
         let mut inner = state.lock();
         match done {
             Ok(Ok(())) => inner.display_done(on),
-            // A failure leaves the switch as it was.
             Ok(Err(err)) => eprintln!(
                 "Ruru: the display could not be turned {}: {err}",
                 discovery::on_off(on).to_ascii_lowercase()
@@ -916,8 +773,6 @@ async fn run_display_commands(app: AppHandle) {
     }
 }
 
-/// Starts an update check for the update entity when connected and one is
-/// due, unless one is running.
 fn check_if_due(app: &AppHandle) {
     {
         let state = app.state::<MqttState>();
@@ -931,8 +786,6 @@ fn check_if_due(app: &AppHandle) {
     tauri::async_runtime::spawn(async move { check_for_update(app).await });
 }
 
-/// Checks for a newer version and tells Home Assistant what was found. A
-/// failed check keeps what the last one found.
 async fn check_for_update(app: AppHandle) {
     let found = update::check_for_home_assistant(&app).await;
     let state = app.state::<MqttState>();
@@ -949,9 +802,6 @@ async fn check_for_update(app: AppHandle) {
     }
 }
 
-/// Installs the update because Home Assistant asked, showing it in progress
-/// meanwhile. A real update restarts Ruru full screen; the fake one leaves
-/// it running, as though it were up to date.
 async fn install_from_home_assistant(app: AppHandle) {
     {
         let state = app.state::<MqttState>();
@@ -975,25 +825,17 @@ async fn install_from_home_assistant(app: AppHandle) {
     }
 }
 
-/// What the page reports about the wall.
-///
-/// Mirrored by `WallReport` in `src/app/api.ts`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WallReport {
-    /// The camera filling the window, if any.
     pub maximised: Option<String>,
     pub full_screen: bool,
     pub window_shown: bool,
-    /// The tiles play their streams, rather than showing snapshots.
     pub streams: bool,
-    /// The Dynamic wall is turned on in Settings › Appearance.
     pub dynamic_wall: bool,
-    /// Every camera on the Frigate server, in Frigate's order.
     pub cameras: Vec<String>,
 }
 
-/// Checks a wall report from the page.
 fn validate_report(report: &WallReport) -> Result<(), MqttError> {
     let bad = report.cameras.len() > MAX_TILES
         || report.cameras.iter().any(|name| !valid_camera_name(name))
@@ -1010,7 +852,6 @@ fn validate_report(report: &WallReport) -> Result<(), MqttError> {
 }
 
 impl Wall {
-    /// Takes in a report, returning whether the cameras changed.
     fn report(&mut self, report: WallReport) -> bool {
         self.state = WallState {
             maximised: report.maximised,
@@ -1031,7 +872,6 @@ impl Wall {
         changed
     }
 
-    /// Records a tile's problem, returning whether it changed.
     fn set_problem(&mut self, camera: &str, problem: bool) -> bool {
         if problem {
             self.problems.insert(camera.to_string())
@@ -1040,9 +880,6 @@ impl Wall {
         }
     }
 
-    /// Notes at `at` that a camera has a problem or plays. One that plays
-    /// after a problem has recovered; recoveries of more than a day before
-    /// are forgotten.
     fn follow_playback(&mut self, camera: &str, problem: bool, playing: bool, at: u64) {
         if problem {
             self.down.insert(camera.to_string());
@@ -1075,31 +912,19 @@ impl Wall {
     }
 }
 
-/// How long a camera's recoveries are remembered, in seconds. A tile has a
-/// problem for a while before it counts, so a day holds few.
 const RECOVERIES_KEPT: u64 = 24 * 60 * 60;
 
-/// How the wall is doing, for the browser's Home page.
-///
-/// Mirrored by `WallHealth` in `src/app/api.ts`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WallHealth {
-    /// The wall has its cameras. The rest means nothing before that.
     reported: bool,
-    /// How many cameras are on it.
     cameras: usize,
-    /// Its window is not minimised or hidden.
     shown: bool,
     streams: bool,
-    /// The cameras that had a problem and have not played since.
     problems: Vec<String>,
     recovered: Vec<Recovered>,
 }
 
-/// When a camera started playing again after a problem, in Unix seconds.
-///
-/// Mirrored by `Recovered` in `src/app/api.ts`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Recovered {
@@ -1107,17 +932,11 @@ pub struct Recovered {
     at: Vec<u64>,
 }
 
-/// The saved broker password, for host controls signing in with the wall's
-/// account. A locked keychain is an error, never a prompt. This can block on
-/// the keychain: run it off the main thread.
 #[cfg(target_os = "linux")]
 pub(crate) fn saved_password(mqtt: &MqttSettings) -> Result<Option<String>, String> {
     password::load(&Keychain, mqtt)
 }
 
-/// Whether `input` would hand the saved password to a broker other than the
-/// saved one, or drop its TLS. Someone changing settings remotely must enter
-/// the password again for that, so a stolen session can't collect it.
 pub(crate) fn sends_password_elsewhere(
     input: &MqttInput,
     password: Option<&str>,
@@ -1131,8 +950,6 @@ pub(crate) fn sends_password_elsewhere(
             || (saved.tls && !input.tls))
 }
 
-/// Connects to the broker once with what the user entered, for Test
-/// connection. Without a new password, the saved one is used.
 #[tauri::command]
 pub async fn test_mqtt(
     store: State<'_, SharedSettings>,
@@ -1161,8 +978,6 @@ pub async fn test_mqtt(
     client::test(&broker).await.map_err(|err| err.to_string())
 }
 
-/// Saves the Home Assistant connection and connects with it, or
-/// disconnects when it is off. Returns the settings with it.
 #[tauri::command]
 pub async fn save_mqtt(
     app: AppHandle,
@@ -1200,7 +1015,6 @@ pub async fn save_mqtt(
     Ok(saved)
 }
 
-/// Takes the wall's state from the page and publishes what changed.
 #[tauri::command]
 pub fn report_wall_state(state: State<'_, MqttState>, report: WallReport) -> Result<(), String> {
     validate_report(&report).map_err(|err| err.to_string())?;
@@ -1220,15 +1034,11 @@ pub fn report_wall_state(state: State<'_, MqttState>, report: WallReport) -> Res
     Ok(())
 }
 
-/// Every camera's activity as Frigate last told it, for a page that has
-/// just started listening for changes.
 #[tauri::command]
 pub fn camera_activity(state: State<'_, MqttState>) -> Activity {
     state.lock().activity.clone()
 }
 
-/// Takes a tile's state from the page: `problem` when it can't play or has
-/// been reconnecting for a while, `playing` while its video moves.
 #[tauri::command]
 pub fn report_tile_problem(
     state: State<'_, MqttState>,
@@ -1481,9 +1291,6 @@ mod tests {
         assert_eq!(messages[15].payload, "OFF");
         assert_eq!(messages[17].payload, "ON");
         assert!(messages.iter().all(|message| message.retain));
-        // Without a way to turn the screen off, the Display switch is
-        // removed rather than offered, and its state an earlier run left
-        // is cleared too.
         assert!(messages[11].payload.is_empty());
         assert!(messages[12].payload.is_empty());
     }
@@ -1493,14 +1300,12 @@ mod tests {
         let mut queue = DisplayQueue::default();
         assert!(queue.push(Method::X11, false), "the first starts a worker");
         assert_eq!(queue.next(), Some((Method::X11, false)));
-        // OFF is running; ON and OFF and ON come in before it finishes.
         assert!(!queue.push(Method::X11, true), "one worker at a time");
         assert!(!queue.push(Method::X11, false));
         assert!(!queue.push(Method::X11, true));
         let mut inner = Inner::default();
         inner.display_done(false);
         assert!(inner.wall.display_off);
-        // Only the last command runs next, so its state is what stays.
         assert_eq!(queue.next(), Some((Method::X11, true)));
         inner.display_done(true);
         assert!(!inner.wall.display_off);
@@ -1560,9 +1365,7 @@ mod tests {
             ]
         );
         assert!(messages[0].payload.contains(r#"["none","garage","yard"]"#));
-        // The hidden camera loses its config and its retained state.
         assert!(messages[1..3].iter().all(|m| m.payload.is_empty()));
-        // A camera Home Assistant has not been told about gets no problem state.
         assert!(session.problem("front_door", true).is_empty());
         assert_eq!(session.problem("yard", true)[0].payload, "ON");
     }
@@ -1571,11 +1374,9 @@ mod tests {
     fn sensors_left_from_an_earlier_run_are_removed_once_the_wall_is_known() {
         let mut session = session();
         let config = "homeassistant/binary_sensor/0123456789ab/garage_problem/config";
-        // Before the page reports its cameras, nothing is judged stale.
         let unknown = Wall::default();
         session.announce(&unknown);
         assert!(session.config_seen(config, b"{}", &unknown).is_empty());
-        // Once it has, a camera that is not on the wall loses its sensor and state.
         let shown = wall(&["front_door"]);
         let messages = session.prune(&shown);
         assert_eq!(
@@ -1584,14 +1385,12 @@ mod tests {
         );
         assert!(messages.iter().all(|m| m.retain && m.payload.is_empty()));
         assert!(session.prune(&shown).is_empty());
-        // A camera on the wall, other entities and other devices are left alone.
         let front = "homeassistant/binary_sensor/0123456789ab/front_door_problem/config";
         assert!(session.config_seen(front, b"{}", &shown).is_empty());
         let full = "homeassistant/binary_sensor/0123456789ab/full_screen/config";
         assert!(session.config_seen(full, b"{}", &shown).is_empty());
         let other = "homeassistant/binary_sensor/ffffffffffff/garage_problem/config";
         assert!(session.config_seen(other, b"{}", &shown).is_empty());
-        // Hiding it later removes it, and its echoed removal is forgotten.
         let messages = session.prune(&wall(&[]));
         assert_eq!(topics(&messages)[0], front);
         assert!(session.config_seen(front, b"", &wall(&[])).is_empty());
@@ -1607,8 +1406,6 @@ mod tests {
                 .iter()
                 .any(|t| t.ends_with("_reconnect/config"))
         );
-        // Every one is removed, even for a camera on the wall, and before
-        // the page has reported its cameras.
         for config in [
             "homeassistant/button/0123456789ab/front_door_reconnect/config",
             "homeassistant/button/0123456789ab/garage_reconnect/config",
@@ -1618,15 +1415,12 @@ mod tests {
                 assert_eq!(topics(&messages), [config]);
                 assert!(messages[0].retain && messages[0].payload.is_empty());
             }
-            // Its echoed removal needs nothing more.
             assert!(session.config_seen(config, b"", &shown).is_empty());
         }
-        // The Restore button and other devices' buttons stay.
         let restore = "homeassistant/button/0123456789ab/restore/config";
         assert!(session.config_seen(restore, b"{}", &shown).is_empty());
         let other = "homeassistant/button/ffffffffffff/garage_reconnect/config";
         assert!(session.config_seen(other, b"{}", &shown).is_empty());
-        // Nothing is sent while disconnected; connecting again reads it again.
         session.connected = false;
         let front = "homeassistant/button/0123456789ab/front_door_reconnect/config";
         assert!(session.config_seen(front, b"{}", &shown).is_empty());
@@ -1676,7 +1470,6 @@ mod tests {
         assert!(inner.install_ended(Err("The update channel changed.".into())));
         assert!(!inner.wall.update.installing);
         assert!(check_due(inner.last_check, Instant::now()));
-        // The check that follows decides what is offered.
         assert_eq!(inner.wall.update.latest.as_deref(), Some("9.9.9"));
     }
 
@@ -1700,7 +1493,6 @@ mod tests {
         let later = now + CHECK_EVERY;
         assert!(check_due(Some(now), later));
         assert!(!check_due(Some(now), later - Duration::from_secs(1)));
-        // A clock that seems to go backwards never makes a check due.
         assert!(!check_due(Some(later), now));
     }
 
@@ -1749,7 +1541,6 @@ mod tests {
         let mut wall = wall(&["yard"]);
         wall.follow_playback("yard", false, true, 1);
         wall.follow_playback("yard", true, false, 2);
-        // Its tile starts over: no problem yet, and no video either.
         wall.follow_playback("yard", false, false, 3);
         assert_eq!(wall.health().problems, ["yard"]);
         assert!(wall.health().recovered.is_empty());

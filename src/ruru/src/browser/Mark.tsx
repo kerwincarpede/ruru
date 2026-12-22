@@ -7,17 +7,13 @@ import { clock } from "./times";
 
 interface MarkProps {
   item: IncidentItem;
-  /** Where it starts and how long it is, as CSS lengths. */
   at: string;
   length: string;
   lit: boolean;
-  /** The filters leave it out. */
   out?: boolean;
-  /** Too small to press, so it only shows. */
   still?: boolean;
 }
 
-/** An incident on a band of time: as long as it lasted, and as tall as its threat. The same incidents are links in a list. */
 export default function Mark({ item, at, length, lit, out = false, still = false }: MarkProps) {
   const className = ["mark", `is-${item.threat ?? "unknown"}`, waits(item) && "is-open", lit && "is-lit", out && "is-out"].filter(Boolean).join(" ");
   const style = { "--at": at, "--length": length } as CSSProperties;

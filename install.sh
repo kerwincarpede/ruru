@@ -1,11 +1,4 @@
 #!/bin/sh
-# Install the latest Stable Ruru on Linux x86_64.
-#
-#   curl -fsSL https://raw.githubusercontent.com/kerwincarpede/ruru/main/install.sh | sh
-#
-# Picks the .deb on Debian and Ubuntu, the .rpm on Fedora and openSUSE, and the
-# AppImage everywhere else. Set RURU_FORMAT=deb, rpm or appimage to choose one,
-# and RURU_VERSION=0.1.2 to install a specific release.
 
 set -eu
 
@@ -32,7 +25,6 @@ else
   fail "curl or wget is required."
 fi
 
-# Run a command as root, using sudo when we are not root already.
 as_root() {
   if [ "$(id -u)" -eq 0 ]; then
     "$@"
@@ -62,7 +54,6 @@ esac
 if [ -n "${RURU_VERSION:-}" ]; then
   release_url="https://api.github.com/repos/$REPO/releases/tags/v${RURU_VERSION#v}"
 else
-  # /releases/latest is the newest Stable release; Edge builds are pre-releases.
   release_url="https://api.github.com/repos/$REPO/releases/latest"
 fi
 

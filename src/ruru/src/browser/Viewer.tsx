@@ -13,9 +13,7 @@ interface ClipProps {
   address: string;
   clip: Play;
   speed: number;
-  /** Which it is of several that play one after another. */
   count: string;
-  /** Another follows by itself, so there is nothing to press. */
   goesOn: boolean;
   video: RefObject<HTMLVideoElement | null>;
   onPlaying: (playing: boolean) => void;
@@ -24,7 +22,6 @@ interface ClipProps {
   onFailed: () => void;
 }
 
-/** An event's recording, over the picture until Frigate has given it. */
 function Clip({ address, clip, speed, count, goesOn, video, onPlaying, onTime, onEnded, onFailed }: ClipProps) {
   const [ready, setReady] = useState(false);
   const [failure, setFailure] = useState<{ text: string; gone?: boolean } | null>(null);
@@ -104,11 +101,9 @@ function Clip({ address, clip, speed, count, goesOn, video, onPlaying, onTime, o
 interface ViewerProps {
   incident: IncidentDetail;
   watching: Watching;
-  /** More pictures are on their way. */
   coming: boolean;
 }
 
-/** The picture or the clip of the moment. */
 export default function Viewer({ incident, watching, coming }: ViewerProps) {
   const { picture, clip, fresh, through } = watching;
   const screen = useRef<HTMLDivElement>(null);
@@ -118,7 +113,6 @@ export default function Viewer({ incident, watching, coming }: ViewerProps) {
   return (
     <div className="screen" ref={screen}>
       {picture ? (
-        // The key lets a new picture appear by itself while the page follows along.
         <img key={coming && watching.look.following ? picture.token : "picture"} className={coming && watching.look.following ? "is-developing" : undefined} src={pictureAddress(incident.id, picture.token)} alt={`Picture ${number}, ${cameraLabel(picture.camera)}, ${exactClock(picture.at)}`} />
       ) : (
         <div className="screen-blank">
@@ -148,7 +142,6 @@ export default function Viewer({ incident, watching, coming }: ViewerProps) {
           aria-label="Full screen"
           onClick={() => {
             const done = document.fullscreenElement ? document.exitFullscreen() : screen.current?.requestFullscreen();
-            // The browser can refuse, which leaves the page as it was.
             done?.catch(() => {});
           }}
         >

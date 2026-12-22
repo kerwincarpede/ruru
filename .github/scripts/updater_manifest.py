@@ -1,29 +1,4 @@
 #!/usr/bin/env python3
-"""Writes the updater's latest.json for a release, and prints it.
-
-    updater_manifest.py --sigs DIR --release RELEASE.json \\
-        --history RELEASES.json --download-base URL [--release-notes FILE]
-
---sigs holds the release's `.sig` assets, named as they are on the
-release. Each one signs the asset of the same name without `.sig`, which
-is downloaded from <download-base>/<name>.
-
---release is the GitHub release being published (as `GET
-/releases/{id}` returns it) and --history the releases before it (as `GET
-/releases` returns them). Their generated notes become `changes`: what
-each recent version brought, newest first, so Ruru can list everything
-an update brings, however many versions behind it is. Edge pre-releases
-count, so a Stable release lists the Edge versions since the last one; the
-rolling `edge` release, whose tag is not a version, does not. `notes` repeats this
-release's list as Markdown, for anything that reads only the standard
-fields.
-
---release-notes writes the cleaned release body for the GitHub release page.
-
-Ruru's updater looks for `<os>-<arch>-<installer>` first, so each kind
-of install updates with its own kind of package, and then `<os>-<arch>`.
-Releases support Linux x86_64 only.
-"""
 
 import argparse
 import json
@@ -33,26 +8,20 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 
-# Package suffix -> (os, installer, whether it is the os's default package).
 PACKAGES = [
     (".AppImage", "linux", "appimage", True),
     (".deb", "linux", "deb", False),
     (".rpm", "linux", "rpm", False),
 ]
 
-# Every release must update these, or it is not published.
 REQUIRED = ["linux-x86_64"]
 
-# How many versions `changes` covers, this one included.
 HISTORY = 50
 
-# Conventional-commit types that change nothing a user sees.
 UNSEEN = {"build", "chore", "ci", "docs", "refactor", "style", "test"}
 VISIBLE_TYPES = {"feat", "fix", "perf", "revert"}
 
-# "feat(library)!: " -> type "feat"
 PREFIX = re.compile(r"^(?P<type>[a-z]+)(\([^)]*\))?!?:\s*", re.I)
-# GitHub's " by @someone in https://github.com/.../pull/12"
 CREDIT = re.compile(r"\s+by @\S+ in https://\S+$")
 
 
@@ -77,7 +46,6 @@ def platforms(sig_dir, download_base):
 
 
 def split_change_section(body):
-    """Find GitHub's generated heading and bullet list within the release body."""
     lines = (body or "").splitlines(keepends=True)
     for start, line in enumerate(lines):
         if not (line.startswith("#") and line.lstrip("#").strip().lower() == "what's changed"):
@@ -113,13 +81,11 @@ def visible_changes(section):
 
 
 def change_items(body):
-    """The release changes shown in the in-app update prompt."""
     _, section, _ = split_change_section(body)
     return [title for _, title, _ in visible_changes(section)]
 
 
 def public_release_notes(body):
-    """The GitHub release body with readable change titles and PR credits."""
     before, section, after = split_change_section(body)
     bullets = [f"{bullet}{title}{credit}\n" for bullet, title, credit in visible_changes(section)]
     if bullets:
@@ -135,7 +101,6 @@ def version_key(version):
     return tuple(int(part) for part in re.findall(r"\d+", version)[:3])
 
 
-# Release tags: "v1.2.3". The rolling "edge" release is not one.
 VERSION_TAG = re.compile(r"^v\d+\.\d+\.\d+$")
 
 
@@ -160,7 +125,7 @@ def changes(release, history):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description="Writes the updater's latest.json for a release, and prints it.")
     parser.add_argument("--sigs", required=True)
     parser.add_argument("--release", required=True)
     parser.add_argument("--history", required=True)

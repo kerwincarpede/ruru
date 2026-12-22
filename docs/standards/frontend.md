@@ -6,12 +6,13 @@ These apply to `src/ruru/src/`: React, TypeScript (strict) and Vite.
 
 - `App.tsx` is the window. As features arrive, each gets its own folder with its component, its `api.ts`, its CSS and its tests.
 - `src/app/` holds what more than one feature shares. Move code there only when a second feature needs it.
+- Write no comments. Names, types and tests say what the code does; a reason that must last goes in `docs/development.md`. Only directives a tool reads, such as `/// <reference>`, stay.
 - Put pure logic (layout maths, parsing) in its own `.ts` module with its own tests, apart from the component.
 
 ## Talking to Rust
 
 - Only an `api.ts` (or `app/updates.ts`) calls `invoke`, and takes it from `app/bridge.ts`, which reaches Rust through Tauri in Ruru's window and over HTTPS in a browser. Components call the typed functions it exports.
-- An interface that mirrors a Rust struct says so: `/** Mirrors \`AppInfo\` in src-tauri/src/lib.rs. */`. Change both sides in the same PR.
+- An interface that mirrors a Rust struct has the same name where it can. Change both sides in the same PR.
 - Command names are the Rust function names (`app_info`). Argument keys are camelCase, as Tauri expects.
 
 ## Styling

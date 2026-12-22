@@ -30,7 +30,6 @@ class FakeMediaSource extends EventTarget {
   readyState = "closed";
 }
 
-/** A ResizeObserver whose sizes the test reports. */
 class FakeResizeObserver {
   static last: FakeResizeObserver | null = null;
   constructor(public callback: () => void) {
@@ -43,7 +42,6 @@ class FakeResizeObserver {
 const camera: Camera = { name: "cam", enabled: true, mainStream: "cam", subStream: "cam_sub" };
 const base = "http://frigate";
 
-/** The tile's video playing `stream`, made to report a picture: jsdom never decodes. */
 function videoFor(stream: string): HTMLVideoElement {
   const video = document.querySelector<HTMLVideoElement>(`video[data-stream="${stream}"]`);
   if (!video) throw new Error(`No video plays ${stream}`);
@@ -51,7 +49,6 @@ function videoFor(stream: string): HTMLVideoElement {
   return video;
 }
 
-/** Gives `video` a decoded picture, so the tile can keep its last frame. */
 function withPicture(video: HTMLVideoElement) {
   vi.spyOn(video, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 400, 180));
   Object.defineProperty(video, "videoWidth", { configurable: true, value: 640 });
@@ -112,7 +109,6 @@ describe("Tile", () => {
     fire(videoFor("cam_sub"), "playing");
     expect(screen.getByRole("figure")).toHaveClass("is-playing");
 
-    // Maximised, Automatic wants main: the sub stream plays on meanwhile.
     rerender(<Tile base={base} camera={camera} live maximised />);
     expect(FakeSocket.open()).toEqual(["cam_sub", "cam"]);
     expect(videoFor("cam_sub")).toHaveClass("is-front");
@@ -127,7 +123,6 @@ describe("Tile", () => {
     expect(FakeSocket.open()).toEqual(["cam"]);
     expect(document.querySelector("video.is-retiring")).toBeNull();
 
-    // Back on the wall, the main stream plays until the sub stream is back.
     rerender(<Tile base={base} camera={camera} live />);
     expect(FakeSocket.open()).toEqual(["cam", "cam_sub"]);
     fire(videoFor("cam_sub"), "playing");
@@ -144,7 +139,6 @@ describe("Tile", () => {
       return (this as unknown as { options: PlayerOptions }).options.stream === "cam_sub" ? 1.7 : 0.9;
     });
     const { rerender } = render(<Tile base={base} camera={camera} live />);
-    // The first stream replaces nothing.
     expect(options("cam_sub")?.replacing?.()).toBeUndefined();
     fire(videoFor("cam_sub"), "playing");
     rerender(<Tile base={base} camera={camera} live maximised />);
@@ -185,13 +179,11 @@ describe("Tile", () => {
       rerender(<Tile base={base} camera={camera} choice="sub" live preferMain />);
       const main = videoFor("cam");
       fire(main, "playing");
-      // One frame makes the player report playing, but the handover waits for a second painted frame.
       flushFrame(main);
       expect(sub).toHaveClass("is-front");
       expect(main).not.toHaveClass("is-front");
       expect(sub).not.toHaveClass("is-retiring");
 
-      // If the incoming player reconnects, its new connection needs both frames.
       fire(main, "error");
       expect(FakeSocket.open()).toEqual(["cam_sub"]);
       act(() => vi.advanceTimersByTime(retryDelay(0)));
@@ -201,7 +193,6 @@ describe("Tile", () => {
       expect(sub).toHaveClass("is-front");
       expect(main).not.toHaveClass("is-front");
 
-      // Second painted frame swaps main in front and keeps sub opaque as the retiring underlay.
       flushFrame(main);
       expect(main).toHaveClass("is-front");
       expect(sub).not.toHaveClass("is-front");
@@ -212,14 +203,12 @@ describe("Tile", () => {
       expect(sub).not.toHaveClass("is-retiring");
       expect(FakeSocket.open()).toEqual(["cam"]);
 
-      // Changing back mid-handover cancels the pending callback cleanly.
       rerender(<Tile base={base} camera={camera} choice="sub" live />);
       flushFrame(videoFor("cam_sub"));
       rerender(<Tile base={base} camera={camera} choice="sub" live preferMain />);
       expect(cancel).toHaveBeenCalled();
       expect(main).toHaveClass("is-front");
 
-      // Going hidden clears a retiring underlay immediately.
       rerender(<Tile base={base} camera={camera} choice="sub" live />);
       const subAgain = videoFor("cam_sub");
       fire(subAgain, "playing");
@@ -261,13 +250,11 @@ describe("Tile", () => {
     fire(window, "resize");
     expect(onAutomatic).toHaveBeenLastCalledWith("sub");
 
-    // A Dynamic wall takeover fills the window visually without switching Automatic to main.
     rerender(<Tile base={base} camera={camera} live maximised takeover savedWidth={400} onAutomatic={onAutomatic} />);
     expect(screen.getByRole("figure")).toHaveClass("is-maximised");
     expect(onAutomatic).toHaveBeenLastCalledWith("sub");
     expect(FakeSocket.open()).toEqual(["cam_sub"]);
 
-    // Manual maximise uses the window width and switches Automatic to main.
     rerender(<Tile base={base} camera={camera} live maximised savedWidth={400} onAutomatic={onAutomatic} />);
     expect(onAutomatic).toHaveBeenLastCalledWith("main");
   });
@@ -303,7 +290,6 @@ describe("Tile", () => {
     expect(figure).toHaveTextContent("Cam · Reconnecting · 10 s old");
     act(() => vi.advanceTimersByTime(STALL_CHECK_MS));
     expect(figure).toHaveTextContent("Cam · Reconnecting · 12 s old");
-    // A new frame ends it.
     fire(videoFor("cam_sub"), "playing");
     expect(figure).not.toHaveClass("is-stale");
     expect(figure.querySelector("canvas")!.width).toBe(0);
@@ -324,11 +310,9 @@ describe("Tile", () => {
     act(() => vi.advanceTimersByTime(KEEP_FROZEN_MS - STALL_MS));
     expect(figure).toHaveClass("is-lost");
     expect(figure).toHaveTextContent("Reconnecting…");
-    // The caption no longer gives an age, since no old picture is shown.
     expect(figure.querySelector("figcaption")).toHaveTextContent(/^Cam$/);
     expect(canvas).not.toHaveClass("is-shown");
     expect([canvas.width, canvas.height]).toEqual([0, 0]);
-    // Video coming back puts the owl away.
     fire(videoFor("cam_sub"), "playing");
     expect(figure).not.toHaveClass("is-lost");
     expect(figure).not.toHaveClass("is-reconnecting");
@@ -366,14 +350,12 @@ describe("Tile", () => {
   it("reports a problem once a tile has been frozen or reconnecting for a while", () => {
     const onProblem = vi.fn();
     render(<Tile base={base} camera={camera} live onProblem={onProblem} />);
-    // Nothing is known to be wrong, and nothing plays yet either.
     expect(onProblem).toHaveBeenLastCalledWith(false, false);
     fire(videoFor("cam_sub"), "playing");
     act(() => vi.advanceTimersByTime(STALL_MS));
     expect(onProblem).not.toHaveBeenCalledWith(true, expect.anything());
     act(() => vi.advanceTimersByTime(PROBLEM_AFTER_MS));
     expect(onProblem).toHaveBeenLastCalledWith(true, false);
-    // A new frame ends it, and the next spell of trouble waits again.
     fire(videoFor("cam_sub"), "playing");
     expect(onProblem).toHaveBeenLastCalledWith(false, true);
     act(() => vi.advanceTimersByTime(STALL_MS));
@@ -401,13 +383,11 @@ describe("Tile", () => {
     const measure = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(() => ({ width }) as DOMRect);
     const onAutomatic = vi.fn();
     render(<div><Tile base={base} camera={camera} live onAutomatic={onAutomatic} /></div>);
-    // Nothing plays until the tile is measured.
     expect(FakeSocket.open()).toEqual([]);
     act(() => FakeResizeObserver.last?.callback());
     expect(FakeSocket.open()).toEqual(["cam"]);
     expect(onAutomatic).toHaveBeenLastCalledWith("main");
 
-    // A little narrower stays on main; it waits for the size to settle.
     width = 800;
     act(() => FakeResizeObserver.last?.callback());
     act(() => vi.advanceTimersByTime(AUTO_SETTLE_MS));
@@ -420,7 +400,6 @@ describe("Tile", () => {
     expect(onAutomatic).toHaveBeenLastCalledWith("sub");
     expect(FakeSocket.open()).toEqual(["cam_sub"]);
 
-    // Once the sub stream is known to be 320 wide, 600 device pixels is worth main.
     const sub = videoFor("cam_sub");
     Object.defineProperty(sub, "videoWidth", { configurable: true, value: 320 });
     fire(sub, "loadedmetadata");
@@ -442,7 +421,6 @@ describe("Tile", () => {
     rerender(<Tile base={base} camera={camera} live activity={{ motion: true, objects: { person: 1, license_plate: 0 }, review: "detection" }} />);
     expect(tile).toHaveClass("has-motion");
     expect(tile).not.toHaveClass("is-alert");
-    // A label with no moving objects gets no chip.
     expect(screen.getAllByRole("listitem").map((chip) => chip.textContent)).toEqual(["Person"]);
     rerender(<Tile base={base} camera={camera} live activity={{ motion: false, objects: { person: 2, dog: 1 }, review: "alert" }} />);
     expect(tile).toHaveClass("is-alert");

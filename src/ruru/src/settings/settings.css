@@ -1,4 +1,3 @@
-/* Settings: its pages down the left, one page on the right. */
 .dialog.settings-dialog {
   flex-direction: row;
   width: min(1040px, calc(100vw - 48px));
@@ -310,7 +309,6 @@
   }
 }
 
-/* Remote access: the certificate to give the proxy. */
 .field .certificate {
   font-family: ui-monospace, monospace;
   font-size: 0.75rem;
@@ -320,7 +318,6 @@
   overflow-wrap: anywhere;
 }
 
-/* Dynamic wall: a small picture of the wall, then its choices. */
 .dynamic-preview {
   display: flex;
   flex-direction: column;
@@ -360,7 +357,6 @@
   white-space: nowrap;
 }
 
-/* Dark text reads on the amber in both light and dark mode. */
 .dynamic-preview-tile.is-hero {
   background: var(--accent);
   color: var(--wall);
@@ -387,7 +383,6 @@
   border: 0;
 }
 
-/* Security agent: what goes to each place. */
 .settings-results > .security-state {
   margin: 0;
   font-size: 0.9rem;
@@ -416,7 +411,6 @@
   }
 }
 
-/* Security agent: the AI's answers, side by side when there is room. */
 .settings-section > .security-state,
 .security-warning {
   margin: 0;
@@ -471,7 +465,6 @@
   font-size: 0.8rem;
 }
 
-/* Security agent: the reports, and one of them open. */
 .report-list {
   max-height: 20rem;
   margin: 0;

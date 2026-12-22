@@ -1,12 +1,4 @@
 ---
-// The landing page's hero: a TV on the wall running Ruru, the owl perched on
-// top, Home Assistant on a phone and the MQTT messages in a terminal, all
-// playing one story (see HeroWall.astro for the timeline).
-//
-// Hovering over the owl (or tapping it) tells where the name comes from: the
-// page steps aside, night falls and the owl flies to the middle. Moving the
-// pointer off the story, Back to the wall or Esc puts everything back. On a
-// narrow screen the story opens over the page instead.
 import Owl from '../Owl.astro';
 import HeroWall from './HeroWall.astro';
 import MqttFeed from './MqttFeed.astro';
@@ -131,19 +123,14 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 	const heading = story?.querySelector<HTMLElement>('h2');
 
 	if (hero && owl && story && back && par && pause && heading) {
-		/** The width at which the whole scene shows; narrower, the story opens over the page. */
 		const wide = window.matchMedia('(min-width: 1000px)');
 		const still = window.matchMedia('(prefers-reduced-motion: reduce)');
 		let opening = 0;
 		let closing = 0;
 		let frame = 0;
 		let tilt = { x: 0, y: 0 };
-		/** False after the story closes, until the pointer leaves the owl, so the owl flying back under it doesn't reopen it. */
 		let hoverArmed = true;
 
-		// While the story is open, everything else on the page is out of reach,
-		// as in a modal dialog: the page around the hero and the hero's own copy,
-		// TV and steps.
 		const outside = () => [
 			...[...document.body.children].filter((element) => !element.contains(hero)),
 			...[...(hero.closest('main')?.children ?? [])].filter((element) => element !== hero),
@@ -168,7 +155,6 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 			if (!open) hoverArmed = false;
 		};
 
-		// Hover: a short pause first, so passing over the owl doesn't open it.
 		owl.addEventListener('pointerenter', (event) => {
 			if (event.pointerType !== 'mouse' || !hoverArmed) return;
 			hero.classList.add('is-hint');
@@ -186,7 +172,6 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 			closing = window.setTimeout(() => setOpen(false), 380);
 		});
 		back.addEventListener('click', () => setOpen(false, true));
-		// Tab stays in the story while it's open: the heading and Back to the wall.
 		story.addEventListener('keydown', (event) => {
 			if (event.key !== 'Tab') return;
 			event.preventDefault();
@@ -196,14 +181,12 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 			if (event.key === 'Escape' && isOpen()) setOpen(false, true);
 		});
 
-		// Pause stops the whole story at once, so the wall, the feed and the card stay in step.
 		pause.addEventListener('click', () => {
 			const paused = hero.classList.toggle('is-paused');
 			pause.setAttribute('aria-pressed', String(paused));
 			pause.textContent = paused ? 'Play' : 'Pause';
 		});
 
-		// The scene leans a little towards the pointer.
 		function applyTilt() {
 			frame = 0;
 			par!.style.transform = wide.matches ? `rotateX(${(-tilt.y * 1.2).toFixed(2)}deg) rotateY(${(tilt.x * 2).toFixed(2)}deg)` : '';
@@ -233,7 +216,6 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 		initial-value: rgba(224, 164, 88, 0.16);
 	}
 
-	/* The hero is night-time in both themes, so it brings its own dark colours. */
 	.cr {
 		--loop: 18s;
 		--ru-text: #ece9e3;
@@ -270,7 +252,6 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 		white-space: nowrap;
 	}
 
-	/* Copy */
 	.cr-copy {
 		position: relative;
 		z-index: 3;
@@ -330,7 +311,6 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 		margin-top: 30px;
 	}
 
-	/* The scene: a fixed 1200 px stage, scaled down on smaller desktops. */
 	.pc-scene {
 		position: relative;
 		z-index: 2;
@@ -351,7 +331,6 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 		transition: transform 1.4s cubic-bezier(0.2, 0.7, 0.2, 1);
 	}
 
-	/* The TV, mounted flat on the wall with the owl perched on top. */
 	.pc-tv {
 		position: absolute;
 		left: 140px;
@@ -488,7 +467,6 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 		text-overflow: ellipsis;
 	}
 
-	/* Callouts that point at the wall while the story plays. */
 	.pc-call-wrap {
 		position: absolute;
 		inset: 0;
@@ -551,7 +529,6 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 		background: #ece9e3;
 	}
 
-	/* What happens, step by step, lit in time with the wall. */
 	.pc-steps {
 		position: relative;
 		z-index: 3;
@@ -631,7 +608,6 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 		background: #e0a458;
 	}
 
-	/* "What's a ruru?" */
 	.pc-hint {
 		position: absolute;
 		right: 252px;
@@ -835,7 +811,6 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 		background: rgb(255 255 255 / 9%);
 	}
 
-	/* The two-note call, with the owl's brows bobbing on each note. */
 	.rr-call {
 		display: flex;
 		align-items: center;
@@ -880,7 +855,6 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 		--owl-glow: 0.62;
 	}
 
-	/* Everything that steps aside, and how it comes back once the story clears. */
 	.cr-copy,
 	.pc-steps,
 	.pc-phone,
@@ -996,15 +970,12 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 		animation-play-state: paused !important;
 	}
 
-	/* Smaller desktops: the same scene, a little smaller. */
 	@media (min-width: 1000px) and (max-width: 1299px) {
 		.pc-scene {
 			zoom: 0.76;
 		}
 	}
 
-	/* Tablets and phones: the TV fills the width, the feed and Home Assistant
-	   sit below it, and the story opens over the page. */
 	@media (max-width: 999px) {
 		.pc-scene {
 			height: auto;
@@ -1089,7 +1060,6 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 		.is-story .pc-branch {
 			opacity: 0;
 		}
-		/* Over the page's sticky header too. */
 		.is-story .pc-scene {
 			z-index: 30;
 		}
@@ -1139,7 +1109,6 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 		}
 	}
 
-	/* Without motion, the wall holds still at the alert, so it still shows what Ruru does. */
 	@media (prefers-reduced-motion: reduce) {
 		.cr,
 		.cr::before,

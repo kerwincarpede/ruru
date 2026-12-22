@@ -1,6 +1,3 @@
-/* Ruru in a browser: its sections along the top, or along the bottom of a
-   phone, around pages that scroll with the window. The settings pages are
-   the ones Ruru's window shows, restyled below. */
 .browser {
   min-height: 100dvh;
   color: var(--text);
@@ -72,7 +69,6 @@
   stroke: none;
 }
 
-/* Buttons, the settings pages' own among them. */
 .browser :is(.browser-button, .settings-test button, .dialog-foot button, .report-actions button, .report-recent button) {
   display: inline-flex;
   align-items: center;
@@ -155,7 +151,6 @@
   text-underline-offset: 4px;
 }
 
-/* The frame */
 .browser-skip {
   position: fixed;
   z-index: 50;
@@ -273,7 +268,6 @@
   gap: 6px 18px;
 }
 
-/* Signing in, and what shows before the first answer. */
 .browser-alone {
   display: grid;
   align-content: center;
@@ -365,7 +359,6 @@
   margin-top: 12px;
 }
 
-/* A dialog, over any page. */
 .browser .dialog {
   border: 1px solid var(--edge);
   border-radius: 12px;
@@ -376,7 +369,6 @@
   font-size: 1.125rem;
 }
 
-/* Settings: a list of its pages beside the open one. A phone shows one at a time. */
 .browser-settings {
   display: grid;
   grid-template-columns: 300px minmax(0, 700px);
@@ -475,7 +467,6 @@
   font-weight: 550;
 }
 
-/* 16 px text, below which an iPhone zooms in on a field. */
 .browser :is(.field input, .field select, .field textarea) {
   width: 100%;
   min-height: 46px;
@@ -527,7 +518,6 @@
   background: none;
 }
 
-/* A choice is a switch at the end of its line. */
 .browser .check {
   flex-direction: row-reverse;
   justify-content: space-between;
@@ -605,14 +595,12 @@
   opacity: 0.6;
 }
 
-/* Colours are replaced in forced colours, so the switch is a plain box. */
 @media (forced-colors: active) {
   .browser :is(.check, .field-check:not(label)) > input {
     appearance: auto;
   }
 }
 
-/* The cameras and objects are lists to tick. */
 .browser label.field-check {
   gap: 0 12px;
   min-height: 44px;
@@ -637,12 +625,10 @@
   opacity: 0.6;
 }
 
-/* The certificate is copied, not read. */
 .browser .field .certificate {
   font-size: 0.75rem;
 }
 
-/* Asking for the password again, before a change that needs it. */
 .browser .password-dialog {
   width: min(26rem, 100%);
   overflow-y: auto;
@@ -663,7 +649,6 @@
   padding-top: 4px;
 }
 
-/* Remote access: who is signed in. */
 .browser-signed-in {
   margin-top: 28px;
 }
@@ -704,7 +689,6 @@
   white-space: nowrap;
 }
 
-/* The same width as `NARROW` in hooks.ts. */
 @media (max-width: 899px) {
   .browser h1 {
     font-size: 1.75rem;

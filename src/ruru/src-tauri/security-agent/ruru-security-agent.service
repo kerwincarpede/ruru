@@ -7,7 +7,6 @@ Type=exec
 ExecStart=/usr/bin/ruru --security-agent
 Restart=on-failure
 RestartSec=3
-# The agent asks to be started again after an update replaces its program.
 RestartForceExitStatus=75
 SuccessExitStatus=75
 TimeoutStopSec=15
@@ -17,7 +16,6 @@ CPUQuota=50%
 CPUWeight=10
 MemoryMax=1G
 MemorySwapMax=0
-# Running out of memory ends the AI's process, not the agent.
 OOMPolicy=continue
 Nice=15
 IOSchedulingClass=idle

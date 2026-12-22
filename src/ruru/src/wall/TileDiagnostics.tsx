@@ -13,9 +13,7 @@ interface Sample {
   transport: string;
   rate?: ReturnType<typeof frameRate>;
   resolution?: string;
-  /** MSE only: how far behind the newest frame the picture is, and means to be. */
   behind?: { now: number; target?: number };
-  /** Frames dropped in the last RECENT_DROPS_MS, and since the stream connected out of all its frames. */
   dropped?: { recent?: number; total: number; frames: number };
 }
 
@@ -25,7 +23,6 @@ const share = (part: number, whole: number) => {
   return `${percent > 0 && percent < 0.1 ? "<0.1" : percent.toFixed(percent < 10 ? 1 : 0)}%`;
 };
 
-/** Reads the already playing tile, without restarting it or polling Frigate. */
 export default function TileDiagnostics({ player, video, stream, state }: Props) {
   const [sample, setSample] = useState<Sample>();
   useEffect(() => {
@@ -40,7 +37,6 @@ export default function TileDiagnostics({ player, video, stream, state }: Props)
       if (!active) return;
       const link = source.connection();
       const frames = counts && { ...counts, at: performance.now() };
-      // A new connection starts its counters again.
       if (generation !== link.generation || !link.transport) history = [];
       const rate = link.transport ? frameRate(history[history.length - 1], frames) : undefined;
       const recent = frames && recentDrops(history, frames);
@@ -55,7 +51,6 @@ export default function TileDiagnostics({ player, video, stream, state }: Props)
         dropped: counts && link.transport ? { recent, total: counts.dropped, frames: counts.shown + counts.dropped } : undefined,
       });
     };
-    // Defer the first read until the parent has attached the player.
     const first = setTimeout(() => void update(), 0);
     const timer = setInterval(() => void update(), 1000);
     return () => {

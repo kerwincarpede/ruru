@@ -1,4 +1,3 @@
-/** One of the owl's eyes: the playhead, and beside what Ruru is doing, where it looks around while `busy`. */
 export default function Eye({ busy = false, resting = false }: { busy?: boolean; resting?: boolean }) {
   return (
     <svg className={`eye${busy ? " is-busy" : ""}${resting ? " is-resting" : ""}`} viewBox="0 0 24 24" aria-hidden="true">

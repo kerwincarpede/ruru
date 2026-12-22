@@ -17,6 +17,7 @@ Only these places:
 3. **Your MQTT broker**, only if you turn on **Connect to Home Assistant** in **Settings → Home Assistant**. Ruru connects to the broker you enter and nowhere else. See [Home Assistant](/ruru/guides/home-assistant/).
 4. **Your Gotify server**, only if you turn on the [security agent](/ruru/guides/security-agent/) and enter its address.
 5. **The AI you choose**, only if you choose one for the security agent: your Ollama server, OpenRouter, OpenAI, or Anthropic through Claude Code. See [What each AI gets](/ruru/guides/security-agent/#what-each-ai-gets).
+6. **Your mail server**, only if you turn on emailed reports for the security agent.
 
 Ruru also takes connections only if you turn on [remote access](/ruru/guides/remote-access/), and then only from the reverse proxy you name, or if you give the security agent a link address.
 

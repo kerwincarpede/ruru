@@ -62,7 +62,6 @@ async function open(agent: SecurityAgent, handlers: CommandHandlers = {}) {
   const onClose = vi.fn();
   render(<SecurityAgentPage cameras={["front_door", "garage"]} onClose={onClose} />);
   await screen.findByRole("checkbox", { name: "Turn on the security agent" });
-  // Asked for once the page is up, so it does not land among a test's own calls.
   await waitFor(() => expect(calls.map((call) => call.cmd)).toContain("security_past_incidents"));
   await waitFor(() => expect(calls.filter((call) => call.cmd === "security_reports")).toHaveLength(2));
   return { calls, onClose };
@@ -274,7 +273,6 @@ describe("SecurityAgentPage", () => {
     expect(screen.queryByRole("region", { name: "The AI answered" })).not.toBeInTheDocument();
     click("button", "Test the AI");
     expect(await screen.findByRole("alert")).toHaveTextContent("OpenAI refused the key.");
-    // Another AI does not get this one's key.
     type("AI", "claude-code");
     type("Model", "sonnet");
     expect(screen.getByLabelText("Claude Code token")).toHaveAttribute("placeholder", "");
@@ -406,7 +404,6 @@ describe("SecurityAgentPage", () => {
       listed = [{ ...listed[0], finished: true, threat: "low" }];
       await act(() => vi.advanceTimersByTimeAsync(3100));
       expect(screen.getByRole("listitem")).toHaveTextContent("Low threat");
-      // Nothing is on its way, so the list is left alone.
       await act(() => vi.advanceTimersByTimeAsync(20_000));
       const asked = calls.filter((call) => call.cmd === "security_reports").length;
       await act(() => vi.advanceTimersByTimeAsync(20_000));
@@ -510,7 +507,6 @@ describe("SecurityAgentPage", () => {
       instructions: "Be brief.",
       normal: "Ruru's normal",
     });
-    // An edit to either draft clears it.
     for (const [label, text] of [
       ["What is normal at home", "A cat."],
       ["Report instructions", "Be thorough."],

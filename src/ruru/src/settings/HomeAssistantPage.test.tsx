@@ -76,7 +76,6 @@ describe("SettingsDialog Home Assistant page", () => {
     openHomeAssistant({ host: "ha.local" });
     fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("refused the username or password");
-    // The result is scrolled into view, clear of the footer.
     expect(scroll).toHaveBeenCalledWith({ block: "nearest" });
     delete (Element.prototype as Partial<Element>).scrollIntoView;
   });
@@ -192,7 +191,6 @@ describe("SettingsDialog Home Assistant page", () => {
     type("Host controls MQTT username", "agent");
     type("Host controls MQTT password", "password");
     const password = screen.getByLabelText<HTMLInputElement>("Host controls MQTT password");
-    // jsdom has no implicit submission, so do what the browser does when Enter is not handled.
     if (fireEvent.keyDown(password, { key: "Enter" })) password.form?.requestSubmit();
     expect(await screen.findByText("Connected with the host controls account.")).toBeVisible();
     expect(calls).toContainEqual({ cmd: "test_host_controls", payload: { credentials: { shared: false, username: "agent", password: "password" } } });

@@ -3,11 +3,9 @@ import { signIn } from "../app/bridge";
 import Owl, { type OwlMood } from "../app/Owl";
 import { calm, gesture, lookAt } from "./gaze";
 
-/** How long the owl sleeps after the page opens, and how long it looks out once signed in. */
 const WAKE_MS = 650;
 const LEAVE_MS = 520;
 
-/** Asks for the remote access password. The address stays, so the page it names opens next. */
 export default function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
   const [password, setPassword] = useState("");
   const [keep, setKeep] = useState(false);
@@ -32,7 +30,6 @@ export default function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
   const type = (value: string) => {
     setPassword(value);
     setError(null);
-    // The owl does not peek at a password.
     setMood(value ? "closed" : "awake");
   };
   const submit = async (event: FormEvent) => {

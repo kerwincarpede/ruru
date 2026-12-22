@@ -1,40 +1,20 @@
-//! What Frigate says is happening on each camera, read from its MQTT topics:
-//! motion, the objects moving in view and the camera's review status.
-//!
-//! On connecting Ruru publishes `<frigate>/onConnect`, and Frigate answers
-//! with every camera's activity on `<frigate>/camera_activity`. After that
-//! each change arrives on its own topic: `<camera>/motion`,
-//! `<camera>/<label>/active` and `<camera>/review_status`.
-
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
 use crate::settings::{MAX_TILES, valid_camera_name};
 
-/// The event the page hears, with every camera's activity, whenever any of
-/// it changes.
 pub const EVENT: &str = "camera-activity";
-/// The event the page hears when the connection that brought the activity
-/// drops or is replaced, so it can tell that apart from every camera going
-/// quiet.
 pub const LOST_EVENT: &str = "camera-activity-lost";
-/// The most object labels kept for one camera.
 const MAX_LABELS: usize = 32;
-/// The longest object label Ruru keeps.
 const MAX_LABEL: usize = 64;
 
-/// How far Frigate's review of what the camera sees has got.
-///
-/// Mirrored by `ReviewStatus` in `src/app/api.ts`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Review {
     #[default]
     None,
-    /// Something Frigate tracks is in view.
     Detection,
-    /// Something the user asked to be alerted about is in view.
     Alert,
 }
 
@@ -49,15 +29,10 @@ impl Review {
     }
 }
 
-/// One camera's activity.
-///
-/// Mirrored by `CameraActivity` in `src/app/api.ts`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CameraActivity {
     pub motion: bool,
-    /// How many objects of each label are moving in view. Labels with none
-    /// are left out.
     pub objects: BTreeMap<String, u32>,
     pub review: Review,
 }
@@ -68,13 +43,10 @@ impl CameraActivity {
     }
 }
 
-/// Every camera's activity, by camera name. Cameras with nothing going on
-/// are left out.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
 pub struct Activity(BTreeMap<String, CameraActivity>);
 
-/// A camera as `camera_activity` describes it. Other fields are ignored.
 #[derive(Debug, Deserialize)]
 struct SeenCamera {
     #[serde(default)]
@@ -83,20 +55,15 @@ struct SeenCamera {
     objects: Vec<SeenObject>,
 }
 
-/// One tracked object in `camera_activity`.
 #[derive(Debug, Deserialize)]
 struct SeenObject {
     label: String,
-    /// A stationary object is not counted as active, as Frigate's own
-    /// `<label>/active` topics do.
     #[serde(default)]
     stationary: bool,
 }
 
-/// One message from Frigate, read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Update {
-    /// Every camera's motion and active objects, in answer to `onConnect`.
     All(BTreeMap<String, (bool, BTreeMap<String, u32>)>),
     Motion {
         camera: String,
@@ -120,7 +87,6 @@ fn valid_label(label: &str) -> bool {
         && !label.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
-/// Counts the active objects in one camera's `camera_activity` entry.
 fn active_objects(objects: &[SeenObject]) -> BTreeMap<String, u32> {
     let mut counts = BTreeMap::new();
     for object in objects.iter().filter(|object| !object.stationary) {
@@ -134,7 +100,6 @@ fn active_objects(objects: &[SeenObject]) -> BTreeMap<String, u32> {
     counts
 }
 
-/// Frigate's topics under its prefix.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FrigateTopics {
     prefix: String,
@@ -147,13 +112,10 @@ impl FrigateTopics {
         }
     }
 
-    /// Publishing here asks Frigate for `camera_activity`.
     pub fn on_connect(&self) -> String {
         format!("{}/onConnect", self.prefix)
     }
 
-    /// The topics Ruru follows. Snapshots, on `<camera>/<label>/snapshot`,
-    /// are left out.
     pub fn subscriptions(&self) -> [String; 4] {
         let prefix = &self.prefix;
         [
@@ -164,8 +126,6 @@ impl FrigateTopics {
         ]
     }
 
-    /// Reads a message on one of Frigate's topics. Anything else, or a
-    /// payload that makes no sense, gives None.
     pub fn parse(&self, topic: &str, payload: &[u8]) -> Option<Update> {
         let rest = topic.strip_prefix(&self.prefix)?.strip_prefix('/')?;
         let levels: Vec<&str> = rest.split('/').collect();
@@ -208,8 +168,6 @@ impl FrigateTopics {
 }
 
 impl Activity {
-    /// One camera's activity, to change. None when the camera is new and
-    /// Ruru already follows as many as it can.
     fn camera(&mut self, camera: String) -> Option<&mut CameraActivity> {
         if !self.0.contains_key(&camera) && self.0.len() >= MAX_TILES {
             return None;
@@ -217,12 +175,10 @@ impl Activity {
         Some(self.0.entry(camera).or_default())
     }
 
-    /// Takes in one message from Frigate, returning whether anything changed.
     pub fn apply(&mut self, update: Update) -> bool {
         let before = self.clone();
         match update {
             Update::All(all) => {
-                // Cameras Frigate no longer lists have nothing moving.
                 for (name, activity) in &mut self.0 {
                     if !all.contains_key(name) {
                         activity.motion = false;
@@ -266,8 +222,6 @@ impl Activity {
         *self != before
     }
 
-    /// Forgets everything, as when the connection drops, returning whether
-    /// there was anything to forget.
     pub fn clear(&mut self) -> bool {
         let had = !self.0.is_empty();
         self.0.clear();
@@ -316,7 +270,6 @@ mod tests {
         let Some(Update::All(all)) = frigate().parse("frigate/camera_activity", payload) else {
             panic!("camera_activity was not read");
         };
-        // The parked car is stationary, so only the two people count.
         assert_eq!(all["front_door"], (true, objects(&[("person", 2)])));
         assert_eq!(all["garage"], (false, BTreeMap::new()));
     }
@@ -449,7 +402,6 @@ mod tests {
         assert!(activity.apply(update));
         assert_eq!(activity.get("front_door").unwrap().objects["person"], 2);
         assert_eq!(activity.get("garage").unwrap().review, Review::Detection);
-        // Frigate no longer lists the yard, so nothing moves there.
         assert_eq!(activity.get("yard"), None);
     }
 

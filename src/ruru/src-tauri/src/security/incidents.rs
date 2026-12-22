@@ -1,6 +1,3 @@
-//! The saved incidents as a browser lists and opens them. This runs in the
-//! wall and only reads, except for answers, which the agent takes in.
-
 use std::{
     collections::BTreeMap,
     fs,
@@ -21,26 +18,18 @@ use super::{
 };
 use crate::mqtt::discovery::camera_label;
 
-/// The longest clip, in seconds. Something parked in view for an hour is one
-/// event.
 const CLIP: u64 = 5 * 60;
-/// How much a clip shows around its event, in seconds.
 const AROUND: u64 = 5;
-/// How long Frigate may take to save what it records, in seconds.
 const SAVING: u64 = 60;
 
 const GONE: &str = "That incident is no longer here.";
 
-/// An incident, a report, or both: one on recent events has no incident, and
-/// one that is open has no report.
 struct Saved {
     id: String,
     incident: Option<Incident>,
     report: Option<Report>,
-    /// Answers the agent has yet to take in.
     waiting: Vec<Response>,
     doing: Option<Doing>,
-    /// The parts of the report written so far.
     draft: Option<Draft>,
 }
 
@@ -53,7 +42,6 @@ fn load(files: &Files, store: &Store, id: &str, waiting: &[Given]) -> Result<Sav
     let incident = store.load(id).ok();
     let report = store.load_report(id).ok();
     if incident.is_none() && report.is_none() {
-        // Asked for again while the agent replaces a file.
         return Err(if files.incidents().join(id).exists() && valid_id(id) {
             "That incident could not be read.".into()
         } else {
@@ -79,7 +67,6 @@ impl Saved {
         let (incident, report) = (self.incident.as_ref(), self.report.as_ref());
         let findings = report.and_then(Report::findings);
         let last = incident.and_then(|incident| incident.assessments.last());
-        // A failed report does not take back what was seen live.
         let threat = match findings {
             Some(findings) => Some(findings.threat),
             None if report.is_some_and(|report| report.written.is_some()) => {
@@ -141,13 +128,10 @@ impl Saved {
                 at: response.at,
             })
             .collect();
-        // One left for the agent can be older than one saved since.
         all.sort_by_key(|response| response.at);
         all
     }
 
-    /// The report's events in its own order, which its statements cite, then
-    /// what the incident itself heard when the report has none from Frigate.
     fn events(&self) -> Vec<IncidentEvent> {
         let mut events: Vec<IncidentEvent> = match (&self.report, &self.incident) {
             (Some(report), _) => report
@@ -178,7 +162,6 @@ impl Saved {
         events
     }
 
-    /// What Frigate said on the broker, oldest first.
     fn heard(&self) -> Vec<IncidentEvent> {
         let mut heard: Vec<_> = self
             .incident
@@ -304,14 +287,10 @@ impl Saved {
     }
 }
 
-/// When an incident's two files last changed, and their sizes.
 type Stamp = [Option<(SystemTime, u64)>; 2];
 
-/// The list as last read, so a browser that asks every few seconds costs
-/// little.
 static READ: Mutex<BTreeMap<PathBuf, (Stamp, IncidentItem)>> = Mutex::new(BTreeMap::new());
 
-/// Every saved incident and report on recent events, newest first. Blocks.
 pub fn list(files: &Files) -> Result<Vec<IncidentItem>, String> {
     if !files.incidents().exists() {
         return Ok(Vec::new());
@@ -341,7 +320,6 @@ pub fn list(files: &Files) -> Result<Vec<IncidentItem>, String> {
         if !answered {
             read.insert(folder, (stamp, item.clone()));
         }
-        // Kept apart from what was read, which is as the files are.
         item.doing = live.doing(&id, time);
         items.push(item);
     }
@@ -349,10 +327,7 @@ pub fn list(files: &Files) -> Result<Vec<IncidentItem>, String> {
     Ok(items)
 }
 
-/// One incident in depth. Blocks.
 pub fn open(files: &Files, id: &str) -> Result<IncidentDetail, String> {
-    // Read first: a report finished meanwhile then has its findings, not
-    // neither.
     let live = files.live_now();
     let mut saved = load(files, &store(files)?, id, &files.responses())?;
     saved.doing = live.doing(id, now());
@@ -360,8 +335,6 @@ pub fn open(files: &Files, id: &str) -> Result<IncidentDetail, String> {
     Ok(saved.detail())
 }
 
-/// Keeps the owner's answer. The agent has the incidents in hand while it
-/// runs, so it takes it in; otherwise it is saved here. Blocks.
 pub fn respond(files: &Files, id: &str, response: Verdict) -> Result<IncidentDetail, String> {
     answer(files, id, response, setup::running().is_some())
 }
@@ -400,7 +373,6 @@ fn answer(
     open(files, id)
 }
 
-/// A saved picture. Blocks.
 pub fn picture(files: &Files, id: &str, token: &str) -> Result<Vec<u8>, String> {
     let known = valid_id(id) && token.len() == 32 && token.bytes().all(|b| b.is_ascii_hexdigit());
     known
@@ -409,8 +381,6 @@ pub fn picture(files: &Files, id: &str, token: &str) -> Result<Vec<u8>, String> 
         .ok_or_else(|| "That picture is no longer here.".into())
 }
 
-/// The report as an HTML file with its pictures, and the file's name. One
-/// not begun yet has what is known so far. Blocks.
 pub fn export(files: &Files, id: &str) -> Result<(String, String), String> {
     let store = store(files)?;
     let saved = load(files, &store, id, &files.responses())?;
@@ -426,10 +396,8 @@ pub fn export(files: &Files, id: &str) -> Result<(String, String), String> {
     Ok((render::file_name(&report), html))
 }
 
-/// What Frigate recorded of the event that began on `camera` at `at`. Blocks.
 pub fn recording(files: &Files, id: &str, camera: &str, at: u64) -> Result<Recording, String> {
     let saved = load(files, &store(files)?, id, &[])?;
-    // One shown while the incident was open may not be among the report's.
     let event = saved
         .events()
         .into_iter()
@@ -459,7 +427,6 @@ mod tests {
         store::TestDir,
     };
 
-    /// An ended incident with its report and pictures.
     fn saved(dir: &TestDir) -> (Files, Store, Report) {
         let files = Files::at(&dir.0);
         assert!(list(&files).unwrap().is_empty());
@@ -577,7 +544,6 @@ mod tests {
         let clip = recording(&files, &incident.id, "yard", at - 600).unwrap();
         assert_eq!(clip.to - clip.from, CLIP, "a long one is cut");
         assert!(!clip.fresh);
-        // It keeps its clip when the report puts other events in the list.
         let mut report = Report::of_incident(&incident, at);
         report.add_events(Ok(vec![PastReview {
             camera: "gate".into(),
@@ -633,7 +599,6 @@ mod tests {
         );
         assert!(view.uncertainties.contains(&"It is dark.".to_string()));
 
-        // What is finished takes its place.
         report.written = Some(done);
         store.save_report(&report).unwrap();
         let view = open(&files, &report.id).unwrap().report.unwrap();

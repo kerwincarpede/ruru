@@ -1,22 +1,4 @@
 ---
-// Ruru's owl, the same drawing and moods as the app's
-// (src/ruru/src/app/Owl.tsx). The animations come straight from the app's
-// owl.css. The markup below mirrors Owl.tsx line for line, and
-// scripts/check-owl.mjs fails the build if the two drift apart.
-//
-// Moods, as in the app:
-// - `awake`: blinks now and then, with a rare double-blink or wink.
-// - `scanning`: pupils sweep side to side, then stop and stare out.
-// - `counting`: pupils look sideways by `look`, from -1 (left) to 1 (right).
-// - `drowsy`: heavy lids that droop once and stay down.
-// - `puzzled`: a glance left, a glance right and a small shrug of the brows.
-// - `closed`: shut eyes, with one eye peeking open now and then.
-// - `asleep`: shut eyes, breathing brows and a drifting "z".
-// - `dim`: small and quiet, with a slow sleepy blink.
-//
-// Pass `class="on-wall"` on the dark wall, and `follow` to have the pupils
-// drift a little towards the pointer (scripts/follow.ts). Each use passes its
-// own `id`, so the gradients on one page don't clash.
 import '../../../ruru/src/app/owl.css';
 
 export type OwlMood = 'awake' | 'scanning' | 'counting' | 'drowsy' | 'puzzled' | 'closed' | 'asleep' | 'dim';
@@ -30,7 +12,6 @@ interface Props {
 }
 
 const { mood, id, look = 0, follow = false, class: className } = Astro.props;
-/** The farthest the pupils drift towards the pointer, less than LOOK_RANGE. */
 const FOLLOW_RANGE = 6;
 
 const EYES = [
@@ -39,7 +20,6 @@ const EYES = [
 ] as const;
 const CY = 86;
 const R = 40;
-/** The farthest the pupils move sideways inside the iris. */
 const LOOK_RANGE = 13;
 
 const style = `--owl-look: ${Math.max(-1, Math.min(1, look)) * LOOK_RANGE}px`;
@@ -95,10 +75,6 @@ const style = `--owl-look: ${Math.max(-1, Math.min(1, look)) * LOOK_RANGE}px`;
 </script>
 
 <style is:global>
-	/* The app picks the owl's colours from the system theme; the site picks
-	   them from its own theme switch. These are the app's two sets from
-	   owl.css (check-owl.mjs keeps them equal). The lids take the colour
-	   behind the owl: the page, or --ru-owl-bg where a section sets it. */
 	.owl {
 		--bg: var(--ru-owl-bg, var(--ru-bg));
 		--wall: var(--ru-wall);
@@ -114,8 +90,6 @@ const style = `--owl-look: ${Math.max(-1, Math.min(1, look)) * LOOK_RANGE}px`;
 		--owl-glow: 0.22;
 	}
 
-	/* Following the pointer adds to the mood's own movement, except where the
-	   mood moves the pupils itself. */
 	.owl[data-follow]:not(.is-scanning, .is-counting, .is-puzzled) .owl-pupil {
 		translate: var(--follow-x, 0) var(--follow-y, 0);
 		transition: translate 0.6s cubic-bezier(0.2, 0.7, 0.3, 1);

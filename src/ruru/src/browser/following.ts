@@ -2,7 +2,6 @@ import type { Doing, IncidentDetail, IncidentItem } from "../app/api";
 import { levelLabel } from "./incidentData";
 import { lasting } from "./times";
 
-/** What Ruru is doing about an incident, for a small space. */
 export const DOING: Record<Doing["what"], string> = {
   pictures: "Getting pictures",
   looking: "AI is looking",
@@ -12,17 +11,14 @@ export const DOING: Record<Doing["what"], string> = {
 
 export const some = (pictures: number) => (pictures === 1 ? "1 picture" : `${pictures} pictures`);
 
-/** Whether there is more to come: it is open, or its report is not done. */
 export function unfinished(incident: IncidentDetail): boolean {
   return incident.ended === null || !incident.report?.finished;
 }
 
-/** No answer from the AI yet, which is not the same as one that failed. Neither looks safe. */
 export function pending(item: IncidentItem): boolean {
   return item.threat === null && (item.ended === null || item.doing !== null);
 }
 
-/** One line on what Ruru is doing, or null when there is no more to come. */
 export function progress(incident: IncidentDetail, now: number): { text: string; busy: boolean } | null {
   if (!unfinished(incident)) return null;
   const { doing, events } = incident;
@@ -44,7 +40,6 @@ export function progress(incident: IncidentDetail, now: number): { text: string;
   return { text: "Watching. The AI looks again when something changes.", busy: false };
 }
 
-/** What to tell someone who can't see the page change, or null when nothing did that matters. */
 export function news(before: IncidentDetail, after: IncidentDetail): string | null {
   if (after.report?.finished && !before.report?.finished) return "The report is finished.";
   if (after.threat !== before.threat) return after.threat ? `${levelLabel(after.threat)}. ${after.title}` : after.title;

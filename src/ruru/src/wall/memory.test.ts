@@ -12,7 +12,6 @@ describe("ExpiringSet", () => {
     expect(set.has("b")).toBe(false);
     now += 1;
     expect(set.has("a")).toBe(false);
-    // Adding again starts a fresh period.
     set.add("a");
     expect(set.has("a")).toBe(true);
     set.clear();

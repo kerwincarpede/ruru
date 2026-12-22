@@ -1,6 +1,3 @@
-//! Sending reports through the owner's mail server: a short text with the
-//! whole report attached as one HTML file.
-
 use std::time::Duration;
 
 use lettre::{
@@ -12,14 +9,10 @@ use serde::{Deserialize, Serialize};
 
 use super::{MailInput, MailSecurity};
 
-/// How long each step of handing a message over may take.
 const TIMEOUT: Duration = Duration::from_secs(30);
-/// How long the whole message may take.
 const WHOLE: Duration = Duration::from_secs(120);
-/// The most addresses a report goes to.
 const MAX_RECIPIENTS: usize = 10;
 
-/// The mail server and who writes to whom.
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(Debug))]
 #[serde(default)]
@@ -33,14 +26,10 @@ pub struct Mail {
     pub to: Vec<String>,
 }
 
-/// One message.
 pub struct Letter {
-    /// The same for every attempt, so a mail server or app that gets a report
-    /// twice can tell.
     pub id: String,
     pub subject: String,
     pub text: String,
-    /// The attached file's name and contents.
     pub html: Option<(String, String)>,
 }
 
@@ -56,9 +45,6 @@ impl Mail {
         !self.host.is_empty()
     }
 
-    /// Checks what the page sent and puts it here. An empty server clears it
-    /// all. A missing password keeps the saved one, but only for the server
-    /// and account it was saved for.
     pub fn set(&mut self, input: MailInput) -> Result<(), String> {
         let host = input.host.trim().to_string();
         if host.is_empty() {
@@ -161,7 +147,6 @@ impl Mail {
         .map_err(|err| failed(&err))
     }
 
-    /// Hands the message to the mail server.
     pub async fn send(&self, letter: Letter) -> Result<(), String> {
         let message = self.message(letter)?;
         let failed = |err: lettre::transport::smtp::Error| {
@@ -192,7 +177,6 @@ impl Mail {
     }
 }
 
-/// The message behind **Test**.
 pub fn test_letter() -> Letter {
     Letter {
         id: format!("test-{}", super::store::Store::new_id(super::now())),

@@ -5,7 +5,6 @@ import PageLink from "./PageLink";
 import { Answered, Busy, ItemThreat } from "./Threat";
 import { clock, dayName, lasting } from "./times";
 
-/** An incident's best picture, or that it has none. */
 export function Picture({ item, className }: { item: IncidentItem; className: string }) {
   if (!item.picture) return <span className={`${className} is-missing`}>No picture</span>;
   return <img className={className} src={pictureAddress(item.id, item.picture)} alt="" loading="lazy" />;
@@ -14,11 +13,9 @@ export function Picture({ item, className }: { item: IncidentItem; className: st
 interface IncidentRowProps {
   item: IncidentItem;
   lit: boolean;
-  /** Not under a heading with its day. */
   dated?: boolean;
 }
 
-/** One incident in a list. */
 export default function IncidentRow({ item, lit, dated = false }: IncidentRowProps) {
   const going = item.ended === null;
   const classes = ["item", waits(item) && "is-open", going && "is-going", lit && "is-lit"].filter(Boolean).join(" ");

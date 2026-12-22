@@ -1,10 +1,3 @@
-//! Reads the user's Frigate server: its version, and its cameras with the
-//! go2rtc streams the wall plays.
-//!
-//! Frigate sends no CORS headers, so the page cannot read its API itself;
-//! these requests go through Rust. Video and snapshots never do: the page
-//! loads them from Frigate directly.
-
 use std::{
     collections::{BTreeSet, HashSet},
     fmt,
@@ -18,16 +11,10 @@ use serde::{
 
 use crate::settings::normalise_frigate_url;
 
-/// How long one request to Frigate may take.
 const TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Where go2rtc, running inside Frigate, serves its restreams to ffmpeg.
-/// An ffmpeg input from one of these is a go2rtc stream Ruru can play.
 const GO2RTC_RTSP: [&str; 2] = ["rtsp://127.0.0.1:8554/", "rtsp://localhost:8554/"];
 
-/// What Test connection reports about a Frigate server.
-///
-/// Mirrored by `FrigateStatus` in `src/app/frigate.ts`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FrigateStatus {
@@ -35,11 +22,6 @@ pub struct FrigateStatus {
     pub camera_count: usize,
 }
 
-/// One camera on the wall, with the go2rtc streams its tile plays: `sub`
-/// in the grid and `main` when maximised. A camera with one stream has it
-/// as both, and the object labels Frigate tracks on it.
-///
-/// Mirrored by `Camera` in `src/app/frigate.ts`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Camera {
@@ -47,18 +29,13 @@ pub struct Camera {
     pub enabled: bool,
     pub main_stream: String,
     pub sub_stream: String,
-    /// The labels in the camera's `objects.track`, such as `person` or `dog`.
     pub tracked_objects: Vec<String>,
 }
 
-/// Why Frigate could not be read.
 #[derive(Debug, PartialEq, Eq)]
 pub enum FrigateError {
-    /// No answer, or the connection failed.
     Unreachable { url: String, message: String },
-    /// Frigate answered with an HTTP error.
     Status { url: String, status: u16 },
-    /// The answer was not what Frigate sends.
     Parse(String),
 }
 
@@ -78,14 +55,8 @@ impl fmt::Display for FrigateError {
 
 impl std::error::Error for FrigateError {}
 
-/// What the wall says while Frigate is down or still starting.
-///
-/// Matched by `WAITING_FOR_FRIGATE` in `src/wall/frigateProblem.ts`.
 pub const WAITING_FOR_FRIGATE: &str = "Waiting for Frigate…";
 
-/// The message the wall shows for a failed camera discovery. No answer, or
-/// an HTTP 5xx, usually means Frigate is still starting, so the wall waits
-/// for it rather than showing the raw error.
 pub fn wall_message(error: &FrigateError) -> String {
     match error {
         FrigateError::Unreachable { .. } => WAITING_FOR_FRIGATE.to_owned(),
@@ -96,7 +67,6 @@ pub fn wall_message(error: &FrigateError) -> String {
     }
 }
 
-/// The parts of `/api/config` Ruru reads.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 struct Config {
@@ -135,12 +105,10 @@ struct UiConfig {
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 struct ObjectsConfig {
-    /// The labels Frigate tracks; `null` reads as none.
     #[serde(deserialize_with = "list_or_null")]
     track: Vec<String>,
 }
 
-/// Reads a list, or `null` as an empty one.
 fn list_or_null<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
     Ok(Option::<Vec<String>>::deserialize(deserializer)?.unwrap_or_default())
 }
@@ -148,7 +116,6 @@ fn list_or_null<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 struct LiveConfig {
-    /// Display name to go2rtc stream name, in Frigate's order.
     #[serde(deserialize_with = "ordered_map")]
     streams: Vec<(String, String)>,
 }
@@ -166,9 +133,6 @@ struct FfmpegInput {
     roles: Vec<String>,
 }
 
-/// Reads a JSON object as its entries in the order they were sent, which a
-/// map would lose: the first live stream is the camera's main one. `null`
-/// reads as no entries.
 fn ordered_map<'de, D, V>(deserializer: D) -> Result<Vec<(String, V)>, D::Error>
 where
     D: Deserializer<'de>,
@@ -203,14 +167,12 @@ fn parse_config(text: &str) -> Result<Config, FrigateError> {
     serde_json::from_str(text).map_err(|err| FrigateError::Parse(err.to_string()))
 }
 
-/// The stream names go2rtc has, from `/api/go2rtc/streams`.
 fn parse_go2rtc_streams(text: &str) -> Result<HashSet<String>, FrigateError> {
     let streams: serde_json::Map<String, serde_json::Value> =
         serde_json::from_str(text).map_err(|err| FrigateError::Parse(err.to_string()))?;
     Ok(streams.into_iter().map(|(name, _)| name).collect())
 }
 
-/// The go2rtc stream an ffmpeg input reads, when it reads one.
 fn go2rtc_name(path: &str) -> Option<&str> {
     let rest = GO2RTC_RTSP
         .iter()
@@ -219,7 +181,6 @@ fn go2rtc_name(path: &str) -> Option<&str> {
     (!name.is_empty()).then_some(name)
 }
 
-/// The go2rtc stream of the first ffmpeg input with `role`.
 fn input_stream<'a>(camera: &'a CameraConfig, role: &str) -> Option<&'a str> {
     camera
         .ffmpeg
@@ -229,11 +190,6 @@ fn input_stream<'a>(camera: &'a CameraConfig, role: &str) -> Option<&'a str> {
         .find_map(|input| go2rtc_name(&input.path))
 }
 
-/// Picks a camera's main and sub streams. With more than one live stream,
-/// the first is main and the sub is one named like a sub stream, or else the
-/// second. Otherwise the record input is main and the detect input is sub,
-/// and failing those go2rtc's `NAME` and `NAME_sub`. When `go2rtc` is known,
-/// a stream it lacks is skipped; a missing sub is the main stream.
 fn pick_streams(
     name: &str,
     camera: &CameraConfig,
@@ -266,7 +222,6 @@ fn pick_streams(
     .to_string();
     let sub = [
         input_stream(camera, "detect"),
-        // Only a name go2rtc is known to have: guessing it could break a tile.
         go2rtc
             .filter(|streams| streams.contains(&fallback_sub))
             .map(|_| fallback_sub.as_str()),
@@ -279,9 +234,6 @@ fn pick_streams(
     (main, sub)
 }
 
-/// The cameras in `config`, in Frigate's order (`ui.order`, then name,
-/// because orders repeat). Disabled cameras and those hidden from Frigate's
-/// dashboard are kept: the wall shows everything.
 fn cameras_from(config: Config, go2rtc: Option<&HashSet<String>>) -> Vec<Camera> {
     let mut cameras: Vec<(i64, Camera)> = config
         .cameras
@@ -318,17 +270,13 @@ fn cameras_from(config: Config, go2rtc: Option<&HashSet<String>>) -> Vec<Camera>
         .collect()
 }
 
-/// What every HTTP client starts from: TLS, and a timeout so a dead server
-/// fails fast.
 pub(crate) fn client_builder() -> reqwest::ClientBuilder {
     if rustls::crypto::CryptoProvider::get_default().is_none() {
-        // Another thread may install it first; either provider is the same.
         let _ = rustls::crypto::ring::default_provider().install_default();
     }
     reqwest::Client::builder().timeout(TIMEOUT)
 }
 
-/// An HTTP client for Frigate.
 pub(crate) fn client() -> Result<reqwest::Client, FrigateError> {
     client_builder()
         .build()
@@ -338,8 +286,6 @@ pub(crate) fn client() -> Result<reqwest::Client, FrigateError> {
         })
 }
 
-/// An error and every cause under it, because reqwest's own message is
-/// only "error sending request".
 pub(crate) fn describe(err: &dyn std::error::Error) -> String {
     let mut message = err.to_string();
     let mut source = err.source();
@@ -351,7 +297,6 @@ pub(crate) fn describe(err: &dyn std::error::Error) -> String {
     message
 }
 
-/// The body of `base` + `path`.
 pub(crate) async fn get(
     client: &reqwest::Client,
     base: &str,
@@ -376,7 +321,6 @@ pub(crate) async fn get(
     response.text().await.map_err(unreachable)
 }
 
-/// Checks a URL before it is saved: Frigate's version and camera count.
 pub async fn status(base: &str) -> Result<FrigateStatus, FrigateError> {
     let client = client()?;
     let version = get(&client, base, "/api/version").await?.trim().to_string();
@@ -387,8 +331,6 @@ pub async fn status(base: &str) -> Result<FrigateStatus, FrigateError> {
     })
 }
 
-/// Every camera on the Frigate server at `base`, with its streams. go2rtc's
-/// stream list only sharpens the choice; without it the config decides.
 pub async fn cameras(base: &str) -> Result<Vec<Camera>, FrigateError> {
     let client = client()?;
     let config = parse_config(&get(&client, base, "/api/config").await?)?;
@@ -403,7 +345,6 @@ fn base_url(url: &str) -> Result<String, String> {
     normalise_frigate_url(url).map_err(|err| err.to_string())
 }
 
-/// Test connection: the Frigate version and how many cameras it has.
 #[tauri::command]
 pub async fn test_frigate(url: String) -> Result<FrigateStatus, String> {
     status(&base_url(&url)?)
@@ -411,7 +352,6 @@ pub async fn test_frigate(url: String) -> Result<FrigateStatus, String> {
         .map_err(|err| err.to_string())
 }
 
-/// The cameras on the Frigate server at `url`, in the wall's order.
 #[tauri::command]
 pub async fn frigate_cameras(url: String) -> Result<Vec<Camera>, String> {
     cameras(&base_url(&url)?)
@@ -476,7 +416,6 @@ mod tests {
             vec![
                 camera("shed", true, "shed", "shed"),
                 camera("maingate", true, "maingate", "maingate_sub"),
-                // Disabled and off Frigate's dashboard, but on the wall.
                 camera("porch", false, "porch_main", "porch_low"),
                 camera("braai", true, "braai", "braai_sub"),
                 camera("driveway", true, "driveway", "driveway_sub"),
@@ -532,7 +471,6 @@ mod tests {
             cameras_from(cfg(), Some(&streams(&["gate", "gate_sub"]))),
             vec![camera("gate", true, "gate", "gate_sub")]
         );
-        // Not known to go2rtc: the camera's own name serves both.
         assert_eq!(
             cameras_from(cfg(), None),
             vec![camera("gate", true, "gate", "gate")]
@@ -667,8 +605,6 @@ mod tests {
 
     #[test]
     fn an_unreachable_server_is_reported() {
-        // A port that was just free on this machine refuses connections; no
-        // network needed.
         let port = std::net::TcpListener::bind("127.0.0.1:0")
             .unwrap()
             .local_addr()
