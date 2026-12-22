@@ -438,6 +438,16 @@ mod tests {
     use super::*;
     use crate::security::report::{Written, tests::finished};
 
+    #[test]
+    fn a_browser_may_show_the_styles_in_ruru_s_page() {
+        let hash = ring::digest::digest(&ring::digest::SHA256, STYLE.as_bytes());
+        let allowed = format!("'sha256-{}'", STANDARD.encode(hash));
+        assert!(
+            crate::remote::server::CONTENT_POLICY.contains(&allowed),
+            "{allowed}"
+        );
+    }
+
     fn failed() -> Report {
         Report {
             written: Some(Written::failed(

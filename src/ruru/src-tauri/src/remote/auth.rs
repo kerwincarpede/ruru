@@ -1,12 +1,12 @@
-//! Signing in to remote access: the hashed password, the browsers signed in
-//! now, and a pause after too many wrong passwords.
+//! Signing in to remote access: the hashed password and the browsers signed in
+//! now.
 
 use std::{
     cmp::Reverse,
     fs, io,
     num::NonZeroU32,
     path::{Path, PathBuf},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use ring::{
@@ -16,6 +16,7 @@ use ring::{
 use serde::{Deserialize, Serialize};
 
 use super::cert;
+use crate::attempts::Attempts;
 
 /// The shortest password remote access takes.
 pub const MIN_PASSWORD: usize = 12;
@@ -31,10 +32,6 @@ const FILE: &str = "sessions.json";
 const SAVE_EVERY: u64 = 5 * 60;
 /// The most browsers signed in at once; the least recently used makes way.
 const MAX_SESSIONS: usize = 32;
-/// Wrong passwords in a row before sign-in pauses.
-const MAX_FAILURES: u32 = 5;
-/// How long sign-in pauses after that, and after each further wrong one.
-const PAUSE: Duration = Duration::from_secs(60);
 
 const SCHEME: &str = "pbkdf2-sha256";
 const ALGORITHM: pbkdf2::Algorithm = pbkdf2::PBKDF2_HMAC_SHA256;
@@ -61,6 +58,11 @@ fn random<const N: usize>() -> Result<[u8; N], String> {
         .fill(&mut bytes)
         .map_err(|_| "This computer gave no random numbers.".to_string())?;
     Ok(bytes)
+}
+
+/// A name nobody can guess, such as for work a browser asks about again.
+pub fn random_id() -> Result<String, String> {
+    Ok(hex(&random::<16>()?))
 }
 
 /// Checks a new password and hashes it for the settings file. Slow on
@@ -158,8 +160,8 @@ pub struct Sessions {
     list: Vec<Session>,
     /// When the file was last written, in seconds since 1970.
     saved: u64,
-    failures: u32,
-    paused_until: Option<Instant>,
+    /// Wrong remote access passwords, at sign-in or when it is asked again.
+    pub attempts: Attempts,
 }
 
 /// The hash a token, or the password's own hash, is known by.
@@ -209,8 +211,7 @@ impl Sessions {
             password,
             list,
             saved: 0,
-            failures: 0,
-            paused_until: None,
+            attempts: Attempts::new(),
         }
     }
 
@@ -241,25 +242,11 @@ impl Sessions {
         })
     }
 
-    /// Whether sign-in is paused at `now`.
-    pub fn paused(&self, now: Instant) -> bool {
-        self.paused_until.is_some_and(|until| until > now)
-    }
-
-    /// Counts a wrong password.
-    pub fn failed(&mut self, now: Instant) {
-        self.failures = self.failures.saturating_add(1);
-        if self.failures >= MAX_FAILURES {
-            self.paused_until = Some(now + PAUSE);
-        }
-    }
-
     /// Signs the browser called `name` in at `now`, returning its token.
     pub fn open(&mut self, name: String, keep: bool, now: u64) -> Result<String, String> {
         let token = hex(&random::<32>()?);
         let id = hex(&random::<8>()?);
-        self.failures = 0;
-        self.paused_until = None;
+        self.attempts.passed();
         self.list.retain(|session| session.until > now);
         let mut save = keep;
         if self.list.len() >= MAX_SESSIONS
@@ -344,6 +331,8 @@ impl Sessions {
 #[cfg(test)]
 mod tests {
     use super::super::cert::tests::TempDir;
+    use std::time::Instant;
+
     use super::*;
 
     #[test]
@@ -494,21 +483,15 @@ mod tests {
     }
 
     #[test]
-    fn five_wrong_passwords_pause_sign_in_for_a_minute() {
+    fn signing_in_forgets_the_wrong_passwords_before_it() {
         let dir = TempDir::new();
         let mut sessions = sessions(&dir);
         let now = Instant::now();
-        for _ in 0..4 {
-            sessions.failed(now);
+        for _ in 0..5 {
+            sessions.attempts.failed(now);
         }
-        assert!(!sessions.paused(now));
-        sessions.failed(now);
-        assert!(sessions.paused(now));
-        let later = now + PAUSE;
-        assert!(!sessions.paused(later));
-        sessions.failed(later);
-        assert!(sessions.paused(later));
+        assert!(sessions.attempts.paused(now));
         open(&mut sessions, false, DAY);
-        assert!(!sessions.paused(later));
+        assert!(!sessions.attempts.paused(now));
     }
 }

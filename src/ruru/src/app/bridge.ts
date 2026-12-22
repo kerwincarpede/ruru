@@ -50,10 +50,29 @@ async function post(path: string, body: unknown): Promise<Response> {
   return response;
 }
 
-/** Calls a Rust command by name. Rejects with its message when it fails. */
-export async function invoke<T>(command: string, args: InvokeArgs = {}): Promise<T> {
+/**
+ * Calls a Rust command by name. Rejects with its message when it fails. In a
+ * browser, some also need `password`, the remote access password typed again.
+ */
+export async function invoke<T>(command: string, args: InvokeArgs = {}, password?: string): Promise<T> {
   if (!browser) return invokeTauri<T>(command, args);
+  if (password !== undefined) return ask<T>(`confirmed/${command}`, { password, args });
   return ask<T>(`command/${command}`, args);
+}
+
+/** How long to wait before each new try to fetch the answer to slow work. */
+const RETRIES_MS = [1000, 3000, 5000];
+
+/** Posts what is safe to ask for twice, again when the connection drops, as a phone's does. */
+async function postAgain(path: string, body: unknown): Promise<Response> {
+  for (const wait of RETRIES_MS) {
+    try {
+      return await post(path, body);
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
+  return post(path, body);
 }
 
 /**
@@ -85,8 +104,13 @@ async function checked(response: Response): Promise<Response> {
 
 /** Asks the server itself, not a command. Rejects with its message when it fails. */
 async function ask<T>(action: string, body: unknown = {}): Promise<T> {
-  const response = await checked(await post(action, body));
-  return (await response.json()) as T;
+  let response = await post(action, body);
+  // It takes long, so the server says what to ask for its answer with.
+  while (response.status === 202) {
+    const { work } = (await response.json()) as { work: string };
+    response = await postAgain("work", { id: work });
+  }
+  return (await (await checked(response)).json()) as T;
 }
 
 /**

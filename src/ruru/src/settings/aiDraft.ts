@@ -44,7 +44,7 @@ const PLACES: Record<Exclude<AiProvider, "none">, string> = {
   ollama: "your Ollama address",
   openrouter: "OpenRouter and a company it picks that does not store them",
   openai: "OpenAI",
-  "claude-code": "Anthropic, through Claude Code on this computer",
+  "claude-code": "Anthropic, through Claude Code on Ruru’s computer",
 };
 
 /** Where the pictures and words of live assessments go. */

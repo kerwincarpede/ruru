@@ -7,7 +7,7 @@ sidebar:
 
 Ruru often runs on a wall display without a keyboard. Remote access opens its settings, the wall's layout and the security agent's incidents in a browser on another computer or your phone. It is off until you turn it on.
 
-In the browser, **Home** says whether everything is well and **Wall** arranges the cameras. You can change the **Frigate**, **Home Assistant**, **Appearance** and **Updates** settings, and the wall follows at once. **Remote access** there lists the browsers signed in. **Incidents** shows what the [security agent](/ruru/guides/security-agent/) saved. The browser never shows your cameras live. Host controls, the security agent and remote access itself stay on Ruru's computer.
+In the browser, **Home** says whether everything is well, **Wall** arranges the cameras, and **Settings** has every page of Ruru's settings. The wall follows a saved change at once. With Ubuntu's `.deb`, the settings include the [security agent](/ruru/guides/security-agent/) and [host controls](/ruru/guides/home-assistant/#ubuntu-host-controls), and **Incidents** shows what the agent saved. The browser never shows your cameras live.
 
 ## Before you start
 
@@ -94,11 +94,34 @@ A browser stays signed in for 12 hours, or until Ruru restarts. Tick **Keep me s
 
 **Settings → Remote access** in the browser lists every browser signed in and when it was last used. Choose **Sign out** beside any of them. If you lose a phone, sign it out there.
 
-To sign every browser out at once, choose a new **Password** in **Settings → Remote access** on Ruru's computer, or turn remote access off.
+To sign every browser out at once, choose a new **Password** in **Settings → Remote access**, in the browser or on Ruru's computer, or turn remote access off.
+
+### Enter the password again
+
+A browser left signed in is not enough for the changes that matter most. Ruru asks for the remote access password again before it:
+
+- turns host controls or host reboot on or off, or tests host controls
+- approves reboot
+- changes anything on **Remote access**
+
+Wrong passwords here count towards the same pause as at sign-in.
+
+### Approve reboot
+
+If Ubuntu wants an administrator to approve [host reboot](/ruru/guides/home-assistant/#reboot-the-ubuntu-host), choose **Approve reboot** on **Settings → Host controls**. Enter the remote access password, and the password of the account Ruru runs in on its computer. Ruru hands that second password to `sudo` once, and never saves or logs it. After 5 wrong ones, approving pauses for a minute.
+
+If that account can't use `sudo`, approve reboot at the computer instead.
+
+### Change remote access from a browser
+
+You can change the address, proxy, port and password on **Settings → Remote access**, or turn it off. Check them first: with a wrong address, port or proxy no browser can open Ruru, and you can only put it right on Ruru's computer. The same goes for turning it off.
 
 ### Good to know
 
 - **Changing the broker:** to change the MQTT broker, its port, or turn off TLS from a browser, enter the MQTT password again. Ruru never sends the saved one somewhere new.
+- **Changing Gotify, email or the AI:** a saved token, password or key also goes only where it was saved for. Enter it again when you change the Gotify URL, the mail server, its port, encryption or username, or the AI.
+- **Turning on host controls:** Ruru closes and opens again. The page waits, or asks you to sign in if you didn't tick **Keep me signed in**.
+- **Reports:** **Download** saves a report on the phone or computer you are using. Its pictures come from your cameras, so take care where you keep it.
 - **Installing an update:** the page waits while Ruru installs it and restarts, then opens the new version, or asks you to sign in if you didn't tick **Keep me signed in**. Where the system asks for an administrator password, such as for the Linux `.deb`, it asks on Ruru's computer.
 
 ## If it doesn't work

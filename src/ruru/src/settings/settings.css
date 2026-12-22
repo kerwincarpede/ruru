@@ -451,13 +451,13 @@
   flex: 1 1 100%;
 }
 
-.ai-answer h5,
+.ai-answer :is(h3, h5),
 .ai-answer p {
   margin: 0;
   font-size: 0.875rem;
 }
 
-.ai-answer h5 {
+.ai-answer :is(h3, h5) {
   color: var(--text-muted);
   font-weight: 550;
 }

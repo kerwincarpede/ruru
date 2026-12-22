@@ -146,6 +146,8 @@ If the Settings page offers **Authorise host reboot**, choose it with a local ad
 pkexec /usr/share/ruru/host-controls/authorize-reboot
 ```
 
+From a browser, choose **Approve reboot** on **Settings → Host controls** and enter the account's password instead. It must be allowed to use `sudo`. See [Remote access](/ruru/guides/remote-access/#approve-reboot).
+
 Approval grants only the standard Ubuntu reboot action to that account. It leaves approvals for rebooting with other users signed in and bypassing inhibitors under your existing system policy. Ruru requests a normal reboot and respects inhibitors. If a request fails, see **Reboot host** attributes or the host agent journal for the error.
 
 The button becomes unavailable during reboot. It returns when you sign in and the agent reconnects. Ruru starts at graphical sign-in even if it was stopped in Home Assistant before the reboot. On a slow first sign-in the **Ruru** switch can stay unavailable for up to two minutes while the desktop finishes starting. Set up automatic sign-in in Ubuntu if the wall should return without local input.

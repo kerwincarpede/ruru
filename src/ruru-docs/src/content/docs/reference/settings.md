@@ -40,7 +40,7 @@ Only in Ubuntu's `.deb`. See [Security agent](/ruru/guides/security-agent/).
 | **Incident analysis** | Starts an incident when Frigate reports one. Turned off, only requests run. Home Assistant's **Incident analysis** switch changes it too. |
 | **Start on** | Which of Frigate's reviews start an incident: **Alerts** (ticked by default), **Detections** or both. |
 | **Cameras** | **All cameras**, or the ones you tick. |
-| **Gotify URL** and **Application token** | Where messages go. Leave the token empty to keep the saved one. |
+| **Gotify URL** and **Application token** | Where messages go. Leave the token empty to keep the saved one. A new URL needs the token again. |
 | **Test** | Sends a test message to Gotify, and says whether it worked. |
 | **Link address** | Where your phone reaches this computer for the pictures in Gotify messages, such as `http://192.168.1.10:8790`. Empty for messages without pictures. With [remote access](/ruru/guides/remote-access/) on, messages also open the incident in your browser. |
 | **AI** | Who assesses incidents: **None** (the default), **Ollama**, **OpenRouter**, **OpenAI** or **Claude Code**. Below it are its **Model**, and its **Ollama URL**, **API key** or **Claude Code token**. Leave a saved key empty to keep it. |
@@ -48,10 +48,10 @@ Only in Ubuntu's `.deb`. See [Security agent](/ruru/guides/security-agent/).
 | **Live assessment instructions** | How the AI judges a threat. **Restore default** brings Ruru's own text back. |
 | **What is normal at home** | What should not worry the AI. **Restore default** works here too. |
 | **Try on a past incident** | Asks about a saved incident again with what is on the page, beside the saved answer. It sends no messages. |
-| **Reports** | The saved reports, with **Open**, **Export as HTML** (to your Downloads folder) and **Delete**. |
+| **Reports** | The saved reports, with **Open**, **Export as HTML** (to your Downloads folder; **Download** in a browser) and **Delete**. |
 | **Analyse recent events** | Writes a report on the last **Minutes** (1 to 60) of the **Cameras to analyse**. |
 | **Send reports to** | **Gotify** and **Home Assistant** (both ticked by default), and **Email**. |
-| **Mail server**, **Port**, **Encryption**, **Mail username**, **Mail password**, **From** and **To** | How reports are emailed. Leave the password empty to keep the saved one. **Test** sends a test email. |
+| **Mail server**, **Port**, **Encryption**, **Mail username**, **Mail password**, **From** and **To** | How reports are emailed. Leave the password empty to keep the saved one. A new server, port, encryption or username needs it again. **Test** sends a test email. |
 | **Days to keep** | How long incidents and reports stay on this computer, from 1 to 365 days. 30 by default. |
 | **AI for reports** | **Same as AI assessment** (the default), or another AI with its own model and key. |
 | **Report instructions** | What a report covers and how. **Restore default** brings Ruru's own text back. |
@@ -82,7 +82,7 @@ Choose **Save** to apply these settings. Card highlighting and the Dynamic wall 
 | **Port** | Where Ruru listens for the proxy. 8791 by default. |
 | **Certificate** | What the proxy must trust, for the name `ruru.internal`. Shown once remote access has been turned on. |
 
-A new password, or turning remote access off, signs every browser out. These settings can only be changed on Ruru's computer. In a browser, **Settings → Remote access** lists the signed-in browsers instead, each with **Sign out**. See [Remote access](/ruru/guides/remote-access/).
+A new password, or turning remote access off, signs every browser out. A browser asks for the password again before it saves these settings, and also lists the signed-in browsers there, each with **Sign out**. A wrong address, port or proxy can only be put right on Ruru's computer. In a browser, host controls have a page of their own, **Settings → Host controls**. See [Remote access](/ruru/guides/remote-access/).
 
 ## Updates
 

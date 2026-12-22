@@ -8,7 +8,7 @@ interface HomeAssistantPageProps {
   onSaved: (settings: Settings) => void;
   /** Closes Settings, in Ruru's window. */
   onClose?: () => void;
-  /** The page is open in a browser, in its design and without host controls. */
+  /** The page is open in a browser, in its design; host controls have a page of their own there. */
   remote?: boolean;
 }
 

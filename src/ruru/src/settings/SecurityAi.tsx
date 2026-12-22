@@ -1,14 +1,15 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { onThisComputer, pastIncidents, testSecurityAi, trySecurityIncident, type AiProvider, type Assessment, type PastIncident, type SecurityAgent } from "../app/api";
 import { PROVIDERS, aiInput, aiReady, type AiChoice, type AiDraft } from "./aiDraft";
-import { LEVELS, message, when } from "./securityText";
+import { computer, LEVELS, message, when } from "./securityText";
 import { useAsked } from "./useAsked";
 
 /** One assessment. Without a threat level it is not assessed, which never reads as safe. */
-function Answer({ title, answer }: { title: string; answer: Assessment | null }) {
+function Answer({ title, answer, remote }: { title: string; answer: Assessment | null; remote: boolean }) {
+  const Title = remote ? "h3" : "h5";
   return (
     <section className="ai-answer" aria-label={title}>
-      <h5>{title}</h5>
+      <Title>{title}</Title>
       <p className="ai-level">{answer?.threat ? LEVELS[answer.threat] : "Not assessed"}</p>
       {answer?.confidence && <p>Confidence: {answer.confidence}</p>}
       {answer?.seen && <p>{answer.seen}</p>}
@@ -46,10 +47,12 @@ interface AiFieldsProps {
   draft: object;
   keySaved: boolean;
   onChange: (part: Partial<AiChoice>) => void;
+  /** The page is open in a browser. */
+  remote?: boolean;
 }
 
 /** What the chosen AI needs, with its **Test**. */
-export function AiFields({ id, forReports = false, choice, draft, keySaved, onChange }: AiFieldsProps) {
+export function AiFields({ id, forReports = false, choice, draft, keySaved, onChange, remote = false }: AiFieldsProps) {
   // Sets the names apart from the other AI's on the page.
   const prefix = forReports ? "Report " : "";
   const { provider, model, url, key } = choice;
@@ -126,7 +129,7 @@ export function AiFields({ id, forReports = false, choice, draft, keySaved, onCh
         Choose a model that reads pictures.{" "}
         {provider === "claude-code" && (
           <>
-            Run <code>claude setup-token</code> in a terminal for the token, or leave it empty if Claude Code is signed in on this computer.{" "}
+            Run <code>claude setup-token</code> in a terminal for the token, or leave it empty if Claude Code is signed in on {computer(remote)}.{" "}
           </>
         )}
         {provider !== "ollama" && "Ruru keeps it in a file only your desktop account can read."}
@@ -147,7 +150,7 @@ export function AiFields({ id, forReports = false, choice, draft, keySaved, onCh
             {test.message}
           </p>
         )}
-        {test.kind === "answered" && <Answer title={`The ${prefix.toLowerCase()}AI answered`} answer={test.answer} />}
+        {test.kind === "answered" && <Answer title={`The ${prefix.toLowerCase()}AI answered`} answer={test.answer} remote={remote} />}
       </div>
     </>
   );
@@ -159,10 +162,13 @@ interface SecurityAiProps {
   saved: SecurityAgent;
   draft: AiDraft;
   onChange: (draft: AiDraft) => void;
+  /** The page is open in a browser. */
+  remote?: boolean;
 }
 
 /** The AI that assesses incidents, what it is told, and trying that out. */
-export default function SecurityAi({ agent, saved, draft, onChange }: SecurityAiProps) {
+export default function SecurityAi({ agent, saved, draft, onChange, remote = false }: SecurityAiProps) {
+  const Section = remote ? "h2" : "h4";
   const { provider } = draft;
   const keySaved = saved.aiKeySaved && provider === saved.aiProvider;
   const change = (part: Partial<AiDraft>) => onChange({ ...draft, ...part });
@@ -174,7 +180,7 @@ export default function SecurityAi({ agent, saved, draft, onChange }: SecurityAi
   return (
     <>
       <section className="settings-section" aria-labelledby="security-ai-title">
-        <h4 id="security-ai-title">AI assessment</h4>
+        <Section id="security-ai-title">AI assessment</Section>
         <div className="field">
           <label className="field-label" htmlFor="security-ai">
             AI
@@ -188,16 +194,16 @@ export default function SecurityAi({ agent, saved, draft, onChange }: SecurityAi
           </select>
           <span id="security-ai-hint" className="field-hint">
             Says how serious an incident looks and why, when it starts and at most once a minute while it goes on. It can be wrong: look at the pictures yourself. It
-            sees pictures and text only, and cannot do anything on this computer.
+            sees pictures and text only, and cannot do anything on {computer(remote)}.
           </span>
         </div>
-        <AiFields id="security-ai" choice={draft} draft={draft} keySaved={keySaved} onChange={change} />
+        <AiFields id="security-ai" choice={draft} draft={draft} keySaved={keySaved} onChange={change} remote={remote} />
         <p className="security-state">
           {agent.assessments} of {agent.assessmentLimit} assessments used in the last hour.
         </p>
       </section>
       <section className="settings-section" aria-labelledby="security-texts-title">
-        <h4 id="security-texts-title">What the AI is told</h4>
+        <Section id="security-texts-title">What the AI is told</Section>
         <Editor
           id="security-instructions"
           label="Live assessment instructions"
@@ -215,13 +221,14 @@ export default function SecurityAi({ agent, saved, draft, onChange }: SecurityAi
           onChange={(normal) => change({ normal })}
         />
       </section>
-      <TryPast draft={draft} ready={aiReady(draft, keySaved)} />
+      <TryPast draft={draft} ready={aiReady(draft, keySaved)} remote={remote} />
     </>
   );
 }
 
 /** Asks about a saved incident again with what is on the page, beside the answer kept with it. */
-function TryPast({ draft, ready }: { draft: AiDraft; ready: boolean }) {
+function TryPast({ draft, ready, remote }: { draft: AiDraft; ready: boolean; remote: boolean }) {
+  const Section = remote ? "h2" : "h4";
   const [incidents, setIncidents] = useState<PastIncident[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [chosen, setChosen] = useState("");
@@ -245,7 +252,7 @@ function TryPast({ draft, ready }: { draft: AiDraft; ready: boolean }) {
 
   return (
     <section className="settings-section" aria-labelledby="security-try-title">
-      <h4 id="security-try-title">Try on a past incident</h4>
+      <Section id="security-try-title">Try on a past incident</Section>
       <span className="field-hint">
         Asks about an incident’s saved pictures again with the AI and texts above, before you save them. It sends no messages, changes nothing, and counts as one of
         the hour’s assessments.
@@ -290,8 +297,8 @@ function TryPast({ draft, ready }: { draft: AiDraft; ready: boolean }) {
             )}
           </div>
           <div className="ai-answers">
-            <Answer title="Saved answer" answer={incident.saved} />
-            {asked.kind === "answered" && <Answer title="New answer" answer={asked.answer} />}
+            <Answer title="Saved answer" answer={incident.saved} remote={remote} />
+            {asked.kind === "answered" && <Answer title="New answer" answer={asked.answer} remote={remote} />}
           </div>
         </>
       )}

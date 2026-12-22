@@ -2,18 +2,22 @@ import "../App.css";
 import "../settings/settings.css";
 import "./browser.css";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { appInfo, DEFAULT_DYNAMIC_WALL, frigateCameras, getSettings, type AppInfo, type Settings } from "../app/api";
+import { appInfo, DEFAULT_DYNAMIC_WALL, frigateCameras, getSettings, hostControlsStatus, securityAgent, type AppInfo, type HostControlsStatus, type SecurityAgent, type Settings } from "../app/api";
 import { connectBrowser, signedInBrowsers, signOut, SignedOut, type SignedInBrowser } from "../app/bridge";
 import type { Camera } from "../app/frigate";
 import Owl from "../app/Owl";
 import { versionLabel } from "../app/updates";
+import { PROVIDERS } from "../settings/aiDraft";
 import AppearancePage from "../settings/AppearancePage";
 import FrigatePage from "../settings/FrigatePage";
 import HomeAssistantPage from "../settings/HomeAssistantPage";
+import HostControls from "../settings/HostControls";
+import RemoteAccessPage from "../settings/RemoteAccessPage";
+import SecurityAgentPage from "../settings/SecurityAgentPage";
 import UpdatesPage from "../settings/UpdatesPage";
 import { wallPlacements } from "../wall/layout";
 import { HOME, INCIDENTS, incidentAt, sectionAt, SETTINGS, SETTINGS_PAGES, settingsAddress, settingsPageAt, usePath, WALL, type Section, type SettingsPage } from "./address";
-import BrowsersPage from "./BrowsersPage";
+import Browsers from "./Browsers";
 import type { Release } from "./health";
 import Home from "./Home";
 import Incidents from "./Incidents";
@@ -41,6 +45,12 @@ interface Loaded {
   saved: boolean;
 }
 
+/** How the services beside the wall are doing, once known, or null where that could not be read. */
+interface Services {
+  host?: HostControlsStatus | null;
+  agent?: SecurityAgent | null;
+}
+
 /** The cameras on the Frigate server at `url`, or that it can't be reached. */
 type Cameras = { url: string; found: Camera[] | null };
 
@@ -50,9 +60,32 @@ function message(error: unknown): string {
 
 const count = (number: number, one: string) => (number === 1 ? `1 ${one}` : `${number} ${one}s`);
 
+/** The pages this copy of Ruru has. Only the Ubuntu .deb brings the two services. */
+const offered = (info: AppInfo) => SETTINGS_PAGES.filter(({ page }) => info.securityAgent || (page !== "host-controls" && page !== "security-agent"));
+
+function hostSummary(host?: HostControlsStatus | null): string {
+  if (host === undefined) return "Checking…";
+  if (!host) return "Can’t be checked";
+  if (!host.enabled) return "Off";
+  if (!host.rebootEnabled) return "On";
+  return host.rebootAvailable ? "On, reboot approved" : "On, reboot not approved";
+}
+
+function agentSummary(agent?: SecurityAgent | null): string {
+  if (agent === undefined) return "Checking…";
+  if (!agent) return "Can’t be checked";
+  if (!agent.enabled) return "Off";
+  const ai = PROVIDERS.find(({ value }) => value === agent.aiProvider);
+  return ai && ai.value !== "none" ? `On, ${ai.name}` : "On";
+}
+
 /** What each page is set to, for the list of them. */
-function summary(page: SettingsPage, { settings, info, browsers }: Loaded, cameras: Cameras | null): string {
+function summary(page: SettingsPage, { settings, info, browsers }: Loaded, cameras: Cameras | null, services: Services): string {
   switch (page) {
+    case "host-controls":
+      return hostSummary(services.host);
+    case "security-agent":
+      return agentSummary(services.agent);
     case "frigate":
       if (!settings.frigateUrl) return "Not set up";
       if (cameras?.url !== settings.frigateUrl) return "Connecting…";
@@ -132,6 +165,7 @@ export default function BrowserApp({ reload = () => window.location.reload() }: 
   // What Home's last update check found, kept so opening it again asks less.
   // A check on the Updates page may know better, so Home then asks again.
   const [release, setRelease] = useState<Release | null>(null);
+  const [services, setServices] = useState<Services>({});
   const url = loaded?.settings.frigateUrl ?? null;
 
   const leave = useCallback(() => {
@@ -181,6 +215,26 @@ export default function BrowserApp({ reload = () => window.location.reload() }: 
       clearTimeout(retry);
     };
   }, [url, path, attempt, look]);
+
+  // The pages of the services say how they are doing too, so the list follows a change there.
+  const showHost = useCallback((host: HostControlsStatus | null) => setServices((now) => ({ ...now, host })), []);
+  const showAgent = useCallback((agent: SecurityAgent | null) => setServices((now) => ({ ...now, agent })), []);
+  // Apart from the settings, since these ask the system and can take a while.
+  // Only the list in Settings shows them.
+  const listed = (loaded?.info.securityAgent ?? false) && sectionAt(path) === SETTINGS;
+  useEffect(() => {
+    if (!listed) return;
+    let current = true;
+    hostControlsStatus()
+      .catch(() => null)
+      .then((host) => current && showHost(host));
+    securityAgent()
+      .catch(() => null)
+      .then((agent) => current && showAgent(agent));
+    return () => {
+      current = false;
+    };
+  }, [listed, path, showHost, showAgent]);
 
   const page = settingsPageAt(path);
   const incident = incidentAt(path);
@@ -289,8 +343,27 @@ export default function BrowserApp({ reload = () => window.location.reload() }: 
             onDynamicSaved={saved}
           />
         );
+      case "host-controls":
+        return <HostControls remote mqttEnabled={settings.mqtt.enabled} onStatus={showHost} />;
+      case "security-agent":
+        return (
+          <SecurityAgentPage
+            remote
+            cameras={found.map((camera) => camera.name)}
+            onStatus={showAgent}
+            onSaved={(next) => {
+              showAgent(next);
+              savedAs((now) => now);
+            }}
+          />
+        );
       case "remote-access":
-        return <BrowsersPage browsers={browsers} onChanged={(next) => setLoaded((now) => now && { ...now, browsers: next })} onSignedOut={leave} />;
+        return (
+          <>
+            <RemoteAccessPage remote />
+            <Browsers browsers={browsers} onChanged={(next) => setLoaded((now) => now && { ...now, browsers: next })} onSignedOut={leave} />
+          </>
+        );
       case "updates":
         // The new version brings its own page.
         return <UpdatesPage remote info={info} channel={settings.updateChannel} autoUpdate={settings.autoUpdate} onChannelSaved={update} onAutoUpdateSaved={update} onUpdate={() => setRelease(null)} onInstalled={reload} />;
@@ -304,10 +377,10 @@ export default function BrowserApp({ reload = () => window.location.reload() }: 
         <div className="browser-pages">
           <Title className="browser-pages-title">Settings</Title>
           <nav aria-label="Settings pages">
-            {SETTINGS_PAGES.map((item) => (
+            {offered(loaded.info).map((item) => (
               <PageLink key={item.page} to={settingsAddress(item.page)} className={`browser-page${!page && item.page === "frigate" ? " is-beside" : ""}`} current={page === item.page ? "page" : undefined}>
                 <span>{item.title}</span>
-                <small>{summary(item.page, loaded, cameras)}</small>
+                <small>{summary(item.page, loaded, cameras, services)}</small>
               </PageLink>
             ))}
           </nav>

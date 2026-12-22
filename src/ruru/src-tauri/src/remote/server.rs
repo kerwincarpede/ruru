@@ -3,6 +3,7 @@
 //! hands signed-in requests to its [`Backend`].
 
 use std::{
+    collections::HashMap,
     convert::Infallible,
     future::Future,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
@@ -23,7 +24,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::{
     net::{TcpListener, TcpStream},
-    sync::Semaphore,
+    sync::{Semaphore, watch},
     task::JoinSet,
 };
 use tokio_rustls::TlsAcceptor;
@@ -49,10 +50,21 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(180);
 const BODY_TIMEOUT: Duration = Duration::from_secs(30);
 const CROSS_ORIGIN: header::HeaderName =
     header::HeaderName::from_static("cross-origin-resource-policy");
-const CONTENT_POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self' data:; img-src 'self' data:; media-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+/// How long a request may take before the browser has to ask for its answer
+/// again. Phones give up on one after a minute, and an AI can need longer.
+const PATIENCE: Duration = if cfg!(test) {
+    Duration::from_millis(200)
+} else {
+    Duration::from_secs(20)
+};
+/// How long the answer to slower work is kept after a browser last asked for it.
+const KEEP_WORK: Duration = Duration::from_secs(10 * 60);
+/// The hash allows the styles of a security agent's report, which the page
+/// shows in a frame of its own. A test in `security/render.rs` compares them.
+pub const CONTENT_POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'sha256-RCHJLFztkQA34mqV2e/m5js6yI9m1lgQ+DuhSGZ2A4o='; font-src 'self' data:; img-src 'self' data:; media-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 /// Why a request to the backend failed.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refused {
     /// A browser may not ask for this.
     Unknown,
@@ -60,6 +72,8 @@ pub enum Refused {
     Gone,
     /// Frigate has yet to save the recording.
     NotYet,
+    /// It needs the remote access password again.
+    Unconfirmed,
     /// It was tried and failed, with a message for the user.
     Failed(String),
 }
@@ -68,8 +82,14 @@ pub enum Refused {
 pub trait Backend: Send + Sync + 'static {
     /// A page file and its media type.
     fn asset(&self, path: &str) -> Option<(Vec<u8>, String)>;
-    /// Carries out a signed-in browser's request.
-    fn run(&self, name: &str, args: Value) -> impl Future<Output = Result<Value, Refused>> + Send;
+    /// Carries out a signed-in browser's request. `confirmed` when the
+    /// remote access password came with it.
+    fn run(
+        &self,
+        name: &str,
+        args: Value,
+        confirmed: bool,
+    ) -> impl Future<Output = Result<Value, Refused>> + Send;
     /// One of an incident's files, for a signed-in browser.
     fn file(&self, wanted: Wanted) -> impl Future<Output = Result<File, Refused>> + Send;
 }
@@ -92,7 +112,15 @@ struct Shared<B> {
     sessions: SharedSessions,
     /// One password is checked at a time, so guesses can't pile up.
     signing_in: tokio::sync::Mutex<()>,
+    /// Requests still being carried out, or done since, by the name the
+    /// browser asks for them with, and when it last did.
+    work: Mutex<HashMap<String, (Instant, Work)>>,
 }
+
+/// A request being carried out, with its answer once it is done. It goes on
+/// when the browser leaves, so nothing is left half changed, and the answer
+/// can be read again when one got lost on the way.
+type Work = watch::Receiver<Option<Result<Value, Refused>>>;
 
 /// The browsers signed in, which outlive the server when it restarts.
 pub type SharedSessions = Arc<Mutex<Sessions>>;
@@ -105,6 +133,22 @@ pub fn lock(sessions: &SharedSessions) -> MutexGuard<'_, Sessions> {
 impl<B> Shared<B> {
     fn sessions(&self) -> MutexGuard<'_, Sessions> {
         lock(&self.sessions)
+    }
+
+    /// The slow work, without what no browser has asked for lately.
+    fn work(&self) -> MutexGuard<'_, HashMap<String, (Instant, Work)>> {
+        let now = Instant::now();
+        let mut kept = self.work.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.retain(|_, (since, _)| now.duration_since(*since) < KEEP_WORK);
+        kept
+    }
+
+    /// The work called `id`, which stays for the next time.
+    fn asked_again(&self, id: &str) -> Option<Work> {
+        let mut kept = self.work();
+        let (since, work) = kept.get_mut(id)?;
+        *since = Instant::now();
+        Some(work.clone())
     }
 }
 
@@ -135,6 +179,7 @@ pub async fn serve<B: Backend>(
         backend,
         sessions,
         signing_in: tokio::sync::Mutex::default(),
+        work: Mutex::default(),
     });
     let mut connections = JoinSet::new();
     loop {
@@ -202,6 +247,10 @@ fn refused(refused: Refused, unknown: &str) -> Answer {
             StatusCode::CONFLICT,
             "Frigate has not saved this recording yet. Try again in a moment.",
         ),
+        Refused::Unconfirmed => message(
+            StatusCode::FORBIDDEN,
+            "Enter the remote access password again.",
+        ),
         Refused::Unknown => message(StatusCode::NOT_FOUND, unknown),
     }
 }
@@ -237,7 +286,7 @@ fn asked_host(headers: &HeaderMap) -> Option<&str> {
     }
 }
 
-async fn respond<B: Backend>(shared: &Shared<B>, request: Request<Incoming>) -> Answer {
+async fn respond<B: Backend>(shared: &Arc<Shared<B>>, request: Request<Incoming>) -> Answer {
     // The body is read before anything is refused. Hyper closes a connection
     // whose request was not read to its end, and a proxy that sends its next
     // request on it would answer the browser with a 502.
@@ -277,7 +326,7 @@ async fn read(body: Incoming) -> Result<Bytes, (StatusCode, &'static str)> {
     }
 }
 
-async fn route<B: Backend>(shared: &Shared<B>, request: &Parts, body: &[u8]) -> Answer {
+async fn route<B: Backend>(shared: &Arc<Shared<B>>, request: &Parts, body: &[u8]) -> Answer {
     let host = asked_host(&request.headers);
     if !host.is_some_and(|host| host.eq_ignore_ascii_case(&shared.access.host)) {
         return message(
@@ -314,14 +363,34 @@ async fn route<B: Backend>(shared: &Shared<B>, request: &Parts, body: &[u8]) -> 
         .get(header::USER_AGENT)
         .and_then(|agent| agent.to_str().ok())
         .map_or_else(|| browser::name(""), browser::name);
+    if let Some(name) = action.strip_prefix("confirmed/") {
+        let Ok(Confirmed { password, args }) = serde_json::from_slice(body) else {
+            return message(StatusCode::BAD_REQUEST, "The request is not valid.");
+        };
+        // Not 401, which would sign this browser out.
+        if let Some(refusal) = check_password(shared, password, StatusCode::FORBIDDEN).await {
+            return refusal;
+        }
+        return command(shared, name, args, true).await;
+    }
     match action.strip_prefix("command/") {
         Some(name) => {
             let Ok(args) = serde_json::from_slice(body) else {
                 return message(StatusCode::BAD_REQUEST, "The request is not valid.");
             };
-            match shared.backend.run(name, args).await {
-                Ok(value) => ok(&value),
-                Err(err) => refused(err, "This can only be done on Ruru’s computer."),
+            command(shared, name, args, false).await
+        }
+        None if action == "work" => {
+            let Ok(Asked { id }) = serde_json::from_slice(body) else {
+                return message(StatusCode::BAD_REQUEST, "The request is not valid.");
+            };
+            let work = shared.asked_again(&id);
+            match work {
+                Some(work) => wait(shared, work, Some(id)).await,
+                None => message(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "Ruru lost track of this. Check whether it was done before you try again.",
+                ),
             }
         }
         None if action == "sign-in" => sign_in(shared, body, browser, token).await,
@@ -348,6 +417,50 @@ async fn route<B: Backend>(shared: &Shared<B>, request: &Parts, body: &[u8]) -> 
             answer
         }
         None => message(StatusCode::NOT_FOUND, "Not found."),
+    }
+}
+
+/// Carries out the command called `name` and answers with what it gives.
+async fn command<B: Backend>(
+    shared: &Arc<Shared<B>>,
+    name: &str,
+    args: Value,
+    confirmed: bool,
+) -> Answer {
+    let (backend, name) = (shared.clone(), name.to_string());
+    let (done, work) = watch::channel(None);
+    tokio::spawn(async move {
+        let result = backend.backend.run(&name, args, confirmed).await;
+        done.send_replace(Some(result));
+    });
+    wait(shared, work, None).await
+}
+
+/// Answers with what `work` gives, or, when it takes long, with the name to
+/// ask for it again: `id` once it has one.
+async fn wait<B>(shared: &Shared<B>, mut work: Work, id: Option<String>) -> Answer {
+    let done = tokio::time::timeout(PATIENCE, work.wait_for(Option::is_some))
+        .await
+        .map(|done| done.map(|result| result.clone()));
+    let result = match done {
+        Ok(Ok(result)) => result,
+        // It ended without an answer.
+        Ok(Err(_)) => {
+            return message(StatusCode::INTERNAL_SERVER_ERROR, "Ruru could not do this.");
+        }
+        Err(_) => None,
+    };
+    match result {
+        Some(Ok(value)) => ok(&value),
+        Some(Err(err)) => refused(err, "This can only be done on Ruru’s computer."),
+        None => match id.map_or_else(auth::random_id, Ok) {
+            Ok(id) => {
+                shared.work().insert(id.clone(), (Instant::now(), work));
+                let body = json!({ "work": id }).to_string();
+                answer(StatusCode::ACCEPTED, "application/json", body)
+            }
+            Err(err) => message(StatusCode::INTERNAL_SERVER_ERROR, &err),
+        },
     }
 }
 
@@ -467,9 +580,50 @@ struct SignIn {
     keep: bool,
 }
 
+/// A command with the remote access password typed again.
+#[derive(Deserialize)]
+struct Confirmed {
+    password: String,
+    args: Value,
+}
+
+/// Slow work, by the name it was given.
+#[derive(Deserialize)]
+struct Asked {
+    id: String,
+}
+
 #[derive(Deserialize)]
 struct SignOutBrowser {
     id: String,
+}
+
+/// Checks the remote access password, or gives the answer that refuses it,
+/// which has the status `wrong` for a wrong one.
+async fn check_password<B>(
+    shared: &Shared<B>,
+    password: String,
+    wrong: StatusCode,
+) -> Option<Answer> {
+    let _turn = shared.signing_in.lock().await;
+    if shared.sessions().attempts.paused(Instant::now()) {
+        return Some(message(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many wrong passwords. Try again in a minute.",
+        ));
+    }
+    let hash = shared.access.password_hash.clone();
+    let right = tokio::task::spawn_blocking(move || auth::matches(&hash, &password))
+        .await
+        .unwrap_or(false);
+    let mut sessions = shared.sessions();
+    if right {
+        sessions.attempts.passed();
+        None
+    } else {
+        sessions.attempts.failed(Instant::now());
+        Some(message(wrong, "The password is not right."))
+    }
 }
 
 /// Signs `browser` in when the password is right. `before` is the token it
@@ -483,20 +637,8 @@ async fn sign_in<B: Backend>(
     let Ok(SignIn { password, keep }) = serde_json::from_slice(body) else {
         return message(StatusCode::BAD_REQUEST, "The request is not valid.");
     };
-    let _turn = shared.signing_in.lock().await;
-    if shared.sessions().paused(Instant::now()) {
-        return message(
-            StatusCode::TOO_MANY_REQUESTS,
-            "Too many wrong passwords. Try again in a minute.",
-        );
-    }
-    let hash = shared.access.password_hash.clone();
-    let right = tokio::task::spawn_blocking(move || auth::matches(&hash, &password))
-        .await
-        .unwrap_or(false);
-    if !right {
-        shared.sessions().failed(Instant::now());
-        return message(StatusCode::UNAUTHORIZED, "The password is not right.");
+    if let Some(refusal) = check_password(shared, password, StatusCode::UNAUTHORIZED).await {
+        return refusal;
     }
     let opened = {
         let mut sessions = shared.sessions();
@@ -548,9 +690,15 @@ mod tests {
             }
         }
 
-        async fn run(&self, name: &str, args: Value) -> Result<Value, Refused> {
+        async fn run(&self, name: &str, args: Value, confirmed: bool) -> Result<Value, Refused> {
             match name {
                 "echo" => Ok(args),
+                "guarded" if !confirmed => Err(Refused::Unconfirmed),
+                "guarded" => Ok(args),
+                "slow" => {
+                    tokio::time::sleep(PATIENCE * 3 / 2).await;
+                    Ok(args)
+                }
                 "fail" => Err(Refused::Failed("It broke.".into())),
                 _ => Err(Refused::Unknown),
             }
@@ -712,6 +860,8 @@ mod tests {
             "/settings",
             "/settings/",
             "/settings/home-assistant",
+            "/settings/host-controls",
+            "/settings/security-agent",
             "/incidents",
             "/incidents/1000-ab",
         ] {
@@ -786,6 +936,8 @@ mod tests {
             (head(echo, host, ORIGIN), "401"),
             (head(echo, host, "https://evil.example"), "403"),
             (head(echo, "other.example", ORIGIN), "421"),
+            (head("POST /api/confirmed/guarded", host, ORIGIN), "401"),
+            (head("POST /api/work", host, ORIGIN), "401"),
             (head("GET /api/command/echo", host, ORIGIN), "405"),
             (head("POST /", host, ORIGIN), "405"),
             (head(&format!("GET {PICTURE}"), host, ORIGIN), "401"),
@@ -956,6 +1108,61 @@ mod tests {
         let early = early.await;
         assert_eq!(early.status(), 409);
         assert!(early.text().await.unwrap().contains("not saved"));
+    }
+
+    #[tokio::test]
+    async fn guarded_commands_need_the_password_again_and_guessing_it_pauses() {
+        let server = start("127.0.0.1").await;
+        let cookie = server.cookie().await;
+        let args = json!({ "a": 1 });
+        let ask = async |cookie: &str, password: &str| {
+            let body = json!({ "password": password, "args": args });
+            server.ask(cookie, "/api/confirmed/guarded", &body).await
+        };
+        let plain = server.ask(&cookie, "/api/command/guarded", &args).await;
+        assert_eq!(plain.status(), 403);
+        let stranger = ask("", PASSWORD).await;
+        assert_eq!(stranger.status(), 401, "the password alone is not enough");
+        let right = ask(&cookie, PASSWORD).await;
+        assert_eq!(right.status(), 200);
+        assert_eq!(right.text().await.unwrap(), args.to_string());
+        for _ in 0..5 {
+            let wrong = ask(&cookie, "wrong password").await;
+            assert_eq!(wrong.status(), 403);
+            assert_eq!(wrong.text().await.unwrap(), "The password is not right.");
+        }
+        assert_eq!(ask(&cookie, PASSWORD).await.status(), 429);
+        // It is still signed in.
+        let echo = server.ask(&cookie, "/api/command/echo", &args).await;
+        assert_eq!(echo.status(), 200);
+    }
+
+    #[tokio::test]
+    async fn slow_work_is_asked_for_again_until_it_is_done() {
+        let server = start("127.0.0.1").await;
+        let cookie = server.cookie().await;
+        let args = json!({ "a": 1 });
+        let first = server.ask(&cookie, "/api/command/slow", &args).await;
+        assert_eq!(first.status(), 202);
+        let named: Value = serde_json::from_str(&first.text().await.unwrap()).unwrap();
+        let again = json!({ "id": named["work"] });
+        assert_eq!(server.ask("", "/api/work", &again).await.status(), 401);
+        // A browser that loses its connection while it waits.
+        let dropped = server.ask(&cookie, "/api/work", &again);
+        assert!(
+            tokio::time::timeout(PATIENCE / 10, dropped).await.is_err(),
+            "it was not done yet"
+        );
+        // The answer is still there, also when the first one got lost.
+        for _ in 0..2 {
+            let done = server.ask(&cookie, "/api/work", &again).await;
+            assert_eq!(done.status(), 200);
+            assert_eq!(done.text().await.unwrap(), args.to_string());
+        }
+        let unknown = server
+            .ask(&cookie, "/api/work", &json!({ "id": "x" }))
+            .await;
+        assert_eq!(unknown.status(), 422);
     }
 
     #[tokio::test]

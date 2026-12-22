@@ -312,9 +312,9 @@ export function remoteAccess(): Promise<RemoteAccess> {
   return invoke<RemoteAccess>("remote_access");
 }
 
-/** Saves how remote access is set up, which signs every browser out. */
-export function saveRemoteAccess(input: RemoteAccessInput): Promise<RemoteAccess> {
-  return invoke<RemoteAccess>("save_remote_access", { input });
+/** Saves how remote access is set up. A browser needs `password`, the one it signed in with. */
+export function saveRemoteAccess(input: RemoteAccessInput, password?: string): Promise<RemoteAccess> {
+  return invoke<RemoteAccess>("save_remote_access", { input }, password);
 }
 
 /** Asks the Frigate server at `url` for its version and camera count. */
@@ -477,25 +477,31 @@ export function hostControlsStatus(): Promise<HostControlsStatus> {
   return invoke<HostControlsStatus>("host_controls_status");
 }
 
-export function testHostControls(credentials: HostControlsCredentials): Promise<void> {
-  return invoke<void>("test_host_controls", { credentials });
+/** Tests the account on the saved broker. A browser needs `password` here and below, the one it signed in with. */
+export function testHostControls(credentials: HostControlsCredentials, password?: string): Promise<void> {
+  return invoke<void>("test_host_controls", { credentials }, password);
 }
 
-export function enableHostControls(credentials: HostControlsCredentials, consent: boolean): Promise<void> {
-  return invoke<void>("enable_host_controls", { credentials, consent });
+export function enableHostControls(credentials: HostControlsCredentials, consent: boolean, password?: string): Promise<void> {
+  return invoke<void>("enable_host_controls", { credentials, consent }, password);
 }
 
-export function disableHostControls(): Promise<HostControlsStatus> {
-  return invoke<HostControlsStatus>("disable_host_controls");
+export function disableHostControls(password?: string): Promise<HostControlsStatus> {
+  return invoke<HostControlsStatus>("disable_host_controls", {}, password);
 }
 
-
-export function setHostReboot(enabled: boolean): Promise<HostControlsStatus> {
-  return invoke<HostControlsStatus>("set_host_reboot", { enabled });
+export function setHostReboot(enabled: boolean, password?: string): Promise<HostControlsStatus> {
+  return invoke<HostControlsStatus>("set_host_reboot", { enabled }, password);
 }
 
+/** Asks for an administrator's approval in a prompt on this computer. */
 export function authoriseHostReboot(): Promise<HostControlsStatus> {
   return invoke<HostControlsStatus>("authorise_host_reboot");
+}
+
+/** Approves reboot from a browser, with an administrator's password instead of a prompt. */
+export function approveHostReboot(administratorPassword: string, password: string): Promise<HostControlsStatus> {
+  return invoke<HostControlsStatus>("approve_host_reboot", { administratorPassword }, password);
 }
 
 /** Mirrors `Provider` in src-tauri/src/security.rs: which AI assesses incidents. */

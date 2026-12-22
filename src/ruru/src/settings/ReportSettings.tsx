@@ -13,10 +13,16 @@ interface ReportSettingsProps {
   live: AiDraft;
   draft: ReportDraft;
   onChange: (draft: ReportDraft) => void;
+  /** The last **Test** of the mail server. */
+  mailTest: Test;
+  onMailTest: (test: Test) => void;
+  /** The page is open in a browser. */
+  remote?: boolean;
 }
 
 /** How reports are written, where they go and how long they stay. */
-export default function ReportSettings({ saved, live, draft, onChange }: ReportSettingsProps) {
+export default function ReportSettings({ saved, live, draft, onChange, mailTest, onMailTest, remote = false }: ReportSettingsProps) {
+  const Section = remote ? "h2" : "h4";
   const settings = saved.report;
   const { ai } = draft;
   const change = (part: Partial<ReportDraft>) => onChange({ ...draft, ...part });
@@ -31,7 +37,7 @@ export default function ReportSettings({ saved, live, draft, onChange }: ReportS
   return (
     <>
       <section className="settings-section" aria-labelledby="report-settings-title">
-        <h4 id="report-settings-title">Report settings</h4>
+        <Section id="report-settings-title">Report settings</Section>
         <fieldset className="dynamic-priority">
           <legend className="field-label">Send reports to</legend>
           <label className="field-check">
@@ -47,7 +53,7 @@ export default function ReportSettings({ saved, live, draft, onChange }: ReportS
             <span>Email</span>
           </label>
         </fieldset>
-        {draft.email && <MailFields mail={draft.mail} passwordKept={mailPasswordKept(draft.mail, settings)} onChange={(mail) => change({ mail })} />}
+        {draft.email && <MailFields mail={draft.mail} passwordSaved={settings.mailPasswordSaved} passwordKept={mailPasswordKept(draft.mail, settings)} onChange={(mail) => change({ mail })} test={mailTest} onTest={onMailTest} />}
         <div className="field">
           <label className="field-label" htmlFor="report-keep">
             Days to keep
@@ -82,7 +88,7 @@ export default function ReportSettings({ saved, live, draft, onChange }: ReportS
             Without an AI, or when it fails, the report has the facts Ruru collected and says Not assessed.
           </span>
         </div>
-        {ai && <AiFields id="report-ai" forReports choice={ai} draft={draft} keySaved={keySaved} onChange={(part) => change({ ai: { ...ai, ...part } })} />}
+        {ai && <AiFields id="report-ai" forReports choice={ai} draft={draft} keySaved={keySaved} onChange={(part) => change({ ai: { ...ai, ...part } })} remote={remote} />}
         <Editor
           id="report-instructions"
           label="Report instructions"
@@ -92,12 +98,13 @@ export default function ReportSettings({ saved, live, draft, onChange }: ReportS
           onChange={(instructions) => change({ instructions })}
         />
       </section>
-      <TryReport live={live} draft={draft} ready={ready} />
+      <TryReport live={live} draft={draft} ready={ready} remote={remote} />
     </>
   );
 }
 
-type Test = { kind: "idle" } | { kind: "testing" } | { kind: "ok" } | { kind: "failed"; message: string };
+/** How a **Test** on the page is going. */
+export type Test = { kind: "idle" } | { kind: "testing" } | { kind: "ok" } | { kind: "failed"; message: string };
 
 const SECURITY: { value: MailSecurity; name: string }[] = [
   { value: "tls", name: "TLS" },
@@ -106,8 +113,7 @@ const SECURITY: { value: MailSecurity; name: string }[] = [
 ];
 
 /** The mail server reports go through, with its **Test**. */
-function MailFields({ mail, passwordKept, onChange }: { mail: MailDraft; passwordKept: boolean; onChange: (mail: MailDraft) => void }) {
-  const [test, setTest] = useState<Test>({ kind: "idle" });
+function MailFields({ mail, passwordSaved, passwordKept, onChange, test, onTest: setTest }: { mail: MailDraft; passwordSaved: boolean; passwordKept: boolean; onChange: (mail: MailDraft) => void; test: Test; onTest: (test: Test) => void }) {
   const change = (part: Partial<MailDraft>) => {
     onChange({ ...mail, ...part });
     setTest({ kind: "idle" });
@@ -167,6 +173,7 @@ function MailFields({ mail, passwordKept, onChange }: { mail: MailDraft; passwor
         {field("mail-to", "To", "to", "you@example.com")}
       </div>
       <span className="field-hint">
+        {passwordSaved && !passwordKept && mail.username.trim() !== "" && "Enter the password again: Ruru never sends the saved one to another server or account. "}
         Each report is one HTML file with its pictures, attached to the email. Put commas between addresses. Ruru keeps the password in a file only your desktop account
         can read. Leave the username empty if the server needs none.
       </span>
@@ -191,7 +198,8 @@ function MailFields({ mail, passwordKept, onChange }: { mail: MailDraft; passwor
 }
 
 /** Has a saved report written again with what is on the page, beside the saved one. */
-function TryReport({ live, draft, ready }: { live: AiDraft; draft: ReportDraft; ready: boolean }) {
+function TryReport({ live, draft, ready, remote }: { live: AiDraft; draft: ReportDraft; ready: boolean; remote: boolean }) {
+  const [Section, Heading] = remote ? (["h2", "h3"] as const) : (["h4", "h5"] as const);
   const [reports, setReports] = useState<ReportItem[] | null>(null);
   const [chosen, setChosen] = useState("");
   const { asked: tried, ask, clear } = useAsked<{ before: string; after: string }>(live, draft);
@@ -219,7 +227,7 @@ function TryReport({ live, draft, ready }: { live: AiDraft; draft: ReportDraft; 
 
   return (
     <section className="settings-section" aria-labelledby="report-try-title">
-      <h4 id="report-try-title">Try reports on a past incident</h4>
+      <Section id="report-try-title">Try reports on a past incident</Section>
       <span className="field-hint">
         Writes a saved report again with the AI and instructions above, before you save them. It sends nothing, changes nothing, and counts as one of the hour’s
         assessments.
@@ -261,11 +269,11 @@ function TryReport({ live, draft, ready }: { live: AiDraft; draft: ReportDraft; 
           {tried.kind === "answered" && (
             <div className="ai-answers">
               <div>
-                <h5 className="report-heading">Saved report</h5>
+                <Heading className="report-heading">Saved report</Heading>
                 <ReportFrame title="Saved report" html={tried.answer.before} />
               </div>
               <div>
-                <h5 className="report-heading">New report</h5>
+                <Heading className="report-heading">New report</Heading>
                 <ReportFrame title="New report" html={tried.answer.after} />
               </div>
             </div>

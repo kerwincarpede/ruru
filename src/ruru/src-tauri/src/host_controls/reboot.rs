@@ -1,11 +1,19 @@
-use std::{fs, io, path::Path, process::Command, sync::OnceLock};
+use std::{
+    fs, io,
+    path::Path,
+    process::Command,
+    sync::{Mutex, OnceLock},
+};
 
-use super::{setup, system};
+use super::{approval, setup, system};
+use crate::attempts::Attempts;
 
 const HELPER: &str = "/usr/share/ruru/host-controls/authorize-reboot";
 const PKEXEC: &str = "/usr/bin/pkexec";
 const LOGIND: &str = "org.freedesktop.login1";
 const MANAGER: &str = "org.freedesktop.login1.Manager";
+/// Wrong administrator passwords from browsers.
+static ATTEMPTS: Mutex<Attempts> = Mutex::new(Attempts::new());
 static SHUTDOWN_LOCK: OnceLock<fs::File> = OnceLock::new();
 
 // Each opt-in has its own generation. A quick off/on still opens a
@@ -135,16 +143,36 @@ pub(super) fn capability() -> Result<Capability, String> {
     decode_capability(&logind("CanReboot", &[], false)?)
 }
 
-pub(super) fn authorise() -> Result<(), String> {
+/// Whether an administrator still has to approve reboot, or why they can't.
+fn needs_approval() -> Result<bool, String> {
     if setting()? != Some(true) {
         return Err("Enable host reboot before authorising it.".into());
     }
     let capability = capability()?;
     if capability.ready() {
-        return Ok(());
+        return Ok(false);
     }
     if !capability.may_authorise() {
         return Err("Local reboot authorisation is unavailable.".into());
+    }
+    Ok(true)
+}
+
+/// Approves reboot with an administrator's password, from a browser.
+pub(super) fn approve(password: &str) -> Result<(), String> {
+    if needs_approval()? {
+        let unit = approval::unit();
+        let command = approval::sudo(HELPER, &unit, approval::LIMIT);
+        approval::approve(command, password, &ATTEMPTS, approval::LIMIT, move || {
+            approval::end(&unit);
+        })?;
+    }
+    Ok(())
+}
+
+pub(super) fn authorise() -> Result<(), String> {
+    if !needs_approval()? {
+        return Ok(());
     }
     let result = Command::new(PKEXEC)
         .args(["--disable-internal-agent", HELPER])

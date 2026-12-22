@@ -113,7 +113,7 @@ Choose the cameras and minutes under **Reports**, then **Analyse recent events**
 
 ### Open, export and delete
 
-**Export as HTML** saves one file with its pictures in your Downloads folder. With remote access on, you can do both [in a browser](/ruru/guides/remote-access/#look-at-incidents) too. **Delete** removes the report with its incident and pictures from this computer, and from **Last report** in Home Assistant. It does not take back what was sent to Gotify or by email.
+**Export as HTML** saves one file with its pictures in your Downloads folder. With remote access on, you can do both [in a browser](/ruru/guides/remote-access/#look-at-incidents) too, where **Download** saves the file on the device you are using. **Delete** removes the report with its incident and pictures from this computer, and from **Last report** in Home Assistant. It does not take back what was sent to Gotify or by email.
 
 ### Send by email
 

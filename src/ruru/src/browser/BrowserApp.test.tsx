@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import BrowserApp, { CAMERAS_RETRY_MS } from "./BrowserApp";
-import { DEFAULT_MQTT_SETTINGS, DEFAULT_WALL_OPTIONS, type Settings } from "../app/api";
+import { DEFAULT_MQTT_SETTINGS, DEFAULT_WALL_OPTIONS, type HostControlsStatus, type RemoteAccess, type SecurityAgent, type Settings } from "../app/api";
 import { resetBridge, type SignedInBrowser } from "../app/bridge";
 import { INSTALL_POLL_MS } from "../app/updates";
 
@@ -9,6 +9,34 @@ const settings: Settings = { frigateUrl: "http://frigate:5000", fullScreen: true
 const now = Math.floor(Date.now() / 1000);
 const phone: SignedInBrowser = { id: "a", name: "Safari on iPhone", current: true, lastUsed: now, until: now + 1000 };
 const laptop: SignedInBrowser = { id: "b", name: "Chrome on Windows", current: false, lastUsed: now - 7300, until: now + 1000 };
+
+const host: HostControlsStatus = { supported: true, enabled: true, connected: true, cleanupPending: false, message: null, rebootEnabled: true, rebootAvailable: false, rebootCanAuthorise: true, rebootMessage: "Reboot requires authorisation." };
+const agent: SecurityAgent = {
+  supported: true,
+  enabled: true,
+  running: true,
+  connected: true,
+  message: null,
+  analysis: true,
+  cameras: [],
+  alerts: true,
+  detections: false,
+  gotifyUrl: "https://gotify.local",
+  gotifyTokenSaved: true,
+  linkAddress: "",
+  aiProvider: "claude-code",
+  aiModel: "sonnet",
+  aiUrl: "",
+  aiKeySaved: false,
+  instructions: "",
+  defaultInstructions: "",
+  normal: "",
+  defaultNormal: "",
+  assessments: 0,
+  assessmentLimit: 30,
+  report: { ownAi: false, aiProvider: "none", aiModel: "", aiUrl: "", aiKeySaved: false, instructions: "", defaultInstructions: "", gotify: true, homeAssistant: true, email: false, mailHost: "", mailPort: 0, mailSecurity: "tls", mailUsername: "", mailPasswordSaved: false, mailFrom: "", mailTo: "", keepDays: 30, targets: ["All cameras"], target: "All cameras", minutes: 10 },
+};
+const remote: RemoteAccess = { enabled: true, address: "https://ruru.example.net", port: 8791, proxy: "10.0.3.7", passwordSet: true, running: true, error: null, certificate: null, certificatePath: null, certificateName: "ruru.internal" };
 
 /** What the server answers for each path: a value, or a status and message. */
 type Answers = Record<string, (body: never) => unknown>;
@@ -28,6 +56,11 @@ beforeEach(() => {
     browsers: () => [phone, laptop],
     "command/get_settings": () => settings,
     "command/app_info": () => ({ name: "Ruru", version: "1.2.3", securityAgent: true }),
+    "command/host_controls_status": () => host,
+    "command/security_agent": () => agent,
+    "command/security_reports": () => [{ id: "7", title: "Person at the gate", created: 2000, finished: true, threat: "high" }],
+    "command/security_past_incidents": () => [],
+    "command/remote_access": () => remote,
     "command/frigate_cameras": () => [
       { name: "front_yard", enabled: true, mainStream: "a", subStream: "b", trackedObjects: ["dog"] },
       { name: "garage", enabled: true, mainStream: "c", subStream: "d" },
@@ -94,13 +127,34 @@ describe("the pages", () => {
     render(<BrowserApp />);
     expect(await title("Settings")).toBeInTheDocument();
     await screen.findByText("Connected, 2 cameras");
+    await screen.findByText("On, reboot not approved");
     expect(pages().getAllByRole("link").map((link) => [link.getAttribute("href"), link.textContent])).toEqual([
       ["/settings/frigate", "FrigateConnected, 2 cameras"],
       ["/settings/home-assistant", "Home AssistantOff"],
+      ["/settings/host-controls", "Host controlsOn, reboot not approved"],
+      ["/settings/security-agent", "Security agentOn, Claude Code"],
       ["/settings/appearance", "AppearanceDynamic wall off"],
       ["/settings/remote-access", "Remote access2 browsers signed in"],
       ["/settings/updates", "UpdatesRuru 1.2.3"],
     ]);
+  });
+
+  it("asks how the services are doing only for that list, again each time it opens", async () => {
+    const asked = () => calls.filter(({ path }) => path === "command/host_controls_status" || path === "command/security_agent").length;
+    const section = (name: string) => fireEvent.click(within(screen.getByRole("navigation", { name: "Ruru" })).getByRole("link", { name }));
+    at("/wall");
+    render(<BrowserApp />);
+    await screen.findByRole("group", { name: "Cameras on the wall" });
+    expect(asked()).toBe(0);
+    section("Settings");
+    await screen.findByText("On, reboot not approved");
+    expect(asked()).toBe(2);
+    section("Wall");
+    await screen.findByRole("group", { name: "Cameras on the wall" });
+    answers["command/host_controls_status"] = () => ({ ...host, enabled: false });
+    section("Settings");
+    expect(await screen.findByRole("link", { name: "Host controlsOff" })).toBeInTheDocument();
+    expect(asked()).toBe(4);
   });
 
   it("says when Frigate can't be reached, or isn't set up", async () => {
@@ -137,11 +191,13 @@ describe("the pages", () => {
     expect(window.location.pathname).toBe("/settings/frigate");
   });
 
-  it("leaves out host controls, which need Ruru's computer", async () => {
+  it("leaves out the services only the Ubuntu .deb has", async () => {
+    answers["command/app_info"] = () => ({ name: "Ruru", version: "1.2.3", securityAgent: false });
     at("/settings/home-assistant");
     render(<BrowserApp />);
     await title("Home Assistant");
     expect(screen.getByText("The password is kept in the keychain on Ruru’s computer.")).toBeInTheDocument();
+    expect(pages().queryByRole("link", { name: /^(Host controls|Security agent)/ })).not.toBeInTheDocument();
     expect(calls.map((call) => call.path)).not.toContain("command/host_controls_status");
   });
 
@@ -284,7 +340,7 @@ describe("signing out", () => {
     at("/settings/remote-access");
     render(<BrowserApp />);
     await title("Remote access");
-    const [first, second] = screen.getAllByRole("listitem");
+    const [first, second] = within(screen.getByRole("region", { name: "Signed-in browsers" })).getAllByRole("listitem");
     expect(first).toHaveTextContent("Safari on iPhoneThis browserLast used just now.");
     expect(second).toHaveTextContent("Chrome on WindowsLast used 2 hours ago.");
     answers["sign-out-browser"] = () => new Failure(500, "Ruru couldn’t save this.");
@@ -298,6 +354,145 @@ describe("signing out", () => {
     press("Sign out this browser");
     expect(await screen.findByLabelText("Remote access password")).toBeInTheDocument();
     expect(calls[calls.length - 1].path).toBe("sign-out");
+  });
+});
+
+const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const dialog = () => within(screen.getByRole("dialog"));
+
+describe("host controls", () => {
+  beforeEach(() => at("/settings/host-controls"));
+
+  it("approves reboot with both passwords, and keeps asking until they are right", async () => {
+    render(<BrowserApp />);
+    fireEvent.click(await screen.findByRole("button", { name: "Approve reboot" }));
+    const approve = dialog().getByRole("button", { name: "Approve" });
+    type("Remote access password", "wrong");
+    expect(approve).toBeDisabled();
+    type("Administrator password", "admin");
+    answers["confirmed/approve_host_reboot"] = () => new Failure(403, "The password is not right.");
+    fireEvent.click(approve);
+    expect(await dialog().findByRole("alert")).toHaveTextContent("The password is not right.");
+    expect(screen.getByLabelText("Administrator password")).toHaveValue("");
+
+    type("Remote access password", "right");
+    type("Administrator password", "admin");
+    answers["confirmed/approve_host_reboot"] = () => ({ ...host, rebootAvailable: true, rebootCanAuthorise: false, rebootMessage: null });
+    answers["command/host_controls_status"] = answers["confirmed/approve_host_reboot"];
+    fireEvent.click(approve);
+    expect(await screen.findByText("Host reboot enabled")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(calls).toContainEqual({ path: "confirmed/approve_host_reboot", body: { password: "right", args: { administratorPassword: "admin" } } });
+  });
+
+  it("asks for the password to turn reboot and host controls off, and Cancel changes nothing", async () => {
+    render(<BrowserApp />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Enable host reboot" }));
+    expect(dialog().getByRole("heading")).toHaveTextContent("Turn off host reboot");
+    fireEvent.click(dialog().getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(calls.some(({ path }) => path.startsWith("confirmed/"))).toBe(false);
+
+    const off = { ...host, enabled: false, connected: false };
+    answers["confirmed/disable_host_controls"] = () => off;
+    answers["command/host_controls_status"] = () => off;
+    press("Disable host controls");
+    type("Remote access password", "right");
+    fireEvent.click(dialog().getByRole("button", { name: "Turn off" }));
+    expect(await screen.findByRole("button", { name: "Enable host controls" })).toBeInTheDocument();
+    expect(pages().getByRole("link", { name: /^Host controls/ })).toHaveTextContent("Host controlsOff");
+  });
+
+  it("tests the account and turns them on, then waits for Ruru to restart", async () => {
+    answers["command/host_controls_status"] = () => ({ ...host, enabled: false, connected: false, rebootEnabled: false });
+    answers["command/get_settings"] = () => ({ ...settings, mqtt: { ...settings.mqtt, enabled: true } });
+    answers["confirmed/test_host_controls"] = () => null;
+    answers["confirmed/enable_host_controls"] = () => null;
+    render(<BrowserApp />);
+    fireEvent.click(await screen.findByRole("button", { name: "Enable host controls" }));
+    press("Test host controls connection");
+    type("Remote access password", "right");
+    fireEvent.click(dialog().getByRole("button", { name: "Test" }));
+    expect(await screen.findByText("Connected with Ruru’s Home Assistant account.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Let Ruru manage its user service" }));
+    press("Enable and restart Ruru");
+    type("Remote access password", "right");
+    fireEvent.click(dialog().getByRole("button", { name: "Turn on and restart" }));
+    expect(await screen.findByText(/^Ruru is restarting/)).toBeInTheDocument();
+    const credentials = { shared: true, username: "", password: "" };
+    expect(calls).toContainEqual({ path: "confirmed/enable_host_controls", body: { password: "right", args: { credentials, consent: true } } });
+  });
+
+  it("says where they are not available", async () => {
+    answers["command/host_controls_status"] = () => ({ ...host, supported: false, enabled: false });
+    render(<BrowserApp />);
+    expect(await screen.findByText(/^Host controls need/)).toBeInTheDocument();
+  });
+});
+
+describe("the security agent", () => {
+  it("saves without the password again, and downloads a report to this browser", async () => {
+    answers["command/save_security_agent"] = () => {
+      answers["command/security_agent"] = () => ({ ...agent, aiProvider: "openai" });
+      return { ...agent, aiProvider: "openai" };
+    };
+    answers["command/security_report"] = () => "<p>report</p>";
+    const saved: string[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      saved.push(this.download);
+    });
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:report", revokeObjectURL: () => {} }));
+    at("/settings/security-agent");
+    render(<BrowserApp />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Download: Person at the gate/ }));
+    await waitFor(() => expect(saved).toEqual(["Ruru Person at the gate.html"]));
+    click.mockRestore();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Detections" }));
+    press("Save");
+    expect(await screen.findByText(/^Saved\. Ruru is using/)).toBeInTheDocument();
+    expect(pages().getByRole("link", { name: /^Security agent/ })).toHaveTextContent("On, OpenAI");
+    expect(calls.find(({ path }) => path === "command/save_security_agent")?.body).toMatchObject({ input: { detections: true, gotifyToken: null } });
+  });
+});
+
+describe("remote access", () => {
+  beforeEach(() => at("/settings/remote-access"));
+
+  it("warns before a new address or proxy, asks for the password, then says where to go", async () => {
+    answers["confirmed/save_remote_access"] = ({ args }: { args: { input: object } }) => ({ ...remote, ...args.input });
+    render(<BrowserApp />);
+    expect(await screen.findByRole("note")).toHaveTextContent("only put it right on Ruru’s computer");
+    type("Address", "https://wall.example.net");
+    press("Save");
+    expect(dialog().getByText(/only put it right on Ruru’s computer/)).toBeInTheDocument();
+    type("Remote access password", "right");
+    fireEvent.click(dialog().getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("link", { name: "https://wall.example.net" })).toBeInTheDocument();
+    expect(calls).toContainEqual({
+      path: "confirmed/save_remote_access",
+      body: { password: "right", args: { input: { enabled: true, address: "https://wall.example.net", port: 8791, proxy: "10.0.3.7", password: null } } },
+    });
+  });
+
+  it("warns that turning it off shuts this browser out", async () => {
+    answers["confirmed/save_remote_access"] = () => ({ ...remote, enabled: false });
+    render(<BrowserApp />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Change settings from a browser" }));
+    press("Save");
+    expect(dialog().getByText(/^Every browser loses Ruru/)).toBeInTheDocument();
+    type("Remote access password", "right");
+    fireEvent.click(dialog().getByRole("button", { name: "Turn off" }));
+    expect(await screen.findByText(/^Remote access is off/)).toBeInTheDocument();
+  });
+
+  it("says to sign in again after a new password", async () => {
+    answers["confirmed/save_remote_access"] = () => remote;
+    render(<BrowserApp />);
+    fireEvent.change(await screen.findByLabelText("Password"), { target: { value: "another long password" } });
+    press("Save");
+    type("Remote access password", "right");
+    fireEvent.click(dialog().getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Saved. Sign in with the new password.")).toBeInTheDocument();
   });
 });
 

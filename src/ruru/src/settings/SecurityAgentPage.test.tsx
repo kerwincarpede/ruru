@@ -84,6 +84,37 @@ describe("SecurityAgentPage", () => {
     expect(screen.getByRole("heading", { name: "What is sent where" })).toBeInTheDocument();
   });
 
+  it("asks for a saved token and mail password again when their server changes", async () => {
+    const saved = { ...on, report: { ...on.report, email: true, mailHost: "mail.local", mailPort: 465, mailUsername: "me", mailPasswordSaved: true, mailFrom: "a@b", mailTo: "a@b" } };
+    await open(saved);
+    expect(screen.getByLabelText("Application token")).toHaveAttribute("placeholder", "Saved");
+    expect(screen.queryByText(/Enter the .* again/)).not.toBeInTheDocument();
+    type("Gotify URL", "https://other.local");
+    expect(screen.getByLabelText("Application token")).toHaveAttribute("placeholder", "");
+    expect(screen.getByText(/Enter the token again/)).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("textbox", { name: "Mail server" }), { target: { value: "other.local" } });
+    expect(screen.getByLabelText("Mail password")).toHaveAttribute("placeholder", "");
+    expect(screen.getByText(/Enter the password again/)).toBeInTheDocument();
+  });
+
+  it("says once why the mail server can't be used, whether testing or saving", async () => {
+    const again = "Enter the mail password again.";
+    const fail = () => {
+      throw new Error(again);
+    };
+    const saved = { ...on, report: { ...on.report, email: true, mailHost: "mail.local", mailPort: 465, mailFrom: "a@b", mailTo: "a@b" } };
+    await open(saved, { test_security_mail: fail, save_security_agent: fail });
+    const test = screen.getByRole("button", { name: "Test the mail server" });
+    fireEvent.click(test);
+    expect(await screen.findByText(again)).toBeInTheDocument();
+    click("button", "Save");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled());
+    expect(screen.getAllByText(again)).toHaveLength(1);
+    fireEvent.click(test);
+    await waitFor(() => expect(test).toHaveTextContent(/^Test$/));
+    expect(screen.getAllByText(again)).toHaveLength(1);
+  });
+
   it("turns the agent on with the chosen cameras, severities and Gotify", async () => {
     const { calls, onClose } = await open(off, { save_security_agent: () => on });
     click("checkbox", "Turn on the security agent");

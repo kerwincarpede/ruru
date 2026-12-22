@@ -2,6 +2,8 @@
 
 #[cfg(target_os = "linux")]
 mod agent;
+#[cfg(any(target_os = "linux", all(test, unix)))]
+mod approval;
 #[cfg(target_os = "linux")]
 mod mutter;
 #[cfg(target_os = "linux")]
@@ -144,6 +146,37 @@ pub async fn enable_host_controls(
     }
 }
 
+/// As [`enable_host_controls`], for a browser: Ruru restarts a moment later,
+/// so the answer gets there first.
+pub async fn enable_from_browser(
+    app: tauri::AppHandle,
+    credentials: HostControlsCredentials,
+    consent: bool,
+) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        use tauri::Manager;
+        let guard = setup::CHANGE.lock().await;
+        let saved = crate::settings::lock(&app.state::<crate::settings::SharedSettings>())
+            .current()
+            .mqtt
+            .clone();
+        setup::enable(saved, credentials, consent).await?;
+        tauri::async_runtime::spawn(async move {
+            // Nothing else may change until Ruru has gone.
+            let _guard = guard;
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            app.exit(0);
+        });
+        Ok(())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (app, credentials, consent);
+        Err("Host controls are available on Ubuntu.".into())
+    }
+}
+
 /// Disables the agent, restores startup settings and clears retained entities.
 #[tauri::command]
 pub async fn disable_host_controls(app: tauri::AppHandle) -> Result<HostControlsStatus, String> {
@@ -221,6 +254,32 @@ pub async fn authorise_host_reboot() -> Result<HostControlsStatus, String> {
     }
     #[cfg(not(target_os = "linux"))]
     {
+        Err("Host reboot is available on Ubuntu.".into())
+    }
+}
+
+/// Approves reboot from a browser, with the password of an administrator
+/// instead of a prompt on this computer. It is used once and never kept.
+pub async fn approve_host_reboot(
+    administrator_password: String,
+) -> Result<HostControlsStatus, String> {
+    #[cfg(target_os = "linux")]
+    {
+        let _guard = setup::CHANGE.lock().await;
+        tauri::async_runtime::spawn_blocking(move || {
+            setup::check_platform()?;
+            if !setup::enabled() {
+                return Err("Enable host controls before approving reboot.".into());
+            }
+            reboot::approve(&administrator_password)?;
+            Ok(setup::status())
+        })
+        .await
+        .map_err(|err| err.to_string())?
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = administrator_password;
         Err("Host reboot is available on Ubuntu.".into())
     }
 }
