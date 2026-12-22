@@ -1,5 +1,6 @@
 .browser {
   min-height: 100dvh;
+  -webkit-tap-highlight-color: transparent;
   color: var(--text);
   background: var(--bg);
   font-variant-numeric: tabular-nums;
@@ -33,6 +34,10 @@
 .browser img {
   display: block;
   max-width: 100%;
+}
+
+.browser :is(a, button, label, summary) {
+  touch-action: manipulation;
 }
 
 .browser button {
@@ -175,7 +180,7 @@
   align-items: center;
   gap: 36px;
   height: 56px;
-  padding: 0 28px;
+  padding: 0 max(28px, env(safe-area-inset-right)) 0 max(28px, env(safe-area-inset-left));
   border-bottom: 1px solid var(--border);
   background: var(--bg);
 }
@@ -248,7 +253,7 @@
 }
 
 .browser-main {
-  padding: 28px 28px 64px;
+  padding: 28px max(28px, env(safe-area-inset-right)) 64px max(28px, env(safe-area-inset-left));
 }
 
 .browser-main:focus {
@@ -671,6 +676,7 @@ p.browser-expired {
   }
 
   .browser-frame {
+    padding-top: env(safe-area-inset-top);
     padding-bottom: calc(60px + env(safe-area-inset-bottom));
   }
 
@@ -700,6 +706,10 @@ p.browser-expired {
     gap: 3px;
     padding: 0;
     font-size: 0.8125rem;
+  }
+
+  .browser-section:active {
+    background: var(--surface);
   }
 
   .browser-section[aria-current]::after {

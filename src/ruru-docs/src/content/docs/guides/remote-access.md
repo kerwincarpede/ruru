@@ -57,11 +57,13 @@ After 5 wrong passwords, signing in pauses for a minute.
 
 ### See how Ruru is doing
 
-**Home** shows the incident you have yet to answer, the last three incidents, and the state of each part of Ruru. When something is wrong, the heading says **Ruru needs attention** and that line is red:
+With the security agent on, **Home** starts with the state of your home: **Something is happening now**, how many things need you, or **All quiet**. Below that is the incident that matters most, what else waits for your answer, the last 24 hours, and the incidents you already answered. You can [answer from there](#answer-incidents).
+
+**Status**, at the bottom, opens the state of each part of Ruru. When something is wrong, Home lists it further up and marks that line red. The heading says **Ruru needs attention**, unless an incident needs you more:
 
 - **Frigate** is there only when it can't be reached or isn't set up.
-- **Wall** says how long Ruru has been running, or that its streams are stopped or its window is hidden. Home then does not say that everything is well.
-- **Security agent** and **Home Assistant** say whether they are on and connected.
+- **Wall** says how long Ruru has been running, or that its streams are stopped or its window is hidden.
+- **Security agent** and **Home Assistant** say whether they are on and connected. While the security agent is off, the heading says **Nobody is watching**.
 - A camera is there from when its tile can't play until its video is back. After that, the line says how often it reconnected today. Ruru forgets this when it restarts.
 - The last line is Ruru's version, and whether there is an update. **Home** checks for one when you open it and every 10 minutes while you look at it.
 
@@ -79,7 +81,18 @@ Under **Display**, **Dynamic wall**, **Keep tiles 16:9**, **Fit to window** and 
 
 ### Look at incidents
 
-With the [security agent](/ruru/guides/security-agent/) on, **Incidents** lists what it saved, newest first. Search it, or narrow it by threat, camera and date.
+With the [security agent](/ruru/guides/security-agent/) on, **Incidents** lists what it saved, newest first. Search it, show only those with **No answer yet**, or narrow it by threat, camera and date. On a phone, threat, camera and date are under **Filters**. The small chart shows the week: choose a day in it to see only that day. Three or more harmless incidents in a row that were all fine fold into one line, which you can open.
+
+While you scroll, a new incident does not move the list. A button at the top names it, and shows it when you choose it.
+
+#### Answer incidents
+
+**All fine** and **Real concern** are beside each incident without an answer, on **Home** and in the list. On a phone, you can also swipe a row to the right for **All fine**.
+
+- **Undo** is there for 10 seconds, and `Ctrl+Z` does the same. Ruru saves the answer after that, or at once when you leave the page. If it can't be saved, the page says so and offers **Try again**.
+- **Review** shows the incidents that are over, have no answer, and that the AI judged no threat or low. Untick any you want to look at first, then mark the rest all fine together. It never includes one that is medium, high, not assessed or still going on.
+
+#### Open an incident
 
 You can open an incident while it is still going on. The page says what Ruru is doing, such as getting pictures or writing the report, and new pictures, events, assessments and each finished sentence of the report appear as they come.
 

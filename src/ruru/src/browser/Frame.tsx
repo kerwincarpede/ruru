@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { securityIncidents, type IncidentItem } from "../app/api";
 import Owl from "../app/Owl";
-import { HOME, INCIDENTS, type Section } from "./address";
+import { HOME, INCIDENTS, usePath, type Section } from "./address";
 import { announce, useAnnounced } from "./announce";
+import { AnswersContext, useAnswering } from "./answers";
 import Icon from "./Icon";
 import { waits } from "./incidentData";
 import PageLink from "./PageLink";
@@ -32,7 +33,8 @@ interface FrameProps {
 
 export default function Frame({ section, sections, agent, one = false, children }: FrameProps) {
   const listed = !one && (section === HOME || section === INCIDENTS);
-  const { value: items, error } = useLive(agent ? securityIncidents : noIncidents, listed ? LIVE_MS : COUNT_MS, agent);
+  const { value, error } = useLive(agent ? securityIncidents : noIncidents, listed ? LIVE_MS : COUNT_MS, agent);
+  const { answers, shown: items } = useAnswering(value, agent, usePath());
   const waiting = items?.filter(waits).length ?? 0;
   const newest = items?.[0];
   const seen = useRef<string | null>(null);
@@ -87,7 +89,9 @@ export default function Frame({ section, sections, agent, one = false, children 
         </div>
       </nav>
       <main className="browser-main" id="page" tabIndex={-1}>
-        <Saved value={saved}>{children}</Saved>
+        <Saved value={saved}>
+          <AnswersContext value={answers}>{children}</AnswersContext>
+        </Saved>
       </main>
       <Announced />
     </div>
