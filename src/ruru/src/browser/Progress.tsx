@@ -20,6 +20,18 @@ function phaseOf({ ended, doing }: IncidentDetail): number {
   return doing?.what === "checking" ? 2 : 1;
 }
 
+function Stages({ phase }: { phase: number }) {
+  return (
+    <ol className="phases" aria-label="Stages">
+      {PHASES.map((name, index) => (
+        <li key={name} className={index < phase ? "is-past" : undefined} aria-current={index === phase ? "step" : undefined}>
+          {name}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 export default function Progress({ incident, now, error, read, grew }: ProgressProps) {
   if (error) {
     return (
@@ -35,26 +47,20 @@ export default function Progress({ incident, now, error, read, grew }: ProgressP
   if (!line) {
     if (!grew) return null;
     return (
-      <p className="doing is-done">
+      <div className="doing is-done">
         <Icon name="tick" />
-        <span>The report is ready. This page is complete.</span>
-      </p>
+        <p>The report is ready. This page is complete.</p>
+        <Stages phase={PHASES.length} />
+      </div>
     );
   }
   const seconds = incident.doing ? Math.floor(now - incident.doing.since) : 0;
-  const phase = phaseOf(incident);
   return (
     <div className="doing">
       <Eye busy={line.busy} resting={!line.busy} />
       <p>{line.text}</p>
       {seconds > SLOW && <small>{lasting(seconds)}</small>}
-      <ol className="phases" aria-label="Stages">
-        {PHASES.map((name, index) => (
-          <li key={name} className={index < phase ? "is-past" : undefined} aria-current={index === phase ? "step" : undefined}>
-            {name}
-          </li>
-        ))}
-      </ol>
+      <Stages phase={phaseOf(incident)} />
     </div>
   );
 }

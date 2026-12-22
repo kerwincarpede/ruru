@@ -7,7 +7,7 @@ import { clamp, nearest, stops, untilOf } from "./lanes";
 export const AROUND = 5;
 export const SKIP_MS = 1900;
 
-export type How = "step" | "drag" | "scroll" | "play";
+export type How = "step" | "drag" | "play";
 
 interface Look {
   at: number;

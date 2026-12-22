@@ -1,16 +1,15 @@
 import "./diagram.css";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import type { Diagram as Drawing, DiagramActor, DiagramStep, IncidentDetail } from "../app/api";
 import { exactClock } from "../app/times";
-import { announce } from "./announce";
 import Cites, { type CitesProps } from "./Cites";
-import { DISC, plan, stepAt, targetOf, type PlannedPlace, type Target } from "./diagram";
+import { DISC, plan, type PlannedPlace } from "./diagram";
 import { useWidth } from "./hooks";
 import Icon from "./Icon";
 import { pictureAddress } from "./incidentData";
-import type { Watching } from "./watching";
+import { reveal } from "./reveal";
+import type { Walk } from "./walk";
 
-export const STEP_MS = 2600;
 const STYLES = 4;
 
 const styleOf = (actor: number | null) => (actor === null ? "is-place" : `is-actor-${actor % STYLES}`);
@@ -58,14 +57,14 @@ function Shape({ place }: { place: PlannedPlace }) {
 
 function Mark({ x, y, actor, seen }: { x: number; y: number; actor: number | null; seen: boolean }) {
   const className = `stop-mark${seen ? "" : " is-unseen"}`;
-  if (actor === null) return <rect className={className} x={x - 8.5} y={y - 8.5} width="17" height="17" rx="2" transform={`rotate(45 ${x} ${y})`} />;
+  if (actor === null) return <rect className={className} x={x - 10.5} y={y - 10.5} width="21" height="21" rx="4.5" transform={`rotate(45 ${x} ${y})`} />;
   if (actor % 2 === 1) return <rect className={className} x={x - DISC + 1} y={y - DISC + 1} width={2 * DISC - 2} height={2 * DISC - 2} rx="5" />;
   return <circle className={className} cx={x} cy={y} r={DISC - 0.5} />;
 }
 
 function Number({ step, index }: { step: DiagramStep; index: number }) {
   return (
-    <svg className={`step-number ${styleOf(step.actor)}`} viewBox="0 0 28 28" aria-hidden="true">
+    <svg className={`step-number ${styleOf(step.actor)}`} viewBox="-1 -1 30 30" aria-hidden="true">
       <Mark x={14} y={14} actor={step.actor} seen={step.seen} />
       <text x="14" y="18.5" textAnchor="middle">
         {index + 1}
@@ -77,13 +76,14 @@ function Number({ step, index }: { step: DiagramStep; index: number }) {
 interface MapProps {
   diagram: Drawing;
   room: number;
+  scale: number;
   current: number | null;
   walking: boolean;
   onStep: (step: number) => void;
 }
 
-function Map({ diagram, room, current, walking, onStep }: MapProps) {
-  const { width, height, places, stops, legs, wall } = useMemo(() => plan(diagram, room), [diagram, room]);
+function Map({ diagram, room, scale, current, walking, onStep }: MapProps) {
+  const { width, height, places, stops, legs, wall } = useMemo(() => plan(diagram, room / scale), [diagram, room, scale]);
   const later = (step: number) => (walking && current !== null && step > current ? " is-later" : "");
   const arriving = legs.find(({ to }) => to === current);
   return (
@@ -132,58 +132,34 @@ function Portrait({ incident, actor, index }: { incident: IncidentDetail; actor:
   return <span className={`portrait ${styleOf(index)}`}>{actor.picture && <img src={pictureAddress(incident.id, actor.picture)} alt="" loading="lazy" />}</span>;
 }
 
-function shows(target: Target, incident: IncidentDetail, { look, clip }: Watching): boolean {
-  if (clip) return false;
-  if ("picture" in target) return look.picture === target.picture;
-  return look.picture === null && look.at === ("event" in target ? incident.events[target.event].at : target.at);
-}
-
-export default function Diagram({ diagram, ...props }: Omit<CitesProps, "cites"> & { diagram: Drawing }) {
-  const { incident, watching } = props;
+export default function Diagram({ diagram, walk, ...props }: Omit<CitesProps, "cites"> & { diagram: Drawing; walk: Walk }) {
+  const { incident } = props;
   const { steps, places, actors } = diagram;
+  const { current, walking, show, begin, stop } = walk;
   const [box, room] = useWidth(358);
-  const [chosen, setChosen] = useState<number | null>(null);
-  const [walk, setWalk] = useState(false);
-  const { look, clip } = watching;
-  const kept = chosen !== null && shows(targetOf(steps[chosen], incident), incident, watching);
-  const current = kept ? chosen : stepAt(steps, look.at, clip ? null : look.picture);
-  const walking = walk && kept;
-
-  const show = (index: number) => {
-    const target = targetOf(steps[index], incident);
-    if ("picture" in target) watching.showPicture(target.picture);
-    else if ("event" in target) watching.showEvent(target.event);
-    else watching.go(target.at, "step");
-    setChosen(index);
-  };
-  const begin = () => {
-    show(0);
-    setWalk(true);
-    announce(`Step 1. ${steps[0].text}`);
-  };
-  const onward = useRef(() => {});
+  const [rem, letter] = useWidth(16);
+  const whole = useRef<HTMLElement>(null);
+  const who = useRef<HTMLDivElement>(null);
+  const started = useRef(false);
   useEffect(() => {
-    onward.current = () => {
-      const next = (chosen ?? 0) + 1;
-      if (next >= steps.length) return setWalk(false);
-      show(next);
-      announce(`Step ${next + 1}. ${steps[next].text}`);
-    };
-  });
-  useEffect(() => {
-    if (!walking) return;
-    const timer = window.setTimeout(() => onward.current(), STEP_MS);
-    return () => window.clearTimeout(timer);
-  }, [walking, chosen]);
+    if (!walking) {
+      started.current = false;
+      return;
+    }
+    const part = (selector: string) => whole.current?.querySelector(selector);
+    const place = part(".place.is-here");
+    if (started.current || !reveal([part(".diagram-head"), place], [part(".diagram-map")])) reveal([part(".stop.is-here")], [place, part(".steps .is-current")], who.current?.offsetHeight);
+    started.current = true;
+  }, [walking, current]);
 
   const now = current === null ? null : steps[current];
   const actor = now?.actor ?? null;
   return (
-    <section className="diagram">
+    <section className="diagram" ref={whole}>
       <div className="diagram-head">
         <h2>How it happened</h2>
         {steps.length > 1 && (
-          <button type="button" className="browser-button" onClick={() => (walking ? setWalk(false) : begin())}>
+          <button type="button" className="browser-button diagram-walk" onClick={() => (walking ? stop() : begin())}>
             <Icon name={walking ? "stop" : "play"} />
             {walking ? "Stop" : "Walk through it"}
           </button>
@@ -191,7 +167,8 @@ export default function Diagram({ diagram, ...props }: Omit<CitesProps, "cites">
       </div>
       <div className="diagram-body">
         <div className="diagram-map" ref={box}>
-          <div className={`diagram-who${walking ? " is-walking" : ""}`}>
+          <div ref={rem} className="diagram-rem" />
+          <div ref={who} className={`diagram-who${walking ? " is-walking" : ""}`}>
             <ul aria-label="Who">
               {actors.map((item, index) => (
                 <li key={index} className={styleOf(index)}>
@@ -212,7 +189,7 @@ export default function Diagram({ diagram, ...props }: Omit<CitesProps, "cites">
               </p>
             )}
           </div>
-          <Map diagram={diagram} room={room} current={current} walking={walking} onStep={show} />
+          <Map diagram={diagram} room={room} scale={letter / 16} current={current} walking={walking} onStep={show} />
           {steps.some(({ seen }) => !seen) && (
             <p className="diagram-key">
               <svg viewBox="0 0 34 8" aria-hidden="true">

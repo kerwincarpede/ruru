@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_MQTT_SETTINGS, DEFAULT_WALL_OPTIONS, type Diagram as Drawing, type IncidentDetail, type IncidentItem } from "../app/api";
 import { resetBridge } from "../app/bridge";
 import BrowserApp from "./BrowserApp";
-import { STEP_MS } from "./Diagram";
+import { STEP_MS } from "./walk";
 import { exactClock } from "../app/times";
 import { LIVE_MS } from "./useLive";
 import { SKIP_MS } from "./watching";
@@ -265,23 +265,95 @@ describe("an incident", () => {
     expect(await screen.findByLabelText("Clip from Driveway")).toBeInTheDocument();
   });
 
-  it("lets a finger move through a clip on a phone", async () => {
-    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
-    HTMLElement.prototype.scrollTo = vi.fn() as never;
+  it("leaves the lanes out on a phone, and keeps the rest of the timeline", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.startsWith("(max-width"), addEventListener() {}, removeEventListener() {} }));
     await open();
-    press(/^Play clip/);
-    const video = await screen.findByLabelText<HTMLVideoElement>("Clip from Front gate");
+    expect(screen.queryByRole("button", { name: "Play through" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "Timeline" }));
-    const lanes = screen.getByRole("slider", { name: "Moment" });
-    const moments = [];
-    fireEvent.touchStart(lanes);
-    for (const left of [60, 90, 120]) {
-      lanes.scrollLeft = left;
-      fireEvent.scroll(lanes);
-      fireEvent.timeUpdate(video);
-      moments.push(lanes.getAttribute("aria-valuenow"));
-    }
-    expect(new Set(moments).size).toBe(3);
+    expect(screen.queryByRole("slider", { name: "Moment" })).not.toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Timeline" })).toBeInTheDocument();
+    press("Play through");
+    expect(await screen.findByLabelText("Clip from Front gate")).toBeInTheDocument();
+    press("Previous picture or event");
+    expect(screen.queryByLabelText("Clip from Front gate")).not.toBeInTheDocument();
+  });
+
+  describe("with the picture filling the screen", () => {
+    const words = () => document.querySelector(".picture-words");
+    const shown = () => document.querySelector<HTMLElement>("[data-current]")!;
+    const area = () => document.querySelector(".picture-area")!;
+    const key = (name: string) => fireEvent.keyDown(document.body, { key: name });
+    const touch = (kind: "Down" | "Move" | "Up", pointerId: number, clientX: number, clientY = 100) => fireEvent[`pointer${kind}`](area(), { pointerId, clientX, clientY, button: 0 });
+    beforeEach(async () => {
+      await open();
+      screen.getByRole("button", { name: "Full screen" }).focus();
+      press("Full screen");
+    });
+
+    it("says what it is, and goes on with the keyboard", () => {
+      expect(screen.getByRole("dialog", { name: "Picture" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
+      expect(words()).toHaveTextContent(`${exactClock(started + 60)} Front gate Picture 2 of 3`);
+      key("ArrowRight");
+      expect(words()).toHaveTextContent("Driveway Picture 3 of 3");
+      expect(screen.getByRole("button", { name: "Next picture" })).toHaveAttribute("aria-disabled", "true");
+      key("ArrowRight");
+      expect(words()).toHaveTextContent("Picture 3 of 3");
+      press("Previous picture");
+      key("ArrowLeft");
+      expect(words()).toHaveTextContent("Picture 1 of 3");
+      key("Escape");
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Full screen" })).toHaveFocus();
+      expect(viewer().getByRole("img")).toHaveAttribute("alt", expect.stringMatching(/^Picture 1,/));
+    });
+
+    it("zooms with a button, the keyboard and the wheel", () => {
+      press("Zoom in on the picture");
+      expect(shown().style.transform).toContain("scale(2.5)");
+      key("ArrowRight");
+      expect(words()).toHaveTextContent("Picture 2 of 3");
+      press("Show the whole picture");
+      expect(shown().style.transform).toContain("scale(1)");
+      key("+");
+      expect(shown().style.transform).toContain("scale(1.5)");
+      key("0");
+      expect(shown().style.transform).toContain("scale(1)");
+      fireEvent.wheel(area(), { deltaY: -100 });
+      expect(shown().style.transform).toContain("scale(1.2)");
+      key("-");
+      expect(shown().style.transform).toContain("scale(1)");
+      key("x");
+      press("Close");
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    it("turns with a swipe, and zooms with a double tap or two fingers", () => {
+      touch("Down", 1, 300);
+      touch("Move", 1, 200);
+      expect(shown().style.transform).toContain("translate(-100px");
+      touch("Up", 1, 200);
+      expect(words()).toHaveTextContent("Picture 3 of 3");
+      touch("Down", 1, 200);
+      touch("Move", 1, 205);
+      touch("Up", 1, 205);
+      expect(words()).toHaveTextContent("Picture 3 of 3");
+      touch("Down", 1, 200);
+      touch("Up", 1, 200);
+      expect(shown().style.transform).toContain("scale(2.5)");
+      touch("Down", 1, 200);
+      touch("Move", 1, 90);
+      touch("Up", 1, 90);
+      expect(words()).toHaveTextContent("Picture 3 of 3");
+      press("Show the whole picture");
+      touch("Down", 1, 100);
+      touch("Down", 2, 200);
+      touch("Move", 2, 300);
+      expect(shown().style.transform).toContain("scale(2)");
+      touch("Up", 2, 300);
+      touch("Up", 1, 100);
+      expect(words()).toHaveTextContent("Picture 3 of 3");
+    });
   });
 
   it("says when the recording is gone, and asks to sign in again", async () => {
@@ -318,6 +390,7 @@ describe("an incident", () => {
     window.history.replaceState(null, "", "/incidents/1000-ab");
     render(<BrowserApp />);
     expect(await screen.findByText(/still going on/)).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Is this fine?" })).toBeInTheDocument();
     press("More");
     expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
     fireEvent.keyDown(document.body, { key: "Escape" });
@@ -354,6 +427,8 @@ describe("an incident", () => {
     await next(detail);
     expect(screen.queryByText(/^Writing the report/)).not.toBeInTheDocument();
     expect(screen.getByText("The report is ready. This page is complete.")).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Stages" })).getAllByRole("listitem")).toHaveLength(3);
+    expect(screen.getByRole("group", { name: "Was this all fine?" })).toBeInTheDocument();
     expect(screen.getByText("The report is finished.")).toBeInTheDocument();
   });
 
@@ -529,6 +604,32 @@ describe("an incident", () => {
       press("Walk through it");
       press("Stop");
       expect(document.querySelector(".is-later")).toBeNull();
+    });
+
+    it("starts the walk from the first screen of a phone, also from the timeline", async () => {
+      vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.startsWith("(max-width"), addEventListener() {}, removeEventListener() {} }));
+      const moved = vi.fn();
+      document.documentElement.scrollBy = moved as never;
+      const box = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+        return new DOMRect(0, this.closest(".diagram") ? 2000 : 700, 300, 50);
+      });
+      await open();
+      fireEvent.click(screen.getByRole("tab", { name: "Timeline" }));
+      press("How it happened");
+      expect(screen.getByRole("tab", { name: "Report" })).toHaveAttribute("aria-selected", "true");
+      expect(now()).toHaveTextContent("Waits outside");
+      expect(screen.getByRole("button", { name: "Stop" })).toHaveFocus();
+      expect(moved).toHaveBeenCalledWith(expect.objectContaining({ top: 2000 + 50 + 16 - 700 }));
+      fireEvent.click(screen.getByRole("tab", { name: "Timeline" }));
+      fireEvent.click(screen.getByRole("tab", { name: "Report" }));
+      expect(screen.getByRole("button", { name: "Walk through it" })).toBeInTheDocument();
+      box.mockRestore();
+    });
+
+    it("tells in the full picture what the step says", async () => {
+      await open();
+      press("Full screen");
+      expect(screen.getByRole("dialog", { name: "Picture" })).toHaveTextContent("Walks in");
     });
 
     it("says when the check found nothing, and draws a single step", async () => {
