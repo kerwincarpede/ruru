@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { cameraLabel } from "../app/frigate";
+import { moment } from "../app/times";
 import { analyseRecentEvents, deleteSecurityReport, exportSecurityReport, securityReport, securityReports, type ReportItem, type SecurityAgent } from "../app/api";
 import { wholeNumber } from "./reportDraft";
-import { LEVELS, message, when } from "./securityText";
+import { LEVELS, message } from "./securityText";
 
 const REFRESH_MS = 3000;
 const EXPECT_MS = 15_000;
@@ -124,7 +125,7 @@ export default function SecurityReports({ agent, keepDays, invalid, onKeepDays, 
 
   const exporting = remote ? "Download" : "Export as HTML";
   const actions = (report: ReportItem) => {
-    const name = `${report.title}, ${when(report.created)}`;
+    const name = `${report.title}, ${moment(report.created)}`;
     return deleting === report.id ? (
       <>
         <span>Delete it with its pictures?</span>
@@ -194,7 +195,7 @@ export default function SecurityReports({ agent, keepDays, invalid, onKeepDays, 
               <div className="report-about">
                 <span className="report-title">{report.title}</span>
                 <span className="field-hint">
-                  {when(report.created)} · {level(report)}
+                  {moment(report.created)} · {level(report)}
                 </span>
               </div>
               <div className="report-actions">{actions(report)}</div>

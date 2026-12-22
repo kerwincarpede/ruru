@@ -1,28 +1,9 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_MQTT_SETTINGS, DEFAULT_WALL_OPTIONS, type SavedLayout, type Settings } from "../app/api";
 import { resetBridge } from "../app/bridge";
-import type { GridItem } from "../wall/layout";
+import { HOLD_MS } from "./Board";
 import BrowserApp from "./BrowserApp";
-
-interface GridProps {
-  layout: GridItem[];
-  isDraggable: boolean;
-  onDragStart: (items: GridItem[], tile: GridItem) => void;
-  onDragStop: (items: GridItem[]) => void;
-  onResize: (items: GridItem[], old: GridItem, tile: GridItem, placeholder: GridItem) => void;
-  onResizeStop: (items: GridItem[]) => void;
-  children: ReactNode;
-}
-const grid = vi.hoisted(() => ({ props: null as unknown }));
-vi.mock("react-grid-layout", () => ({
-  default: (props: GridProps) => {
-    grid.props = props;
-    return <div>{props.children}</div>;
-  },
-}));
-const props = () => grid.props as GridProps;
 
 const URL = "http://f";
 const tile = (camera: string, x: number, y: number, w = 12) => ({ camera, x, y, w, h: w });
@@ -68,25 +49,40 @@ afterEach(() => {
 
 const button = (name: string) => screen.getByRole("button", { name });
 const box = (name: string) => within(screen.getByRole("group", { name: "Cameras on the wall" })).getByRole("button", { name });
-const names = () => within(screen.getByRole("group", { name: "Cameras on the wall" })).getAllByRole("button").map((item) => item.textContent);
-const places = () => props().layout.map(({ i, x, y, w, h }) => `${i} ${x},${y} ${w}x${h}`);
+const names = () => within(screen.getByRole("group", { name: "Cameras on the wall" })).getAllByRole("button").map((item) => item.getAttribute("aria-label"));
+const STEP = { x: 356 / 24, y: ((360 - 100) / 24) * 0.5625 + 2.25 };
+const places = () =>
+  names().map((name) => {
+    const { left, top, width, height } = (box(name as string).parentElement as HTMLElement).style;
+    const cell = (size: string, by: number, gap: number) => Math.round((parseFloat(size) + gap) / by);
+    return `${name} ${cell(left, STEP.x, -4)},${cell(top, STEP.y, -4)} ${cell(width, STEP.x, 4)}x${cell(height, STEP.y, 2.25)}`;
+  });
+const at = (x: number, y: number) => ({ clientX: 4 + x * STEP.x, clientY: 4 + y * STEP.y });
+const mouse = { pointerType: "mouse", isPrimary: true, button: 0 };
+const finger = { pointerType: "touch", isPrimary: true, button: 0 };
 const open = async () => {
   render(<BrowserApp />);
   await screen.findByRole("group", { name: "Cameras on the wall" });
 };
-const drag = (items: GridItem[]) => act(() => props().onDragStop(items));
-const swapped = [
-  { i: "front", x: 12, y: 0, w: 12, h: 12 },
-  { i: "garage", x: 0, y: 0, w: 12, h: 12 },
-];
+const carry = (from: HTMLElement, start: [number, number], end: [number, number]) => {
+  fireEvent.pointerDown(from, { ...mouse, ...at(...start) });
+  fireEvent.pointerMove(from, { ...mouse, ...at(...end) });
+};
+const drop = (from: HTMLElement, end: [number, number]) => fireEvent.pointerUp(from, { ...mouse, ...at(...end) });
+const swap = () => {
+  const front = box("Front");
+  carry(front, [6, 6], [18, 5]);
+  drop(front, [18, 5]);
+};
+const corner = (name: string) => box(name).parentElement?.querySelector(".arrange-corner") as HTMLElement;
 
 describe("arranging the wall", () => {
   it("shows the saved wall as named boxes, and saves a drag only when asked", async () => {
     await open();
     expect(names()).toEqual(["Front", "Garage"]);
-    expect(places()).toEqual(["front 0,0 12x12", "garage 12,0 12x12"]);
+    expect(places()).toEqual(["Front 0,0 12x12", "Garage 12,0 12x12"]);
     expect(button("Save to wall")).toBeDisabled();
-    drag(swapped);
+    swap();
     expect(calls.map((call) => call.path)).not.toContain("command/replace_layout");
     fireEvent.click(button("Save to wall"));
     expect(await screen.findByText("Saved. The wall has the new layout.")).toBeInTheDocument();
@@ -97,34 +93,85 @@ describe("arranging the wall", () => {
     await waitFor(() => expect(now.layouts[URL]).toEqual(layout));
   });
 
+  it("marks the camera to swap with, and moves nothing else until the drop", async () => {
+    await open();
+    const front = box("Front");
+    const height = () => (document.querySelector(".arrange-board") as HTMLElement).style.height;
+    const before = height();
+    carry(front, [6, 6], [18, 5]);
+    expect(screen.getByText("Swap with Garage")).toBeInTheDocument();
+    expect(box("Garage").parentElement).toHaveClass("is-target");
+    expect(places()).toEqual(["Front 0,0 12x12", "Garage 12,0 12x12"]);
+    expect(height()).toBe(before);
+    drop(front, [18, 5]);
+    expect(places()).toEqual(["Front 12,0 12x12", "Garage 0,0 12x12"]);
+    expect(screen.getByText("Front and Garage changed places.")).toBeInTheDocument();
+    expect(box("Front")).toHaveAccessibleDescription("Right ½ width");
+  });
+
+  it("takes a camera to the bottom, and puts it back on Escape or outside the wall", async () => {
+    await open();
+    const front = box("Front");
+    carry(front, [6, 6], [18, 14]);
+    expect(screen.getByText("Move to the bottom")).toHaveClass("is-target");
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByText("Move to the bottom")).not.toBeInTheDocument();
+    drop(front, [18, 14]);
+    carry(front, [6, 6], [40, 5]);
+    drop(front, [40, 5]);
+    expect(button("Save to wall")).toBeDisabled();
+    carry(front, [6, 6], [18, 14]);
+    drop(front, [18, 14]);
+    expect(places()).toEqual(["Front 12,12 12x12", "Garage 12,0 12x12"]);
+  });
+
   it("keeps a resized box 16:9 while tiles are locked", async () => {
     await open();
-    const resized = { i: "front", x: 0, y: 0, w: 8, h: 12 };
-    const placeholder = { ...resized };
-    props().onResize([], resized, resized, placeholder);
-    expect([resized.h, placeholder.h]).toEqual([8, 8]);
-    act(() => props().onResizeStop([resized, { i: "garage", x: 12, y: 0, w: 12, h: 12 }]));
-    expect(places()[0]).toBe("front 0,0 8x8");
+    carry(corner("Front"), [12, 12], [8, 11]);
+    expect(places()).toEqual(["Front 0,0 8x8", "Garage 12,0 12x12"]);
+    drop(corner("Front"), [8, 11]);
+    expect(places()[0]).toBe("Front 0,0 8x8");
+    expect(button("Save to wall")).toBeEnabled();
+  });
+
+  it("follows the page as it scrolls under a carried camera", async () => {
+    await open();
+    const scrolled = vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const board = document.querySelector(".arrange-board") as HTMLElement;
+    const edge = vi.spyOn(board, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, bottom: 2000 } as DOMRect);
+    const front = box("Front");
+    fireEvent.pointerDown(front, { ...mouse, ...at(6, 6) });
+    fireEvent.pointerMove(front, { ...mouse, clientX: 4 + 6 * STEP.x, clientY: window.innerHeight - 10 });
+    await waitFor(() => expect(scrolled).toHaveBeenCalled());
+    expect(scrolled.mock.calls[0][1]).toBeGreaterThan(0);
+    fireEvent.pointerMove(front, { ...mouse, ...at(18, 5) });
+    edge.mockReturnValue({ left: 0, top: -400, bottom: 1600 } as DOMRect);
+    fireEvent.scroll(window);
+    expect(screen.queryByText("Swap with Garage")).not.toBeInTheDocument();
+    fireEvent.pointerCancel(front);
+    expect(places()[0]).toBe("Front 0,0 12x12");
+    scrolled.mockRestore();
   });
 
   it("moves, resizes and hides with the keyboard, saying where the camera is", async () => {
     await open();
     fireEvent.keyDown(box("Front"), { key: "ArrowRight" });
-    expect(places()).toEqual(["front 12,0 12x12", "garage 0,0 12x12"]);
+    expect(places()).toEqual(["Front 12,0 12x12", "Garage 0,0 12x12"]);
     expect(screen.getByText("Front: column 13, row 1, 12 wide, 12 tall.")).toBeInTheDocument();
     fireEvent.keyDown(box("Garage"), { key: "ArrowLeft", shiftKey: true });
-    expect(places()[1]).toBe("garage 0,0 11x11");
+    expect(places()[1]).toBe("Garage 0,0 11x11");
     fireEvent.keyDown(box("Front"), { key: "Delete" });
     expect(names()).toEqual(["Garage"]);
     expect(box("Garage")).toHaveFocus();
     fireEvent.keyDown(box("Garage"), { key: "a" });
-    expect(places()).toEqual(["garage 0,0 11x11"]);
+    expect(places()).toEqual(["Garage 0,0 11x11"]);
   });
 
   it("hides the chosen camera, adds hidden ones and undoes each step", async () => {
     await open();
     expect(button("Hide")).toBeDisabled();
-    act(() => props().onDragStart([], { i: "garage", x: 12, y: 0, w: 12, h: 12 }));
+    carry(box("Garage"), [18, 6], [19, 6]);
+    drop(box("Garage"), [18, 6]);
     expect(box("Garage")).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(button("Hide"));
     expect(names()).toEqual(["Front"]);
@@ -132,7 +179,7 @@ describe("arranging the wall", () => {
     expect(names()).toEqual(["Front", "Pool"]);
     fireEvent.click(button("Undo"));
     fireEvent.click(button("Undo"));
-    expect(places()).toEqual(["front 0,0 12x12", "garage 12,0 12x12"]);
+    expect(places()).toEqual(["Front 0,0 12x12", "Garage 12,0 12x12"]);
     expect(button("Undo")).toBeDisabled();
     expect(button("Save to wall")).toBeDisabled();
   });
@@ -142,7 +189,7 @@ describe("arranging the wall", () => {
     expect(button("Larger")).toBeDisabled();
     fireEvent.click(box("Garage"));
     fireEvent.click(button("Larger"));
-    expect(places()[1]).toBe("garage 10,0 14x14");
+    expect(places()[1]).toBe("Garage 10,0 14x14");
     expect(screen.getByText("Unsaved. The wall still has its old layout.")).toBeInTheDocument();
     fireEvent.click(button("Smaller"));
     fireEvent.click(button("Smaller"));
@@ -153,13 +200,31 @@ describe("arranging the wall", () => {
     expect(screen.getByText("As it is on the wall now.")).toBeInTheDocument();
   });
 
-  it("moves only the chosen camera by touch, so the page still scrolls", async () => {
+  it("picks a camera up with a long press, and leaves a quick swipe to the page", async () => {
     vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(pointer: coarse)", addEventListener: () => {}, removeEventListener: () => {} }));
     await open();
-    const held = () => props().layout.map((item) => (item as { isDraggable?: boolean }).isDraggable);
-    expect(held()).toEqual([false, false]);
-    fireEvent.click(box("Garage"));
-    expect(held()).toEqual([false, undefined]);
+    expect(screen.getByText(/^Hold a camera, then drag it/)).toBeInTheDocument();
+    const front = box("Front");
+    vi.useFakeTimers();
+    try {
+      const stopped = () => !fireEvent(front, new Event("touchmove", { bubbles: true, cancelable: true }));
+      fireEvent.pointerDown(front, { ...finger, ...at(6, 6) });
+      fireEvent.pointerMove(front, { ...finger, ...at(18, 5) });
+      act(() => void vi.advanceTimersByTime(HOLD_MS));
+      expect(stopped()).toBe(false);
+      fireEvent.pointerUp(front, { ...finger, ...at(18, 5) });
+      expect(places()[0]).toBe("Front 0,0 12x12");
+      fireEvent.pointerDown(front, { ...finger, ...at(6, 6) });
+      act(() => void vi.advanceTimersByTime(HOLD_MS));
+      expect(box("Front")).toHaveAttribute("aria-pressed", "true");
+      expect(stopped()).toBe(true);
+      fireEvent.pointerMove(front, { ...finger, ...at(18, 5) });
+      fireEvent.pointerUp(front, { ...finger, ...at(18, 5) });
+      expect(places()[0]).toBe("Front 12,0 12x12");
+      expect(fireEvent.contextMenu(front)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("says so when every camera is hidden", async () => {
@@ -171,10 +236,10 @@ describe("arranging the wall", () => {
   it("says why a layout could not be saved, and keeps it", async () => {
     delete answers["command/replace_layout"];
     await open();
-    drag(swapped);
+    swap();
     fireEvent.click(button("Save to wall"));
     expect(await screen.findByRole("alert")).toHaveTextContent("No answer for command/replace_layout");
-    expect(places()[0]).toBe("front 12,0 12x12");
+    expect(places()[0]).toBe("Front 12,0 12x12");
     expect(button("Save to wall")).toBeEnabled();
   });
 });
@@ -184,7 +249,7 @@ describe("a wall that changed since the editor opened", () => {
   const clash = async () => {
     await open();
     now = { ...now, layouts: { [URL]: theirs } };
-    drag(swapped);
+    swap();
     fireEvent.click(button("Save to wall"));
     await screen.findByRole("dialog", { name: "The wall has changed" });
     expect(now.layouts[URL]).toEqual(theirs);
@@ -209,7 +274,7 @@ describe("a wall that changed since the editor opened", () => {
   it("can be used instead", async () => {
     await clash();
     fireEvent.click(button("Use the wall’s layout"));
-    expect(places()).toEqual(["front 0,0 24x24"]);
+    expect(places()).toEqual(["Front 0,0 24x24"]);
     expect(button("Save to wall")).toBeDisabled();
   });
 
@@ -218,7 +283,7 @@ describe("a wall that changed since the editor opened", () => {
     await waitFor(() => expect(button("Use the wall’s layout")).toHaveFocus());
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(places()[0]).toBe("front 12,0 12x12");
+    expect(places()[0]).toBe("Front 12,0 12x12");
     expect(now.layouts[URL]).toEqual(theirs);
   });
 });
@@ -226,13 +291,13 @@ describe("a wall that changed since the editor opened", () => {
 describe("the display options", () => {
   it("change the wall at once, keep other choices and leave the editor alone", async () => {
     await open();
-    drag(swapped);
+    swap();
     now = { ...now, wall: { ...now.wall, dynamicWall: true } };
     fireEvent.click(screen.getByLabelText("Keep tiles 16:9"));
     await waitFor(() => expect(screen.getByLabelText("Keep tiles 16:9")).not.toBeChecked());
     expect(now.wall).toEqual({ ...DEFAULT_WALL_OPTIONS, dynamicWall: true, lockRatio: false });
     expect(screen.getByLabelText("Dynamic wall")).toBeChecked();
-    expect(places()[0]).toBe("front 12,0 12x12");
+    expect(places()[0]).toBe("Front 12,0 12x12");
     fireEvent.click(screen.getByLabelText("Full screen"));
     await waitFor(() => expect(screen.getByLabelText("Full screen")).toBeChecked());
     expect(calls).toContainEqual({ path: "command/set_full_screen", body: { fullScreen: true } });
@@ -253,13 +318,13 @@ describe("leaving with unsaved changes", () => {
 
   it("asks first, and keeps them on staying", async () => {
     await open();
-    drag(swapped);
+    swap();
     fireEvent.click(link("Settings"));
     await asked();
     fireEvent.click(button("Stay"));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(window.location.pathname).toBe("/wall");
-    expect(places()[0]).toBe("front 12,0 12x12");
+    expect(places()[0]).toBe("Front 12,0 12x12");
     fireEvent.click(link("Settings"));
     await asked();
     fireEvent.click(button("Leave"));
@@ -267,7 +332,7 @@ describe("leaving with unsaved changes", () => {
     expect(window.location.pathname).toBe("/settings");
     fireEvent.click(link("Wall"));
     await screen.findByRole("group", { name: "Cameras on the wall" });
-    expect(places()[0]).toBe("front 0,0 12x12");
+    expect(places()[0]).toBe("Front 0,0 12x12");
   });
 
   it("asks before Back too, and then goes there", async () => {
@@ -276,11 +341,11 @@ describe("leaving with unsaved changes", () => {
     await screen.findByRole("heading", { level: 1, name: "Settings" });
     fireEvent.click(link("Wall"));
     await screen.findByRole("group", { name: "Cameras on the wall" });
-    drag(swapped);
+    swap();
     act(() => window.history.back());
     await asked();
     expect(window.location.pathname).toBe("/wall");
-    expect(places()[0]).toBe("front 12,0 12x12");
+    expect(places()[0]).toBe("Front 12,0 12x12");
     fireEvent.click(button("Leave"));
     await waitFor(() => expect(window.location.pathname).toBe("/settings"));
     expect(await screen.findByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
@@ -290,7 +355,7 @@ describe("leaving with unsaved changes", () => {
     await open();
     const closes = () => window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
     expect(closes()).toBe(true);
-    drag(swapped);
+    swap();
     expect(closes()).toBe(false);
     fireEvent.click(button("Save to wall"));
     await screen.findByText(/^Saved/);
@@ -310,14 +375,14 @@ describe("when the cameras can't be read again", () => {
     answers["command/frigate_cameras"] = () => new Promise((resolve) => (fail = () => resolve(undefined)));
     fireEvent.click(screen.getByRole("link", { name: "Wall" }));
     await screen.findByRole("group", { name: "Cameras on the wall" });
-    drag(swapped);
+    swap();
     await act(async () => fail());
     expect(await screen.findByRole("alert")).toHaveTextContent("Ruru can’t reach Frigate");
-    expect(places()[0]).toBe("front 12,0 12x12");
+    expect(places()[0]).toBe("Front 12,0 12x12");
     answers["command/frigate_cameras"] = cameras;
     fireEvent.click(button("Try again"));
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
-    expect(places()[0]).toBe("front 12,0 12x12");
+    expect(places()[0]).toBe("Front 12,0 12x12");
     fireEvent.click(button("Save to wall"));
     await screen.findByText(/^Saved/);
   });

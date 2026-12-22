@@ -1,6 +1,7 @@
 import type { SecurityAgent, SecurityInput } from "../app/api";
 import { cameraLabel } from "../app/frigate";
 import { aiInput, providerName, savedDraft, type AiDraft } from "./aiDraft";
+import { modelName, modelProblem } from "./models";
 import { reportInput, savedReportDraft, wholeNumber, type ReportDraft } from "./reportDraft";
 
 export interface SecurityDraft {
@@ -77,9 +78,15 @@ export interface Problem {
   message: string;
 }
 
-export function problemWith({ everyCamera, chosen, alerts, detections, report }: SecurityDraft): Problem | null {
+export function problemWith({ everyCamera, chosen, alerts, detections, ai, report }: SecurityDraft): Problem | null {
   if (!alerts && !detections) return { part: "watch", field: "security-alerts", message: "Choose Alerts, Detections or both." };
   if (!everyCamera && chosen.length === 0) return { part: "watch", field: "security-every-camera", message: "Choose at least one camera, or All cameras." };
+  const spaced = [
+    { field: "security-ai-model", model: ai.model, used: ai.provider !== "none" },
+    { field: "report-ai-model", model: report.ai?.model ?? "", used: report.ai !== null && report.ai.provider !== "none" },
+    { field: "reviewer-model", model: report.reviewer, used: report.review },
+  ].find(({ model, used }) => used && model.trim() && modelProblem(model, ""));
+  if (spaced) return { part: "ai", field: spaced.field, message: "A model’s name has no spaces." };
   if (report.review && !report.reviewer.trim()) return { part: "ai", field: "reviewer-model", message: "Enter the reviewer model, or turn off the second AI." };
   if (wholeNumber(report.keepDays, 1, 365) === null) return { part: "saved", field: "report-keep", message: "Keep reports from 1 to 365 days." };
   return null;
@@ -112,11 +119,11 @@ export function watchNow({ everyCamera, chosen, alerts, detections }: SecurityDr
 export function aiNow(draft: SecurityDraft): string {
   const { ai, report } = draft;
   const writer = report.ai ?? ai;
-  const named = ({ provider, model }: { provider: AiDraft["provider"]; model: string }) => (model.trim() ? `${providerName(provider)} ${model.trim()}` : providerName(provider));
+  const named = ({ provider, model }: { provider: AiDraft["provider"]; model: string }) => (model.trim() ? `${providerName(provider)} ${modelName(provider, model)}` : providerName(provider));
   if (ai.provider === "none" && writer.provider === "none") return "None. Nothing is assessed";
   const looks = ai.provider === "none" ? "No AI while it happens" : report.ai ? `${named(ai)} looks` : `${named(ai)} looks and writes`;
   const writes = report.ai && (writer.provider === "none" ? "no AI for reports" : `${named(writer)} writes`);
-  const checks = report.review && writer.provider !== "none" && report.reviewer.trim() && `${report.reviewer.trim()} checks`;
+  const checks = report.review && writer.provider !== "none" && report.reviewer.trim() && `${modelName(writer.provider, report.reviewer)} checks`;
   return [looks, writes, checks].filter(Boolean).join(", ");
 }
 

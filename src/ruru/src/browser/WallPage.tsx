@@ -1,19 +1,17 @@
-import "react-grid-layout/css/styles.css";
-import "react-resizable/css/styles.css";
 import "./arrange.css";
 import { useEffect, useId, useState, type KeyboardEvent } from "react";
-import GridLayout from "react-grid-layout";
 import { getSettings, replaceLayout, saveWallOptions, setFullScreen, type SavedLayout, type Settings, type WallOptions } from "../app/api";
 import Dialog from "../app/Dialog";
 import { cameraLabel } from "../app/frigate";
 import LeaveGuard from "../settings/LeaveGuard";
 import { message } from "../settings/securityText";
-import { COLUMNS, fromGridItems, GAP, hideCamera, ROW_RATIO, rowHeight, showCamera, toGridItems, type GridItem } from "../wall/layout";
+import { COLUMNS, fromGridItems, hideCamera, showCamera, toGridItems, type GridItem } from "../wall/layout";
 import { settingsAddress } from "./address";
 import { announce } from "./announce";
-import { arranged, MAX_ROWS, move, resize, sameLayout, scale, type Direction } from "./arrange";
+import { arranged, move, resize, sameLayout, scale, type Direction, type Plan } from "./arrange";
+import Board from "./Board";
 import { lookAt } from "./gaze";
-import { useMedia, useWidth } from "./hooks";
+import { useMedia } from "./hooks";
 import PageLink from "./PageLink";
 
 const ARROWS: Record<string, Direction> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
@@ -29,7 +27,6 @@ interface EditorProps {
 
 function Editor({ server, cameras, settings, onSettings }: EditorProps) {
   const lock = settings.wall.lockRatio;
-  const [box, width] = useWidth(360);
   const hint = useId();
   const [before, setBefore] = useState(settings.layouts[server] ?? null);
   const [layout, setLayout] = useState(() => arranged(cameras, settings.layouts[server]));
@@ -76,6 +73,11 @@ function Editor({ server, cameras, settings, onSettings }: EditorProps) {
   const tell = (next: GridItem[], camera: string) => {
     const tile = next.find((item) => item.i === camera) as GridItem;
     announce(`${cameraLabel(camera)}: column ${tile.x + 1}, row ${tile.y + 1}, ${tile.w} wide, ${tile.h} tall.`);
+  };
+  const drop = (camera: string, { next, onto }: Plan) => {
+    place(next);
+    if (onto) announce(`${cameraLabel(camera)} and ${cameraLabel(onto)} changed places.`);
+    else tell(next, camera);
   };
   const grow = (camera: string, by: number) => {
     const next = scale(items, camera, by, lock);
@@ -129,43 +131,14 @@ function Editor({ server, cameras, settings, onSettings }: EditorProps) {
   return (
     <section aria-label="Layout">
       <p className="arrange-hint" id={hint}>
-        {touch ? "Tap a camera, then drag it, or drag its corner to resize." : "Drag a camera to move it, or its corner to resize."}
+        {touch ? "Hold a camera, then drag it onto another to swap them. Tap one to resize it by its corner." : "Drag a camera onto another to swap them, or its corner to resize it."}
         <span className="arrange-keys"> On a keyboard, the arrow keys move the chosen camera, Shift and the arrow keys resize it, and Delete hides it.</span>
       </p>
-      <div className="arrange" role="group" aria-label="Cameras on the wall" aria-describedby={hint}>
-        <div ref={box}>
-          {items.length === 0 && <p className="arrange-empty">Every camera is hidden. Show one below to put it on the wall.</p>}
-          <GridLayout
-            className={lock ? "lock-ratio" : undefined}
-            width={width}
-            cols={COLUMNS}
-            rowHeight={rowHeight(width)}
-            margin={[GAP, GAP * ROW_RATIO]}
-            containerPadding={[GAP, GAP]}
-            layout={items.map((item) => ({ ...item, maxH: MAX_ROWS, ...(touch && item.i !== picked && { isDraggable: false, isResizable: false }) }))}
-            compactType="vertical"
-            isDraggable={!saving}
-            isResizable={!saving}
-            onDragStart={(_items, tile) => setChosen(tile.i)}
-            onDragStop={place}
-            onResizeStart={(_items, tile) => setChosen(tile.i)}
-            onResize={(_items, _old, tile, placeholder) => {
-              if (!lock) return;
-              tile.h = tile.w;
-              if (placeholder) placeholder.h = tile.h;
-            }}
-            onResizeStop={place}
-          >
-            {items.map(({ i: camera }) => (
-              <div key={camera} className={`arrange-cell${camera === picked ? " is-chosen" : ""}`}>
-                <button type="button" className="arrange-box" aria-pressed={camera === picked} onFocus={() => setChosen(camera)} onClick={() => setChosen(camera)} onKeyDown={(event) => onKey(event, camera)}>
-                  <span>{cameraLabel(camera)}</span>
-                </button>
-              </div>
-            ))}
-          </GridLayout>
-        </div>
-      </div>
+      {items.length === 0 ? (
+        <p className="arrange-empty">Every camera is hidden. Show one below to put it on the wall.</p>
+      ) : (
+        <Board items={items} picked={picked} lock={lock} busy={saving} hint={hint} onPick={setChosen} onPlace={drop} onKey={onKey} />
+      )}
       {hidden.length > 0 && (
         <div className="arrange-hidden" role="group" aria-label="Hidden cameras">
           <p>Hidden</p>
