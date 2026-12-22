@@ -22,7 +22,7 @@ Ruru connects to Frigate's unauthenticated port, usually 5000. Logging in to Fri
 
 ## Change the server
 
-Open **Settings** from the gear at the top right (it shows when you move the pointer), with `Ctrl+,` (`⌘ ,` on macOS), or from the menu you get by right-clicking the wall. Choose **Frigate**, change the address and choose **Save**.
+Open **Settings** from the gear at the top right (it shows when you move the pointer), with `Ctrl+,`, or from the menu you get by right-clicking the wall. Choose **Frigate**, change the address and choose **Save**.
 
 Ruru remembers a separate layout for each Frigate server, so switching back brings your old wall back.
 

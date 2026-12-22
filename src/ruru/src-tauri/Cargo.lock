@@ -3589,7 +3589,6 @@ dependencies = [
  "rumqttc",
  "rustls",
  "rustls-native-certs",
- "semver",
  "serde",
  "serde_json",
  "tauri",

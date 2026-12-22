@@ -100,20 +100,13 @@ jobs:
 
           ## Install
 
-          Download the installer for your platform from **Assets** below:
+          Ruru runs on Linux x86_64. Download an installer from **Assets** below:
 
-          | Platform | Installer |
+          | Your distribution | Installer |
           | --- | --- |
-          | Windows | `.msi` or `-setup.exe` |
-          | macOS (Apple silicon only) | `_aarch64.dmg` |
-          | Linux (x86_64) | `_amd64.AppImage`, `_amd64.deb` or `.x86_64.rpm` |
-          | Linux (arm64) | `_aarch64.AppImage`, `_arm64.deb` or `.aarch64.rpm` |
-
-          The installers are not signed with a paid certificate, so Windows SmartScreen and macOS Gatekeeper warn on first launch.
-
-          **Windows:** when SmartScreen says it protected your PC, choose **More info**, then **Run anyway**.
-
-          **macOS:** open the `.dmg`, drag Ruru to Applications and open it. When macOS says it cannot verify the app, choose **Done**, then go to **System Settings → Privacy & Security** and click **Open Anyway**. Alternatively run `xattr -dr com.apple.quarantine /Applications/Ruru.app` once.
+          | Debian, Ubuntu | `_amd64.deb` |
+          | Fedora, openSUSE | `.x86_64.rpm` |
+          | Anything else | `_amd64.AppImage` |
           BODY
           )
 
@@ -176,12 +169,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Installed copies of Ruru read latest.json, from the newest release on
-      # Edge or the latest (Stable) one, to find and verify the update
-      # package for their platform;
-      # promote.yml reuses this file when it makes the release Stable. Written
-      # here rather than by each build, so the four builds cannot race to
-      # rewrite it.
+      # Installed copies of Ruru read latest.json, from the latest (Stable)
+      # release or as the edge job's copy of the newest one, to find and verify the update
+      # package for their kind of install; promote.yml reuses this file when
+      # it makes the release Stable.
       - name: Prepare release notes and add the updater manifest
         env:
           GH_TOKEN: ${{ github.token }}
@@ -223,3 +214,49 @@ jobs:
           gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" \
             -F draft=false -F prerelease=true -f make_latest=false -F body=@release-notes.md \
             --jq '"Published \(.tag_name): \(.html_url)"'
+
+  # Edge copies of Ruru read edge.json from the updates branch, which needs no
+  # GitHub API call, so the API's hourly limit cannot stop an update check.
+  # The branch holds only that file, because main takes changes only through
+  # pull requests. A separate job, so it can be re-run by itself.
+  edge:
+    name: Offer on Edge
+    needs: [version, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: release-edge
+      queue: max
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Update edge.json on the updates branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.version.outputs.version }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p latest.json -D "$RUNNER_TEMP"
+          python3 .github/scripts/check_manifest.py "$RUNNER_TEMP/latest.json" "$VERSION"
+
+          # The first release creates the branch. If the fetch failed for
+          # another reason, the push below is refused, never forced.
+          updates="$RUNNER_TEMP/updates"
+          if git fetch --depth 1 origin updates; then
+            git worktree add -B updates "$updates" FETCH_HEAD
+          else
+            git worktree add --orphan -b updates "$updates"
+          fi
+          python3 .github/scripts/edge_manifest.py "$RUNNER_TEMP/latest.json" "$updates/edge.json"
+
+          cd "$updates"
+          git add edge.json
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -m "Offer $TAG on Edge"
+          git push origin HEAD:refs/heads/updates

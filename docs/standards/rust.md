@@ -17,7 +17,7 @@ These apply to `src/ruru/src-tauri/`. Each feature gets its own module in `src/`
 
 ## Platforms
 
-- Put platform-specific code behind `#[cfg(target_os = "...")]`, and give the other platforms a `#[cfg(not(...))]` fallback so all three still compile.
+- Put platform-specific code behind `#[cfg(target_os = "...")]`, and give the other platforms a `#[cfg(not(...))]` fallback so the app still compiles there.
 - Never block the main thread with network or file I/O.
 
 ## Style

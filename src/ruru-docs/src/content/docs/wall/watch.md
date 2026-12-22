@@ -54,7 +54,7 @@ Press `Esc` to put a takeover away, and again to put the heroes away. They stay 
 
 ## Full screen
 
-Press `F11` (`Ctrl+⌘ F` on macOS), or right-click and choose **Enter full screen**, to fill the screen. Press it again, or choose **Exit full screen**, to leave.
+Press `F11`, or right-click and choose **Enter full screen**, to fill the screen. Press it again, or choose **Exit full screen**, to leave.
 
 Ruru starts full screen next time if you left it that way, which suits a wall display that powers on with the computer.
 

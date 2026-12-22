@@ -4,7 +4,7 @@
 
 ### Eyes on every camera.
 
-**A fast, free, low-latency camera wall for [Frigate](https://frigate.video/), on Windows, macOS and Linux.**<br>
+**A fast, free, low-latency camera wall for [Frigate](https://frigate.video/), on Linux.**<br>
 Point it at your Frigate server, and every camera is live on one screen, laid out how you want.
 
 <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
@@ -21,7 +21,7 @@ Point it at your Frigate server, and every camera is live on one screen, laid ou
 2. Enter the address you open Frigate at, such as `http://frigate.local:5000`, choose **Test connection** to check it, then **Save**.
 3. Every camera appears on the wall and plays live.
 
-Open **Settings** again from the gear at the top right (it shows when you move the pointer), with `Ctrl+,` (`⌘ ,` on macOS), or from the menu you get by right-clicking the wall.
+Open **Settings** again from the gear at the top right (it shows when you move the pointer), with `Ctrl+,`, or from the menu you get by right-clicking the wall.
 
 Ruru connects to Frigate's unauthenticated port, usually 5000. Logging in to Frigate's port 8971 is not supported yet.
 
@@ -32,13 +32,13 @@ Ruru connects to Frigate's unauthenticated port, usually 5000. Logging in to Fri
 - Choose **Edit layout** to drag tiles, resize them from their corners, or **Hide** them. **Lock to 16:9** keeps a tile widescreen as you resize it. Untick it to resize freely. **Fit to window**, on by default, shrinks the wall so every tile fits the window without scrolling; it is also in the right-click menu. **Reset to Frigate order** puts every camera back and clears stream choices. Choose **Done** when the wall looks right. Ruru remembers the layout for each Frigate server, and **Lock to 16:9**, **Fit to window** and **Show stream info** for next time.
 - A tile whose picture stops moving dims its last frame and says how old it is, such as **Reconnecting · 12 s old**, until new video arrives. After 30 seconds, or straight away when it has no frame to keep, the tile shows the Ruru owl and **Reconnecting…** instead of an old picture. When more than half the wall has been reconnecting for 10 seconds, such as while Frigate restarts, the whole window says **Reconnecting to Frigate** until the cameras come back.
 - With **Settings → Home Assistant** on, each tile shows what Frigate sees: a yellow mark while there is motion, a chip such as **Person** for each kind of object moving, and a red mark with **Alert** in the caption during an alert. Pick how tiles are marked with **Activity style** in **Settings → Appearance**. Turn it off with **Show activity** in the right-click menu or in **Settings → Appearance**.
-- Press `F11` (`Ctrl+⌘ F` on macOS), or right-click and choose **Enter full screen**, to fill the screen. Ruru starts full screen next time if you left it that way.
+- Press `F11`, or right-click and choose **Enter full screen**, to fill the screen. Ruru starts full screen next time if you left it that way.
 
 ## Download
 
-Download the installer for your platform from the [latest release](https://github.com/kerwincarpede/ruru/releases/latest): `.msi` or `-setup.exe` for Windows, the `_aarch64.dmg` for macOS (Apple silicon only), and `.AppImage`, `.deb` or `.rpm` for Linux. Ruru checks for a newer release when it starts and asks before installing it.
+Ruru runs on Linux x86_64. Download the `.deb`, `.rpm` or `.AppImage` from the [latest release](https://github.com/kerwincarpede/ruru/releases/latest). Ruru checks for a newer release when it starts and asks before installing it.
 
-On Linux you can install the latest Stable release with one command. It uses the `.deb` on Debian and Ubuntu, the `.rpm` on Fedora and openSUSE, and the `.AppImage` anywhere else:
+You can also install the latest Stable release with one command. It uses the `.deb` on Debian and Ubuntu, the `.rpm` on Fedora and openSUSE, and the `.AppImage` anywhere else:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/kerwincarpede/ruru/main/install.sh | sh
@@ -57,9 +57,7 @@ Switching channel checks the new one straight away. Ruru never installs an older
 
 ### Automatic updates
 
-Ruru asks before it installs an update. To skip the question, turn on **Install updates automatically** in **Settings → Updates**. Ruru then checks your channel at startup, every 6 hours and as soon as you turn it on, and installs a newer version and restarts on its own. Your layout and full screen come back as they were. On Linux, the `.deb` and `.rpm` installs still ask for your password to update; the AppImage does not.
-
-The installers are not signed with a paid certificate, so Windows SmartScreen and macOS Gatekeeper warn on first launch. On macOS, choose **Done**, then **Open Anyway** in **System Settings → Privacy & Security**.
+Ruru asks before it installs an update. To skip the question, turn on **Install updates automatically** in **Settings → Updates**. Ruru then checks your channel at startup, every 6 hours and as soon as you turn it on, and installs a newer version and restarts on its own. Your layout and full screen come back as they were. The `.deb` and `.rpm` installs still ask for your password to update; the AppImage does not.
 
 ## Why Ruru?
 
@@ -112,7 +110,7 @@ Ruru is a [Tauri](https://tauri.app/) desktop app: a Rust backend and a React + 
 
 - **Discovery:** the Rust backend reads your cameras and their streams from Frigate's HTTP API (`/api/version`, `/api/config` and `/api/go2rtc/streams`) when Ruru starts and whenever its window comes back into focus.
 - **Playback:** each tile opens a WebRTC connection to the camera's stream on Frigate's go2rtc restreamer, the same path Frigate's own live view uses, and falls back to MSE. It shows the camera's latest snapshot until the video starts, reconnects on its own, and stops while the window is hidden. Video goes from Frigate to the tile without passing through Ruru's backend.
-- **Home Assistant:** when you turn it on in **Settings → Home Assistant**, Ruru connects to the MQTT broker that Home Assistant uses and shows up there as a device, with its version, the maximised camera, whether it is full screen and shown, and a problem sensor for each camera on the wall. Home Assistant can maximise a camera, restore the wall, turn full screen on or off, stop or start every stream, and install a pending update, after which Ruru restarts full screen. Its **Display** switch turns the screen off and on, on Windows, macOS, and Linux with X11 (`xset`) or a wlroots compositor such as labwc (`wlopm`). On the same broker it follows Frigate's motion, object and review topics to draw activity on the tiles. On Ubuntu with GNOME Wayland, the `.deb` also offers **Enable host controls**. The opt-in user service runs independently of the wall and adds **Ruru**, **Ruru CPU**, and **Ruru memory** to the same device. It keeps **Display** available while the wall is closed and starts the wall at graphical sign-in. A separate **Enable host reboot** setting adds **Reboot host** when Ubuntu allows a normal reboot.
+- **Home Assistant:** when you turn it on in **Settings → Home Assistant**, Ruru connects to the MQTT broker that Home Assistant uses and shows up there as a device, with its version, the maximised camera, whether it is full screen and shown, and a problem sensor for each camera on the wall. Home Assistant can maximise a camera, restore the wall, turn full screen on or off, stop or start every stream, and install a pending update, after which Ruru restarts full screen. Its **Display** switch turns the screen off and on, with X11 (`xset`) or a wlroots compositor such as labwc (`wlopm`). On the same broker it follows Frigate's motion, object and review topics to draw activity on the tiles. On Ubuntu with GNOME Wayland, the `.deb` also offers **Enable host controls**. The opt-in user service runs independently of the wall and adds **Ruru**, **Ruru CPU**, and **Ruru memory** to the same device. It keeps **Display** available while the wall is closed and starts the wall at graphical sign-in. A separate **Enable host reboot** setting adds **Reboot host** when Ubuntu allows a normal reboot.
 - **Security agent:** Ubuntu's `.deb` also offers **Settings → Security agent**, off until you turn it on. When Frigate raises an alert or Home Assistant asks, a service apart from the wall sends a picture to Home Assistant and a message to your Gotify server, then updates until the incident is over. An AI you choose (Ollama, OpenRouter, OpenAI or Claude Code) can say how serious it looks and why. When an incident ends, or when you ask about the last few minutes, it writes a report for Ruru, Gotify, Home Assistant and, if you set it up, email. With remote access on, its messages are a few sentences and open the incident in your browser. It keeps incidents, pictures and reports on your computer for 30 days unless you change that.
 - **Remote access:** when you turn it on in **Settings → Remote access**, you can change Ruru's settings, arrange the wall and see whether everything is well from a browser on another computer or your phone. With the security agent, you can also open its incidents there, with their pictures, clips and reports. On Ubuntu the settings include the security agent and host controls. Ruru serves this over HTTPS, behind a password, only to the reverse proxy you name, such as Caddy. It never shows your cameras live there.
 - **Layout and settings:** the Frigate address, full screen, the wall options, the update channel, whether updates install automatically, the Home Assistant connection, and each server's tile positions and sizes are saved in `settings.json` in Ruru's config folder on your computer. The broker password goes in your computer's keychain, or in `settings.json` when there is no keychain Ruru can use.
@@ -129,11 +127,10 @@ Ruru is inspired by [CCTV Viewer](https://github.com/iEvgeny/cctv-viewer), a sim
 | --- | --- |
 | 📘 [Get started](https://kerwincarpede.github.io/ruru/get-started/) | Install Ruru and connect it to Frigate |
 | 🧱 [The wall](https://kerwincarpede.github.io/ruru/wall/) | Watch, arrange and choose streams |
-| 🍓 [Raspberry Pi 5](https://kerwincarpede.github.io/ruru/guides/raspberry-pi/) | Run the wall on the Pi that runs Frigate |
 | 🏠 [Home Assistant](https://kerwincarpede.github.io/ruru/guides/home-assistant/) | Show and control the wall in Home Assistant as a device |
 | 🛡️ [Security agent](https://kerwincarpede.github.io/ruru/guides/security-agent/) | Get a picture and updates on your phone during an incident, then a report |
 | 🌐 [Remote access](https://kerwincarpede.github.io/ruru/guides/remote-access/) | Change settings from a browser, through your own reverse proxy |
-| ⌨️ [Keyboard shortcuts](https://kerwincarpede.github.io/ruru/reference/keyboard-shortcuts/) | Every key, on every platform |
+| ⌨️ [Keyboard shortcuts](https://kerwincarpede.github.io/ruru/reference/keyboard-shortcuts/) | Every key |
 | 🛟 [Troubleshooting](https://kerwincarpede.github.io/ruru/reference/troubleshooting/) | Fixes for the most common problems |
 | 🛠️ [Developing Ruru](docs/development.md) | Build from source, run the checks, and contribute |
 

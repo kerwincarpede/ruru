@@ -133,9 +133,10 @@ python3 -m unittest discover .github/scripts
 | Job | Runs on | What it does |
 | --- | --- | --- |
 | Checks | Ubuntu 24.04 | `npm run lint`, the release script tests, `npm run test:coverage`, `npm run build`, `cargo fmt --check`, `cargo clippy` with warnings as errors, and the Rust tests under `cargo llvm-cov` |
-| Rust tests | Windows and macOS | `cargo test`, so code behind `#[cfg(windows)]` and `#[cfg(target_os = "macos")]` is tested as well as built |
-| build-route | Ubuntu 24.04 | Decides whether the Build jobs package installers |
-| Build | Ubuntu 24.04 (x86_64 and arm64), Windows, macOS (Apple silicon) | Builds the app on each platform |
+| build-route | Ubuntu 24.04 | Decides whether the Build job packages installers |
+| Build | Ubuntu 24.04 | Builds the app |
+
+Ruru ships for Linux x86_64 only, so CI tests and builds nothing else. The code for macOS and Windows stays so that Ruru still runs on a developer's computer, but only a local build checks it.
 
 Checks measures coverage while it runs the tests. `npm run test:coverage` fails below 90% of lines or 83% of branches. `cargo llvm-cov` (pinned in `ci.yml`, and needing the `llvm-tools-preview` rustup component) prints a line summary in the job log and fails below 61% of lines (1 point below the coverage measured when the floor was set; raise it as Rust code gains tests). The HTML and lcov reports for both are uploaded as one `coverage` artifact, even when a test or a floor fails.
 
@@ -149,9 +150,9 @@ Ordinary pull requests link the native app with `tauri build --no-bundle` and pr
 - `.github/scripts/` or a workflow
 - a `package.json`, `package-lock.json`, `.cargo/` or `.gitattributes`
 
-A packaging build runs `tauri-action` and uploads the installers as one artifact per runner (`ruru-<runner>`): `.deb`, `.rpm` and `.AppImage` for Linux, `.msi` and `-setup.exe` for Windows, and an Apple silicon `_aarch64.dmg` for macOS. macOS builds target `aarch64-apple-darwin` only, so Rust compiles once rather than building both Apple silicon and Intel binaries.
+A packaging build runs `tauri-action` and uploads the `.deb`, `.rpm` and `.AppImage` as one `ruru-installers` artifact.
 
-To force packaging for any branch, open **Actions → CI → Run workflow** on GitHub and leave **Build and upload installers on every platform** ticked, or from a terminal:
+To force packaging for any branch, open **Actions → CI → Run workflow** on GitHub and leave **Build and upload the installers** ticked, or from a terminal:
 
 ```sh
 gh workflow run ci.yml --ref my-branch -f package=true
@@ -159,7 +160,7 @@ gh workflow run ci.yml --ref my-branch -f package=true
 
 Linux dependencies are downloaded by [`.github/scripts/install_linux_deps.py`](../.github/scripts/install_linux_deps.py) from the Ubuntu archive (ports on arm64), with a 120-second limit for index updates and 180 seconds for package downloads per attempt. A failure tries a second mirror (the runner's original ports source on arm64). Downloads finish before installation, so a timeout never interrupts dpkg.
 
-Release builds run the Build jobs in the `release` environment, which holds the updater signing key and the macOS signing certificate. They stamp the release version into `tauri.conf.json`, sign the macOS app with the "Ruru Self-Signed Code Signing" certificate and check that its signature is tied to that certificate, and upload the installers to the draft release. Other builds get none of those secrets.
+Release builds run the Build job in the `release` environment, which holds the updater signing key. It stamps the release version into `tauri.conf.json`, signs the installers for the updater and uploads them to the draft release. Other builds do not get the key.
 
 ## Docs site
 
@@ -178,15 +179,16 @@ npm run build    # into dist/
 
 `install.sh` at the repository root is the Linux one-line installer from the README. It reads the latest Stable release from the GitHub API (or the tag in `RURU_VERSION`) and picks the installer by matching the asset names above, so renaming the Linux installers means updating its patterns. Check it with `sh -n install.sh` and by running it in an Ubuntu container.
 
-Each non-docs push to `main`, such as a merged code pull request, is released as an Edge build: a [GitHub release](https://github.com/kerwincarpede/ruru/releases) of that commit, marked as a pre-release and never as the latest release, with the installers attached (`.msi` and `-setup.exe` for Windows, an Apple silicon `_aarch64.dmg` for macOS, and `.AppImage`, `.deb` and `.rpm` for Linux). Copies on the Edge update channel offer it. A Stable release is an Edge release promoted later, with the same installers (see [Promoting to Stable](#promoting-to-stable)), and Stable copies offer only those.
+Each non-docs push to `main`, such as a merged code pull request, is released as an Edge build: a [GitHub release](https://github.com/kerwincarpede/ruru/releases) of that commit, marked as a pre-release and never as the latest release, with the installers attached (`.AppImage`, `.deb` and `.rpm`, for x86_64). Copies on the Edge update channel offer it. A Stable release is an Edge release promoted later, with the same installers (see [Promoting to Stable](#promoting-to-stable)), and Stable copies offer only those.
 
-[`.github/workflows/release.yml`](../.github/workflows/release.yml) has three jobs:
+[`.github/workflows/release.yml`](../.github/workflows/release.yml) has four jobs:
 
 | Job | What it does |
 | --- | --- |
 | Version | Reserves the next version and opens a draft release for it |
-| CI | Runs `ci.yml` with that `version` and `release_id`: every check, and installers for all four platforms uploaded into the draft |
+| CI | Runs `ci.yml` with that `version` and `release_id`: every check, and the installers uploaded into the draft |
 | Publish release | Writes `latest.json`, attaches it, and publishes the draft as an Edge pre-release, which creates its tag |
+| Offer on Edge | Copies `latest.json` to `edge.json` on the `updates` branch, unless a newer release got there first ([`.github/scripts/edge_manifest.py`](../.github/scripts/edge_manifest.py)). Re-run it by itself if it fails |
 
 Only the short Version job runs one at a time (`queue: max`); two installer pipelines can run together. Every code merge keeps its release, even if a later one finishes first.
 
@@ -224,17 +226,17 @@ gh workflow run promote.yml                  # the newest Edge release
 gh workflow run promote.yml -f version=0.2.1 # a chosen one
 ```
 
-It runs in the `stable` environment, which only `main` may deploy to and which waits for the owner's approval. [`.github/scripts/promote.py`](../.github/scripts/promote.py) picks the newest `v*` pre-release when no version is given, and refuses a draft or any version not newer than the current Stable release. [`.github/scripts/check_manifest.py`](../.github/scripts/check_manifest.py) checks that the release's `latest.json` has the right version and a signed HTTPS package for every platform. The workflow then drops the **Edge build** line from the notes and marks the release as the latest and no longer a pre-release.
+It runs in the `stable` environment, which only `main` may deploy to and which waits for the owner's approval. [`.github/scripts/promote.py`](../.github/scripts/promote.py) picks the newest `v*` pre-release when no version is given, and refuses a draft or any version not newer than the current Stable release. [`.github/scripts/check_manifest.py`](../.github/scripts/check_manifest.py) checks that the release's `latest.json` has the right version and a signed HTTPS package for Linux x86_64. The workflow then drops the **Edge build** line from the notes and marks the release as the latest and no longer a pre-release.
 
 ### Updates
 
 Installed copies update themselves with Tauri's [updater plugin](https://v2.tauri.app/plugin/updater/), driven from Rust (`src/ruru/src-tauri/src/update.rs`): `check_update` checks and keeps the update it finds, and `install_update` downloads and installs the package for the platform and installer type, then restarts Ruru. The page (`src/ruru/src/app/updates.ts`) checks once at startup. When there is a newer version, Ruru shows **Ruru \<version\> is ready. Install and restart?** with **Install and restart** and **Not now**. Not now closes the prompt until the next launch. A failed startup check shows nothing.
 
-The channel is **Settings → Updates** (`updateChannel` in `settings.json`, `stable` or `edge`; anything else reads as Stable). Stable reads the latest release's manifest, `https://github.com/kerwincarpede/ruru/releases/latest/download/latest.json` (also `plugins.updater.endpoints` in `tauri.conf.json`). Edge asks `https://api.github.com/repos/kerwincarpede/ruru/releases` for the highest published `v<version>` release with a `latest.json`, Stable ones included, and reads `releases/download/v<version>/latest.json`. It skips drafts, other tags and pre-release versions, so a build that finishes late never moves Edge backwards. Only a newer version counts as an update, so a copy moved from Edge back to Stable keeps its version until Stable passes it. Switching channel (`set_update_channel`) forgets the update the old channel offered and checks the new one at once; `install_update` refuses an update found on a channel that is no longer picked. **Settings → Updates** shows a failed check's reason and **Check for updates** checks again. **Edit layout**, **Settings → Updates** and the footer before a server is connected show the version, with **· Edge** on the Edge channel.
+The channel is **Settings → Updates** (`updateChannel` in `settings.json`, `stable` or `edge`; anything else reads as Stable). Stable reads the latest release's manifest, `https://github.com/kerwincarpede/ruru/releases/latest/download/latest.json` (also `plugins.updater.endpoints` in `tauri.conf.json`). Edge reads `https://raw.githubusercontent.com/kerwincarpede/ruru/updates/edge.json`, a copy of the newest release's `latest.json`. Neither uses GitHub's API, whose hourly limit is shared by everything on the same network. Never delete the `updates` branch: Edge copies can't check for updates without it. GitHub caches the file for about five minutes. Only a newer version counts as an update, so a copy moved from Edge back to Stable keeps its version until Stable passes it. Switching channel (`set_update_channel`) forgets the update the old channel offered and checks the new one at once; `install_update` refuses an update found on a channel that is no longer picked. **Settings → Updates** shows a failed check's reason and **Check for updates** checks again. **Edit layout**, **Settings → Updates** and the footer before a server is connected show the version, with **· Edge** on the Edge channel.
 
 **Install updates automatically** in **Settings → Updates** (`autoUpdate` in `settings.json`, off by default) hands updates to Rust. `start_auto_updates` runs a thread that checks the saved channel at startup, every 6 hours (`AUTO_CHECK_INTERVAL`) and whenever `set_auto_update` turns it on; each check does nothing while the setting is off. When it finds an update it installs it and restarts Ruru; a failed install waits for the next check. Every install, whether from this thread, **Install and restart** or Home Assistant, emits `update-status` as it goes: `{"state": "downloading", "version", "percent"}` (`percent` is null until the size is known), then `{"state": "installing", "version"}`, or `{"state": "failed", "version", "message", "automatic"}`. The page shows those as a notice over the bottom of the window in place of the prompt, and skips its own startup check while the setting is on. The thread takes the pending update to install it, as **Install and restart** and Home Assistant do, so the same update is never installed twice. A failed install stays pending.
 
-A release builds the update packages because CI turns on `bundle.createUpdaterArtifacts` when it stamps the version: the `.app.tar.gz` on macOS, and the installers themselves elsewhere, each with a `.sig`. The publish job writes `latest.json` from those signatures ([`.github/scripts/updater_manifest.py`](../.github/scripts/updater_manifest.py)) and refuses to publish a release that is missing macOS, Linux or Windows.
+A release builds the update packages because CI turns on `bundle.createUpdaterArtifacts` when it stamps the version: the installers themselves, each with a `.sig`. The publish job writes `latest.json` from those signatures ([`.github/scripts/updater_manifest.py`](../.github/scripts/updater_manifest.py)) and refuses to publish a release without a signed Linux x86_64 package.
 
 ### Signing
 
@@ -243,10 +245,10 @@ Releases run in the `release` environment, which only `main` may deploy to. Its 
 | Secret | What it is |
 | --- | --- |
 | `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | The updater key. The updater accepts only packages signed with it; its public half is `plugins.updater.pubkey` in `tauri.conf.json` |
-| `MACOS_CERTIFICATE`, `MACOS_CERTIFICATE_PASSWORD` | The "Ruru Self-Signed Code Signing" certificate, a base64 `.p12`, and its password |
+| `MACOS_CERTIFICATE`, `MACOS_CERTIFICATE_PASSWORD` | The "Ruru Self-Signed Code Signing" certificate, a base64 `.p12`, and its password. Nothing uses it while Ruru has no macOS release |
 
-Pull request builds get neither, so they make no update packages and sign the macOS app ad-hoc.
+Pull request builds get neither, so they make no update packages.
 
-macOS remembers permissions and keychain access by an app's signature. An ad-hoc signature is tied to one exact build, so every update would look like a new app; the certificate gives every release the same identity. Tauri's own `APPLE_CERTIFICATE` import accepts only Apple-issued certificates, so CI imports this one into a temporary keychain itself, hands its name to Tauri as `APPLE_SIGNING_IDENTITY`, and fails the build if the signature is not tied to it. An `APPLE_SIGNING_IDENTITY` secret (a paid certificate) would take precedence. The certificate was made once with [`.github/scripts/make_macos_signing_cert.sh`](../.github/scripts/make_macos_signing_cert.sh), valid for 20 years.
+The certificate signed the macOS releases, so each one kept the permissions and keychain access of the last. It was made once with [`.github/scripts/make_macos_signing_cert.sh`](../.github/scripts/make_macos_signing_cert.sh), is valid for 20 years, and is kept in case those releases return.
 
 **Never regenerate either one.** A new updater key strands every installed copy, which then has to be updated by hand; a new certificate makes macOS treat Ruru as a new app. The owner keeps the backups in `~/.ruru-signing/`: `updater.key`, `updater.key.pub` and `updater.password` for the updater key, and `ruru-signing.p12`, `ruru-signing.password` and `cert.pem` for the certificate.

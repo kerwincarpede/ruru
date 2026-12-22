@@ -114,15 +114,9 @@ class Changes(unittest.TestCase):
 
 
 RELEASE_PACKAGES = [
-    "Ruru_aarch64.app.tar.gz",
     "Ruru_0.4.0_amd64.AppImage",
     "Ruru_0.4.0_amd64.deb",
     "Ruru-0.4.0-1.x86_64.rpm",
-    "Ruru_0.4.0_aarch64.AppImage",
-    "Ruru_0.4.0_arm64.deb",
-    "Ruru-0.4.0-1.aarch64.rpm",
-    "Ruru_0.4.0_x64-setup.exe",
-    "Ruru_0.4.0_x64_en-US.msi",
 ]
 
 
@@ -134,67 +128,32 @@ def platforms_for(names):
 
 
 class Platforms(unittest.TestCase):
-    def test_maps_each_package_to_its_targets(self):
+    def test_maps_each_package_to_its_target(self):
         found = platforms_for(RELEASE_PACKAGES)
-        self.assertEqual(found["darwin-aarch64"], found["darwin-aarch64-app"])
-        self.assertEqual(
-            found["windows-x86_64"]["url"], "https://dl/Ruru_0.4.0_x64-setup.exe"
-        )
-        self.assertEqual(
-            found["windows-x86_64-msi"]["signature"], "sig Ruru_0.4.0_x64_en-US.msi"
-        )
-        self.assertEqual(found["linux-x86_64"], found["linux-x86_64-appimage"])
-        self.assertIn("linux-x86_64-deb", found)
-        self.assertIn("linux-x86_64-rpm", found)
-        self.assertTrue(set(manifest.REQUIRED) <= set(found))
-
-    def test_lists_the_universal_mac_app_for_both_architectures(self):
-        found = platforms_for(["Ruru_universal.app.tar.gz"])
-        universal = {
-            "signature": "sig Ruru_universal.app.tar.gz",
-            "url": "https://dl/Ruru_universal.app.tar.gz",
-        }
-        self.assertEqual(
-            found,
-            {
-                "darwin-aarch64": universal,
-                "darwin-aarch64-app": universal,
-                "darwin-x86_64": universal,
-                "darwin-x86_64-app": universal,
-            },
-        )
-
-    def test_maps_arm64_linux_packages_to_aarch64(self):
-        found = platforms_for(
-            [
-                "Ruru_0.4.0_aarch64.AppImage",
-                "Ruru_0.4.0_arm64.deb",
-                "Ruru-0.4.0-1.aarch64.rpm",
-            ]
-        )
         self.assertEqual(
             sorted(found),
             [
-                "linux-aarch64",
-                "linux-aarch64-appimage",
-                "linux-aarch64-deb",
-                "linux-aarch64-rpm",
+                "linux-x86_64",
+                "linux-x86_64-appimage",
+                "linux-x86_64-deb",
+                "linux-x86_64-rpm",
             ],
         )
-        self.assertEqual(found["linux-aarch64"], found["linux-aarch64-appimage"])
+        self.assertEqual(found["linux-x86_64"], found["linux-x86_64-appimage"])
         self.assertEqual(
-            found["linux-aarch64-deb"]["url"], "https://dl/Ruru_0.4.0_arm64.deb"
+            found["linux-x86_64-deb"],
+            {
+                "signature": "sig Ruru_0.4.0_amd64.deb",
+                "url": "https://dl/Ruru_0.4.0_amd64.deb",
+            },
         )
 
-    def test_lists_the_arm_mac_app_only_for_apple_silicon(self):
-        found = platforms_for(["Ruru_aarch64.app.tar.gz"])
-        self.assertEqual(sorted(found), ["darwin-aarch64", "darwin-aarch64-app"])
-        self.assertEqual(found["darwin-aarch64"]["url"], "https://dl/Ruru_aarch64.app.tar.gz")
+    def test_requires_only_linux_x86_64(self):
+        self.assertEqual(manifest.REQUIRED, ["linux-x86_64"])
 
-    def test_requires_apple_silicon_and_arm64_linux_but_not_intel_macs(self):
-        self.assertIn("darwin-aarch64", manifest.REQUIRED)
-        self.assertNotIn("darwin-x86_64", manifest.REQUIRED)
-        self.assertIn("linux-aarch64", manifest.REQUIRED)
+    def test_refuses_a_package_for_another_architecture(self):
+        with self.assertRaises(SystemExit):
+            platforms_for(["Ruru_0.4.0_arm64.deb"])
 
 
 if __name__ == "__main__":
