@@ -33,6 +33,8 @@ export interface Play {
   play: number;
   /** Where to begin, in seconds from the start of the recording. */
   start: number;
+  /** Goes up each time, so that the same clip can start again. */
+  turn: number;
 }
 
 /** The first moment of an event's recording. */
@@ -98,7 +100,7 @@ export function useWatching(incident: IncidentDetail, now: number) {
     const until = untilOf(event, end);
     // Close to the end there is nothing left to see, so it starts again.
     const at = from !== undefined && from > event.at && from < until - 2 ? from : event.at;
-    setClip({ event, play: playOf(event, incident.ended), start: at === event.at ? 0 : at - recordedFrom(event) });
+    setClip((then) => ({ event, play: playOf(event, incident.ended), start: at === event.at ? 0 : at - recordedFrom(event), turn: (then?.turn ?? 0) + 1 }));
     setPlaying(false);
     move({ at, event, camera: event.camera }, "step");
   };
@@ -191,7 +193,11 @@ export function useWatching(incident: IncidentDetail, now: number) {
     /** What the video says as it plays. */
     onPlaying: setPlaying,
     onTime: (seconds: number) => {
-      if (clip) setLook((then) => ({ ...then, at: recordedFrom(clip.event) + seconds, how: "play" }));
+      if (!clip) return;
+      const at = recordedFrom(clip.event) + seconds;
+      const plays = video.current?.paused === false;
+      // One moved from the lanes tells its new time too, which must not take them from the hand that moves them.
+      setLook((then) => ({ ...then, at, how: plays || Math.abs(at - then.at) > 1 ? "play" : then.how }));
     },
     onEnded: () => {
       if (!through || !playPlace(through.clips, through.place + 1)) setPlaying(false);

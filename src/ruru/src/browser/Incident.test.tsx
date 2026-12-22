@@ -241,6 +241,40 @@ describe("an incident", () => {
     expect(screen.getByRole("button", { name: "Play through" })).toBeInTheDocument();
   });
 
+  it("plays a clip again that has been watched", async () => {
+    await open();
+    press("Play through");
+    const first = await screen.findByLabelText("Clip from Front gate");
+    press("Stop");
+    press(/^Play clip/);
+    const watched = await screen.findByLabelText("Clip from Front gate");
+    expect(watched).not.toBe(first);
+    fireEvent.ended(watched);
+    press("Play through");
+    await waitFor(() => expect(screen.getByLabelText("Clip from Front gate")).not.toBe(watched));
+    fireEvent.ended(screen.getByLabelText("Clip from Front gate"));
+    expect(await screen.findByLabelText("Clip from Driveway")).toBeInTheDocument();
+  });
+
+  it("lets a finger move through a clip on a phone", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+    HTMLElement.prototype.scrollTo = vi.fn() as never;
+    await open();
+    press(/^Play clip/);
+    const video = await screen.findByLabelText<HTMLVideoElement>("Clip from Front gate");
+    const lanes = screen.getByRole("slider", { name: "Moment" });
+    const moments = [];
+    fireEvent.touchStart(lanes);
+    for (const left of [60, 90, 120]) {
+      lanes.scrollLeft = left;
+      fireEvent.scroll(lanes);
+      // Browsers tell the time after a move, playing or not.
+      fireEvent.timeUpdate(video);
+      moments.push(lanes.getAttribute("aria-valuenow"));
+    }
+    expect(new Set(moments).size).toBe(3);
+  });
+
   it("says when the recording is gone, and asks to sign in again", async () => {
     clip = () => new Response("Frigate no longer has this recording.", { status: 410 });
     await open();

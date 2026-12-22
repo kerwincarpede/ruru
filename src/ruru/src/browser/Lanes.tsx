@@ -336,7 +336,7 @@ export default function Lanes({ incident, watching, now, zoom, onZoom, fold, poi
         onClick={(event) => narrow && choose(event.target as Element, event.clientX)}
         onTouchStart={() => {
           hand.current = true;
-          if (narrow && watching.playing) watching.video.current?.pause();
+          if (narrow && watching.playing) go(look.at, "scroll");
         }}
         onScroll={(event) => {
           if (narrow && hand.current && !watching.playing) go(scale.at(event.currentTarget.scrollLeft), "scroll");

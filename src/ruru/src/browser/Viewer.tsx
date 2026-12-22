@@ -128,7 +128,7 @@ export default function Viewer({ incident, watching, coming }: ViewerProps) {
       )}
       {clip && address && (
         <Clip
-          key={address}
+          key={`${clip.turn} ${address}`}
           address={address}
           clip={clip}
           speed={watching.speed}

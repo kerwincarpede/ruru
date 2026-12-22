@@ -35,16 +35,12 @@ export function useLive<T>(load: () => Promise<T>, every: number, pushed = false
   useEffect(() => {
     let stopped = false;
     let timer: number | undefined;
-    let reading = false;
+    /** The question waiting for its answer, if any. */
+    let asked: symbol | null = null;
     let again = false;
     const read = async () => {
-      // One at a time: changes can come faster than answers, and each new
-      // question would throw away the answer to the last.
-      if (reading) {
-        again = true;
-        return;
-      }
-      reading = true;
+      const question = Symbol();
+      asked = question;
       window.clearTimeout(timer);
       turn.current += 1;
       const mine = turn.current;
@@ -58,20 +54,28 @@ export function useLive<T>(load: () => Promise<T>, every: number, pushed = false
       } catch (failure) {
         if (current() && !(failure instanceof SignedOut)) setError(message(failure));
       }
-      reading = false;
+      if (asked !== question) return;
+      asked = null;
       if (stopped || document.hidden) return;
       if (again) {
         again = false;
         void read();
       } else timer = window.setTimeout(() => void read(), every);
     };
+    // Sleep can leave a question without an answer, so coming back asks anew.
     const look = () => {
       window.clearTimeout(timer);
       if (!document.hidden) void read();
     };
+    // One at a time otherwise: changes can come faster than answers, and each
+    // new question would throw away the answer to the last.
+    const hear = () => {
+      if (asked) again = true;
+      else look();
+    };
     void read();
     document.addEventListener("visibilitychange", look);
-    const unheard = pushed ? onIncidentChange(look) : undefined;
+    const unheard = pushed ? onIncidentChange(hear) : undefined;
     return () => {
       stopped = true;
       window.clearTimeout(timer);
