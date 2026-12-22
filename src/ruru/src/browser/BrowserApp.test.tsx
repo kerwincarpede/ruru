@@ -33,7 +33,7 @@ const agent: SecurityAgent = {
   defaultNormal: "",
   assessments: 0,
   assessmentLimit: 30,
-  report: { ownAi: false, aiProvider: "none", aiModel: "", aiUrl: "", aiKeySaved: false, instructions: "", defaultInstructions: "", gotify: true, homeAssistant: true, email: false, mailHost: "", mailPort: 0, mailSecurity: "tls", mailUsername: "", mailPasswordSaved: false, mailFrom: "", mailTo: "", keepDays: 30, targets: ["All cameras"], target: "All cameras", minutes: 10 },
+  report: { ownAi: false, aiProvider: "none", aiModel: "", aiUrl: "", aiKeySaved: false, instructions: "", defaultInstructions: "", gotify: true, homeAssistant: true, email: false, mailHost: "", mailPort: 0, mailSecurity: "tls", mailUsername: "", mailPasswordSaved: false, mailFrom: "", mailTo: "", keepDays: 30, reviewer: "", defaultReviewer: "claude-opus-5-6", targets: ["All cameras"], target: "All cameras", minutes: 10 },
 };
 const remote: RemoteAccess = { enabled: true, address: "https://ruru.example.net", port: 8791, proxy: "10.0.3.7", passwordSet: true, running: true, error: null, certificate: null, certificatePath: null, certificateName: "ruru.internal" };
 

@@ -484,6 +484,7 @@ export interface ReportInput {
   email: boolean;
   mail: MailInput;
   keepDays: number;
+  reviewer: string;
 }
 
 export interface ReportSettings {
@@ -505,6 +506,8 @@ export interface ReportSettings {
   mailFrom: string;
   mailTo: string;
   keepDays: number;
+  reviewer: string;
+  defaultReviewer: string;
   targets: string[];
   target: string;
   minutes: number;
@@ -610,7 +613,7 @@ export function onThisComputer(url: string): Promise<boolean> {
 export type Verdict = "confirmed" | "dismissed";
 
 export interface Doing {
-  what: "pictures" | "looking" | "events" | "writing";
+  what: "pictures" | "looking" | "events" | "writing" | "checking";
   since: number;
   pictures: number;
 }
@@ -659,6 +662,33 @@ export interface Statement {
   cites: Cite[];
 }
 
+export interface DiagramPlace {
+  name: string;
+  kind: "outside" | "gate" | "open" | "building";
+  column: number;
+  row: number;
+}
+
+export interface DiagramActor {
+  name: string;
+  picture: string | null;
+}
+
+export interface DiagramStep {
+  at: number;
+  actor: number | null;
+  place: number;
+  text: string;
+  seen: boolean;
+  cites: Cite[];
+}
+
+export interface Diagram {
+  places: DiagramPlace[];
+  actors: DiagramActor[];
+  steps: DiagramStep[];
+}
+
 export interface IncidentReport {
   finished: boolean;
   threat: Assessment["threat"];
@@ -667,8 +697,11 @@ export interface IncidentReport {
   observations: Statement[];
   conclusions: Statement[];
   uncertainties: string[];
+  diagram: Diagram | null;
   why: string;
   model: string;
+  reviewer: string;
+  corrected: string;
 }
 
 export interface IncidentDetail extends IncidentItem {
