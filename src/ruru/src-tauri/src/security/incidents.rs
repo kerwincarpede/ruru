@@ -627,6 +627,34 @@ mod tests {
     }
 
     #[test]
+    fn an_alert_link_ends_a_day_after_its_incident() {
+        let dir = TestDir::new();
+        let (files, store, mut report) = saved(&dir);
+        let mut open = incident();
+        open.id = "2000-ab".into();
+        open.ended = None;
+        store.save(&open).unwrap();
+        report.created = 1500;
+        store.save_report(&report).unwrap();
+        assert_eq!(link_ends(&files, "2000-ab"), Some(u64::MAX), "still open");
+        assert_eq!(link_ends(&files, "1000-ab"), Some(1200 + 86_400));
+
+        report.id = "3000-ab".into();
+        report.created = 3300;
+        store.begin_report(&report).unwrap();
+        assert_eq!(
+            link_ends(&files, "3000-ab"),
+            Some(3300 + 86_400),
+            "a report without an incident"
+        );
+
+        store.delete("1000-ab").unwrap();
+        for gone in ["1000-ab", "9999-ab", "../x", ""] {
+            assert_eq!(link_ends(&files, gone), None, "{gone}");
+        }
+    }
+
+    #[test]
     fn an_answer_is_shown_at_once_and_left_to_a_running_agent() {
         let dir = TestDir::new();
         let (files, store, report) = saved(&dir);

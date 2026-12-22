@@ -90,7 +90,7 @@ Who may open Ruru in a browser, and where their alerts go. Each has an **Edit** 
 | Setting | What it does |
 | --- | --- |
 | **Add a person** | Adds someone, up to 16 people with the owner. |
-| **Name** | Shown in Ruru only, up to 40 characters. |
+| **Name** | Shown in Ruru, up to 40 characters. When this person's Gotify fails, **Agent fault** also gives Home Assistant their name. |
 | **Access** | **Incidents only** (the default) or **Admin**. The owner is always an admin. |
 | **Gotify URL** and **Application token** | Where this person's alerts and reports go, in Ubuntu's `.deb` only. Leave the URL empty to send them none. Leave the token empty to keep the saved one. A new URL needs the token again. |
 | **Test** | Sends a test message to that Gotify, and says whether it worked. |

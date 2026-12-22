@@ -84,6 +84,12 @@ pub struct Visitor {
     pub device: Option<String>,
 }
 
+impl Visitor {
+    fn same_as(&self, other: &Self) -> bool {
+        (&self.person, &self.scope, &self.device) == (&other.person, &other.scope, &other.device)
+    }
+}
+
 pub trait Backend: Send + Sync + 'static {
     fn asset(&self, path: &str) -> Option<(Vec<u8>, String)>;
     fn run(
@@ -139,7 +145,7 @@ impl<B> Shared<B> {
     fn asked_again(&self, id: &str, visitors: &[Visitor]) -> Option<(Visitor, Work)> {
         let mut kept = self.work();
         let (since, whose, work) = kept.get_mut(id)?;
-        if !visitors.contains(whose) {
+        if !visitors.iter().any(|visitor| visitor.same_as(whose)) {
             return None;
         }
         *since = Instant::now();
@@ -1657,6 +1663,9 @@ mod tests {
         assert_eq!(server.ask("", "/api/work", &again).await.status(), 401);
         let other = server.ask(&other, "/api/work", &again).await;
         assert_eq!(other.status(), 422, "someone else's");
+        people::lock(&server.people)
+            .set(input(Some(people::OWNER), "Kim", May::Admin))
+            .unwrap();
         let dropped = server.ask(&cookie, "/api/work", &again);
         assert!(
             tokio::time::timeout(PATIENCE / 10, dropped).await.is_err(),
