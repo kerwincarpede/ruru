@@ -1,0 +1,260 @@
+{
+  "version": "0.21.2",
+  "notes": "- A browser app for phones and computers\n- Review incidents in the browser\n- Arrange the wall from the browser\n- Check for Edge updates without hitting GitHub's rate limit",
+  "pub_date": "2026-12-22T15:13:17Z",
+  "platforms": {
+    "linux-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3NMWis5VHRQL3J5bngxMUVqMmJvaWhTY1p6NklFdy9EbUQ1Q0tLMG9qdCtoWlIwaW12dXZ2eVViNEFreVlwN3RUR016SmpLWlRlbFg4WWhqSUhEVXc4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTUyMzU2CWZpbGU6UnVydV8wLjIxLjJfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjIxLjIKYjhLVkU4U3VUNVltS2FLcGVLNDRXUkdoMzgzZ0crS05YZVhPb3VLMXJBK2taM2UrVmU0T3pCQ2kzTzRWc3k3dFk1UGExcFEyQlZoa1JRTE1DNXRFQkE9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.21.2/Ruru_0.21.2_amd64.AppImage"
+    },
+    "linux-x86_64-appimage": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3NMWis5VHRQL3J5bngxMUVqMmJvaWhTY1p6NklFdy9EbUQ1Q0tLMG9qdCtoWlIwaW12dXZ2eVViNEFreVlwN3RUR016SmpLWlRlbFg4WWhqSUhEVXc4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTUyMzU2CWZpbGU6UnVydV8wLjIxLjJfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjIxLjIKYjhLVkU4U3VUNVltS2FLcGVLNDRXUkdoMzgzZ0crS05YZVhPb3VLMXJBK2taM2UrVmU0T3pCQ2kzTzRWc3k3dFk1UGExcFEyQlZoa1JRTE1DNXRFQkE9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.21.2/Ruru_0.21.2_amd64.AppImage"
+    },
+    "linux-x86_64-deb": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3ZiRmgrdm1yVEpIYTZSMzhoRXdsSkVhSFNFcVQ1RW80MFU0aEo3WXlLT2hyZ0RSUUovRDNaMkhTUDNqS3Q3RTlzQmUzK2N2YWZtRWFSK2xTZm9naGdNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTUyMzU2CWZpbGU6UnVydV8wLjIxLjJfYW1kNjQuZGViCXZlcnNpb246MC4yMS4yCmFINmZERVlMV0NUZVZJcjJSWEc1c3laa25VT3duUGx2dGRqZUlRSzZDYjVqam9kN3p3YmxCTGRPNmJYdEY3NXhCWEVCdEtzNTMvVkNTZ1d0RDQ0TURnPT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.21.2/Ruru_0.21.2_amd64.deb"
+    },
+    "linux-x86_64-rpm": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3UzVWNSUVBldGxDaFhBbldOYWNvK25JYVp1NUwwNEJwTGVnSTdhckNXcllpWWFxNVRjOEtsd1B1eGU3K0xtQjhMZ1k5V3lYZnM0WFR3d2JYQzh2OHdFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTUyMzU2CWZpbGU6UnVydS0wLjIxLjItMS54ODZfNjQucnBtCXZlcnNpb246MC4yMS4yCnJwcVZZMFpycTRnc25vNTJDKysxYXFHNDBUdFoxRFozN0VHRmVSV3RDOHNjcnVGVlQycDI3YzF1alh4Z05iQUZic3FCcUx6Yk9UakZCRVZod1p2M0RnPT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.21.2/Ruru-0.21.2-1.x86_64.rpm"
+    }
+  },
+  "changes": [
+    {
+      "version": "0.21.2",
+      "items": [
+        "A browser app for phones and computers",
+        "Review incidents in the browser",
+        "Arrange the wall from the browser",
+        "Check for Edge updates without hitting GitHub's rate limit"
+      ]
+    },
+    {
+      "version": "0.21.1",
+      "items": [
+        "A browser app for phones and computers",
+        "Review incidents in the browser",
+        "Arrange the wall from the browser"
+      ]
+    },
+    {
+      "version": "0.18.0",
+      "items": [
+        "Change Ruru's settings from a browser"
+      ]
+    },
+    {
+      "version": "0.17.3",
+      "items": [
+        "Send live incident alerts with pictures",
+        "Assess incidents with AI",
+        "Write and send incident reports"
+      ]
+    },
+    {
+      "version": "0.17.0",
+      "items": [
+        "Use the main stream when a camera is enlarged"
+      ]
+    },
+    {
+      "version": "0.16.4",
+      "items": [
+        "Play camera tiles smoothly, without frames jumping back in time"
+      ]
+    },
+    {
+      "version": "0.16.3",
+      "items": [
+        "Keep wall tiles steady when the Dynamic wall moves them",
+        "Stop false MSE pauses and VA-API surface-pool flashes"
+      ]
+    },
+    {
+      "version": "0.16.2",
+      "items": [
+        "Keep wall tiles steady when the Dynamic wall moves them"
+      ]
+    },
+    {
+      "version": "0.16.1",
+      "items": [
+        "Stop wall tiles playing in jerks when frames are shown late"
+      ]
+    },
+    {
+      "version": "0.16.0",
+      "items": [
+        "Leave dogs and other objects out of Dynamic wall heroes, and fill the wall around a single hero"
+      ]
+    },
+    {
+      "version": "0.15.3",
+      "items": [
+        "Limit memory growth on the camera wall"
+      ]
+    },
+    {
+      "version": "0.15.2",
+      "items": []
+    },
+    {
+      "version": "0.15.1",
+      "items": [
+        "Keep wall playback smooth when frames arrive in bursts"
+      ]
+    },
+    {
+      "version": "0.15.0",
+      "items": [
+        "Turn the Dynamic wall on and off from Home Assistant"
+      ]
+    },
+    {
+      "version": "0.14.0",
+      "items": [
+        "Add Dynamic wall"
+      ]
+    },
+    {
+      "version": "0.13.2",
+      "items": [
+        "Let host controls use Ruru's Home Assistant account"
+      ]
+    },
+    {
+      "version": "0.13.1",
+      "items": [
+        "Add Ruru host controls on Ubuntu",
+        "Reboot Ubuntu from Home Assistant",
+        "Show the owl instead of hours-old pictures while cameras reconnect"
+      ]
+    },
+    {
+      "version": "0.13.0",
+      "items": [
+        "Add Ruru host controls on Ubuntu",
+        "Reboot Ubuntu from Home Assistant"
+      ]
+    },
+    {
+      "version": "0.11.0",
+      "items": [
+        "Make Settings larger and easier to navigate"
+      ]
+    },
+    {
+      "version": "0.10.1",
+      "items": [
+        "Keep one copy of Ruru running so Home Assistant stops flipping"
+      ]
+    },
+    {
+      "version": "0.10.0",
+      "items": [
+        "Show an update's progress on the wall, however it started"
+      ]
+    },
+    {
+      "version": "0.9.2",
+      "items": [
+        "Retry camera discovery while Frigate starts"
+      ]
+    },
+    {
+      "version": "0.9.1",
+      "items": [
+        "Stop the keyring unlock prompt covering the wall after an automatic login"
+      ]
+    },
+    {
+      "version": "0.9.0",
+      "items": [
+        "Check for updates from Home Assistant on demand"
+      ]
+    },
+    {
+      "version": "0.8.0",
+      "items": [
+        "Show the Ruru owl when the wall has nothing to show"
+      ]
+    },
+    {
+      "version": "0.7.1",
+      "items": [
+        "Drop the Reconnect buttons from Home Assistant and report the right version"
+      ]
+    },
+    {
+      "version": "0.7.0",
+      "items": [
+        "Stop and start every stream from Home Assistant",
+        "Choose how tiles show motion and alerts, without covering the picture"
+      ]
+    },
+    {
+      "version": "0.6.0",
+      "items": [
+        "Stop and start every stream from Home Assistant"
+      ]
+    },
+    {
+      "version": "0.5.0",
+      "items": [
+        "Install updates and restart automatically"
+      ]
+    },
+    {
+      "version": "0.4.6",
+      "items": [
+        "Connect Ruru to Home Assistant over MQTT",
+        "Show Frigate motion and objects on tiles",
+        "Control Ruru from Home Assistant",
+        "Turn the display on and off from Home Assistant"
+      ]
+    },
+    {
+      "version": "0.4.2",
+      "items": []
+    },
+    {
+      "version": "0.4.1",
+      "items": [
+        "Stop Linux tiles flickering and showing old frames"
+      ]
+    },
+    {
+      "version": "0.4.0",
+      "items": [
+        "Switch an installation between Stable and Edge updates"
+      ]
+    },
+    {
+      "version": "0.3.0",
+      "items": [
+        "Fit the camera wall to the window and play every tile smoothly"
+      ]
+    },
+    {
+      "version": "0.2.0",
+      "items": [
+        "Install Ruru on Linux with one command"
+      ]
+    },
+    {
+      "version": "0.1.2",
+      "items": [
+        "Show every Frigate camera live on a wall"
+      ]
+    },
+    {
+      "version": "0.1.1",
+      "items": [
+        "Scaffold the Ruru app",
+        "Check and build every PR on all platforms",
+        "Release Edge builds and promote them to Stable"
+      ]
+    }
+  ]
+}
