@@ -483,7 +483,7 @@ describe("SecurityAgentPage", () => {
 
   it("writes a past report again with what is on the page, beside the saved one", async () => {
     let fail = false;
-    const { calls } = await open(withAi, {
+    const { calls } = await open({ ...withAi, report: { ...withAi.report, reviewer: "eyes-9" } }, {
       security_reports: () => [{ ...report, id: "3000-ab", finished: false }, report],
       security_report: () => "<p>Old words</p>",
       try_security_report: () => {
@@ -501,6 +501,7 @@ describe("SecurityAgentPage", () => {
       id: "2000-ab",
       ai: { provider: "openai", model: "eyes-1", url: "", key: null },
       reportAi: null,
+      reviewer: "eyes-9",
       instructions: "Be brief.",
       normal: "Ruru's normal",
     });

@@ -66,6 +66,10 @@ export function mailInput({ port, password, ...rest }: MailDraft): MailInput {
   return { ...rest, port: wholeNumber(port, 1, 65535) ?? 0, password: password || null };
 }
 
+export function reviewerModel({ review, reviewer }: Pick<ReportDraft, "review" | "reviewer">): string {
+  return review ? reviewer.trim() : "";
+}
+
 export function reportInput({ ai, mail, keepDays, review, reviewer, ...rest }: ReportDraft): ReportInput {
-  return { ...rest, ai: ai && aiInput(ai), mail: mailInput(mail), keepDays: wholeNumber(keepDays, 1, 365) ?? 0, reviewer: review ? reviewer.trim() : "" };
+  return { ...rest, ai: ai && aiInput(ai), mail: mailInput(mail), keepDays: wholeNumber(keepDays, 1, 365) ?? 0, reviewer: reviewerModel({ review, reviewer }) };
 }

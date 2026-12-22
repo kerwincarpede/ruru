@@ -602,8 +602,8 @@ export function testSecurityMail(mail: MailInput): Promise<void> {
   return invoke<void>("test_security_mail", { mail });
 }
 
-export function trySecurityReport(id: string, ai: AiInput, reportAi: AiInput | null, instructions: string, normal: string): Promise<string> {
-  return invoke<string>("try_security_report", { id, ai, reportAi, instructions, normal });
+export function trySecurityReport(id: string, ai: AiInput, reportAi: AiInput | null, reviewer: string, instructions: string, normal: string): Promise<string> {
+  return invoke<string>("try_security_report", { id, ai, reportAi, reviewer, instructions, normal });
 }
 
 export function onThisComputer(url: string): Promise<boolean> {

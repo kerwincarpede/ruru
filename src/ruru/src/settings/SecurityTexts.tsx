@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { pastIncidents, securityReport, securityReports, trySecurityIncident, trySecurityReport, type Assessment, type PastIncident, type ReportItem, type SecurityAgent } from "../app/api";
 import AiAnswer from "./AiAnswer";
 import { aiInput, aiReady, type AiDraft } from "./aiDraft";
-import type { ReportDraft } from "./reportDraft";
+import { reviewerModel, type ReportDraft } from "./reportDraft";
 import { ReportFrame } from "./SecurityReports";
 import { message, when } from "./securityText";
 import { useAsked } from "./useAsked";
@@ -148,7 +148,7 @@ function TryReport({ live, draft, ready }: { live: AiDraft; draft: ReportDraft; 
   }, []);
 
   const write = async () => {
-    const after = await trySecurityReport(chosen, aiInput(live), draft.ai && aiInput(draft.ai), draft.instructions, live.normal);
+    const after = await trySecurityReport(chosen, aiInput(live), draft.ai && aiInput(draft.ai), reviewerModel(draft), draft.instructions, live.normal);
     return { before: await securityReport(chosen), after };
   };
   const pick = (id: string) => {
