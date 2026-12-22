@@ -83,15 +83,23 @@ With the [security agent](/ruru/guides/security-agent/) on, **Incidents** lists 
 
 You can open an incident while it is still going on. The page says what Ruru is doing, such as getting pictures or writing the report, and new pictures, events, assessments and each finished sentence of the report appear as they come.
 
-An incident has its pictures and clips, **Report** and **Timeline**, and below them the lanes: a row for each camera, with its events and pictures in time order. Drag along the lanes, or choose something in them, to go to that moment. Choose the picture or event named after a statement to see what it is based on.
+An incident starts with what happened, how serious it is and its main picture, and asks **Was this all fine?** Below the summary, **Report** shows:
 
+- **How it happened**, for incidents where a second AI checked the report: a map of the places seen from above, with a numbered line for the way each person, animal or vehicle went. A dashed line was worked out and not on camera. Choose a step to see its picture, or **Walk through it** to go through them in order.
+- **What the cameras recorded**, **What it probably means** and what is **Not certain**.
+- Which AI wrote the report, which one checked it, and what the check corrected.
+
+The small numbered marks after a statement are the pictures and events it is based on. Choose one to see it.
+
+**Timeline** lists everything in order. The lanes, under the picture on a computer and in **Timeline** on a phone, have a row for each camera, with its events and pictures. Drag along them, or choose something in them, to go to that moment.
+
+- **All fine** and **Real concern** save your answer with the incident, like a [response](/ruru/guides/security-agent/#responses) from Home Assistant: **All fine** dismisses it, **Real concern** confirms it. The incident then shows who answered. An answer from Home Assistant has no name. **Change** lets you answer again, and **Next** opens the next incident without an answer.
 - **Play clip** plays Frigate's recording of an event, from 5 seconds before it to 5 seconds after, and at most 5 minutes. A long one takes a moment to start. Frigate needs up to a minute to save what it records, so you may have to try a new one again. Frigate deletes recordings after the days you set there, and Ruru then says that it is gone.
 - **Play through** plays the incident's clips one after another. **Speed** makes them faster.
 - The lanes leave out long stretches in which nothing happened. On a computer, **Show quiet time** puts them back, and the plus and minus buttons zoom.
-- **On a keyboard**, press the left and right arrow keys for the picture or event before and after, `Shift` with them to move by a second, and the space bar to play or pause.
-- **Confirm** and **Dismiss** save your answer with the incident, like a [response](/ruru/guides/security-agent/#responses) from Home Assistant. The incident then shows who answered. An answer from Home Assistant has no name.
-- **Export**, under **More** on a phone, downloads one HTML file with the report and its pictures.
-- **Delete** asks first, then removes the incident with its pictures and report from Ruru's computer. It does not take back messages already sent.
+- **On a keyboard**, press the left and right arrow keys for the picture or event before and after, `Shift` with them to move by a second, the space bar to play or pause, and `Esc` to close a clip.
+- **Export**, under **More** (the three dots), downloads one HTML file with the report and its pictures.
+- **Delete**, also under **More**, asks first, then removes the incident with its pictures and report from Ruru's computer. It does not take back messages already sent.
 
 The security agent's Gotify messages [become short](/ruru/guides/security-agent/#short-messages-that-open-the-incident) and open the incident here, [without a password](#open-an-alert-without-a-password).
 
@@ -99,7 +107,7 @@ The security agent's Gotify messages [become short](/ruru/guides/security-agent/
 
 **Settings → People** lists who may open Ruru. You are there as the owner, who is always an admin and can't be removed. Choose **Add a person** for anyone else, up to 16 people in all, and pick their access:
 
-- **Incidents only:** they see all incidents, confirm or dismiss them, and download reports. They can't delete an incident, and have no other page.
+- **Incidents only:** they see all incidents, answer them, and download reports. They can't delete an incident, and have no other page.
 - **Admin:** they can do everything you can in a browser.
 
 To sign in their phone or computer:
@@ -116,7 +124,7 @@ With the security agent, each person can also have [their own Gotify](/ruru/guid
 
 ### Open an alert without a password
 
-Tapping a Gotify message from the security agent opens its incident, even on a phone that isn't signed in. There you can look at that incident, confirm or dismiss it, and download its report, but not delete it or open anything else. On a device that is signed in, the link opens Ruru with that device's own access.
+Tapping a Gotify message from the security agent opens its incident, even on a phone that isn't signed in. There you can look at that incident, answer it, and download its report, but not delete it or open anything else. On a device that is signed in, the link opens Ruru with that device's own access.
 
 A link works until 24 hours after its incident ends, or until the remote access password changes, or the person or incident is removed. After that, the page says **This link has expired** and asks for the password. Whoever has the link can open the incident, so don't forward the message.
 

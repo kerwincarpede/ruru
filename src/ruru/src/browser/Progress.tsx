@@ -1,18 +1,26 @@
 import type { IncidentDetail } from "../app/api";
 import Eye from "./Eye";
 import { progress } from "./following";
-import { exactClock } from "../app/times";
+import Icon from "./Icon";
+import { exactClock, lasting } from "../app/times";
 
 const SLOW = 2;
+const PHASES = ["Watching", "Writing", "Checking"];
 
 interface ProgressProps {
   incident: IncidentDetail;
   now: number;
   error: string | null;
   read: number;
+  grew: boolean;
 }
 
-export default function Progress({ incident, now, error, read }: ProgressProps) {
+function phaseOf({ ended, doing }: IncidentDetail): number {
+  if (ended === null) return 0;
+  return doing?.what === "checking" ? 2 : 1;
+}
+
+export default function Progress({ incident, now, error, read, grew }: ProgressProps) {
   if (error) {
     return (
       <p className="doing is-lost" role="alert">
@@ -24,13 +32,29 @@ export default function Progress({ incident, now, error, read }: ProgressProps) 
     );
   }
   const line = progress(incident, now);
-  if (!line) return null;
+  if (!line) {
+    if (!grew) return null;
+    return (
+      <p className="doing is-done">
+        <Icon name="tick" />
+        <span>The report is ready. This page is complete.</span>
+      </p>
+    );
+  }
   const seconds = incident.doing ? Math.floor(now - incident.doing.since) : 0;
+  const phase = phaseOf(incident);
   return (
-    <p className="doing">
+    <div className="doing">
       <Eye busy={line.busy} resting={!line.busy} />
-      <span>{line.text}</span>
-      {seconds > SLOW && <small>{seconds} s</small>}
-    </p>
+      <p>{line.text}</p>
+      {seconds > SLOW && <small>{lasting(seconds)}</small>}
+      <ol className="phases" aria-label="Stages">
+        {PHASES.map((name, index) => (
+          <li key={name} className={index < phase ? "is-past" : undefined} aria-current={index === phase ? "step" : undefined}>
+            {name}
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }

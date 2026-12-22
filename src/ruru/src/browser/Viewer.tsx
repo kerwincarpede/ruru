@@ -135,6 +135,11 @@ export default function Viewer({ incident, watching, coming }: ViewerProps) {
           onFailed={watching.onFailed}
         />
       )}
+      {clip && (
+        <button type="button" className="browser-button screen-close" title="Esc" onClick={watching.stop}>
+          Close clip
+        </button>
+      )}
       {picture && !clip && document.fullscreenEnabled && (
         <button
           type="button"
