@@ -8,7 +8,7 @@ These apply to `src/ruru/src-tauri/`. Each feature gets its own module in `src/`
 - Commands that can fail return `Result<T, String>`, so the frontend gets a message it can show. Inside a module, use a typed error and turn it into a `String` at the command.
 - Send bytes as `tauri::ipc::Response`, not as a JSON array.
 - Check arguments from the page before using them. The page is not trusted to send sane values.
-- A struct that crosses the bridge derives `Serialize` (and `Deserialize` when the page sends it) and has the same name as its TypeScript mirror. Change both sides in the same PR.
+- A struct that crosses the bridge derives `Serialize` (and `Deserialize` when the page sends it) and has the same name as its TypeScript mirror where it can. Change both sides in the same PR.
 
 ## Windows and capabilities
 
