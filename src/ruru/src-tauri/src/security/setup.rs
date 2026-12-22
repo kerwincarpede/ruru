@@ -12,13 +12,17 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use super::{
-    AiInput, Assessment, SecurityAgent, SecurityInput,
+    AiInput, Assessment, MailInput, ReportInput, ReportSettings, SecurityAgent, SecurityInput,
     ai::Ai,
     assess::{self, Texts},
-    config::{Config, Connection, Files},
+    config::{Config, Connection, Files, MAX_MINUTES, Recent},
     gotify::{self, Gotify},
-    links, now, past,
+    library, links,
+    mail::{self, Mail},
+    now, past,
+    report::{self, Written},
     store::valid_id,
+    wire,
 };
 use crate::{
     host_controls::{self, ctl, write_private},
@@ -38,6 +42,9 @@ const LIMITS: [&str; 8] = [
     "IOSchedulingClass=idle",
     "NoNewPrivileges=yes",
 ];
+
+/// The longest incidents and reports can be kept, in days.
+const MAX_DAYS: u16 = 365;
 
 /// Whether this is the Ubuntu `.deb`, which brings the service.
 pub fn supported() -> bool {
@@ -117,6 +124,7 @@ pub fn describe(files: &Files) -> Result<SecurityAgent, String> {
         status.message
     };
     let texts = config.texts();
+    let report = describe_reports(files, &config);
     Ok(SecurityAgent {
         supported,
         enabled: config.enabled,
@@ -140,7 +148,40 @@ pub fn describe(files: &Files) -> Result<SecurityAgent, String> {
         default_normal: assess::NORMAL.into(),
         assessments: assess::count(files, now()),
         assessment_limit: assess::AN_HOUR,
+        report,
     })
+}
+
+fn describe_reports(files: &Files, config: &Config) -> ReportSettings {
+    let controls = files.controls().unwrap_or_default();
+    let layout = fs::read(files.layout())
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok());
+    let reports = config.reports.clone();
+    let ai = reports.ai.clone().unwrap_or_default();
+    ReportSettings {
+        own_ai: reports.ai.is_some(),
+        ai_provider: ai.provider,
+        ai_model: ai.model,
+        ai_url: ai.url,
+        ai_key_saved: !ai.key.is_empty(),
+        instructions: config.report_texts().instructions,
+        default_instructions: report::INSTRUCTIONS.into(),
+        gotify: reports.gotify,
+        home_assistant: reports.home_assistant,
+        email: reports.email,
+        mail_host: reports.mail.host,
+        mail_port: reports.mail.port,
+        mail_security: reports.mail.security,
+        mail_username: reports.mail.username,
+        mail_password_saved: !reports.mail.password.is_empty(),
+        mail_from: reports.mail.from,
+        mail_to: reports.mail.to.join(", "),
+        keep_days: reports.keep_days,
+        targets: wire::targets(layout.as_ref(), &controls),
+        target: controls.target,
+        minutes: controls.minutes,
+    }
 }
 
 /// Checks a Gotify address as typed. Empty sends nothing there.
@@ -187,12 +228,48 @@ fn apply(config: &mut Config, input: SecurityInput) -> Result<(), String> {
     }
     config.ai.set(input.ai)?;
     set_texts(config, &input.instructions, &input.normal)?;
+    apply_reports(config, input.report)?;
     config.gotify_url = url;
     config.link_address = links::normalise(&input.link_address)?;
     config.enabled = input.enabled;
     config.cameras = input.cameras;
     config.alerts = input.alerts;
     config.detections = input.detections;
+    Ok(())
+}
+
+fn apply_reports(config: &mut Config, input: ReportInput) -> Result<(), String> {
+    if !(1..=MAX_DAYS).contains(&input.keep_days) {
+        return Err(format!(
+            "Keep incidents and reports from 1 to {MAX_DAYS} days."
+        ));
+    }
+    let reports = &mut config.reports;
+    reports.ai = match input.ai {
+        Some(ai) => {
+            let mut own = reports.ai.take().unwrap_or_default();
+            own.set(ai).map_err(|err| format!("Reports: {err}"))?;
+            Some(own)
+        }
+        None => None,
+    };
+    reports.instructions = assess::edited(
+        "Report instructions",
+        &input.instructions,
+        report::INSTRUCTIONS,
+    )?;
+    // With email off its fields are hidden, so what they hold is not checked
+    // and the saved server stays, unless its name was cleared.
+    if input.email || input.mail.host.trim().is_empty() {
+        reports.mail.set(input.mail)?;
+    }
+    if input.email && !reports.mail.chosen() {
+        return Err("Enter the mail server to send reports by email.".into());
+    }
+    reports.gotify = input.gotify;
+    reports.home_assistant = input.home_assistant;
+    reports.email = input.email;
+    reports.keep_days = input.keep_days;
     Ok(())
 }
 
@@ -297,6 +374,12 @@ enum Job {
         ai: Ai,
         texts: Texts,
     },
+    Mail(Mail),
+    Report {
+        id: String,
+        ai: Ai,
+        texts: Texts,
+    },
 }
 
 /// The largest [`Job`] read, in bytes.
@@ -361,8 +444,24 @@ fn chosen_ai(files: &Files, input: AiInput) -> Result<Ai, String> {
 }
 
 /// Runs **Test** beside the AI. Blocks.
-pub fn test_ai(files: &Files, ai: AiInput) -> Result<Assessment, String> {
-    read_answer(&run_apart(&Job::Ai(chosen_ai(files, ai)?), AI_SECONDS)?)
+pub fn test_ai(files: &Files, ai: AiInput, reports: bool) -> Result<Assessment, String> {
+    let ai = if reports {
+        report_ai(files, ai)?
+    } else {
+        chosen_ai(files, ai)?
+    };
+    read_answer(&run_apart(&Job::Ai(ai), AI_SECONDS)?)
+}
+
+/// The reports' own AI in Settings, with its saved key when none was typed.
+fn report_ai(files: &Files, input: AiInput) -> Result<Ai, String> {
+    let mut ai = files.config()?.reports.ai.unwrap_or_default();
+    ai.set(input)?;
+    if ai.chosen() {
+        Ok(ai)
+    } else {
+        Err("Choose an AI for reports.".into())
+    }
 }
 
 /// Runs **Try on a past incident**. Blocks.
@@ -387,6 +486,85 @@ pub fn try_past(
         ai: config.ai,
     };
     read_answer(&run_apart(&job, AI_SECONDS)?)
+}
+
+/// How long a job that writes a report may take, in seconds.
+const REPORT_SECONDS: u8 = 140;
+/// How long sending a test email may take, in seconds.
+const MAIL_SECONDS: u8 = 130;
+
+/// Runs **Test** beside the mail server. Blocks.
+pub fn test_mail(files: &Files, input: MailInput) -> Result<(), String> {
+    run_apart(&Job::Mail(typed_mail(files, input)?), MAIL_SECONDS).map(|_| ())
+}
+
+/// The mail server in Settings, with the saved password when none was typed.
+fn typed_mail(files: &Files, input: MailInput) -> Result<Mail, String> {
+    let mut mail = files.config()?.reports.mail;
+    mail.set(input)?;
+    if mail.chosen() {
+        Ok(mail)
+    } else {
+        Err("Enter the mail server.".into())
+    }
+}
+
+/// Writes a saved report again with what is on the page, giving it back as
+/// HTML. `ai` is the reports' own; without one the live AI writes it. Blocks.
+pub fn try_report(
+    files: &Files,
+    id: String,
+    live: AiInput,
+    own: Option<AiInput>,
+    instructions: &str,
+    normal: &str,
+) -> Result<String, String> {
+    if !valid_id(&id) {
+        return Err("That incident cannot be tried.".into());
+    }
+    let ai = match own {
+        Some(own) => report_ai(files, own)?,
+        None => chosen_ai(files, live)?,
+    };
+    let edited = |name, text, own: &str| {
+        assess::edited(name, text, own).map(|text| text.unwrap_or_else(|| own.into()))
+    };
+    let texts = Texts {
+        instructions: edited("Report instructions", instructions, report::INSTRUCTIONS)?,
+        normal: edited("What is normal at home", normal, assess::NORMAL)?,
+    };
+    let job = Job::Report {
+        id: id.clone(),
+        ai,
+        texts,
+    };
+    let output = run_apart(&job, REPORT_SECONDS)?;
+    let written: Written =
+        serde_json::from_slice(&output).map_err(|_| "The test did not finish.")?;
+    library::open(files, &id, Some(written))
+}
+
+/// Asks the running agent for a report on recent events. Blocks.
+pub fn analyse_recent(files: &Files, target: String, minutes: u8) -> Result<(), String> {
+    if !files.config()?.enabled || running().is_none() {
+        return Err("Turn on the security agent and save first.".into());
+    }
+    ask_recent(files, target, minutes)
+}
+
+fn ask_recent(files: &Files, target: String, minutes: u8) -> Result<(), String> {
+    if !(1..=MAX_MINUTES).contains(&minutes) {
+        return Err(format!("Choose from 1 to {MAX_MINUTES} minutes."));
+    }
+    let offered = describe_reports(files, &files.config()?).targets;
+    if !offered.contains(&target) {
+        return Err("Frigate no longer has those cameras.".into());
+    }
+    files.ask_recent(&Recent {
+        target,
+        minutes,
+        at: now(),
+    })
 }
 
 fn read_answer(output: &[u8]) -> Result<Assessment, String> {
@@ -417,6 +595,11 @@ pub fn run_test() -> Result<(), String> {
         .map_err(|err| err.to_string())?;
     let job: Job = serde_json::from_str(&input).map_err(|err| err.to_string())?;
     let files = Files::locate()?;
+    fn wrote(answer: &impl Serialize) -> Result<Option<String>, String> {
+        serde_json::to_string(answer)
+            .map(Some)
+            .map_err(|err| err.to_string())
+    }
     let answer = tauri::async_runtime::block_on(async {
         match job {
             Job::Gotify { url, token } => {
@@ -426,19 +609,24 @@ pub fn run_test() -> Result<(), String> {
                     .await
                     .map(|()| None)
             }
-            Job::Ai(ai) => assess::test(&ai, &files).await.map(Some),
+            Job::Mail(mail) => mail.send(mail::test_letter()).await.map(|()| None),
+            Job::Report { id, ai, texts } => library::again(files, &id, ai, texts)
+                .await
+                .and_then(|written| wrote(&written)),
+            Job::Ai(ai) => assess::test(&ai, &files)
+                .await
+                .and_then(|answer| wrote(&answer)),
             Job::Past {
                 incident,
                 ai,
                 texts,
-            } => past::again(files, &incident, ai, texts).await.map(Some),
+            } => past::again(files, &incident, ai, texts)
+                .await
+                .and_then(|answer| wrote(&answer)),
         }
     })?;
     if let Some(answer) = answer {
-        println!(
-            "{}",
-            serde_json::to_string(&answer).map_err(|err| err.to_string())?
-        );
+        println!("{answer}");
     }
     Ok(())
 }
@@ -446,7 +634,7 @@ pub fn run_test() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::security::{Provider, store::TestDir};
+    use crate::security::{MailSecurity, Provider, store::TestDir};
 
     const PACKAGE: &str = include_str!("../../security-agent/ruru-security-agent.service");
 
@@ -468,6 +656,27 @@ mod tests {
             },
             instructions: assess::INSTRUCTIONS.into(),
             normal: "A cat.".into(),
+            report: ReportInput {
+                ai: None,
+                instructions: report::INSTRUCTIONS.into(),
+                gotify: true,
+                home_assistant: true,
+                email: true,
+                mail: mail(),
+                keep_days: 14,
+            },
+        }
+    }
+
+    fn mail() -> MailInput {
+        MailInput {
+            host: "mail.local".into(),
+            port: 465,
+            security: MailSecurity::Tls,
+            username: "me".into(),
+            password: Some("mail secret".into()),
+            from: "ruru@home.local".into(),
+            to: "me@home.local".into(),
         }
     }
 
@@ -535,6 +744,83 @@ mod tests {
         };
         assert!(chosen_ai(&files, none).is_err());
         assert!(try_past(&files, "../x".into(), input().ai, "", "").is_err());
+    }
+
+    #[test]
+    fn reports_have_their_own_ai_and_keep_the_mail_password_in_rust() {
+        let dir = TestDir::new();
+        let files = Files::at(&dir.0);
+        let mut config = Config::default();
+        apply(&mut config, input()).unwrap();
+        assert!(config.report_ai() == &config.ai, "the live one");
+        let mut own = input();
+        own.report.ai = Some(AiInput {
+            provider: Provider::OpenRouter,
+            key: Some("report-key".into()),
+            ..input().ai
+        });
+        own.report.instructions = "Be brief.".into();
+        own.report.mail.password = None;
+        apply(&mut config, own.clone()).unwrap();
+        assert_eq!(config.report_ai().key, "report-key");
+        assert_eq!(config.report_texts().instructions, "Be brief.");
+        assert_eq!(config.report_texts().normal, "A cat.");
+        assert_eq!(config.reports.mail.password, "mail secret");
+        files.save_config(&config).unwrap();
+        let shown = serde_json::to_value(describe(&files).unwrap()).unwrap();
+        assert_eq!(shown["report"]["ownAi"], true);
+        assert_eq!(shown["report"]["mailPasswordSaved"], true);
+        assert_eq!(shown["report"]["keepDays"], 14);
+        let typed = AiInput {
+            provider: Provider::OpenRouter,
+            key: None,
+            ..input().ai
+        };
+        assert_eq!(report_ai(&files, typed.clone()).unwrap().key, "report-key");
+        assert!(chosen_ai(&files, typed).is_err(), "each has its own key");
+        assert!(!shown.to_string().contains("mail secret"));
+        assert!(!shown.to_string().contains("report-key"));
+
+        own.report.keep_days = 0;
+        assert!(apply(&mut config, own.clone()).unwrap_err().contains("365"));
+        own.report.keep_days = 30;
+        own.report.mail.host = String::new();
+        assert!(apply(&mut config, own).unwrap_err().contains("mail server"));
+    }
+
+    #[test]
+    fn mail_fields_hidden_with_email_off_do_not_stop_a_save() {
+        let mut config = Config::default();
+        let mut off = input();
+        off.report.email = false;
+        off.report.mail = MailInput {
+            port: 0,
+            password: None,
+            from: String::new(),
+            ..mail()
+        };
+        apply(&mut config, off.clone()).unwrap();
+        assert!(!config.reports.email && !config.reports.mail.chosen());
+
+        apply(&mut config, input()).unwrap();
+        apply(&mut config, off.clone()).unwrap();
+        assert!(!config.reports.email);
+        assert_eq!(config.reports.mail.port, 465, "the saved server stays");
+        assert_eq!(config.reports.mail.password, "mail secret");
+        off.report.mail.host = String::new();
+        apply(&mut config, off).unwrap();
+        assert!(config.reports.mail.password.is_empty(), "cleared");
+    }
+
+    #[test]
+    fn settings_leave_a_request_for_recent_events_to_the_agent() {
+        let dir = TestDir::new();
+        let files = Files::at(&dir.0);
+        assert!(ask_recent(&files, "All cameras".into(), 0).is_err());
+        assert!(ask_recent(&files, "gone".into(), 5).is_err());
+        ask_recent(&files, "All cameras".into(), 5).unwrap();
+        assert_eq!(files.take_recent().unwrap().minutes, 5);
+        assert!(files.take_recent().is_none(), "taken once");
     }
 
     #[test]

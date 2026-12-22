@@ -79,7 +79,9 @@ button {
 .connect,
 .toolbar button,
 .dialog-foot button,
-.settings-test button {
+.settings-test button,
+.report-actions button,
+.report-recent button {
   padding: 0.4rem 0.9rem;
   border: 1px solid var(--border);
   border-radius: 999px;
@@ -106,7 +108,9 @@ button {
 .connect:focus-visible,
 .toolbar button:focus-visible,
 .dialog-foot button:focus-visible,
-.settings-test button:focus-visible {
+.settings-test button:focus-visible,
+.report-actions button:focus-visible,
+.report-recent button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }

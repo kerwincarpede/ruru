@@ -151,3 +151,43 @@ pub async fn server(
     });
     (url, requests)
 }
+
+/// A stand-in mail server that answers each finished message with `verdict`
+/// and passes the message on.
+pub async fn mail_server(verdict: &'static str) -> (u16, UnboundedReceiver<String>) {
+    use tokio::io::AsyncBufReadExt;
+
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (seen, messages) = unbounded_channel();
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let (read, mut write) = stream.into_split();
+            let mut lines = tokio::io::BufReader::new(read).lines();
+            let mut message: Option<String> = None;
+            write.write_all(b"220 ready\r\n").await.unwrap();
+            while let Ok(Some(line)) = lines.next_line().await {
+                let reply = match &mut message {
+                    Some(text) if line == "." => {
+                        let _ = seen.send(std::mem::take(text));
+                        message = None;
+                        verdict
+                    }
+                    Some(text) => {
+                        text.push_str(&line);
+                        text.push('\n');
+                        continue;
+                    }
+                    None if line == "DATA" => {
+                        message = Some(String::new());
+                        "354 go on"
+                    }
+                    None if line == "QUIT" => break,
+                    None => "250 ok",
+                };
+                let _ = write.write_all(format!("{reply}\r\n").as_bytes()).await;
+            }
+        }
+    });
+    (port, messages)
+}

@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use super::{
     ai::Ai,
     assess::{self, Texts},
+    mail::Mail,
+    report,
     store::private_dir,
 };
 use crate::{
@@ -21,6 +23,8 @@ use crate::{
 
 const SETTINGS: &str = "agent.json";
 const CONTROLS: &str = "controls.json";
+/// What **Analyse recent events** in Settings asks of the agent.
+const RECENT: &str = "recent.json";
 /// While this file exists the service starts at sign-in.
 const ACTIVE: &str = "active";
 
@@ -96,6 +100,45 @@ pub struct Config {
     pub instructions: Option<String>,
     /// **What is normal at home**, in the same way.
     pub normal: Option<String>,
+    pub reports: Reports,
+}
+
+/// How reports are written, where they go and how long they stay.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Reports {
+    /// `None` for the AI that assesses incidents live.
+    pub ai: Option<Ai>,
+    /// The owner's **Report instructions**, `None` for Ruru's own.
+    pub instructions: Option<String>,
+    pub gotify: bool,
+    pub home_assistant: bool,
+    pub email: bool,
+    pub mail: Mail,
+    /// How long incidents and reports are kept.
+    pub keep_days: u16,
+}
+
+impl Default for Reports {
+    fn default() -> Self {
+        Self {
+            ai: None,
+            instructions: None,
+            gotify: true,
+            home_assistant: true,
+            email: false,
+            mail: Mail::default(),
+            keep_days: 30,
+        }
+    }
+}
+
+/// A report asked for in Settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Recent {
+    pub target: String,
+    pub minutes: u8,
+    pub at: u64,
 }
 
 impl Default for Config {
@@ -113,6 +156,7 @@ impl Default for Config {
             ai: Ai::default(),
             instructions: None,
             normal: None,
+            reports: Reports::default(),
         }
     }
 }
@@ -125,6 +169,22 @@ impl Config {
             instructions: or(&self.instructions, assess::INSTRUCTIONS),
             normal: or(&self.normal, assess::NORMAL),
         }
+    }
+
+    /// The texts the AI that writes reports is given.
+    pub fn report_texts(&self) -> Texts {
+        Texts {
+            instructions: self
+                .reports
+                .instructions
+                .clone()
+                .unwrap_or_else(|| report::INSTRUCTIONS.into()),
+            ..self.texts()
+        }
+    }
+
+    pub fn report_ai(&self) -> &Ai {
+        self.reports.ai.as_ref().unwrap_or(&self.ai)
     }
 }
 
@@ -222,6 +282,20 @@ impl Files {
         change(&mut controls);
         self.write(CONTROLS, &controls)?;
         Ok(controls)
+    }
+
+    /// Leaves a request for the agent, which looks every second.
+    pub fn ask_recent(&self, recent: &Recent) -> Result<(), String> {
+        let _lock = self.lock()?;
+        self.write(RECENT, recent)
+    }
+
+    /// Takes the request Settings left, if any.
+    pub fn take_recent(&self) -> Option<Recent> {
+        let path = self.0.join(RECENT);
+        let bytes = fs::read(&path).ok()?;
+        fs::remove_file(&path).ok()?;
+        serde_json::from_slice(&bytes).ok()
     }
 
     pub fn set_active(&self, active: bool) -> Result<(), String> {

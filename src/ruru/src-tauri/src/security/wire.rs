@@ -10,11 +10,13 @@ use super::{
     config::{ALL_CAMERAS, Controls, GROUP, MAX_MINUTES},
     frigate::{Layout, ReviewEvent, parse_review},
     incident::Verdict,
+    render,
+    report::Report,
     store::valid_id,
 };
 use crate::{
     mqtt::{
-        discovery::{Device, Message, base, on_off},
+        discovery::{Device, Message, base, camera_label, on_off},
         topics::Topics,
     },
     settings::{MAX_TILES, valid_camera_name},
@@ -63,18 +65,19 @@ impl Request {
         Ok(request)
     }
 
-    /// The request behind **Analyse recent events**.
-    pub fn from_controls(controls: &Controls) -> Self {
-        let (cameras, group) = match controls.target.strip_prefix(GROUP) {
+    /// The request behind **Analyse recent events**, for one of
+    /// [`targets`].
+    pub fn recent(target: &str, minutes: u8, reason: &str) -> Self {
+        let (cameras, group) = match target.strip_prefix(GROUP) {
             Some(group) => (Vec::new(), Some(group.to_string())),
-            None if controls.target == ALL_CAMERAS => (Vec::new(), None),
-            None => (vec![controls.target.clone()], None),
+            None if target == ALL_CAMERAS => (Vec::new(), None),
+            None => (vec![target.to_string()], None),
         };
         Self {
             cameras,
             group,
-            minutes: controls.minutes,
-            reason: "Requested from Home Assistant".into(),
+            minutes,
+            reason: reason.into(),
         }
     }
 
@@ -322,6 +325,25 @@ impl Wire {
                     "entity_category": "diagnostic",
                 }),
             ),
+            self.entity(
+                "sensor",
+                "last_report",
+                "Last report",
+                json!({
+                    "state_topic": self.topic("report/state"),
+                    "json_attributes_topic": self.topic("report/attributes"),
+                    "icon": "mdi:file-document-alert",
+                }),
+            ),
+            self.entity(
+                "image",
+                "last_report_picture",
+                "Last report picture",
+                json!({
+                    "image_topic": self.topic("report/picture"),
+                    "content_type": "image/jpeg",
+                }),
+            ),
             // Not `_problem`: the wall deletes problem sensors it does not know.
             self.entity(
                 "binary_sensor",
@@ -385,18 +407,40 @@ impl Wire {
         ]
     }
 
+    /// The newest report, or that there is none.
+    pub fn report(&self, report: Option<&Report>) -> Vec<Message> {
+        let (state, attributes) = match report {
+            Some(report) => (render::headline(report), render::attributes(report)),
+            None => ("none".into(), json!({})),
+        };
+        vec![
+            Message::retained(self.topic("report/state"), state),
+            Message::retained(self.topic("report/attributes"), attributes.to_string()),
+        ]
+    }
+
     /// Empties everything the agent retained, so Home Assistant forgets it.
     pub fn cleanup(&self) -> Vec<Message> {
         let mut messages = self.discovery(None, &Controls::default());
         messages.extend(self.states(&Controls::default(), "none", Value::Null, None));
         messages.extend(self.assessments(None, None, 0));
+        messages.extend(self.report(None));
         for message in &mut messages {
             message.payload.clear();
         }
-        for topic in ["picture", "availability"] {
+        for topic in ["picture", "report/picture", "availability"] {
             messages.push(Message::retained(self.topic(topic), ""));
         }
         messages
+    }
+}
+
+/// One of [`targets`] within a sentence.
+pub fn target_label(target: &str) -> String {
+    match target.strip_prefix(GROUP) {
+        Some(group) => group.into(),
+        None if target == ALL_CAMERAS => "all cameras".into(),
+        None => camera_label(target),
     }
 }
 
@@ -540,7 +584,7 @@ mod tests {
     fn the_button_asks_about_the_chosen_cameras() {
         let mut controls = Controls::default();
         let resolve = |controls: &Controls| {
-            Request::from_controls(controls)
+            Request::recent(&controls.target, controls.minutes, "Requested")
                 .resolve(Some(&layout()))
                 .unwrap()
         };
@@ -571,6 +615,8 @@ mod tests {
                 "homeassistant/image/0123456789ab/incident_picture/config",
                 "homeassistant/sensor/0123456789ab/threat_level/config",
                 "homeassistant/sensor/0123456789ab/assessments_in_the_last_hour/config",
+                "homeassistant/sensor/0123456789ab/last_report/config",
+                "homeassistant/image/0123456789ab/last_report_picture/config",
                 "homeassistant/binary_sensor/0123456789ab/agent_fault/config",
             ]
         );

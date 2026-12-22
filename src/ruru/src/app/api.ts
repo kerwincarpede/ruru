@@ -397,6 +397,75 @@ export interface PastIncident {
   saved: Assessment | null;
 }
 
+/** Mirrors `MailSecurity` in src-tauri/src/security.rs: how the mail server is spoken to. */
+export type MailSecurity = "tls" | "starttls" | "none";
+
+/** Mirrors `MailInput` in src-tauri/src/security.rs: the mail server as the page sends it. */
+export interface MailInput {
+  /** Empty for no email. */
+  host: string;
+  port: number;
+  security: MailSecurity;
+  username: string;
+  /** Null keeps the saved password. */
+  password: string | null;
+  from: string;
+  /** Addresses with commas between them. */
+  to: string;
+}
+
+/** Mirrors `ReportInput` in src-tauri/src/security.rs: the report settings as the page sends them. */
+export interface ReportInput {
+  /** Null for the AI that assesses incidents live. */
+  ai: AiInput | null;
+  instructions: string;
+  gotify: boolean;
+  homeAssistant: boolean;
+  email: boolean;
+  mail: MailInput;
+  keepDays: number;
+}
+
+/** Mirrors `ReportSettings` in src-tauri/src/security.rs: how reports are written, where they go and how long they stay. */
+export interface ReportSettings {
+  /** Reports have an AI of their own, described below. */
+  ownAi: boolean;
+  aiProvider: AiProvider;
+  aiModel: string;
+  aiUrl: string;
+  aiKeySaved: boolean;
+  instructions: string;
+  defaultInstructions: string;
+  gotify: boolean;
+  homeAssistant: boolean;
+  email: boolean;
+  mailHost: string;
+  /** 0 until a mail server is saved. */
+  mailPort: number;
+  mailSecurity: MailSecurity;
+  mailUsername: string;
+  mailPasswordSaved: boolean;
+  mailFrom: string;
+  mailTo: string;
+  keepDays: number;
+  /** What **Analyse recent events** offers, and what Home Assistant chose. */
+  targets: string[];
+  target: string;
+  minutes: number;
+}
+
+/** Mirrors `ReportItem` in src-tauri/src/security.rs: a report in the list. */
+export interface ReportItem {
+  id: string;
+  title: string;
+  /** In Unix seconds. */
+  created: number;
+  /** It is done, assessed or not. */
+  finished: boolean;
+  /** Null for **Not assessed**. */
+  threat: Assessment["threat"];
+}
+
 /** Mirrors `SecurityAgent` in src-tauri/src/security.rs: the security agent's settings and how its service is doing. */
 export interface SecurityAgent {
   supported: boolean;
@@ -425,6 +494,7 @@ export interface SecurityAgent {
   /** How often the AI was asked in the last hour, and the most it may be. */
   assessments: number;
   assessmentLimit: number;
+  report: ReportSettings;
 }
 
 /** Mirrors `SecurityInput` in src-tauri/src/security.rs: the security agent's settings as the page sends them. */
@@ -442,6 +512,7 @@ export interface SecurityInput {
   ai: AiInput;
   instructions: string;
   normal: string;
+  report: ReportInput;
 }
 
 /** The security agent's settings and state. */
@@ -459,9 +530,9 @@ export function testSecurityGotify(url: string, token: string | null): Promise<v
   return invoke<void>("test_security_gotify", { url, token });
 }
 
-/** Asks the AI about a drawn picture, from outside the wall. */
-export function testSecurityAi(ai: AiInput): Promise<Assessment> {
-  return invoke<Assessment>("test_security_ai", { ai });
+/** Asks the AI about a drawn picture, from outside the wall. A null key uses the saved one: the reports' own with `reports`. */
+export function testSecurityAi(ai: AiInput, reports: boolean): Promise<Assessment> {
+  return invoke<Assessment>("test_security_ai", { ai, reports });
 }
 
 /** The newest ended incidents with pictures, newest first. */
@@ -472,6 +543,41 @@ export function pastIncidents(): Promise<PastIncident[]> {
 /** Asks the AI about a saved incident again, from outside the wall. It sends no messages. */
 export function trySecurityIncident(id: string, ai: AiInput, instructions: string, normal: string): Promise<Assessment> {
   return invoke<Assessment>("try_security_incident", { id, ai, instructions, normal });
+}
+
+/** Every saved report, newest first. */
+export function securityReports(): Promise<ReportItem[]> {
+  return invoke<ReportItem[]>("security_reports");
+}
+
+/** One report as an HTML page that needs nothing else. */
+export function securityReport(id: string): Promise<string> {
+  return invoke<string>("security_report", { id });
+}
+
+/** Saves a report as an HTML file in the Downloads folder, giving back where. */
+export function exportSecurityReport(id: string): Promise<string> {
+  return invoke<string>("export_security_report", { id });
+}
+
+/** Deletes a report with its incident and pictures. */
+export function deleteSecurityReport(id: string): Promise<void> {
+  return invoke<void>("delete_security_report", { id });
+}
+
+/** Asks the service for a report on the last `minutes` of the chosen cameras. */
+export function analyseRecentEvents(target: string, minutes: number): Promise<void> {
+  return invoke<void>("analyse_recent_events", { target, minutes });
+}
+
+/** Sends a test email from outside the wall. A null password uses the saved one. */
+export function testSecurityMail(mail: MailInput): Promise<void> {
+  return invoke<void>("test_security_mail", { mail });
+}
+
+/** Has the AI write a saved report again, from outside the wall, giving it back as HTML. A null `reportAi` uses `ai`. */
+export function trySecurityReport(id: string, ai: AiInput, reportAi: AiInput | null, instructions: string, normal: string): Promise<string> {
+  return invoke<string>("try_security_report", { id, ai, reportAi, instructions, normal });
 }
 
 /** Whether the server at `url` is the computer Ruru runs on. */

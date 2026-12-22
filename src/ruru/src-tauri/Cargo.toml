@@ -57,6 +57,8 @@ bytes = "1"
 webkit2gtk = { version = "=2.0.2", features = ["v2_38"] }
 # Pictures inside the security agent's requests to an AI.
 base64 = "0.23"
+# Emailing the security agent's reports, over the same rustls and ring.
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls", "ring", "rustls-native-certs"] }
 # Running Claude Code for the security agent.
 tokio = { version = "1", features = ["process"] }
 # Checks whether the Secret Service would prompt to unlock before the keyring

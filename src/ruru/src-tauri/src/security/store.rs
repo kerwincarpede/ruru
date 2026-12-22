@@ -1,5 +1,6 @@
 //! Incidents on disk: one folder each, holding `incident.json` and its
-//! stills, in files only the owner can read. Kept for 30 days.
+//! stills and report, in files only the owner can read. Kept for the days
+//! the owner chose.
 
 use std::{
     fs, io,
@@ -8,11 +9,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::incident::Incident;
+use super::{incident::Incident, report::Report};
 use crate::host_controls::write_private;
 
-/// How long an incident is kept after it started, in seconds.
-pub const KEEP: u64 = 30 * 24 * 60 * 60;
+const INCIDENT: &str = "incident.json";
+const REPORT: &str = "report.json";
+const DAY: u64 = 24 * 60 * 60;
 
 /// `bytes` random bytes from the system as lowercase hex.
 pub fn random_hex(bytes: usize) -> io::Result<String> {
@@ -67,10 +69,7 @@ impl Store {
     pub fn save(&self, incident: &Incident) -> io::Result<()> {
         let folder = self.folder(&incident.id);
         private_dir(&folder)?;
-        write_private(
-            &folder.join("incident.json"),
-            &serde_json::to_vec(incident)?,
-        )
+        write_private(&folder.join(INCIDENT), &serde_json::to_vec(incident)?)
     }
 
     /// Saves a still under a new unguessable token, which it returns.
@@ -90,8 +89,63 @@ impl Store {
         if !valid_id(id) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        let bytes = fs::read(self.folder(id).join("incident.json"))?;
+        let bytes = fs::read(self.folder(id).join(INCIDENT))?;
         Ok(serde_json::from_slice(&bytes)?)
+    }
+
+    /// Saves a new report, making its folder when there is none.
+    pub fn begin_report(&self, report: &Report) -> io::Result<()> {
+        private_dir(&self.folder(&report.id))?;
+        self.save_report(report)
+    }
+
+    /// Saves a report again. One deleted meanwhile stays deleted and gives
+    /// `NotFound`.
+    pub fn save_report(&self, report: &Report) -> io::Result<()> {
+        write_private(
+            &self.folder(&report.id).join(REPORT),
+            &serde_json::to_vec(report)?,
+        )
+    }
+
+    /// A report with the owner's responses so far. Those to an incident are
+    /// kept with the incident.
+    pub fn load_report(&self, id: &str) -> io::Result<Report> {
+        if !valid_id(id) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let bytes = fs::read(self.folder(id).join(REPORT))?;
+        let mut report: Report = serde_json::from_slice(&bytes)?;
+        if let Ok(incident) = self.load(id) {
+            report.responses = incident.responses;
+        }
+        Ok(report)
+    }
+
+    /// Every report that can be read, newest first.
+    pub fn reports(&self) -> io::Result<Vec<Report>> {
+        Ok(self
+            .ids()?
+            .into_iter()
+            .rev()
+            .filter_map(|id| self.load_report(&id).ok())
+            .collect())
+    }
+
+    /// Whether `id` is still here.
+    pub fn has(&self, id: &str) -> bool {
+        self.folder(id).is_dir()
+    }
+
+    /// Deletes an incident with its report and stills.
+    pub fn delete(&self, id: &str) -> io::Result<()> {
+        if !valid_id(id) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        match fs::remove_dir_all(self.folder(id)) {
+            Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
+            _ => Ok(()),
+        }
     }
 
     /// Every saved incident. One that cannot be read is reported and left.
@@ -100,6 +154,8 @@ impl Store {
         for id in self.ids()? {
             match self.load(&id) {
                 Ok(incident) => incidents.push(incident),
+                // A report on recent events has no incident.
+                Err(err) if err.kind() == io::ErrorKind::NotFound => {}
                 Err(err) => eprintln!("Ruru security agent: could not read incident {id}: {err}"),
             }
         }
@@ -131,16 +187,18 @@ impl Store {
         Ok(ids)
     }
 
-    /// Deletes incidents that started more than 30 days before `now`, except
-    /// the one named `open`.
-    pub fn prune(&self, now: u64, open: Option<&str>) -> io::Result<()> {
+    /// Deletes what started more than `days` before `now`, except the incident
+    /// named `open`.
+    pub fn prune(&self, now: u64, days: u16, open: Option<&str>) -> io::Result<()> {
         for id in self.ids()? {
             let started = id
                 .split('-')
                 .next()
                 .and_then(|time| time.parse::<u64>().ok());
-            if started.is_some_and(|started| now > started + KEEP) && Some(id.as_str()) != open {
-                fs::remove_dir_all(self.folder(&id))?;
+            if started.is_some_and(|started| now > started + u64::from(days) * DAY)
+                && Some(id.as_str()) != open
+            {
+                self.delete(&id)?;
             }
         }
         Ok(())
@@ -210,13 +268,13 @@ mod tests {
     }
 
     #[test]
-    fn incidents_are_deleted_after_thirty_days() {
+    fn incidents_are_deleted_after_the_chosen_days() {
         let dir = TestDir::new();
         let store = Store::open(dir.0.clone()).unwrap();
         for id in ["1000-ab", "1001-ab", "9000-ab"] {
             store.save(&incident(id)).unwrap();
         }
-        store.prune(1002 + KEEP, Some("1001-ab")).unwrap();
+        store.prune(1002 + 7 * DAY, 7, Some("1001-ab")).unwrap();
         assert_eq!(store.ids().unwrap(), ["1001-ab", "9000-ab"]);
     }
 }

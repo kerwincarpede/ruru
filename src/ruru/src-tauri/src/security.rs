@@ -1,6 +1,6 @@
 //! The opt-in security agent: a service of its own, apart from the wall,
 //! that sends a picture and updates while an incident is going on, with an
-//! AI's view of it when the owner chose one. The wall only edits its settings. Ubuntu's `.deb` brings the service; elsewhere the
+//! AI's view of it when the owner chose one, then a report. The wall only edits its settings. Ubuntu's `.deb` brings the service; elsewhere the
 //! agent is not offered.
 
 #[cfg(target_os = "linux")]
@@ -18,9 +18,19 @@ mod gotify;
 #[cfg(target_os = "linux")]
 mod incident;
 #[cfg(target_os = "linux")]
+mod library;
+#[cfg(target_os = "linux")]
 mod links;
 #[cfg(target_os = "linux")]
+mod mail;
+#[cfg(target_os = "linux")]
 mod past;
+#[cfg(target_os = "linux")]
+mod render;
+#[cfg(target_os = "linux")]
+mod report;
+#[cfg(target_os = "linux")]
+mod reporter;
 #[cfg(target_os = "linux")]
 mod setup;
 #[cfg(target_os = "linux")]
@@ -147,6 +157,100 @@ pub struct PastIncident {
     pub saved: Option<Assessment>,
 }
 
+/// How the mail server is spoken to.
+///
+/// Mirrored by `MailSecurity` in `src/app/api.ts`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MailSecurity {
+    #[default]
+    Tls,
+    Starttls,
+    None,
+}
+
+/// The mail server as the page sends it.
+///
+/// Mirrored by `MailInput` in `src/app/api.ts`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub struct MailInput {
+    /// Empty for no email.
+    host: String,
+    port: u16,
+    security: MailSecurity,
+    username: String,
+    /// `None` keeps the saved password.
+    password: Option<String>,
+    from: String,
+    /// Addresses with commas between them.
+    to: String,
+}
+
+/// The report settings as the page sends them.
+///
+/// Mirrored by `ReportInput` in `src/app/api.ts`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub struct ReportInput {
+    /// `None` for the AI that assesses incidents live.
+    ai: Option<AiInput>,
+    /// **Report instructions**.
+    instructions: String,
+    gotify: bool,
+    home_assistant: bool,
+    email: bool,
+    mail: MailInput,
+    keep_days: u16,
+}
+
+/// The report settings, without the AI's key and the mail password.
+///
+/// Mirrored by `ReportSettings` in `src/app/api.ts`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportSettings {
+    /// Reports have an AI of their own, described below.
+    own_ai: bool,
+    ai_provider: Provider,
+    ai_model: String,
+    ai_url: String,
+    ai_key_saved: bool,
+    instructions: String,
+    default_instructions: String,
+    gotify: bool,
+    home_assistant: bool,
+    email: bool,
+    mail_host: String,
+    mail_port: u16,
+    mail_security: MailSecurity,
+    mail_username: String,
+    mail_password_saved: bool,
+    mail_from: String,
+    mail_to: String,
+    keep_days: u16,
+    /// What **Analyse recent events** offers, and what Home Assistant chose.
+    targets: Vec<String>,
+    target: String,
+    minutes: u8,
+}
+
+/// A report in the list.
+///
+/// Mirrored by `ReportItem` in `src/app/api.ts`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ReportItem {
+    pub id: String,
+    pub title: String,
+    pub created: u64,
+    /// It is done, assessed or not.
+    pub finished: bool,
+    /// `None` for **Not assessed**.
+    pub threat: Option<Threat>,
+}
+
 /// The agent's settings and how it is doing. The Gotify token and the AI's key
 /// stay in Rust.
 ///
@@ -180,6 +284,7 @@ pub struct SecurityAgent {
     /// How often the AI was asked in the last hour, and the most it may be.
     assessments: usize,
     assessment_limit: usize,
+    report: ReportSettings,
 }
 
 /// The agent's settings as the page sends them.
@@ -205,6 +310,7 @@ pub struct SecurityInput {
     instructions: String,
     /// **What is normal at home**.
     normal: String,
+    report: ReportInput,
 }
 
 /// Runs blocking work on the agent's files off the main thread.
@@ -268,16 +374,16 @@ pub async fn test_security_gotify(url: String, token: Option<String>) -> Result<
 }
 
 /// Sends a drawn picture to the AI, from a unit with the service's limits. A
-/// missing key uses the saved one.
+/// missing key uses the saved one: the reports' own with `reports`.
 #[tauri::command]
-pub async fn test_security_ai(ai: AiInput) -> Result<Assessment, String> {
+pub async fn test_security_ai(ai: AiInput, reports: bool) -> Result<Assessment, String> {
     #[cfg(target_os = "linux")]
     {
-        blocking(move |files| setup::test_ai(&files, ai)).await
+        blocking(move |files| setup::test_ai(&files, ai, reports)).await
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = ai;
+        let _ = (ai, reports);
         Err(UNSUPPORTED.into())
     }
 }
@@ -312,6 +418,119 @@ pub async fn try_security_incident(
     #[cfg(not(target_os = "linux"))]
     {
         let _ = (id, ai, instructions, normal);
+        Err(UNSUPPORTED.into())
+    }
+}
+
+/// Every saved report, newest first.
+#[tauri::command]
+pub async fn security_reports() -> Result<Vec<ReportItem>, String> {
+    #[cfg(target_os = "linux")]
+    {
+        blocking(|files| library::list(&files)).await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Ok(Vec::new())
+    }
+}
+
+/// One report as an HTML page that needs nothing else.
+#[tauri::command]
+pub async fn security_report(id: String) -> Result<String, String> {
+    #[cfg(target_os = "linux")]
+    {
+        blocking(move |files| library::open(&files, &id, None)).await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = id;
+        Err(UNSUPPORTED.into())
+    }
+}
+
+/// Saves a report as an HTML file in the Downloads folder, giving back where.
+#[tauri::command]
+pub async fn export_security_report(app: tauri::AppHandle, id: String) -> Result<String, String> {
+    #[cfg(target_os = "linux")]
+    {
+        use tauri::Manager;
+        let folder = app
+            .path()
+            .download_dir()
+            .or_else(|_| app.path().home_dir())
+            .map_err(|err| err.to_string())?;
+        blocking(move |files| library::export(&files, &id, &folder)).await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (app, id);
+        Err(UNSUPPORTED.into())
+    }
+}
+
+/// Deletes a report with its incident and pictures.
+#[tauri::command]
+pub async fn delete_security_report(id: String) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        blocking(move |files| library::delete(&files, &id)).await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = id;
+        Err(UNSUPPORTED.into())
+    }
+}
+
+/// Asks the service for a report on the last `minutes` of the chosen cameras.
+#[tauri::command]
+pub async fn analyse_recent_events(target: String, minutes: u8) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        blocking(move |files| setup::analyse_recent(&files, target, minutes)).await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (target, minutes);
+        Err(UNSUPPORTED.into())
+    }
+}
+
+/// Sends a test email, from a unit with the service's limits. A missing
+/// password uses the saved one.
+#[tauri::command]
+pub async fn test_security_mail(mail: MailInput) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        blocking(move |files| setup::test_mail(&files, mail)).await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = mail;
+        Err(UNSUPPORTED.into())
+    }
+}
+
+/// Writes a saved report again with the instructions on the page, from a unit
+/// with the service's limits, and gives it back as HTML. It sends and saves
+/// nothing.
+#[tauri::command]
+pub async fn try_security_report(
+    id: String,
+    ai: AiInput,
+    report_ai: Option<AiInput>,
+    instructions: String,
+    normal: String,
+) -> Result<String, String> {
+    #[cfg(target_os = "linux")]
+    {
+        blocking(move |files| setup::try_report(&files, id, ai, report_ai, &instructions, &normal))
+            .await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (id, ai, report_ai, instructions, normal);
         Err(UNSUPPORTED.into())
     }
 }

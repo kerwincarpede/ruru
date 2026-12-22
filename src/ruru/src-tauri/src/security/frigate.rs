@@ -95,13 +95,16 @@ pub fn parse_review(payload: &[u8]) -> Option<ReviewEvent> {
         camera,
         severity,
         stage: wire.stage,
-        objects: data
-            .objects
-            .into_iter()
-            .filter(|label| !label.is_empty() && label.len() <= 64)
-            .take(16)
-            .collect(),
+        objects: labels(data),
     })
+}
+
+fn labels(data: SegmentData) -> Vec<String> {
+    data.objects
+        .into_iter()
+        .filter(|label| !label.is_empty() && label.len() <= 64)
+        .take(16)
+        .collect()
 }
 
 /// Frigate's cameras and camera groups.
@@ -198,6 +201,75 @@ pub async fn review_ended(
         Err(FrigateError::Status { status: 404, .. }) => Ok(true),
         Err(err) => Err(err),
     }
+}
+
+/// A review from Frigate's history.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PastReview {
+    pub camera: String,
+    pub started: u64,
+    /// `None` while it goes on.
+    pub ended: Option<u64>,
+    pub severity: Severity,
+    pub objects: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct HistoryItem {
+    camera: String,
+    start_time: f64,
+    end_time: Option<f64>,
+    severity: Severity,
+    #[serde(default)]
+    data: SegmentData,
+}
+
+/// How long before a period a review may have started and still reach into
+/// it, in seconds.
+const REVIEW_REACH: u64 = 60 * 60;
+
+fn parse_history(
+    text: &str,
+    cameras: &[String],
+    from: u64,
+    to: u64,
+) -> Result<Vec<PastReview>, FrigateError> {
+    let items: Vec<serde_json::Value> =
+        serde_json::from_str(text).map_err(|err| FrigateError::Parse(err.to_string()))?;
+    let mut reviews: Vec<PastReview> = items
+        .into_iter()
+        // A kind Ruru does not know is left out, not the whole history.
+        .filter_map(|item| serde_json::from_value::<HistoryItem>(item).ok())
+        .map(|item| PastReview {
+            camera: item.camera,
+            // Casting clamps what is out of range.
+            started: item.start_time as u64,
+            ended: item.end_time.map(|end| end as u64),
+            severity: item.severity,
+            objects: labels(item.data),
+        })
+        .filter(|review| {
+            cameras.contains(&review.camera)
+                && review.started <= to
+                && review.ended.is_none_or(|end| end >= from)
+        })
+        .collect();
+    reviews.sort_by_key(|review| review.started);
+    Ok(reviews)
+}
+
+/// The reviews of `cameras` that touch the time between `from` and `to`,
+/// oldest first.
+pub async fn history(
+    client: &reqwest::Client,
+    base: &str,
+    cameras: &[String],
+    from: u64,
+    to: u64,
+) -> Result<Vec<PastReview>, FrigateError> {
+    let after = from.saturating_sub(REVIEW_REACH);
+    let path = format!("/api/review?after={after}&before={}", to + 1);
+    parse_history(&get(client, base, &path).await?, cameras, from, to)
 }
 
 /// Why a still could not be had.
@@ -311,6 +383,30 @@ mod tests {
         assert!(parse_review(b"{").is_none());
         assert!(!valid_review_id("../config"));
         assert!(!valid_review_id("a/b"));
+    }
+
+    #[test]
+    fn history_keeps_reviews_that_touch_the_period_on_the_chosen_cameras() {
+        let item = |camera: &str, start: f64, end: Option<f64>, severity: &str| {
+            serde_json::json!({
+                "id": "x", "camera": camera, "start_time": start, "end_time": end,
+                "severity": severity, "data": { "objects": ["person"] },
+            })
+        };
+        let text = serde_json::json!([
+            item("yard", 1500.5, None, "alert"),
+            item("yard", 900.0, Some(1010.0), "detection"),
+            item("yard", 900.0, Some(990.0), "alert"),
+            item("garage", 1500.0, None, "alert"),
+            item("yard", 2001.0, None, "alert"),
+            item("yard", 1500.0, None, "new kind"),
+        ])
+        .to_string();
+        let found = parse_history(&text, &["yard".into()], 1000, 2000).unwrap();
+        let times: Vec<_> = found.iter().map(|review| review.started).collect();
+        assert_eq!(times, [900, 1500]);
+        assert_eq!(found[1].objects, ["person"]);
+        assert!(parse_history("{}", &[], 0, 1).is_err());
     }
 
     #[test]
