@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { IncidentDetail, IncidentItem } from "../app/api";
-import { camerasIn, clipAddress, eventFor, eventNumbers, eventText, matching, nextWaiting, NO_FILTER, playOf, timeline } from "./incidentData";
+import { camerasIn, clipAddress, eventFor, eventNumbers, eventText, marked, matching, nextWaiting, NO_FILTER, playOf, timeline } from "./incidentData";
 import { dateValue } from "../app/times";
 
 const at = (day: number, hour = 12) => new Date(2026, 0, day, hour).getTime() / 1000;
@@ -11,6 +11,17 @@ const items = [
   item("b", { started: at(3, 23), ended: at(4, 1), cameras: ["driveway", "front_gate"], threat: "none" }),
   item("c", { cameras: ["driveway"], threat: "medium", title: "Van on the driveway" }),
 ];
+it("marks what a search found, longest word first", () => {
+  expect(marked("Car carried away", "car carried")).toEqual([
+    { text: "Car", found: true },
+    { text: " ", found: false },
+    { text: "carried", found: true },
+    { text: " away", found: false },
+  ]);
+  expect(marked("Fox", " ")).toEqual([{ text: "Fox", found: false }]);
+  expect(marked("Fox", "cat")).toEqual([{ text: "Fox", found: false }]);
+});
+
 const ids = (filter: Partial<typeof NO_FILTER>) => matching(items, { ...NO_FILTER, ...filter }).map(({ id }) => id);
 
 describe("filtering incidents", () => {

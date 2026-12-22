@@ -693,6 +693,10 @@
     border-radius: 0;
   }
 
+  .home .harmless.is-main .harmless-text {
+    flex: none;
+  }
+
   .harmless.is-main > .browser-button {
     min-height: 50px;
   }

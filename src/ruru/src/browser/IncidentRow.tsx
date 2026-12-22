@@ -6,7 +6,7 @@ import Answer from "./QuickAnswer";
 import { useAnswers } from "./answers";
 import { gesture } from "./gaze";
 import Icon from "./Icon";
-import { pictureAddress, VERDICTS, waits } from "./incidentData";
+import { marked, pictureAddress, VERDICTS, waits } from "./incidentData";
 import PageLink from "./PageLink";
 import { FAR, useSwipe } from "./swipe";
 import { Answered, Busy, ItemThreat } from "./Threat";
@@ -47,14 +47,19 @@ function Cameras({ cameras }: { cameras: string[] }) {
   );
 }
 
+function Marked({ text, sought }: { text: string; sought: string }) {
+  return marked(text, sought).map((part, index) => (part.found ? <mark key={index}>{part.text}</mark> : part.text));
+}
+
 interface IncidentRowProps {
   item: IncidentItem;
   lit: boolean;
   dated?: boolean;
   together?: boolean;
+  sought?: string;
 }
 
-export default function IncidentRow({ item, lit, dated = false, together = false }: IncidentRowProps) {
+export default function IncidentRow({ item, lit, dated = false, together = false, sought = "" }: IncidentRowProps) {
   const { answers, given } = useAnswers();
   const going = item.ended === null;
   const open = waits(item);
@@ -66,7 +71,7 @@ export default function IncidentRow({ item, lit, dated = false, together = false
     else if (answers.give([item], "dismissed", together)) gesture(true);
   });
   const day = dated ? shortDay(item.started) : "";
-  const classes = ["item", `is-${item.threat ?? "unknown"}`, open && "is-open", asked && "is-asked", going && "is-going", day && "is-dated", lit && "is-lit", by > 0 && "is-swiped", by >= FAR && "is-far"].filter(Boolean).join(" ");
+  const classes = ["item", `is-${item.threat ?? "unknown"}`, open && "is-open", asked && "is-asked", going && "is-going", day && "is-dated", lit && "is-lit", by > 0 && "is-swiped", by >= FAR && "is-far", marked(item.summary, sought).some(({ found }) => found) && "is-found"].filter(Boolean).join(" ");
   return (
     <li className={classes} style={by > 0 ? ({ "--by": `${by}px` } as CSSProperties) : undefined} data-incident={item.id} {...swipe}>
       {by > 0 && (
@@ -79,8 +84,14 @@ export default function IncidentRow({ item, lit, dated = false, together = false
       <PageLink to={incidentAddress(item.id)} className="item-link" incident={item.id}>
         <Picture item={item} className="item-picture" />
         <span className="item-about">
-          <b>{item.title}</b>
-          {item.summary && <span className="item-summary">{item.summary}</span>}
+          <b>
+            <Marked text={item.title} sought={sought} />
+          </b>
+          {item.summary && (
+            <span className="item-summary">
+              <Marked text={item.summary} sought={sought} />
+            </span>
+          )}
         </span>
         <span className="item-meta">
           <span className="item-time">

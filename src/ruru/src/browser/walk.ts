@@ -15,12 +15,13 @@ function shows(target: Target, incident: IncidentDetail, { look, clip }: Watchin
 export function useWalk(incident: IncidentDetail, watching: Watching) {
   const steps = incident.report?.diagram?.steps ?? [];
   const [chosen, setChosen] = useState<number | null>(null);
-  const [walk, setWalk] = useState(false);
+  const [walk, setWalk] = useState<"off" | "going" | "held">("off");
   const { look, clip } = watching;
   const step = chosen === null ? undefined : steps[chosen];
   const kept = step !== undefined && shows(targetOf(step, incident), incident, watching);
   const current = kept ? chosen : stepAt(steps, look.at, clip ? null : look.picture);
-  const walking = walk && kept;
+  const walking = walk !== "off" && kept;
+  const going = walk === "going" && kept;
 
   const show = (index: number) => {
     const target = targetOf(steps[index], incident);
@@ -29,31 +30,47 @@ export function useWalk(incident: IncidentDetail, watching: Watching) {
     else watching.go(target.at, "step");
     setChosen(index);
   };
+  const say = (index: number) => {
+    show(index);
+    announce(`Step ${index + 1}. ${steps[index].text}`);
+  };
+  const begin = () => {
+    say(0);
+    setWalk("going");
+  };
   const onward = useRef(() => {});
   useEffect(() => {
     onward.current = () => {
       const next = (chosen ?? 0) + 1;
-      if (next >= steps.length) return setWalk(false);
-      show(next);
-      announce(`Step ${next + 1}. ${steps[next].text}`);
+      if (next >= steps.length) setWalk("held");
+      else say(next);
     };
   });
   useEffect(() => {
-    if (!walking) return;
+    if (!going) return;
     const timer = window.setTimeout(() => onward.current(), STEP_MS);
     return () => window.clearTimeout(timer);
-  }, [walking, chosen]);
+  }, [going, chosen]);
 
   return {
     current,
     walking,
-    show,
-    stop: () => setWalk(false),
-    begin: () => {
-      show(0);
-      setWalk(true);
-      announce(`Step 1. ${steps[0].text}`);
+    going,
+    show: (index: number) => {
+      if (!walking) setWalk("off");
+      show(index);
     },
+    move: (by: -1 | 1) => {
+      const next = (current ?? 0) + by;
+      setWalk("held");
+      if (next >= 0 && next < steps.length) say(next);
+    },
+    toggle: () => {
+      if (!walking || (!going && current === steps.length - 1)) begin();
+      else setWalk(going ? "held" : "going");
+    },
+    stop: () => setWalk("off"),
+    begin,
   };
 }
 

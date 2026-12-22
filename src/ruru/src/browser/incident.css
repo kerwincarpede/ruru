@@ -492,16 +492,17 @@
   align-items: center;
   justify-content: center;
   gap: 3px;
-  height: 20px;
+  min-width: 34px;
+  height: 28px;
   margin: 0;
-  padding: 0 4px;
+  padding: 0 6px;
   border: 0;
-  border-radius: 5px;
+  border-radius: 6px;
   background: none;
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   font-weight: 600;
   line-height: 1;
-  vertical-align: 1px;
+  vertical-align: middle;
 }
 
 .browser .cite {
@@ -519,12 +520,12 @@
 .cite::after {
   content: "";
   position: absolute;
-  inset: -4px 0;
+  inset: -2px 0;
 }
 
 .cite svg {
-  width: 0.6875rem;
-  height: 0.6875rem;
+  width: 0.75rem;
+  height: 0.75rem;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.5;
@@ -968,6 +969,10 @@
   border-left: 1px solid var(--stem);
 }
 
+.lane-tick.is-covered {
+  color: transparent;
+}
+
 .lane-quiet {
   text-align: center;
 }
@@ -1090,7 +1095,7 @@
 }
 
 .shot.is-on {
-  z-index: 4;
+  z-index: 2;
   outline: 2px solid var(--accent);
 }
 
@@ -1149,6 +1154,13 @@
   overflow: visible;
   color: var(--text);
   animation: glow 1.1s ease-in-out infinite alternate;
+}
+
+.answer.is-asking.is-end em {
+  right: 0;
+  left: auto;
+  padding: 0 4px;
+  background: var(--raised);
 }
 
 .verdict,
@@ -1292,7 +1304,11 @@
 }
 
 .is-grown .incident-head {
-  align-content: start;
+  grid-template-rows: auto 1fr auto;
+}
+
+.is-grown .incident-head h1 {
+  align-self: end;
 }
 
 .incident-answer.is-asking {

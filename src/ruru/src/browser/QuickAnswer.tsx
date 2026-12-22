@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, type FocusEvent, type ReactNode } f
 import type { IncidentItem, Verdict } from "../app/api";
 import { announce } from "./announce";
 import { APART_MS, useAnswers, type Answers, type Given } from "./answers";
-import { gesture } from "./gaze";
+import { calm, gesture } from "./gaze";
 import Icon from "./Icon";
 import { VERDICTS, waits } from "./incidentData";
 import { counted, grave, SURE } from "./triage";
@@ -75,6 +75,7 @@ export default function Answer({ item, asking, onAsking, main = false, together 
   useEffect(() => {
     if (!sure) return;
     askedAt.current = Date.now();
+    box.current?.scrollIntoView?.({ block: "nearest", behavior: calm() ? "instant" : "smooth" });
     announce(SURE);
   }, [sure]);
   useLayoutEffect(() => {

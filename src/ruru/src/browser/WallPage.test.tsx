@@ -157,7 +157,7 @@ describe("arranging the wall", () => {
     await open();
     fireEvent.keyDown(box("Front"), { key: "ArrowRight" });
     expect(places()).toEqual(["Front 12,0 12x12", "Garage 0,0 12x12"]);
-    expect(screen.getByText("Front: column 13, row 1, 12 wide, 12 tall.")).toBeInTheDocument();
+    expect(screen.getByText("Front: Right, ½ width. Column 13, row 1.")).toBeInTheDocument();
     fireEvent.keyDown(box("Garage"), { key: "ArrowLeft", shiftKey: true });
     expect(places()[1]).toBe("Garage 0,0 11x11");
     fireEvent.keyDown(box("Front"), { key: "Delete" });

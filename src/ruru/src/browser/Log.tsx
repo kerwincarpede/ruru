@@ -6,6 +6,7 @@ import { CONFIDENCE, eventNumbers, eventText, pictureAddress, timeline, VERDICTS
 import { eventOf } from "./lanes";
 import { Threat } from "./Threat";
 import { exactClock, lasting } from "../app/times";
+import { plainModels } from "../settings/models";
 
 interface LogProps extends Omit<CitesProps, "cites"> {
   narrow: boolean;
@@ -61,7 +62,7 @@ function AnswerLine({ index, ...props }: Omit<CitesProps, "cites"> & { index: nu
         {seen} {why}
       </p>
       <Cites {...props} cites={pictures.map((picture) => ({ picture }))} />
-      {model && <p className="soft">{model}</p>}
+      {model && <p className="soft">{plainModels(model)}</p>}
     </>
   );
 }

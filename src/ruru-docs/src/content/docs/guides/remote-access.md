@@ -101,7 +101,7 @@ You can open an incident while it is still going on. The page says what Ruru is 
 
 An incident starts with what happened, how serious it is and its main picture, and asks **Was this all fine?**, or **Is this fine?** while it is still going on. Below the summary, **Report** shows:
 
-- **How it happened**, for incidents where a second AI checked the report: a map of the places seen from above, with a numbered line for the way each person, animal or vehicle went. A dashed line was worked out and not on camera. Choose a step to see its picture, or **Walk through it** to go through them in order. On a phone or small tablet, **How it happened** beside **Report** and **Timeline** starts it straight away.
+- **How it happened**, for incidents where a second AI checked the report: a map of the places seen from above, with a numbered line for the way each person, animal or vehicle went. A dashed line was worked out and not on camera. Choose a step to see its picture, or **Walk through it** to go through them in order. You can pause it, or go back and forward a step at a time. On a phone or small tablet, **How it happened** beside **Report** and **Timeline** starts it straight away.
 - **What the cameras recorded**, **What it probably means** and what is **Not certain**.
 - Which AI wrote the report, which one checked it, and what the check corrected.
 

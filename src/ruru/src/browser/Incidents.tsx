@@ -125,7 +125,7 @@ function Fold({ items, lit }: { items: IncidentItem[]; lit: string | null }) {
   );
 }
 
-function Days({ items, now, lit, narrowed }: { items: IncidentItem[]; now: number; lit: string | null; narrowed: boolean }) {
+function Days({ items, now, lit, narrowed, sought }: { items: IncidentItem[]; now: number; lit: string | null; narrowed: boolean; sought: string }) {
   const [open] = useState(() => new Set(items.filter(waits).map(({ id }) => id)));
   const { given } = useAnswers();
   const days = new Map<string, IncidentItem[]>();
@@ -141,7 +141,7 @@ function Days({ items, now, lit, narrowed }: { items: IncidentItem[]; now: numbe
       </header>
       <ul className="items" aria-label={`Incidents, ${day}`}>
         {runs(inside, (item) => narrowed || open.has(item.id) || given.has(item.id)).map((run) =>
-          run.folded ? <Fold key={`fold ${run.items[run.items.length - 1].id}`} items={run.items} lit={lit} /> : run.items.map((item) => <IncidentRow key={item.id} item={item} lit={lit === item.id} />),
+          run.folded ? <Fold key={`fold ${run.items[run.items.length - 1].id}`} items={run.items} lit={lit} /> : run.items.map((item) => <IncidentRow key={item.id} item={item} lit={lit === item.id} sought={sought} />),
         )}
       </ul>
     </section>
@@ -239,7 +239,7 @@ function List({ supported, filter, onFilter, notice }: ListProps) {
             </button>
           </div>
         )}
-        {any && <Days items={shown} now={now} lit={lit} narrowed={narrowed} />}
+        {any && <Days items={shown} now={now} lit={lit} narrowed={narrowed} sought={filter.text} />}
       </div>
     </div>
   );

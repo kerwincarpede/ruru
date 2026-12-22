@@ -74,7 +74,7 @@ export default function Frame({ section, sections, agent, one = false, children 
           {SECTIONS.filter((item) => sections.includes(item.section)).map((item) => (
             <PageLink key={item.section} to={item.section} className="browser-section" current={section === item.section ? "true" : undefined}>
               <Icon name={item.icon} />
-              {item.title}
+              <span className="browser-label">{item.title}</span>
               {item.section === INCIDENTS && waiting > 0 && (
                 <>
                   {" "}

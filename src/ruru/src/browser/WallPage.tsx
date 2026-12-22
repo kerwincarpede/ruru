@@ -5,10 +5,10 @@ import Dialog from "../app/Dialog";
 import { cameraLabel } from "../app/frigate";
 import LeaveGuard from "../settings/LeaveGuard";
 import { message } from "../settings/securityText";
-import { COLUMNS, fromGridItems, hideCamera, showCamera, toGridItems, type GridItem } from "../wall/layout";
+import { COLUMNS, fromGridItems, gridRows, hideCamera, showCamera, toGridItems, type GridItem } from "../wall/layout";
 import { settingsAddress } from "./address";
 import { announce } from "./announce";
-import { arranged, move, resize, sameLayout, scale, type Direction, type Plan } from "./arrange";
+import { arranged, move, placeOf, resize, sameLayout, scale, spanOf, type Direction, type Plan } from "./arrange";
 import Board from "./Board";
 import { lookAt } from "./gaze";
 import { useMedia } from "./hooks";
@@ -72,7 +72,7 @@ function Editor({ server, cameras, settings, onSettings }: EditorProps) {
   };
   const tell = (next: GridItem[], camera: string) => {
     const tile = next.find((item) => item.i === camera) as GridItem;
-    announce(`${cameraLabel(camera)}: column ${tile.x + 1}, row ${tile.y + 1}, ${tile.w} wide, ${tile.h} tall.`);
+    announce(`${cameraLabel(camera)}: ${placeOf(tile, gridRows(next))}, ${spanOf(tile.w)}. Column ${tile.x + 1}, row ${tile.y + 1}.`);
   };
   const drop = (camera: string, { next, onto }: Plan) => {
     place(next);

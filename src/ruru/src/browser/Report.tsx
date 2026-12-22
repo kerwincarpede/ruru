@@ -7,6 +7,7 @@ import { CONFIDENCE, eventText } from "./incidentData";
 import { eventOf } from "./lanes";
 import { Meter } from "./Threat";
 import { exactClock } from "../app/times";
+import { plainModels } from "../settings/models";
 import type { Walk } from "./walk";
 
 type ReportProps = Omit<CitesProps, "cites"> & { walk: Walk };
@@ -56,13 +57,13 @@ function Trust({ report }: { report: IncidentReport }) {
       <dl>
         <div>
           <dt>Written by</dt>
-          <dd>{model}</dd>
+          <dd>{plainModels(model)}</dd>
         </div>
         {reviewer && (
           <>
             <div>
               <dt>Checked by</dt>
-              <dd>{reviewer}</dd>
+              <dd>{plainModels(reviewer)}</dd>
             </div>
             <div>
               <dt>The check</dt>
@@ -150,7 +151,7 @@ export default function Report({ walk, ...props }: ReportProps) {
       {written && report.finished && <Trust report={report} />}
       {!written && last?.threat && (
         <p className="report-by">
-          {last.confidence && `The AI is ${CONFIDENCE[last.confidence]}. `}Written by {last.model}. It can be wrong.
+          {last.confidence && `The AI is ${CONFIDENCE[last.confidence]}. `}Written by {plainModels(last.model)}. It can be wrong.
           {incident.ended === null && " The report comes when the incident is over."}
         </p>
       )}

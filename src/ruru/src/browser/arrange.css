@@ -106,10 +106,12 @@
 .arrange-name {
   max-width: 100%;
   overflow: hidden;
-  font-size: clamp(0.8125rem, 8cqw, 1.125rem);
+  font-size: min(clamp(0.8125rem, 8cqw, 1.125rem), 36cqh, 17cqw);
   font-weight: 600;
+  line-height: 1.15;
+  hyphens: auto;
+  overflow-wrap: anywhere;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .arrange-about {
@@ -180,6 +182,18 @@
   box-shadow: var(--shadow);
   cursor: grabbing;
   opacity: 0.94;
+}
+
+.browser .is-carried .arrange-name {
+  font-size: 1.375rem;
+}
+
+.browser .is-carried .arrange-about {
+  display: none;
+}
+
+.arrange.is-carrying + * {
+  opacity: 0;
 }
 
 .arrange-cell.is-sized {
@@ -280,7 +294,7 @@
   background: var(--accent);
 }
 
-.is-carrying .arrange-corner {
+.is-carrying .arrange-cell > .arrange-corner {
   opacity: 0;
 }
 

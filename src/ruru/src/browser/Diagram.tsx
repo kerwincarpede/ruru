@@ -135,11 +135,13 @@ function Portrait({ incident, actor, index }: { incident: IncidentDetail; actor:
 export default function Diagram({ diagram, walk, ...props }: Omit<CitesProps, "cites"> & { diagram: Drawing; walk: Walk }) {
   const { incident } = props;
   const { steps, places, actors } = diagram;
-  const { current, walking, show, begin, stop } = walk;
+  const { current, walking, going, show, move, toggle, stop } = walk;
   const [box, room] = useWidth(358);
   const [rem, letter] = useWidth(16);
   const whole = useRef<HTMLElement>(null);
   const who = useRef<HTMLDivElement>(null);
+  const head = useRef<HTMLDivElement>(null);
+  const toggler = useRef<HTMLButtonElement>(null);
   const started = useRef(false);
   useEffect(() => {
     if (!walking) {
@@ -148,7 +150,7 @@ export default function Diagram({ diagram, walk, ...props }: Omit<CitesProps, "c
     }
     const part = (selector: string) => whole.current?.querySelector(selector);
     const place = part(".place.is-here");
-    if (started.current || !reveal([part(".diagram-head"), place], [part(".diagram-map")])) reveal([part(".stop.is-here")], [place, part(".steps .is-current")], who.current?.offsetHeight);
+    if (started.current || !reveal([part(".diagram-head"), place], [part(".diagram-map")])) reveal([part(".stop.is-here")], [place, part(".steps .is-current")], (head.current?.offsetHeight ?? 0) + (who.current?.offsetHeight ?? 0));
     started.current = true;
   }, [walking, current]);
 
@@ -156,13 +158,46 @@ export default function Diagram({ diagram, walk, ...props }: Omit<CitesProps, "c
   const actor = now?.actor ?? null;
   return (
     <section className="diagram" ref={whole}>
-      <div className="diagram-head">
-        <h2>How it happened</h2>
+      <div ref={head} className={`diagram-head${walking ? " is-walking" : ""}`}>
+        <h2>
+          {walking && current !== null ? (
+            <>
+              <span className="visually-hidden">How it happened:</span> Step {current + 1} of {steps.length}
+            </>
+          ) : (
+            "How it happened"
+          )}
+        </h2>
         {steps.length > 1 && (
-          <button type="button" className="browser-button diagram-walk" onClick={() => (walking ? stop() : begin())}>
-            <Icon name={walking ? "stop" : "play"} />
-            {walking ? "Stop" : "Walk through it"}
-          </button>
+          <div className="diagram-keys">
+            {walking && (
+              <button key="before" type="button" className="browser-button is-square" aria-label="Step before" aria-disabled={current === 0} onClick={() => move(-1)}>
+                <Icon name="previous" />
+              </button>
+            )}
+            <button key="walk" ref={toggler} type="button" className={`browser-button diagram-walk${walking ? " is-square" : ""}`} aria-label={walking ? (going ? "Pause" : "Go on") : undefined} onClick={toggle}>
+              <Icon name={going ? "pause" : "play"} />
+              {!walking && "Walk through it"}
+            </button>
+            {walking && (
+              <>
+                <button type="button" className="browser-button is-square" aria-label="Step after" aria-disabled={current === steps.length - 1} onClick={() => move(1)}>
+                  <Icon name="next" />
+                </button>
+                <button
+                  type="button"
+                  className="browser-button is-square"
+                  aria-label="Stop"
+                  onClick={() => {
+                    toggler.current?.focus({ preventScroll: true });
+                    stop();
+                  }}
+                >
+                  <Icon name="close" />
+                </button>
+              </>
+            )}
+          </div>
         )}
       </div>
       <div className="diagram-body">

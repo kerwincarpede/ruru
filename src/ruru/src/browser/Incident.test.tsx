@@ -616,14 +616,38 @@ describe("an incident", () => {
       expect(screen.getByText("Step 2. Gate opens")).toBeInTheDocument();
       for (let step = 2; step < 5; step += 1) await act(() => vi.advanceTimersByTimeAsync(STEP_MS));
       expect(now()).toHaveTextContent("Opens the garage");
-      expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument();
       await act(() => vi.advanceTimersByTimeAsync(STEP_MS));
-      press("Walk through it");
+      expect(screen.getByRole("heading", { name: "How it happened: Step 5 of 5" })).toBeInTheDocument();
+      press("Go on");
+      expect(now()).toHaveTextContent("Waits outside");
       fireEvent.keyDown(document.body, { key: "ArrowRight" });
       expect(screen.getByRole("button", { name: "Walk through it" })).toBeInTheDocument();
       press("Walk through it");
       press("Stop");
       expect(document.querySelector(".is-later")).toBeNull();
+    });
+
+    it("lets the walk be paused and stepped by hand", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      await open();
+      press("Walk through it");
+      press("Pause");
+      await act(() => vi.advanceTimersByTimeAsync(2 * STEP_MS));
+      expect(now()).toHaveTextContent("Waits outside");
+      press("Step before");
+      expect(screen.getByRole("heading", { name: "How it happened: Step 1 of 5" })).toBeInTheDocument();
+      press("Step after");
+      press("Step after");
+      press("Step before");
+      expect(now()).toHaveTextContent("Gate opens");
+      press("Go on");
+      await act(() => vi.advanceTimersByTimeAsync(STEP_MS));
+      expect(screen.getByRole("heading", { name: "How it happened: Step 3 of 5" })).toBeInTheDocument();
+      press("Stop");
+      expect(screen.getByRole("button", { name: "Walk through it" })).toHaveFocus();
+      press(/Gate opens/);
+      expect(screen.getByRole("heading", { name: "How it happened" })).toBeInTheDocument();
     });
 
     it("starts the walk from the first screen of a phone, also from the timeline", async () => {
@@ -638,7 +662,7 @@ describe("an incident", () => {
       press("How it happened");
       expect(screen.getByRole("tab", { name: "Report" })).toHaveAttribute("aria-selected", "true");
       expect(now()).toHaveTextContent("Waits outside");
-      expect(screen.getByRole("button", { name: "Stop" })).toHaveFocus();
+      expect(screen.getByRole("button", { name: "Pause" })).toHaveFocus();
       expect(moved).toHaveBeenCalledWith(expect.objectContaining({ top: 2000 + 50 + 16 - 700 }));
       fireEvent.click(screen.getByRole("tab", { name: "Timeline" }));
       fireEvent.click(screen.getByRole("tab", { name: "Report" }));

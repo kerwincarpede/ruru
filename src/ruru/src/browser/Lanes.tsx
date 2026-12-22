@@ -13,6 +13,9 @@ import type { Watching } from "./watching";
 
 const NAMES = 124;
 const AFTER = 28;
+const LETTER = 7.5;
+const LOOKING = 160;
+const TICK = 48;
 
 const RANKS = { none: 0, low: 1, medium: 2, high: 3 };
 
@@ -28,6 +31,7 @@ interface RowsProps extends Marked {
   incident: IncidentDetail;
   scale: Scale;
   now: number;
+  covered: number | null;
 }
 
 const placed = (left: number, width?: number, more: Record<string, number> = {}) => ({ left, width, ...more }) as CSSProperties;
@@ -54,18 +58,22 @@ function Assessments({ incident, scale, now, on }: { incident: IncidentDetail; s
         const width = Math.max(3, scale.x(assessments[index + 1]?.at ?? Math.max(end, at)) - x);
         const fold = folds.find((stretch) => x > stretch.x - 80 && x < stretch.x + stretch.width);
         const past = fold ? fold.x + fold.width - x : 0;
+        const label = threat ? levelLabel(threat) : "No answer";
         const skip = width - past > 84 ? past : 0;
+        const fits = width - skip >= label.length * LETTER + 12;
         return (
           <span key={index} className={`answer is-${threat ?? "unknown"}${index === on ? " is-on" : ""}`} data-assessment={index} style={placed(x, width, { "--rank": threat ? RANKS[threat] : 0, "--skip": skip, "--order": Math.min(index, 12) })}>
-            <em>
-              {threat ? levelLabel(threat) : "No answer"}
-              {title && width - skip > 240 && <span> {title}</span>}
-            </em>
+            {fits && (
+              <em>
+                {label}
+                {title && width - skip > 240 && <span> {title}</span>}
+              </em>
+            )}
           </span>
         );
       })}
       {asking && (
-        <span className="answer is-asking" style={placed(scale.x(asking.since), Math.max(3, scale.x(now) - scale.x(asking.since)))}>
+        <span className={`answer is-asking${scale.width + AFTER - scale.x(asking.since) < LOOKING ? " is-end" : ""}`} style={placed(scale.x(asking.since), Math.max(3, scale.x(now) - scale.x(asking.since)))}>
           <em>Looking at {some(asking.pictures)}</em>
         </span>
       )}
@@ -96,7 +104,7 @@ function Answers({ incident, scale }: { incident: IncidentDetail; scale: Scale }
   );
 }
 
-const Rows = memo(function Rows({ incident, scale, now, camera, picture, event, assessment, live }: RowsProps) {
+const Rows = memo(function Rows({ incident, scale, now, camera, picture, event, assessment, live, covered }: RowsProps) {
   const end = incident.ended ?? now;
   const requests = incident.events.map((item, index) => ({ item, index })).filter(({ item }) => !item.camera);
   const going = live.split(" ");
@@ -111,7 +119,7 @@ const Rows = memo(function Rows({ incident, scale, now, camera, picture, event, 
           ) : null,
         )}
         {ticks(scale).map(({ at, x, label }) => (
-          <span key={at} className="lane-tick" style={placed(x)}>
+          <span key={at} className={`lane-tick${at === covered ? " is-covered" : ""}`} style={placed(x)}>
             {label}
           </span>
         ))}
@@ -187,6 +195,7 @@ export default function Lanes({ incident, watching, now, zoom, onZoom, fold, poi
   const end = incident.ended ?? now;
   const at = clamp(look.at, scale.from, scale.to);
   const x = scale.x(at);
+  const covered = ticks(scale).find((tick) => x > tick.x - 14 && x < tick.x + TICK)?.at ?? null;
   const camera = clip?.event.camera ?? picture?.camera ?? null;
   const live = incident.events
     .filter((event) => event.camera && at >= event.at && at <= untilOf(event, end))
@@ -301,7 +310,7 @@ export default function Lanes({ incident, watching, now, zoom, onZoom, fold, poi
         onKeyDown={onKeyDown}
       >
         <div ref={inner} className="lanes-inner" style={{ width: NAMES + scale.width + AFTER, "--names": `${NAMES}px`, "--track": `${scale.width}px` } as CSSProperties}>
-          <Rows incident={incident} scale={scale} now={now} camera={camera} picture={clip ? null : (picture?.token ?? null)} event={watching.event} assessment={incident.assessments.findLastIndex((assessment) => assessment.at <= at)} live={live} />
+          <Rows incident={incident} scale={scale} now={now} camera={camera} picture={clip ? null : (picture?.token ?? null)} event={watching.event} assessment={incident.assessments.findLastIndex((assessment) => assessment.at <= at)} live={live} covered={covered} />
           {ghost && <i className="ghost" style={{ transform: `translateX(${NAMES + ghostX}px)` }} />}
           {playhead}
         </div>

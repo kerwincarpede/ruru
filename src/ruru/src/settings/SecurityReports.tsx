@@ -146,7 +146,7 @@ export default function SecurityReports({ agent, keepDays, invalid, onKeepDays, 
         <button type="button" aria-label={`${exporting}: ${name}`} disabled={!report.finished} onClick={() => void save(report)}>
           {exporting}
         </button>
-        <button type="button" aria-label={`Delete: ${name}`} onClick={() => setDeleting(report.id)}>
+        <button type="button" className="report-remove" aria-label={`Delete: ${name}`} onClick={() => setDeleting(report.id)}>
           Delete
         </button>
       </>

@@ -123,6 +123,10 @@
   color: var(--text-muted);
 }
 
+.browser .report-actions .report-remove:enabled {
+  color: var(--text-muted);
+}
+
 .browser :is(.browser-button.is-danger, .report-actions .report-delete):enabled {
   border-color: var(--edge);
   color: var(--danger);
@@ -697,6 +701,22 @@ p.browser-expired {
     padding: 0 6px env(safe-area-inset-bottom);
     border-top: 1px solid var(--border);
     background: var(--bg);
+    container-type: inline-size;
+  }
+
+  @container (max-width: 16rem) {
+    .browser-label {
+      font-size: min(0.8125rem, 17px);
+    }
+
+    .browser-section:not([aria-current]) .browser-label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
   }
 
   .browser-section {

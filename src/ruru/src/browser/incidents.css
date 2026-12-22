@@ -325,6 +325,18 @@
   justify-content: flex-end;
   gap: 8px;
   min-height: 44px;
+  scroll-margin-block: 72px;
+}
+
+.item mark {
+  border-radius: 3px;
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.item.is-found .item-summary {
+  display: block;
+  white-space: normal;
 }
 
 .browser .item .answers .browser-button {
