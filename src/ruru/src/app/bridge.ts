@@ -50,22 +50,54 @@ async function post(path: string, body: unknown): Promise<Response> {
 /** Calls a Rust command by name. Rejects with its message when it fails. */
 export async function invoke<T>(command: string, args: InvokeArgs = {}): Promise<T> {
   if (!browser) return invokeTauri<T>(command, args);
-  const response = await post(`command/${command}`, args);
+  return ask<T>(`command/${command}`, args);
+}
+
+/** Asks the server itself, not a command. Rejects with its message when it fails. */
+async function ask<T>(action: string, body: unknown = {}): Promise<T> {
+  const response = await post(action, body);
   if (response.ok) return (await response.json()) as T;
   if (response.status === 401) {
-    browser.onSignedOut();
+    browser?.onSignedOut();
     throw new SignedOut();
   }
   throw new Error(await response.text());
 }
 
-/** Signs this browser in. Rejects with the reason when the password is not right. */
-export async function signIn(password: string): Promise<void> {
-  const response = await post("sign-in", { password });
+/**
+ * Signs this browser in, for 30 days when `keep` is set and otherwise for 12
+ * hours. Rejects with the reason when the password is not right.
+ */
+export async function signIn(password: string, keep: boolean): Promise<void> {
+  const response = await post("sign-in", { password, keep });
   if (!response.ok) throw new Error(await response.text());
 }
 
 /** Signs this browser out. */
 export async function signOut(): Promise<void> {
-  await post("sign-out", {});
+  const response = await post("sign-out", {});
+  // One whose session has already ended is signed out too.
+  if (!response.ok && response.status !== 401) throw new Error(await response.text());
+}
+
+/** Mirrors `SignedInBrowser` in src-tauri/src/remote/auth.rs. */
+export interface SignedInBrowser {
+  id: string;
+  /** Such as "Safari on iPhone". */
+  name: string;
+  /** It is this browser. */
+  current: boolean;
+  /** Seconds since 1970, as is `until`, when it is signed out. */
+  lastUsed: number;
+  until: number;
+}
+
+/** The browsers signed in: this one, then the last used first. */
+export function signedInBrowsers(): Promise<SignedInBrowser[]> {
+  return ask<SignedInBrowser[]>("browsers");
+}
+
+/** Signs another browser out. Resolves to those left. */
+export function signOutBrowser(id: string): Promise<SignedInBrowser[]> {
+  return ask<SignedInBrowser[]>("sign-out-browser", { id });
 }

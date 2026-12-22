@@ -1,11 +1,11 @@
 import "./settings.css";
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import Dialog from "../app/Dialog";
-import type { FrigateStatus } from "../app/frigate";
-import { DEFAULT_DYNAMIC_WALL, saveFrigateUrl, testFrigate, type AppInfo, type SavedLayout, type Settings, type WallOptions } from "../app/api";
+import { DEFAULT_DYNAMIC_WALL, type AppInfo, type SavedLayout, type Settings, type WallOptions } from "../app/api";
 import type { WallSize } from "../wall/dynamic";
 import type { AvailableUpdate } from "../app/updates";
 import AppearancePage from "./AppearancePage";
+import FrigatePage from "./FrigatePage";
 import HomeAssistantPage from "./HomeAssistantPage";
 import RemoteAccessPage from "./RemoteAccessPage";
 import SecurityAgentPage from "./SecurityAgentPage";
@@ -40,8 +40,6 @@ interface SettingsDialogProps {
   /** A check on the Updates page found an update, or found none. */
   onUpdate: (update: AvailableUpdate | null) => void;
   onClose: () => void;
-  /** Settings is open in a browser: only the pages that may be changed from there show. */
-  remote?: boolean;
 }
 
 type Page = "frigate" | "homeassistant" | "security" | "appearance" | "remote" | "updates";
@@ -54,47 +52,10 @@ const PAGES: { page: Page; title: string; icon: string }[] = [
   { page: "updates", title: "Updates", icon: "M20 10a8 8 0 1 0-1 7 M20 4v6h-6" },
 ];
 
-type Test = { kind: "idle" } | { kind: "testing" } | { kind: "ok"; status: FrigateStatus } | { kind: "failed"; message: string };
-
-/** The pages that only open on Ruru's own computer. */
-const LOCAL_PAGES: Page[] = ["security", "remote"];
-
-/** The error's message for the user. Commands reject with a string. */
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 /** Settings over the wall, with a page for each group of options. */
-export default function SettingsDialog({ settings, info, onSaved, onChannelSaved, onAutoUpdateSaved, onMqttSaved, onWallSaved, onDynamicWallSaved, wallCameras = [], serverCameras = [], wallObjects = [], wallLayout, wallSize, onUpdate, onClose, remote = false }: SettingsDialogProps) {
+export default function SettingsDialog({ settings, info, onSaved, onChannelSaved, onAutoUpdateSaved, onMqttSaved, onWallSaved, onDynamicWallSaved, wallCameras = [], serverCameras = [], wallObjects = [], wallLayout, wallSize, onUpdate, onClose }: SettingsDialogProps) {
   const [page, setPage] = useState<Page>("frigate");
-  const [url, setUrl] = useState(settings.frigateUrl ?? "");
-  const [test, setTest] = useState<Test>({ kind: "idle" });
-  const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
-
-  const runTest = async () => {
-    setTest({ kind: "testing" });
-    try {
-      setTest({ kind: "ok", status: await testFrigate(url) });
-    } catch (error) {
-      setTest({ kind: "failed", message: message(error) });
-    }
-  };
-
-  const save = async (event: FormEvent) => {
-    event.preventDefault();
-    setSaving(true);
-    setSaveError(null);
-    try {
-      onSaved(await saveFrigateUrl(url));
-      onClose();
-    } catch (error) {
-      setSaveError(message(error));
-      setSaving(false);
-    }
-  };
-
-  const cameras = (count: number) => (count === 1 ? "1 camera" : `${count} cameras`);
+  const [frigateDraft, setFrigateDraft] = useState<string | null>(null);
 
   return (
     <Dialog title="Settings" hideTitle className="settings-dialog" onClose={onClose}>
@@ -102,7 +63,7 @@ export default function SettingsDialog({ settings, info, onSaved, onChannelSaved
         <p className="settings-nav-title" aria-hidden="true">
           Settings
         </p>
-        {PAGES.filter((item) => !(remote && LOCAL_PAGES.includes(item.page))).filter((item) => item.page !== "security" || info?.securityAgent).map((item) => (
+        {PAGES.filter((item) => item.page !== "security" || info?.securityAgent).map((item) => (
           <button
             key={item.page}
             type="button"
@@ -122,7 +83,7 @@ export default function SettingsDialog({ settings, info, onSaved, onChannelSaved
           <path d="m6 6 12 12M18 6 6 18" />
         </svg>
       </button>
-      {page === "homeassistant" && <HomeAssistantPage mqtt={settings.mqtt} onSaved={onMqttSaved} onClose={onClose} remote={remote} />}
+      {page === "homeassistant" && <HomeAssistantPage mqtt={settings.mqtt} onSaved={onMqttSaved} onClose={onClose} />}
       {page === "remote" && <RemoteAccessPage onClose={onClose} />}
       {page === "security" && <SecurityAgentPage cameras={serverCameras} onClose={onClose} />}
       {page === "appearance" && (
@@ -151,65 +112,7 @@ export default function SettingsDialog({ settings, info, onSaved, onChannelSaved
           onClose={onClose}
         />
       )}
-      {page === "frigate" && (
-        <form className="settings-body" onSubmit={save}>
-          <h3 className="settings-title">Frigate</h3>
-          <div className="settings-content">
-            <div className="field">
-              <label className="field-label" htmlFor="frigate-url">
-                Frigate URL
-              </label>
-              <input
-                id="frigate-url"
-                aria-describedby="frigate-url-hint"
-                type="text"
-                inputMode="url"
-                value={url}
-                placeholder="http://frigate.local:5000"
-                autoComplete="off"
-                spellCheck={false}
-                data-autofocus
-                onChange={(event) => {
-                  setUrl(event.target.value);
-                  setTest({ kind: "idle" });
-                  setSaveError(null);
-                }}
-              />
-              <span id="frigate-url-hint" className="field-hint">
-                The address you open Frigate at, on its unauthenticated port (usually 5000).
-              </span>
-            </div>
-            <div className="settings-test" aria-live="polite">
-              <button type="button" onClick={runTest} disabled={!url.trim() || test.kind === "testing"}>
-                {test.kind === "testing" ? "Testing…" : "Test connection"}
-              </button>
-              {test.kind === "ok" && (
-                <p className="test-ok">
-                  Connected to Frigate {test.status.version}, with {cameras(test.status.cameraCount)}.
-                </p>
-              )}
-              {test.kind === "failed" && (
-                <p className="test-failed" role="alert">
-                  {test.message}
-                </p>
-              )}
-            </div>
-            {saveError && (
-              <p className="test-failed" role="alert">
-                {saveError}
-              </p>
-            )}
-          </div>
-          <footer className="dialog-foot">
-            <button type="button" onClick={onClose}>
-              Cancel
-            </button>
-            <button type="submit" className="primary" disabled={!url.trim() || saving}>
-              Save
-            </button>
-          </footer>
-        </form>
-      )}
+      {page === "frigate" && <FrigatePage url={settings.frigateUrl} draft={frigateDraft} onDraft={setFrigateDraft} onSaved={onSaved} onClose={onClose} />}
     </Dialog>
   );
 }

@@ -27,7 +27,10 @@ use tokio::{
 };
 use tokio_rustls::TlsAcceptor;
 
-use super::auth::{self, Sessions};
+use super::{
+    auth::{self, Sessions},
+    browser,
+};
 
 /// The session cookie. The prefix makes browsers insist on HTTPS and this
 /// exact host.
@@ -74,14 +77,22 @@ pub struct Access {
 struct Shared<B> {
     access: Access,
     backend: B,
-    sessions: Mutex<Sessions>,
+    sessions: SharedSessions,
     /// One password is checked at a time, so guesses can't pile up.
     signing_in: tokio::sync::Mutex<()>,
 }
 
+/// The browsers signed in, which outlive the server when it restarts.
+pub type SharedSessions = Arc<Mutex<Sessions>>;
+
+/// Locks the sessions, whatever happened to the last holder.
+pub fn lock(sessions: &SharedSessions) -> MutexGuard<'_, Sessions> {
+    sessions.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 impl<B> Shared<B> {
     fn sessions(&self) -> MutexGuard<'_, Sessions> {
-        self.sessions.lock().unwrap_or_else(PoisonError::into_inner)
+        lock(&self.sessions)
     }
 }
 
@@ -102,6 +113,7 @@ pub async fn serve<B: Backend>(
     listener: TcpListener,
     tls: Arc<rustls::ServerConfig>,
     access: Access,
+    sessions: SharedSessions,
     backend: B,
 ) {
     let acceptor = TlsAcceptor::from(tls);
@@ -109,7 +121,7 @@ pub async fn serve<B: Backend>(
     let shared = Arc::new(Shared {
         access,
         backend,
-        sessions: Mutex::default(),
+        sessions,
         signing_in: tokio::sync::Mutex::default(),
     });
     let mut connections = JoinSet::new();
@@ -240,13 +252,16 @@ async fn route<B: Backend>(shared: &Shared<B>, request: Request<Incoming>) -> An
             "This request came from another address.",
         );
     }
-    let token = token(request.headers()).map(str::to_string);
-    let signed_in = token
-        .as_deref()
-        .is_some_and(|token| shared.sessions().valid(token, Instant::now()));
+    let token = token(request.headers()).unwrap_or_default().to_string();
+    let signed_in = shared.sessions().touch(&token, auth::now());
     if action != "sign-in" && !signed_in {
         return message(StatusCode::UNAUTHORIZED, "Sign in first.");
     }
+    let browser = request
+        .headers()
+        .get(header::USER_AGENT)
+        .and_then(|agent| agent.to_str().ok())
+        .map_or_else(|| browser::name(""), browser::name);
     let Ok(body) = Limited::new(request.into_body(), MAX_BODY).collect().await else {
         return message(StatusCode::PAYLOAD_TOO_LARGE, "The request is too large.");
     };
@@ -265,12 +280,24 @@ async fn route<B: Backend>(shared: &Shared<B>, request: Request<Incoming>) -> An
                 ),
             }
         }
-        None if action == "sign-in" => sign_in(shared, &body).await,
-        None if action == "sign-out" => {
-            if let Some(token) = token {
-                shared.sessions().close(&token);
+        None if action == "sign-in" => sign_in(shared, &body, browser, &token).await,
+        None if action == "browsers" => browsers(shared, &token),
+        None if action == "sign-out-browser" => {
+            let Ok(SignOutBrowser { id }) = serde_json::from_slice(&body) else {
+                return message(StatusCode::BAD_REQUEST, "The request is not valid.");
+            };
+            let closed = shared.sessions().close_id(&id, auth::now());
+            match closed {
+                Ok(()) => browsers(shared, &token),
+                Err(err) => message(StatusCode::INTERNAL_SERVER_ERROR, &err),
             }
-            let mut answer = ok(&Value::Null);
+        }
+        None if action == "sign-out" => {
+            let closed = shared.sessions().close(&token, auth::now());
+            let mut answer = match closed {
+                Ok(()) => ok(&Value::Null),
+                Err(err) => message(StatusCode::INTERNAL_SERVER_ERROR, &err),
+            };
             if let Some(cookie) = cookie("", 0) {
                 answer.headers_mut().insert(header::SET_COOKIE, cookie);
             }
@@ -278,6 +305,24 @@ async fn route<B: Backend>(shared: &Shared<B>, request: Request<Incoming>) -> An
         }
         None => message(StatusCode::NOT_FOUND, "Not found."),
     }
+}
+
+/// The browsers signed in, for the one with `token`.
+fn browsers<B>(shared: &Shared<B>, token: &str) -> Answer {
+    ok(&json!(shared.sessions().browsers(token, auth::now())))
+}
+
+/// Whether `path` is one the page shows itself, by reading its address.
+/// Mirrored by the addresses in `src/browser/address.ts`.
+fn is_page(path: &str) -> bool {
+    let name = match path {
+        "/" | "/settings" => return true,
+        _ => path.strip_prefix("/settings/"),
+    };
+    name.is_some_and(|name| {
+        name.bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte == b'-')
+    })
 }
 
 /// The page and its files. They hold nothing private, so they need no
@@ -288,7 +333,7 @@ fn page<B: Backend>(shared: &Shared<B>, method: &Method, path: &str) -> Answer {
     }
     let bundled = path.starts_with("/assets/") && !path.contains("..");
     let file = match path {
-        "/" => "/index.html",
+        _ if is_page(path) => "/index.html",
         "/icon.png" => path,
         _ if bundled => path,
         _ => return message(StatusCode::NOT_FOUND, "Not found."),
@@ -314,10 +359,25 @@ fn page<B: Backend>(shared: &Shared<B>, method: &Method, path: &str) -> Answer {
 #[derive(Deserialize)]
 struct SignIn {
     password: String,
+    /// Keep me signed in was ticked.
+    #[serde(default)]
+    keep: bool,
 }
 
-async fn sign_in<B: Backend>(shared: &Shared<B>, body: &[u8]) -> Answer {
-    let Ok(SignIn { password }) = serde_json::from_slice(body) else {
+#[derive(Deserialize)]
+struct SignOutBrowser {
+    id: String,
+}
+
+/// Signs `browser` in when the password is right. `before` is the token it
+/// already had, if any, whose session the new one replaces.
+async fn sign_in<B: Backend>(
+    shared: &Shared<B>,
+    body: &[u8],
+    browser: String,
+    before: &str,
+) -> Answer {
+    let Ok(SignIn { password, keep }) = serde_json::from_slice(body) else {
         return message(StatusCode::BAD_REQUEST, "The request is not valid.");
     };
     let _turn = shared.signing_in.lock().await;
@@ -335,9 +395,15 @@ async fn sign_in<B: Backend>(shared: &Shared<B>, body: &[u8]) -> Answer {
         shared.sessions().failed(Instant::now());
         return message(StatusCode::UNAUTHORIZED, "The password is not right.");
     }
-    let opened = shared.sessions().open(Instant::now());
+    let opened = {
+        let mut sessions = shared.sessions();
+        let now = auth::now();
+        sessions
+            .close(before, now)
+            .and_then(|()| sessions.open(browser, keep, now))
+    };
     let cookie = opened.and_then(|token| {
-        cookie(&token, auth::SESSION_LIFE.as_secs()).ok_or("The cookie is not valid.".into())
+        cookie(&token, auth::life(keep).as_secs()).ok_or("The cookie is not valid.".into())
     });
     match cookie {
         Ok(cookie) => {
@@ -381,12 +447,15 @@ mod tests {
         port: u16,
         client: reqwest::Client,
         _task: JoinSet<()>,
-        _dir: TempDir,
+        dir: TempDir,
     }
 
     async fn start(proxy: &str) -> Running {
+        start_in(TempDir::new(), proxy, &auth::hash(PASSWORD).unwrap()).await
+    }
+
+    async fn start_in(dir: TempDir, proxy: &str, password_hash: &str) -> Running {
         let _ = rustls::crypto::ring::default_provider().install_default();
-        let dir = TempDir::new();
         let identity = cert::load_or_create(&dir.0).unwrap();
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let at = listener.local_addr().unwrap();
@@ -394,10 +463,12 @@ mod tests {
             proxy: proxy.parse().unwrap(),
             origin: ORIGIN.into(),
             host: "ruru.example.net".into(),
-            password_hash: auth::hash(PASSWORD).unwrap(),
+            password_hash: password_hash.into(),
         };
+        let sessions = Arc::new(Mutex::new(Sessions::load(&dir.0, password_hash)));
         let mut task = JoinSet::new();
-        task.spawn(serve(listener, cert::tls(&identity).unwrap(), access, Fake));
+        let tls = cert::tls(&identity).unwrap();
+        task.spawn(serve(listener, tls, access, sessions, Fake));
         // As a proxy does: trust that one certificate, and check its name.
         let root = reqwest::Certificate::from_pem(identity.certificate.as_bytes()).unwrap();
         let client = reqwest::Client::builder()
@@ -410,7 +481,7 @@ mod tests {
             port: at.port(),
             client,
             _task: task,
-            _dir: dir,
+            dir,
         }
     }
 
@@ -438,12 +509,25 @@ mod tests {
             self.post("/api/sign-in", &body).send().await.unwrap()
         }
 
+        /// Sends a request as the browser with `cookie`.
+        async fn ask(&self, cookie: &str, path: &str, body: &Value) -> reqwest::Response {
+            let request = self.post(path, body).header("Cookie", cookie);
+            request.send().await.unwrap()
+        }
+
         /// Signs in and returns the cookie to send back.
         async fn cookie(&self) -> String {
-            let answer = self.sign_in(PASSWORD).await;
+            self.cookie_for(false, "Max-Age=43200").await
+        }
+
+        async fn cookie_for(&self, keep: bool, life: &str) -> String {
+            let body = json!({ "password": PASSWORD, "keep": keep });
+            let request = self.post("/api/sign-in", &body);
+            let request = request.header("User-Agent", "Firefox/139.0 (Windows)");
+            let answer = request.send().await.unwrap();
             assert_eq!(answer.status(), 200);
             let cookie = answer.headers()["set-cookie"].to_str().unwrap().to_string();
-            for part in ["Secure", "HttpOnly", "SameSite=Strict", "Path=/"] {
+            for part in ["Secure", "HttpOnly", "SameSite=Strict", "Path=/", life] {
                 assert!(cookie.contains(part), "{cookie}");
             }
             cookie.split(';').next().unwrap().to_string()
@@ -465,9 +549,75 @@ mod tests {
                 .unwrap()
                 .contains("immutable")
         );
-        for missing in ["/assets/none.js", "/settings.json", "/assets/../x"] {
+        for missing in [
+            "/assets/none.js",
+            "/settings.json",
+            "/assets/../x",
+            "/settings/x.json",
+            "/other",
+        ] {
             assert_eq!(server.get(missing).await.status(), 404, "{missing}");
         }
+        for address in ["/settings", "/settings/", "/settings/home-assistant"] {
+            let page = server.get(address).await;
+            assert_eq!(page.status(), 200, "{address}");
+            assert_eq!(page.text().await.unwrap(), "page", "{address}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_kept_browser_stays_signed_in_across_a_restart_until_the_password_changes() {
+        let hash = auth::hash(PASSWORD).unwrap();
+        let echo = "/api/command/echo";
+        let server = start_in(TempDir::new(), "127.0.0.1", &hash).await;
+        let short = server.cookie().await;
+        let kept = server.cookie_for(true, "Max-Age=2592000").await;
+
+        let server = start_in(server.dir, "127.0.0.1", &hash).await;
+        assert_eq!(server.ask(&kept, echo, &json!({})).await.status(), 200);
+        assert_eq!(server.ask(&short, echo, &json!({})).await.status(), 401);
+
+        let changed = auth::hash("another long password").unwrap();
+        let server = start_in(server.dir, "127.0.0.1", &changed).await;
+        assert_eq!(server.ask(&kept, echo, &json!({})).await.status(), 401);
+    }
+
+    #[tokio::test]
+    async fn browsers_are_listed_and_any_can_be_signed_out() {
+        let server = start("127.0.0.1").await;
+        let nothing = json!({});
+        let request = server.post("/api/browsers", &nothing).send().await.unwrap();
+        assert_eq!(request.status(), 401);
+        let (mine, other) = (server.cookie().await, server.cookie().await);
+        let read = async |answer: reqwest::Response| -> Value {
+            assert_eq!(answer.status(), 200);
+            serde_json::from_str(&answer.text().await.unwrap()).unwrap()
+        };
+        let listed = read(server.ask(&mine, "/api/browsers", &nothing).await).await;
+        assert_eq!(listed.as_array().unwrap().len(), 2);
+        assert_eq!(listed[0]["current"], true);
+        assert_eq!(listed[1]["current"], false);
+        assert_eq!(listed[1]["name"], "Firefox on Windows");
+        assert!(!listed.to_string().contains(&mine["__Host-ruru=".len()..]));
+
+        let gone = json!({ "id": listed[1]["id"] });
+        let left = read(server.ask(&mine, "/api/sign-out-browser", &gone).await).await;
+        assert_eq!(left.as_array().unwrap().len(), 1);
+        let answer = server.ask(&other, "/api/browsers", &nothing).await;
+        assert_eq!(answer.status(), 401);
+        let bad = server.ask(&mine, "/api/sign-out-browser", &nothing).await;
+        assert_eq!(bad.status(), 400);
+    }
+
+    #[tokio::test]
+    async fn signing_in_again_replaces_the_browsers_session() {
+        let server = start("127.0.0.1").await;
+        let before = server.cookie().await;
+        let body = json!({ "password": PASSWORD });
+        let again = server.ask(&before, "/api/sign-in", &body).await;
+        assert_eq!(again.status(), 200);
+        let answer = server.ask(&before, "/api/browsers", &json!({})).await;
+        assert_eq!(answer.status(), 401);
     }
 
     #[tokio::test]

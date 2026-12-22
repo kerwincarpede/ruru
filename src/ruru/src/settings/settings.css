@@ -310,34 +310,6 @@
   }
 }
 
-/* A phone, in a browser: the pages in a row along the top. Ruru's own
-   window is never this narrow. */
-@media (max-width: 479px) {
-  .dialog.settings-dialog {
-    flex-direction: column;
-    width: 100%;
-    height: 100%;
-  }
-
-  .settings-nav {
-    flex-direction: row;
-    width: auto;
-    padding: 8px;
-    overflow-x: auto;
-    border-right: 0;
-    border-bottom: 1px solid var(--border);
-  }
-
-  .settings-nav-title {
-    display: none;
-  }
-
-  /* Beside the page's title, clear of the row of pages. */
-  .settings-close {
-    top: 67px;
-  }
-}
-
 /* Remote access: the certificate to give the proxy. */
 .field .certificate {
   font-family: ui-monospace, monospace;

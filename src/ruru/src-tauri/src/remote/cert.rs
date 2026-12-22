@@ -47,7 +47,7 @@ pub fn load_or_create(folder: &Path) -> Result<Identity, String> {
 
 /// Writes a file only this account can read. Elsewhere than Unix, the
 /// account's own config folder already keeps others out.
-fn write_private(path: &Path, text: &str) -> io::Result<()> {
+pub fn write_private(path: &Path, text: &str) -> io::Result<()> {
     use io::Write;
     // A file left behind would keep its old permissions.
     match fs::remove_file(path) {

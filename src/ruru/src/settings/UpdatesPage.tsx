@@ -12,8 +12,13 @@ interface UpdatesPageProps {
   /** Install updates automatically was saved; the window uses the new settings. */
   onAutoUpdateSaved: (settings: Settings) => void;
   /** A check found an update, for the window's prompt after Settings closes. */
-  onUpdate: (update: AvailableUpdate | null) => void;
-  onClose: () => void;
+  onUpdate?: (update: AvailableUpdate | null) => void;
+  /** Closes Settings, in Ruru's window. */
+  onClose?: () => void;
+  /** An update was installed and Ruru has restarted, where this page outlives that. */
+  onInstalled?: () => void;
+  /** The page is open in a browser, in the browser's design. */
+  remote?: boolean;
 }
 
 type Check =
@@ -30,7 +35,8 @@ function message(error: unknown): string {
 }
 
 /** Settings › Updates: the version, the update channel, automatic updates and a check on demand. */
-export default function UpdatesPage({ info, channel, autoUpdate, onChannelSaved, onAutoUpdateSaved, onUpdate, onClose }: UpdatesPageProps) {
+export default function UpdatesPage({ info, channel, autoUpdate, onChannelSaved, onAutoUpdateSaved, onUpdate, onClose, onInstalled, remote = false }: UpdatesPageProps) {
+  const [Title, Section] = remote ? (["h1", "h2"] as const) : (["h3", "h4"] as const);
   const [check, setCheck] = useState<Check>({ kind: "idle" });
   const [saving, setSaving] = useState(false);
   const [toStable, setToStable] = useState(false);
@@ -40,10 +46,10 @@ export default function UpdatesPage({ info, channel, autoUpdate, onChannelSaved,
     setCheck({ kind: "checking" });
     try {
       const update = await checkForUpdate();
-      onUpdate(update);
+      onUpdate?.(update);
       setCheck(update ? { kind: "found", update } : { kind: "current" });
     } catch (error) {
-      onUpdate(null);
+      onUpdate?.(null);
       setCheck({ kind: "failed", message: message(error) });
     }
   };
@@ -52,7 +58,7 @@ export default function UpdatesPage({ info, channel, autoUpdate, onChannelSaved,
   const changeChannel = async (next: UpdateChannel) => {
     setSaving(true);
     setCheck({ kind: "idle" });
-    onUpdate(null);
+    onUpdate?.(null);
     try {
       onChannelSaved(await setUpdateChannel(next));
       setToStable(next === "stable");
@@ -71,7 +77,7 @@ export default function UpdatesPage({ info, channel, autoUpdate, onChannelSaved,
     try {
       onAutoUpdateSaved(await setAutoUpdate(enabled));
       if (enabled) {
-        onUpdate(null);
+        onUpdate?.(null);
         setCheck({ kind: "idle" });
       }
     } catch (error) {
@@ -85,7 +91,8 @@ export default function UpdatesPage({ info, channel, autoUpdate, onChannelSaved,
     try {
       // A real update restarts Ruru before this resolves.
       await update.install();
-      onUpdate(null);
+      onInstalled?.();
+      onUpdate?.(null);
       setCheck({ kind: "idle" });
     } catch (error) {
       setCheck({ kind: "failed", message: message(error), update });
@@ -97,7 +104,7 @@ export default function UpdatesPage({ info, channel, autoUpdate, onChannelSaved,
 
   return (
     <div className="settings-body">
-      <h3 className="settings-title">Updates</h3>
+      <Title className="settings-title">Updates</Title>
       <div className="settings-content">
         <div className="field">
           <label className="field-label" htmlFor="update-channel">
@@ -139,7 +146,7 @@ export default function UpdatesPage({ info, channel, autoUpdate, onChannelSaved,
           </span>
         </div>
         <section className="settings-section" aria-labelledby="installed-version">
-          <h4 id="installed-version">{info ? versionLabel(info, channel) : "Ruru"}</h4>
+          <Section id="installed-version">{info ? versionLabel(info, channel) : "Ruru"}</Section>
           <div className="settings-test" aria-live="polite">
             {offered ? (
               <button type="button" className="primary" onClick={() => void install(offered)} disabled={busy}>
@@ -162,9 +169,11 @@ export default function UpdatesPage({ info, channel, autoUpdate, onChannelSaved,
       </div>
       <footer className="dialog-foot">
         <span className="dialog-foot-note">Changes save as you make them.</span>
-        <button type="button" onClick={onClose}>
-          Close
-        </button>
+        {!remote && (
+          <button type="button" onClick={onClose}>
+            Close
+          </button>
+        )}
       </footer>
     </div>
   );

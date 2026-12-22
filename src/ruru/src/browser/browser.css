@@ -1,0 +1,493 @@
+/* Ruru in a browser: its sections down the side, or along the bottom of a
+   phone, around pages that scroll with the window. The settings pages are
+   the ones Ruru's window shows, restyled below. */
+.browser {
+  min-height: 100dvh;
+  color: var(--text);
+  background: var(--bg);
+}
+
+.browser h1,
+.browser-pages-title {
+  margin: 0;
+  font-size: 1.45rem;
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+.browser :is(a, button, input, select):focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+
+.browser-frame {
+  display: flex;
+  flex-direction: column;
+}
+
+.browser-main {
+  flex: 1;
+  min-width: 0;
+  padding: 16px;
+}
+
+.browser-nav {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  display: flex;
+  order: 1;
+  padding: 4px 6px calc(4px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.browser-brand {
+  display: none;
+}
+
+.browser-section {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 52px;
+  border-radius: 10px;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.browser-section[aria-current] {
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+
+.browser :is(.browser-button, .settings-test button, .dialog-foot button) {
+  min-height: 44px;
+  margin: 0;
+  padding: 0 16px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.browser :is(.browser-button.is-primary, .settings-test button.primary, .dialog-foot button.primary) {
+  border-color: var(--accent-strong);
+  background: var(--accent-strong);
+  color: var(--bg);
+  font-weight: 600;
+}
+
+.browser button:disabled {
+  cursor: default;
+}
+
+/* Signing in, and what shows before the first answer. */
+.browser-alone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  padding: 2rem 1.25rem;
+}
+
+.browser-owl {
+  width: 7.5rem;
+  height: auto;
+}
+
+.browser-alone h1 {
+  font-size: 2rem;
+}
+
+.browser-sign-in {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  width: min(21rem, 100%);
+  margin-top: 0.75rem;
+}
+
+.browser .test-failed,
+.browser .test-ok {
+  margin: 0;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.browser-problem {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.browser-alone .browser-problem {
+  align-items: center;
+  text-align: center;
+}
+
+/* Settings: a list of its pages, which a phone shows one at a time. */
+.browser-pages nav {
+  margin-top: 10px;
+}
+
+.browser-page {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 56px;
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.browser-page small {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+.browser .browser-out {
+  margin-top: 20px;
+}
+
+.browser-back {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-bottom: 4px;
+  color: var(--accent-strong);
+  font-size: 0.9rem;
+  font-weight: 600;
+  white-space: pre;
+  text-decoration: none;
+}
+
+.browser-detail {
+  max-width: 40rem;
+}
+
+.browser-saved {
+  min-height: 1.5rem;
+  margin: 12px 0 0;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+@media (max-width: 639px) {
+  .browser-settings.is-open .browser-pages,
+  .browser-settings:not(.is-open, .has-problem) .browser-detail,
+  .browser-settings:not(.is-open) .browser-back {
+    display: none;
+  }
+}
+
+@media (min-width: 640px) {
+  .browser-frame {
+    flex-direction: row;
+  }
+
+  .browser-main {
+    padding: 22px 24px;
+  }
+
+  .browser-nav {
+    top: 0;
+    bottom: auto;
+    flex: none;
+    flex-direction: column;
+    order: 0;
+    gap: 4px;
+    width: 148px;
+    height: 100dvh;
+    padding: 14px 10px;
+    border-top: 0;
+    border-right: 1px solid var(--border);
+  }
+
+  .browser-brand {
+    display: block;
+    padding: 2px 10px 14px;
+    font-size: 1.2rem;
+    font-weight: 700;
+  }
+
+  .browser-section {
+    flex: none;
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 10px;
+    min-height: 44px;
+    padding: 0 10px;
+    font-size: 0.875rem;
+  }
+
+  .browser-section[aria-current] {
+    background: var(--accent-soft);
+    color: var(--text);
+  }
+
+  .browser-settings {
+    display: grid;
+    grid-template-columns: 150px minmax(0, 1fr);
+    gap: 20px;
+  }
+
+  .browser-page {
+    min-height: 44px;
+    padding: 4px 10px;
+    border: 0;
+    border-radius: 9px;
+  }
+
+  .browser-page small,
+  .browser-back {
+    display: none;
+  }
+
+  .browser-page[aria-current],
+  .browser-page.is-beside {
+    background: var(--accent-soft);
+  }
+}
+
+@media (min-width: 1000px) {
+  .browser-main {
+    padding: 28px 36px;
+  }
+
+  .browser-settings {
+    grid-template-columns: 200px minmax(0, 1fr);
+    gap: 40px;
+  }
+}
+
+/* The settings pages, without the dialog they have in Ruru's window. */
+.browser .settings-body {
+  display: block;
+}
+
+.browser .settings-title {
+  padding: 0;
+  border: 0;
+}
+
+.browser .settings-content {
+  gap: 1rem;
+  padding: 16px 0 0;
+  overflow: visible;
+}
+
+.browser .settings-section + .settings-section,
+.browser .settings-content > :not(.settings-section) + .settings-section {
+  padding-top: 0.75rem;
+  border-top: 0;
+}
+
+.browser .settings-section h2 {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.browser .settings-content > .field-hint {
+  margin: 0;
+}
+
+.browser .field-hint {
+  font-size: 0.8125rem;
+}
+
+.browser p.field-hint {
+  margin: 0;
+}
+
+.browser .field-label,
+.browser .check {
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+/* 16 px text, below which an iPhone zooms in on a field. */
+.browser :is(.field input, .field select) {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  font-size: 1rem;
+}
+
+.browser .field-port {
+  flex-basis: 7rem;
+}
+
+.browser .dialog-foot {
+  justify-content: flex-start;
+  padding: 20px 0 0;
+  border: 0;
+  background: none;
+}
+
+/* A choice is a switch at the end of its line. */
+.browser .check {
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+}
+
+.browser .check:not(.field-tls),
+.browser .settings-content .field-check:not(label) {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.browser .field-tls {
+  flex: 1 0 8rem;
+}
+
+.browser .field-check:not(label) {
+  grid-template-columns: 1fr auto;
+  gap: 0.25rem 12px;
+}
+
+.browser .field-check:not(label) > input {
+  grid-row: 1;
+  grid-column: 2;
+}
+
+.browser .field-check:not(label) > .field-label {
+  grid-row: 1;
+  grid-column: 1;
+}
+
+.browser .field-check:not(label) > .field-hint {
+  grid-column: 1;
+}
+
+.browser :is(.check, .field-check:not(label)) > input {
+  position: relative;
+  flex: none;
+  width: 42px;
+  height: 25px;
+  border-radius: 999px;
+  appearance: none;
+  background: var(--text-muted);
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+
+.browser :is(.check, .field-check:not(label)) > input::after {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  background: var(--bg);
+  content: "";
+  transition: transform 150ms ease;
+}
+
+.browser :is(.check, .field-check:not(label)) > input:checked {
+  background: var(--accent-strong);
+}
+
+.browser :is(.check, .field-check:not(label)) > input:checked::after {
+  transform: translateX(17px);
+}
+
+.browser :is(.check, .field-check:not(label)) > input:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* Colours are replaced in forced colours, so the switch is a plain box. */
+@media (forced-colors: active) {
+  .browser :is(.check, .field-check:not(label)) > input {
+    appearance: auto;
+  }
+}
+
+/* The cameras and objects are lists to tick. */
+.browser label.field-check {
+  gap: 0 10px;
+  min-height: 44px;
+}
+
+.browser label.field-check input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent-strong);
+}
+
+.browser .dynamic-priority {
+  gap: 0;
+  min-width: 0;
+}
+
+.browser .dynamic-priority .field-hint {
+  margin: 4px 0;
+}
+
+.browser .dynamic-priority:disabled {
+  opacity: 0.6;
+}
+
+/* Remote access: who is signed in. */
+.browser-list {
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--border);
+  list-style: none;
+}
+
+.browser-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.browser-list-about {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.browser-list b {
+  margin-right: 8px;
+  font-weight: 600;
+}
+
+.browser-tag {
+  display: inline-block;
+  padding: 1px 9px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .browser :is(.check, .field-check:not(label)) > input,
+  .browser :is(.check, .field-check:not(label)) > input::after {
+    transition: none;
+  }
+}

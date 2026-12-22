@@ -7,24 +7,31 @@
 //! only be set up on this computer.
 
 mod auth;
+mod browser;
 mod cert;
 mod commands;
 mod server;
 
-use std::{net::IpAddr, path::PathBuf};
+use std::{
+    net::IpAddr,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{AppHandle, Manager, State, async_runtime::JoinHandle};
 
 use crate::settings::{self, RemoteSettings, SharedSettings};
-use server::{Access, Backend, Refused};
+use server::{Access, Backend, Refused, SharedSessions};
 
 /// The server, or why it is not running.
 #[derive(Default)]
 struct Running {
     task: Option<JoinHandle<()>>,
     error: Option<String>,
+    /// The browsers signed in, kept while the server restarts.
+    sessions: Option<SharedSessions>,
 }
 
 /// The server as the app manages it. Held while it restarts, so two saves
@@ -179,8 +186,8 @@ pub fn manage(app: &tauri::App) {
     });
 }
 
-/// Stops the server, signing every browser out, and starts it with the saved
-/// settings if remote access is on.
+/// Stops the server, and starts it with the saved settings if remote access
+/// is on. A new password, or turning it off, signs every browser out.
 async fn restart(app: &AppHandle, running: &mut Running) {
     if let Some(task) = running.task.take() {
         task.abort();
@@ -190,9 +197,15 @@ async fn restart(app: &AppHandle, running: &mut Running) {
     running.error = None;
     let remote = saved(app);
     if !remote.enabled {
+        running.sessions = None;
+        let forgotten =
+            folder(app).and_then(|folder| auth::forget(&folder).map_err(|err| err.to_string()));
+        if let Err(err) = forgotten {
+            eprintln!("Ruru: the signed-in browsers could not be forgotten: {err}");
+        }
         return;
     }
-    match start(app, &remote).await {
+    match start(app, &remote, &mut running.sessions).await {
         Ok(task) => running.task = Some(task),
         Err(err) => {
             eprintln!("Ruru: remote access is not running: {err}");
@@ -201,9 +214,29 @@ async fn restart(app: &AppHandle, running: &mut Running) {
     }
 }
 
-async fn start(app: &AppHandle, remote: &RemoteSettings) -> Result<JoinHandle<()>, String> {
+/// The sessions a server with this password starts with: those of the last
+/// one, unless the password has changed since.
+fn sessions_for(
+    before: Option<SharedSessions>,
+    folder: &Path,
+    password_hash: &str,
+) -> SharedSessions {
+    before
+        .filter(|sessions| server::lock(sessions).belong_to(password_hash))
+        .unwrap_or_else(|| Arc::new(Mutex::new(auth::Sessions::load(folder, password_hash))))
+}
+
+async fn start(
+    app: &AppHandle,
+    remote: &RemoteSettings,
+    sessions: &mut Option<SharedSessions>,
+) -> Result<JoinHandle<()>, String> {
     let access = access(remote)?;
     let folder = folder(app)?;
+    let before = sessions.take();
+    let sessions = sessions
+        .insert(sessions_for(before, &folder, &access.password_hash))
+        .clone();
     let tls = tauri::async_runtime::spawn_blocking(move || {
         cert::load_or_create(&folder).and_then(|identity| cert::tls(&identity))
     })
@@ -214,7 +247,7 @@ async fn start(app: &AppHandle, remote: &RemoteSettings) -> Result<JoinHandle<()
         .map_err(|err| format!("Ruru can't listen on port {}: {err}", remote.port))?;
     let backend = Ruru(app.clone());
     Ok(tauri::async_runtime::spawn(server::serve(
-        listener, tls, access, backend,
+        listener, tls, access, sessions, backend,
     )))
 }
 
@@ -251,8 +284,7 @@ pub async fn remote_access(
     Ok(describe(&app, &running))
 }
 
-/// Saves how remote access is set up and restarts its server, which signs
-/// every browser out.
+/// Saves how remote access is set up and restarts its server.
 #[tauri::command]
 pub async fn save_remote_access(
     app: AppHandle,
@@ -311,6 +343,19 @@ mod tests {
             assert_eq!(kept.password_hash, "kept");
             assert!(without(empty).apply_to(&RemoteSettings::default()).is_err());
         }
+    }
+
+    #[test]
+    fn browsers_stay_signed_in_until_the_password_changes() {
+        let dir = cert::tests::TempDir::new();
+        let first = sessions_for(None, &dir.0, "one");
+        let now = auth::now();
+        let opened = server::lock(&first).open("A browser".into(), false, now);
+        let token = opened.unwrap();
+        let same = sessions_for(Some(first), &dir.0, "one");
+        assert!(server::lock(&same).touch(&token, now));
+        let changed = sessions_for(Some(same), &dir.0, "two");
+        assert!(!server::lock(&changed).touch(&token, now));
     }
 
     #[test]

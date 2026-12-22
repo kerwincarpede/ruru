@@ -1,0 +1,254 @@
+import "../App.css";
+import "../settings/settings.css";
+import "./browser.css";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { appInfo, DEFAULT_DYNAMIC_WALL, frigateCameras, getSettings, type AppInfo, type Settings } from "../app/api";
+import { connectBrowser, signedInBrowsers, signOut, SignedOut, type SignedInBrowser } from "../app/bridge";
+import type { Camera } from "../app/frigate";
+import Owl from "../app/Owl";
+import { versionLabel } from "../app/updates";
+import AppearancePage from "../settings/AppearancePage";
+import FrigatePage from "../settings/FrigatePage";
+import HomeAssistantPage from "../settings/HomeAssistantPage";
+import UpdatesPage from "../settings/UpdatesPage";
+import { wallPlacements } from "../wall/layout";
+import { SETTINGS, SETTINGS_PAGES, settingsAddress, settingsPageAt, usePath, type SettingsPage } from "./address";
+import BrowsersPage from "./BrowsersPage";
+import PageLink from "./PageLink";
+import SignIn from "./SignIn";
+
+/** The wall's size for the Dynamic wall preview; the browser can't know the real one. */
+const PREVIEW_SIZE = { width: 1920, height: 1080 };
+
+/** What the server said when the page at `path` was opened. */
+interface Loaded {
+  path: string;
+  /** Goes up with each save, so the page starts again from what was saved. */
+  revision: number;
+  settings: Settings;
+  info: AppInfo;
+  browsers: SignedInBrowser[];
+  /** The page was just saved. */
+  saved: boolean;
+}
+
+/** The cameras on the Frigate server at `url`, or that it can't be reached. */
+type Cameras = { url: string; found: Camera[] | null };
+
+function message(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+const count = (number: number, one: string) => (number === 1 ? `1 ${one}` : `${number} ${one}s`);
+
+/** What each page is set to, for the list of them. */
+function summary(page: SettingsPage, { settings, info, browsers }: Loaded, cameras: Cameras | null): string {
+  switch (page) {
+    case "frigate":
+      if (!settings.frigateUrl) return "Not set up";
+      if (cameras?.url !== settings.frigateUrl) return "Connecting…";
+      return cameras.found ? `Connected, ${count(cameras.found.length, "camera")}` : "Can’t connect";
+    case "home-assistant":
+      return settings.mqtt.enabled ? "On" : "Off";
+    case "appearance":
+      return settings.wall.dynamicWall ? "Dynamic wall on" : "Dynamic wall off";
+    case "remote-access":
+      return `${count(browsers.length, "browser")} signed in`;
+    case "updates":
+      return versionLabel(info, settings.updateChannel);
+  }
+}
+
+function SettingsIcon() {
+  return (
+    <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 7h10M18 7h2M4 17h2M10 17h10" />
+      <circle cx="16" cy="7" r="2" />
+      <circle cx="8" cy="17" r="2" />
+    </svg>
+  );
+}
+
+/** The app's sections, down the side or along the bottom of a phone, around the open one. */
+function Frame({ children }: { children: ReactNode }) {
+  return (
+    <div className="browser browser-frame">
+      <nav className="browser-nav" aria-label="Ruru">
+        <span className="browser-brand" aria-hidden="true">
+          Ruru
+        </span>
+        <PageLink to={SETTINGS} className="browser-section" current="true">
+          <SettingsIcon />
+          Settings
+        </PageLink>
+      </nav>
+      <main className="browser-main">{children}</main>
+    </div>
+  );
+}
+
+/** Ruru in a browser: every page has an address, and opens once signed in. */
+export default function BrowserApp({ reload = () => window.location.reload() }: { reload?: () => void }) {
+  const path = usePath();
+  const [signedOut, setSignedOut] = useState(false);
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [cameras, setCameras] = useState<Cameras | null>(null);
+  const url = loaded?.settings.frigateUrl ?? null;
+
+  const leave = useCallback(() => {
+    setSignedOut(true);
+    setLoaded(null);
+    setFailure(null);
+  }, []);
+  useEffect(() => connectBrowser(leave), [leave]);
+
+  // The settings are read again for each page, since Ruru's own window and
+  // Home Assistant change them too. The first answer says whether this
+  // browser is signed in.
+  useEffect(() => {
+    if (signedOut) return;
+    let current = true;
+    Promise.all([getSettings(), appInfo(), signedInBrowsers()]).then(
+      ([settings, info, browsers]) => {
+        if (!current) return;
+        setLoaded({ path, revision: 0, settings, info, browsers, saved: false });
+        setFailure(null);
+      },
+      (error: unknown) => {
+        if (current && !(error instanceof SignedOut)) setFailure(message(error));
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [path, signedOut, attempt]);
+
+  useEffect(() => {
+    if (!url) return;
+    let current = true;
+    const answer = (found: Camera[] | null) => {
+      if (current) setCameras({ url, found });
+    };
+    // Without them the Dynamic wall's choices stay hidden.
+    frigateCameras(url).then(answer, () => answer(null));
+    return () => {
+      current = false;
+    };
+  }, [url]);
+
+  const page = settingsPageAt(path);
+  const title = SETTINGS_PAGES.find((item) => item.page === page)?.title ?? "Settings";
+  useEffect(() => {
+    document.title = signedOut ? "Sign in · Ruru" : `${title} · Ruru`;
+  }, [title, signedOut]);
+
+  if (signedOut) return <SignIn onSignedIn={() => setSignedOut(false)} />;
+
+  const failed = failure !== null && (
+    <div className="browser-problem">
+      <p className="test-failed" role="alert">
+        {failure}
+      </p>
+      <button
+        type="button"
+        className="browser-button is-primary"
+        onClick={() => {
+          setFailure(null);
+          setAttempt((now) => now + 1);
+        }}
+      >
+        Try again
+      </button>
+    </div>
+  );
+  if (!loaded) {
+    return (
+      <main className="browser browser-alone">
+        <Owl mood="awake" className="browser-owl" />
+        <h1>Ruru</h1>
+        {failed}
+      </main>
+    );
+  }
+
+  const update = (settings: Settings) => setLoaded((now) => now && { ...now, settings });
+  const saved = (settings: Settings) => setLoaded((now) => now && { ...now, settings, revision: now.revision + 1, saved: true });
+  const signOutHere = async () => {
+    try {
+      await signOut();
+      leave();
+    } catch (error) {
+      setFailure(message(error));
+    }
+  };
+
+  const form = () => {
+    const { settings, info, browsers } = loaded;
+    const layout = url ? settings.layouts[url] : undefined;
+    const found = (cameras?.url === url && cameras?.found) || [];
+    const onWall = url ? wallPlacements(found.map((camera) => camera.name), layout).map((tile) => tile.camera) : [];
+    const objects = [...new Set(found.filter((camera) => onWall.includes(camera.name)).flatMap((camera) => camera.trackedObjects ?? []))].sort();
+    // The list has the first page beside it where there is room.
+    switch (page ?? "frigate") {
+      case "frigate":
+        return <FrigatePage remote url={settings.frigateUrl} onSaved={saved} />;
+      case "home-assistant":
+        return <HomeAssistantPage remote mqtt={settings.mqtt} onSaved={saved} />;
+      case "appearance":
+        return (
+          <AppearancePage
+            remote
+            wall={settings.wall}
+            mqttEnabled={settings.mqtt.enabled}
+            server={url}
+            dynamic={(url ? settings.dynamicWalls[url] : undefined) ?? DEFAULT_DYNAMIC_WALL}
+            cameras={onWall}
+            objects={objects}
+            layout={layout}
+            wallSize={PREVIEW_SIZE}
+            onSaved={(wall) => saved({ ...settings, wall })}
+            onDynamicSaved={saved}
+          />
+        );
+      case "remote-access":
+        return <BrowsersPage browsers={browsers} onChanged={(next) => setLoaded((now) => now && { ...now, browsers: next })} onSignedOut={leave} />;
+      case "updates":
+        // The new version brings its own page.
+        return <UpdatesPage remote info={info} channel={settings.updateChannel} autoUpdate={settings.autoUpdate} onChannelSaved={update} onAutoUpdateSaved={update} onInstalled={reload} />;
+    }
+  };
+
+  const Title = page ? "p" : "h1";
+  return (
+    <Frame>
+      <div className={`browser-settings${page ? " is-open" : ""}${failed ? " has-problem" : ""}`}>
+        <div className="browser-pages">
+          <Title className="browser-pages-title">Settings</Title>
+          <nav aria-label="Settings pages">
+            {SETTINGS_PAGES.map((item) => (
+              <PageLink key={item.page} to={settingsAddress(item.page)} className={`browser-page${!page && item.page === "frigate" ? " is-beside" : ""}`} current={page === item.page ? "page" : undefined}>
+                <span>{item.title}</span>
+                <small>{summary(item.page, loaded, cameras)}</small>
+              </PageLink>
+            ))}
+          </nav>
+          <button type="button" className="browser-button browser-out" onClick={() => void signOutHere()}>
+            Sign out
+          </button>
+        </div>
+        <div className="browser-detail" onChange={() => setLoaded((now) => (now?.saved ? { ...now, saved: false } : now))}>
+          <PageLink to={SETTINGS} className="browser-back">
+            <span aria-hidden="true">‹ </span>Settings
+          </PageLink>
+          {failed}
+          {!failed && loaded.path === path && <div key={`${path} ${loaded.revision}`}>{form()}</div>}
+          <p className="browser-saved" role="status">
+            {loaded.saved && "Saved. Ruru is using the new settings."}
+          </p>
+        </div>
+      </div>
+    </Frame>
+  );
+}

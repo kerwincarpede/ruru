@@ -4,6 +4,7 @@
   --text: #1f1d1a;
   --text-muted: #6b665d;
   --accent: #b5762c;
+  --accent-strong: #9c6120;
   --accent-soft: #f1dfc4;
   --border: #e3ded4;
   --danger: #b3261e;
@@ -31,6 +32,7 @@
     --text: #ece9e3;
     --text-muted: #a19c92;
     --accent: #e0a458;
+    --accent-strong: #e0a458;
     --accent-soft: #3a2f22;
     --border: #2c3039;
     --danger: #f2b8b5;
@@ -77,7 +79,6 @@ button {
 }
 
 .connect,
-.remote-out,
 .toolbar button,
 .dialog-foot button,
 .settings-test button,
@@ -107,7 +108,6 @@ button {
 }
 
 .connect:focus-visible,
-.remote-out:focus-visible,
 .toolbar button:focus-visible,
 .dialog-foot button:focus-visible,
 .settings-test button:focus-visible,
@@ -221,12 +221,6 @@ button:disabled {
   outline: none;
 }
 
-@media (max-width: 479px) {
-  .dialog-backdrop {
-    padding: 8px;
-  }
-}
-
 .dialog-title {
   margin: 0;
   padding: 20px 24px 0;
@@ -292,30 +286,6 @@ button:disabled {
   background: var(--surface);
   color: var(--text-muted);
   font-size: 0.9rem;
-}
-
-/* Ruru in a browser, around Settings: signing in, and between visits. */
-.remote-sign-in {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  width: min(20rem, 100%);
-  margin-top: 1.25rem;
-  text-align: left;
-}
-
-.remote-sign-in .connect {
-  margin-top: 0.25rem;
-}
-
-.remote-sign-in .test-failed,
-.remote-problem {
-  margin: 0;
-  font-size: 0.9rem;
-}
-
-.remote-out {
-  margin-top: 0.75rem;
 }
 
 .footer {
