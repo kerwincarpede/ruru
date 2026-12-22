@@ -69,22 +69,29 @@ async function open(agent: SecurityAgent, handlers: CommandHandlers = {}) {
 
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const click = (role: string, name: string) => fireEvent.click(screen.getByRole(role, { name }));
+const part = (name: string) => {
+  const head = screen.getByRole("button", { name });
+  if (head.getAttribute("aria-expanded") === "false") fireEvent.click(head);
+};
 
 describe("SecurityAgentPage", () => {
   it("starts off, with alerts on every camera", async () => {
     await open(off);
     expect(screen.getByRole("checkbox", { name: "Turn on the security agent" })).not.toBeChecked();
+    part("What to watch");
     expect(screen.getByRole("checkbox", { name: "Alerts" })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: "Detections" })).not.toBeChecked();
     expect(screen.getByRole("checkbox", { name: "All cameras" })).toBeChecked();
     expect(screen.queryByRole("checkbox", { name: "Garage" })).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Security agent is off");
-    expect(screen.getByRole("heading", { name: "What is sent where" })).toBeInTheDocument();
+    part("What is sent where");
+    expect(screen.getByRole("region", { name: "What is sent where" })).toHaveTextContent("Nothing. No AI is chosen.");
   });
 
   it("asks for a saved mail password again when its server changes", async () => {
     const saved = { ...on, report: { ...on.report, email: true, mailHost: "mail.local", mailPort: 465, mailUsername: "me", mailPasswordSaved: true, mailFrom: "a@b", mailTo: "a@b" } };
     await open(saved);
+    part("Alerts and reports");
     expect(screen.queryByText(/Enter the .* again/)).not.toBeInTheDocument();
     fireEvent.change(screen.getByRole("textbox", { name: "Mail server" }), { target: { value: "other.local" } });
     expect(screen.getByLabelText("Mail password")).toHaveAttribute("placeholder", "");
@@ -98,6 +105,7 @@ describe("SecurityAgentPage", () => {
     };
     const saved = { ...on, report: { ...on.report, email: true, mailHost: "mail.local", mailPort: 465, mailFrom: "a@b", mailTo: "a@b" } };
     await open(saved, { test_security_mail: fail, save_security_agent: fail });
+    part("Alerts and reports");
     const test = screen.getByRole("button", { name: "Test the mail server" });
     fireEvent.click(test);
     expect(await screen.findByText(again)).toBeInTheDocument();
@@ -112,10 +120,12 @@ describe("SecurityAgentPage", () => {
   it("turns the agent on with the chosen cameras and severities", async () => {
     const { calls, onClose } = await open(off, { save_security_agent: () => on });
     click("checkbox", "Turn on the security agent");
+    part("What to watch");
     click("checkbox", "Detections");
     click("checkbox", "All cameras");
     click("button", "Save");
     expect(await screen.findByRole("alert")).toHaveTextContent("Choose at least one camera");
+    expect(screen.getByRole("checkbox", { name: "All cameras" })).toHaveFocus();
     click("checkbox", "Front door");
     click("checkbox", "Garage");
     click("checkbox", "Garage");
@@ -152,6 +162,7 @@ describe("SecurityAgentPage", () => {
 
   it("sends Incident analysis only when it was changed here", async () => {
     const { calls, onClose } = await open(on, { save_security_agent: () => on });
+    part("What to watch");
     click("checkbox", "Incident analysis");
     click("button", "Save");
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
@@ -166,6 +177,7 @@ describe("SecurityAgentPage", () => {
 
   it("keeps a chosen camera Frigate no longer lists, so it can be unticked", async () => {
     await open({ ...on, running: false, cameras: ["old_gate"] });
+    part("What to watch");
     expect(screen.getByRole("checkbox", { name: "Old gate" })).toBeChecked();
     expect(screen.getByRole("status")).toHaveTextContent("Security agent is not running");
   });
@@ -195,6 +207,7 @@ describe("SecurityAgentPage", () => {
 
   it("saves the AI with its key and the owner's texts, and restores Ruru's", async () => {
     const { calls, onClose } = await open({ ...on, instructions: "Mine" }, { save_security_agent: () => on });
+    part("The AI");
     expect(screen.getByText("3 of 30 assessments used in the last hour.")).toBeInTheDocument();
     expect(screen.queryByLabelText("Model")).not.toBeInTheDocument();
     type("AI", "openrouter");
@@ -203,9 +216,11 @@ describe("SecurityAgentPage", () => {
     type("API key", "secret");
     expect(screen.getByRole("button", { name: "Test the AI" })).toBeEnabled();
     expect(screen.getByText(/Up to 6 pictures.*to OpenRouter and a company it picks/)).toBeInTheDocument();
+    part("What the AI is told");
     click("button", "Restore default: Live assessment instructions");
     expect(screen.getByLabelText("Live assessment instructions")).toHaveValue("Ruru's instructions");
-    expect(screen.getByRole("button", { name: "Restore default: What is normal at home" })).toBeDisabled();
+    expect(screen.getByLabelText("Live assessment instructions")).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Restore default: What is normal at home" })).not.toBeInTheDocument();
     type("What is normal at home", "The gate squeaks.");
     click("button", "Save");
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
@@ -216,6 +231,7 @@ describe("SecurityAgentPage", () => {
 
   it("warns when Ollama is on this computer, and not when it is elsewhere", async () => {
     await open(on, { security_on_this_computer: ({ url }) => url.includes("localhost") });
+    part("The AI");
     type("AI", "ollama");
     type("Ollama URL", "http://localhost:11434");
     expect(await screen.findByRole("note")).toHaveTextContent("can make the cameras stutter");
@@ -232,6 +248,7 @@ describe("SecurityAgentPage", () => {
         return high;
       },
     });
+    part("The AI");
     expect(screen.getByLabelText("API key")).toHaveAttribute("placeholder", "Saved");
     click("button", "Test the AI");
     const answer = await screen.findByRole("region", { name: "The AI answered" });
@@ -261,6 +278,7 @@ describe("SecurityAgentPage", () => {
         return { ...high, threat: null, confidence: null, seen: "", why: "OpenAI did not answer within 60 seconds." };
       },
     });
+    part("What the AI is told");
     expect(await screen.findByRole("region", { name: "Saved answer" })).toHaveTextContent("High threat");
     type("Live assessment instructions", "Look harder.");
     click("button", "Try");
@@ -289,6 +307,7 @@ describe("SecurityAgentPage", () => {
       security_past_incidents: () => [{ id: "2000-ab", started: 2000, title: "Gate beam", saved: null }],
       try_security_incident: () => new Promise((resolve) => answers.push(resolve)),
     });
+    part("What the AI is told");
     await screen.findByRole("region", { name: "Saved answer" });
     click("button", "Try");
     await waitFor(() => expect(answers).toHaveLength(1));
@@ -312,6 +331,7 @@ describe("SecurityAgentPage", () => {
         return null;
       },
     });
+    part("Saved reports");
     const items = within(await screen.findByRole("list", { name: "Reports" })).getAllByRole("listitem");
     expect(items[0]).toHaveTextContent("High threat");
     expect(items[1]).toHaveTextContent("Not assessed");
@@ -340,6 +360,7 @@ describe("SecurityAgentPage", () => {
         return "<p>Report</p>";
       },
     });
+    part("Saved reports");
     fireEvent.click(await screen.findByRole("button", { name: /^Open/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Back to reports" }));
     expect(screen.queryByTitle("Gate beam")).not.toBeInTheDocument();
@@ -357,13 +378,14 @@ describe("SecurityAgentPage", () => {
         return null;
       },
     });
-    expect(screen.getByText("No reports yet.")).toBeInTheDocument();
-    type("Minutes", "61");
+    part("Saved reports");
+    expect(screen.getByText(/^No reports yet/)).toBeInTheDocument();
+    type("Last minutes", "61");
     click("button", "Analyse recent events");
     expect(await screen.findByRole("alert")).toHaveTextContent("Choose from 1 to 60 minutes.");
     vi.useFakeTimers();
     try {
-      type("Minutes", "5");
+      type("Last minutes", "5");
       type("Cameras to analyse", "Group: Front");
       click("button", "Analyse recent events");
       await act(() => vi.advanceTimersByTimeAsync(0));
@@ -385,11 +407,13 @@ describe("SecurityAgentPage", () => {
 
   it("offers recent events only while the agent runs", async () => {
     await open(off);
+    part("Saved reports");
     expect(screen.getByRole("button", { name: "Analyse recent events" })).toBeDisabled();
   });
 
   it("saves where reports go, the mail server, their own AI and the days to keep", async () => {
     const { calls, onClose } = await open(on, { save_security_agent: () => on, test_security_mail: () => null });
+    part("Alerts and reports");
     const sendTo = within(screen.getByRole("group", { name: "Send reports to" }));
     fireEvent.click(sendTo.getByRole("checkbox", { name: "Home Assistant" }));
     expect(screen.queryByLabelText("Mail server")).not.toBeInTheDocument();
@@ -407,7 +431,7 @@ describe("SecurityAgentPage", () => {
     const mail = { host: "smtp.home.local", port: 587, security: "starttls", username: "me", password: "secret", from: "ruru@home.local", to: "me@home.local" };
     expect(calls[calls.length - 1]).toEqual({ cmd: "test_security_mail", payload: { mail } });
     type("AI for reports", "claude-code");
-    type("Report Model", "opus");
+    type("Report model", "opus");
     type("Report instructions", "Be brief.");
     type("Days to keep", "7");
     expect(screen.getByText(/Up to 10 pictures a report.*to Anthropic/)).toBeInTheDocument();
@@ -438,6 +462,7 @@ describe("SecurityAgentPage", () => {
         },
       },
     );
+    part("Alerts and reports");
     expect(screen.getByLabelText("Mail password")).toHaveAttribute("placeholder", "Saved");
     click("button", "Test the mail server");
     expect(await screen.findByRole("alert")).toHaveTextContent("refused the message");
@@ -448,6 +473,7 @@ describe("SecurityAgentPage", () => {
   it("tests the report AI with its own saved key, and an edit clears the answer", async () => {
     const own = { ...on.report, ownAi: true, aiProvider: "openai" as const, aiModel: "eyes-2", aiKeySaved: true };
     const { calls } = await open({ ...on, report: own }, { test_security_ai: () => high });
+    part("The AI");
     click("button", "Test the report AI");
     expect(await screen.findByRole("region", { name: "The report AI answered" })).toHaveTextContent("High threat");
     expect(calls[calls.length - 1]).toEqual({ cmd: "test_security_ai", payload: { ai: { provider: "openai", model: "eyes-2", url: "", key: null }, reports: true } });
@@ -465,11 +491,12 @@ describe("SecurityAgentPage", () => {
         return "<p>New words</p>";
       },
     });
-    expect(await screen.findByLabelText("Past incident")).toHaveValue("2000-ab");
+    part("What the AI is told");
+    expect(await screen.findByLabelText("Saved report")).toHaveValue("2000-ab");
     type("Report instructions", "Be brief.");
     click("button", "Try the report");
     expect(await screen.findByTitle("New report")).toHaveAttribute("srcdoc", "<p>New words</p>");
-    expect(screen.getByTitle("Saved report")).toHaveAttribute("srcdoc", "<p>Old words</p>");
+    expect(screen.getByTitle("Report before")).toHaveAttribute("srcdoc", "<p>Old words</p>");
     expect(calls.find((call) => call.cmd === "try_security_report")?.payload).toEqual({
       id: "2000-ab",
       ai: { provider: "openai", model: "eyes-1", url: "", key: null },
@@ -495,6 +522,7 @@ describe("SecurityAgentPage", () => {
 
   it("says when there is no past incident to try, or why they could not be read", async () => {
     await open(on);
+    part("What the AI is told");
     expect(await screen.findByText("No ended incidents with pictures yet.")).toBeInTheDocument();
     cleanup();
     await open(on, {
@@ -502,6 +530,99 @@ describe("SecurityAgentPage", () => {
         throw "Could not read the saved incidents.";
       },
     });
+    part("What the AI is told");
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not read the saved incidents.");
+  });
+
+  it("says in one line what each part is set to, and opens one at a time", async () => {
+    await open({ ...withAi, normal: "The gate squeaks.", report: { ...on.report, reviewer: "eyes-9" } });
+    const head = (name: string) => screen.getByRole("button", { name });
+    expect(head("What to watch")).toHaveAccessibleDescription("Alerts on every camera");
+    expect(head("The AI")).toHaveAccessibleDescription("OpenAI eyes-1 looks and writes, eyes-9 checks");
+    expect(head("What the AI is told")).toHaveAccessibleDescription("“The gate squeaks.”");
+    expect(head("Alerts and reports")).toHaveAccessibleDescription("Reports go to Gotify and Home Assistant. No pictures in Gotify");
+    expect(head("Saved reports")).toHaveAccessibleDescription("None yet, kept for 30 days");
+    expect(head("What is sent where")).toHaveAccessibleDescription("Pictures and details go to OpenAI, Home Assistant and Gotify");
+    part("The AI");
+    part("What to watch");
+    expect(head("The AI")).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByLabelText("Reviewer model")).not.toBeVisible();
+    click("checkbox", "Detections");
+    expect(head("What to watch")).toHaveAccessibleDescription("Unsaved. Alerts and detections on every camera");
+    fireEvent.click(head("What to watch"));
+    expect(screen.queryByRole("region")).not.toBeInTheDocument();
+    expect(screen.getByText("Unsaved: What to watch")).toBeInTheDocument();
+  });
+
+  it("has a second AI check each report, by a model of the same provider", async () => {
+    const own = { ...on.report, ownAi: true, aiProvider: "openai" as const, aiModel: "eyes-2", aiKeySaved: true };
+    const { calls, onClose } = await open({ ...on, report: own }, { test_security_ai: () => high, save_security_agent: () => on });
+    part("The AI");
+    const reviewer = () => screen.getByRole("checkbox", { name: "Have a second AI check each report" });
+    expect(reviewer()).not.toBeChecked();
+    expect(reviewer()).toHaveAccessibleDescription(/One more question for each report, sent to the same AI provider. If it fails, the first report is kept/);
+    expect(screen.queryByLabelText("Reviewer model")).not.toBeInTheDocument();
+    fireEvent.click(reviewer());
+    expect(screen.getByLabelText("Reviewer model")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Test the second AI" })).toBeDisabled();
+    part("What to watch");
+    click("button", "Save");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Enter the reviewer model");
+    expect(screen.getByLabelText("Reviewer model")).toHaveFocus();
+    expect(screen.getByLabelText("Reviewer model")).toBeInvalid();
+    expect(calls.map((call) => call.cmd)).not.toContain("save_security_agent");
+    type("Reviewer model", " eyes-9 ");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    click("button", "Test the second AI");
+    expect(await screen.findByRole("region", { name: "The second AI answered" })).toHaveTextContent("High threat");
+    expect(calls[calls.length - 1]).toEqual({ cmd: "test_security_ai", payload: { ai: { provider: "openai", model: " eyes-9 ", url: "", key: null }, reports: true } });
+    click("button", "Save");
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(calls[calls.length - 1].payload).toMatchObject({ input: { report: { reviewer: "eyes-9" } } });
+  });
+
+  it("resets the reviewer when the provider for reports changes", async () => {
+    await open({ ...withAi, report: { ...on.report, reviewer: "eyes-9" } });
+    part("The AI");
+    const reviewer = () => screen.getByRole("checkbox", { name: "Have a second AI check each report" });
+    expect(screen.getByLabelText("Reviewer model")).toHaveValue("eyes-9");
+    type("AI", "claude-code");
+    expect(screen.getByLabelText("Reviewer model")).toHaveValue("claude-opus-5-6");
+    type("AI for reports", "ollama");
+    expect(reviewer()).not.toBeChecked();
+    type("AI", "openrouter");
+    expect(reviewer()).not.toBeChecked();
+    type("AI for reports", "none");
+    expect(reviewer()).toBeDisabled();
+    expect(reviewer()).toHaveAccessibleDescription("Choose an AI for reports first.");
+    type("AI for reports", "claude-code");
+    expect(reviewer()).toBeChecked();
+    fireEvent.click(reviewer());
+    fireEvent.click(reviewer());
+    expect(screen.getByLabelText("Reviewer model")).toHaveValue("claude-opus-5-6");
+  });
+
+  it("opens the part a refused save is about", async () => {
+    await open(on, {
+      save_security_agent: () => {
+        throw "Enter a link address with this computer’s name and a port from 1024, such as http://192.168.1.10:8790.";
+      },
+    });
+    part("Alerts and reports");
+    type("Link address", "nowhere");
+    part("What to watch");
+    click("button", "Save");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Enter a link address");
+    expect(screen.getByRole("region", { name: "Alerts and reports" })).toBeInTheDocument();
+  });
+
+  it("shows the newest reports first and the rest when asked", async () => {
+    await open(on, { security_reports: () => Array.from({ length: 7 }, (_, index) => ({ ...report, id: `${index}`, title: `Report ${index}` })) });
+    part("Saved reports");
+    expect(await screen.findAllByRole("listitem")).toHaveLength(5);
+    click("button", "Show all 7");
+    expect(screen.getAllByRole("listitem")).toHaveLength(7);
+    click("button", "Show fewer");
+    expect(screen.getAllByRole("listitem")).toHaveLength(5);
   });
 });

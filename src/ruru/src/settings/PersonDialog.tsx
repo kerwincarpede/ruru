@@ -1,8 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { savePerson, testPersonGotify, type People, type Person, type PersonAccess } from "../app/api";
 import Dialog from "../app/Dialog";
-import type { Test } from "./ReportSettings";
-import { message } from "./securityText";
+import { message, type Test } from "./securityText";
 
 interface PersonDialogProps {
   person: Person | null;

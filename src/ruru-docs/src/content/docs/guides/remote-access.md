@@ -67,10 +67,10 @@ After 5 wrong passwords, signing in pauses for a minute.
 
 ### Arrange the wall
 
-**Wall** shows your cameras as named boxes, where they are on the wall. Drag a box to move it, or its corner to resize it. The wall only follows when you choose **Save to wall**.
+**Wall** shows your cameras as named boxes, where they are on the wall. Drag a box to move it, or its corner to resize it. On a touch screen, tap the box first. The wall only follows when you choose **Save to wall**.
 
 - **Undo** takes back one step at a time, until you save. If you open another page before that, Ruru asks first.
-- **Hide camera** takes the chosen camera off the wall, and **Add camera** lists the hidden ones.
+- **−** and **+** make the chosen camera smaller or larger, and **Hide** takes it off the wall. Hidden cameras are listed below the wall. Choose one, such as **Show Porch**, to put it back.
 - **On a keyboard**, press `Tab` to choose a box, the arrow keys to move it, `Shift` with the arrow keys to resize it, and `Delete` to hide it.
 
 If someone changed the layout on the wall after you opened the page, Ruru asks before it saves. **Replace it** saves yours, and **Use the wall’s layout** drops your changes.

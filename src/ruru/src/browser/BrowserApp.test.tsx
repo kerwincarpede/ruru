@@ -227,6 +227,7 @@ describe("the pages", () => {
     const read = () => calls.filter((call) => call.path === "command/get_settings").length;
     const before = read();
     go(/^Updates/);
+    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
     await title("Updates");
     expect(read()).toBe(before + 1);
   });
@@ -430,14 +431,30 @@ describe("the security agent", () => {
     vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:report", revokeObjectURL: () => {} }));
     at("/settings/security-agent");
     render(<BrowserApp />);
+    fireEvent.click(await screen.findByRole("button", { name: "Saved reports" }));
     fireEvent.click(await screen.findByRole("button", { name: /^Download: Person at the gate/ }));
     await waitFor(() => expect(saved).toEqual(["Ruru Person at the gate.html"]));
     click.mockRestore();
+    press("What to watch");
+    expect(window.location.search).toBe("?part=watch");
     fireEvent.click(screen.getByRole("checkbox", { name: "Detections" }));
     press("Save");
     expect(await screen.findByText(/^Saved\. Ruru is using/)).toBeInTheDocument();
     expect(pages().getByRole("link", { name: /^Security agent/ })).toHaveTextContent("On, OpenAI");
     expect(calls.find(({ path }) => path === "command/save_security_agent")?.body).toMatchObject({ input: { detections: true } });
+    expect(screen.getByRole("button", { name: "What to watch" })).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("opens the part the address names, and asks before unsaved changes are lost", async () => {
+    at("/settings/security-agent?part=ai");
+    render(<BrowserApp />);
+    fireEvent.change(await screen.findByRole("textbox", { name: "Model" }), { target: { value: "other" } });
+    go(/^Updates/);
+    fireEvent.click(await screen.findByRole("button", { name: "Stay" }));
+    press("Discard");
+    expect(screen.queryByText(/^Unsaved/)).not.toBeInTheDocument();
+    go(/^Updates/);
+    await title("Updates");
   });
 });
 

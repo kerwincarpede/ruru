@@ -134,12 +134,10 @@ export default function HostControls({ mqttEnabled, remote = false, onStatus }: 
       )}
       {status.enabled ? (
         <>
-          <div className="settings-test">
-            <button type="button" disabled={busy !== undefined} onClick={() => void perform("disable")}>
-              Disable host controls
-            </button>
-            <p role="status">{status.connected ? "Host controls connected" : "Host controls disconnected"}</p>
-          </div>
+          <p className={`security-state is-line${status.connected ? " is-well" : ""}`} role="status">
+            {status.connected ? "Host controls connected" : "Host controls disconnected"}
+          </p>
+          <p className="field-hint">Home Assistant can control the display and Ruru, even while the wall is closed.</p>
           <div className="field-check">
             <input
               id="host-controls-reboot"
@@ -168,6 +166,11 @@ export default function HostControls({ mqttEnabled, remote = false, onStatus }: 
               <p role="status">{status.rebootAvailable ? "Host reboot enabled" : "Host reboot unavailable"}</p>
             </div>
           )}
+          <div className="settings-test">
+            <button type="button" disabled={busy !== undefined} onClick={() => void perform("disable")}>
+              Disable host controls
+            </button>
+          </div>
         </>
       ) : status.cleanupPending ? (
         <div className="settings-test">

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { saveMqtt, testMqtt, type MqttInput, type MqttSettings, type Settings } from "../app/api";
 import HostControls from "./HostControls";
+import SaveBar from "./SaveBar";
 
 interface HomeAssistantPageProps {
   mqtt: MqttSettings;
@@ -42,10 +43,19 @@ export default function HomeAssistantPage({ mqtt, onSaved, onClose, remote = fal
   const saved = mqtt.passwordStorage !== "none" && !password;
 
   const result = useRef<HTMLDivElement>(null);
-  const shown = test.kind === "ok" || test.kind === "failed" || saveError !== null;
+  const shown = test.kind === "ok" || test.kind === "failed";
   useEffect(() => {
     if (shown) result.current?.scrollIntoView?.({ block: "nearest" });
-  }, [shown, test, saveError]);
+  }, [shown, test]);
+  const unsaved =
+    enabled !== mqtt.enabled ||
+    host !== mqtt.host ||
+    port !== String(mqtt.port) ||
+    tls !== mqtt.tls ||
+    username !== mqtt.username ||
+    Boolean(password) ||
+    discoveryPrefix !== mqtt.discoveryPrefix ||
+    frigatePrefix !== mqtt.frigatePrefix;
   const changed = () => {
     setTest({ kind: "idle" });
     setSaveError(null);
@@ -188,9 +198,21 @@ export default function HomeAssistantPage({ mqtt, onSaved, onClose, remote = fal
             {mqtt.passwordStorage === "keychain" && `The password is kept in ${keychain}.`}
             {mqtt.passwordStorage === "none" && `Ruru keeps the password in ${keychain} if it has one, or else in Ruru’s settings file.`}
           </span>
+          <div ref={result} className="settings-test" aria-live="polite">
+            <button type="button" onClick={() => void runTest()} disabled={!host.trim() || test.kind === "testing"}>
+              {test.kind === "testing" ? "Testing…" : "Test connection"}
+            </button>
+            {test.kind === "ok" && <p className="test-ok">Connected to the broker at {test.address}.</p>}
+            {test.kind === "failed" && (
+              <p className="test-failed" role="alert">
+                {test.message}
+              </p>
+            )}
+          </div>
         </section>
         <section className="settings-section" aria-labelledby="mqtt-topics-title">
           <Section id="mqtt-topics-title">MQTT topics</Section>
+          <p className="field-hint">Change these only if Home Assistant or Frigate uses others.</p>
           <div className="field-row">
             <div className="field field-grow">
               <label className="field-label" htmlFor="mqtt-discovery">
@@ -226,36 +248,9 @@ export default function HomeAssistantPage({ mqtt, onSaved, onClose, remote = fal
             </div>
           </div>
         </section>
-        <div ref={result} className="settings-results">
-          <div className="settings-test" aria-live="polite">
-            <button type="button" onClick={() => void runTest()} disabled={!host.trim() || test.kind === "testing"}>
-              {test.kind === "testing" ? "Testing…" : "Test connection"}
-            </button>
-            {test.kind === "ok" && <p className="test-ok">Connected to the broker at {test.address}.</p>}
-            {test.kind === "failed" && (
-              <p className="test-failed" role="alert">
-                {test.message}
-              </p>
-            )}
-          </div>
-          {saveError && (
-            <p className="test-failed" role="alert">
-              {saveError}
-            </p>
-          )}
-        </div>
         {!remote && <HostControls mqttEnabled={mqtt.enabled} />}
       </div>
-      <footer className="dialog-foot">
-        {!remote && (
-          <button type="button" onClick={onClose}>
-            Cancel
-          </button>
-        )}
-        <button type="submit" className="primary" disabled={saving || (enabled && !host.trim())}>
-          Save
-        </button>
-      </footer>
+      <SaveBar unsaved={unsaved} error={saveError} saving={saving} disabled={enabled && !host.trim()} remote={remote} onClose={onClose} />
     </form>
   );
 }

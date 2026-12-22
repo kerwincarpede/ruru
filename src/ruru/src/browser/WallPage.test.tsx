@@ -123,12 +123,11 @@ describe("arranging the wall", () => {
 
   it("hides the chosen camera, adds hidden ones and undoes each step", async () => {
     await open();
-    expect(button("Hide camera")).toBeDisabled();
+    expect(button("Hide")).toBeDisabled();
     act(() => props().onDragStart([], { i: "garage", x: 12, y: 0, w: 12, h: 12 }));
     expect(box("Garage")).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(button("Hide camera"));
+    fireEvent.click(button("Hide"));
     expect(names()).toEqual(["Front"]);
-    fireEvent.click(button("Add camera"));
     fireEvent.click(button("Show Pool"));
     expect(names()).toEqual(["Front", "Pool"]);
     fireEvent.click(button("Undo"));
@@ -136,6 +135,31 @@ describe("arranging the wall", () => {
     expect(places()).toEqual(["front 0,0 12x12", "garage 12,0 12x12"]);
     expect(button("Undo")).toBeDisabled();
     expect(button("Save to wall")).toBeDisabled();
+  });
+
+  it("makes the chosen camera larger and smaller, keeping it on the wall", async () => {
+    await open();
+    expect(button("Larger")).toBeDisabled();
+    fireEvent.click(box("Garage"));
+    fireEvent.click(button("Larger"));
+    expect(places()[1]).toBe("garage 10,0 14x14");
+    expect(screen.getByText("Unsaved. The wall still has its old layout.")).toBeInTheDocument();
+    fireEvent.click(button("Smaller"));
+    fireEvent.click(button("Smaller"));
+    expect(places()[1]).toMatch(/ 10x10$/);
+    fireEvent.click(button("Undo"));
+    fireEvent.click(button("Undo"));
+    fireEvent.click(button("Undo"));
+    expect(screen.getByText("As it is on the wall now.")).toBeInTheDocument();
+  });
+
+  it("moves only the chosen camera by touch, so the page still scrolls", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(pointer: coarse)", addEventListener: () => {}, removeEventListener: () => {} }));
+    await open();
+    const held = () => props().layout.map((item) => (item as { isDraggable?: boolean }).isDraggable);
+    expect(held()).toEqual([false, false]);
+    fireEvent.click(box("Garage"));
+    expect(held()).toEqual([false, undefined]);
   });
 
   it("says so when every camera is hidden", async () => {
@@ -191,6 +215,7 @@ describe("a wall that changed since the editor opened", () => {
 
   it("stays while the browser's layout waits", async () => {
     await clash();
+    await waitFor(() => expect(button("Use the wall’s layout")).toHaveFocus());
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(places()[0]).toBe("front 12,0 12x12");

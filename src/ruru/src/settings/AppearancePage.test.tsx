@@ -33,12 +33,14 @@ function page({ cameras = ten, objects = [] as string[], dynamic = DEFAULT_DYNAM
 const tiles = () => within(screen.getByRole("img", { name: "Dynamic wall preview" })).getAllByText(/.+/);
 
 describe("AppearancePage Dynamic wall", () => {
-  it("is off by default and previews two heroes above two rows of four", () => {
+  it("is off by default, and once on previews two heroes above two rows of four", () => {
     page();
     const toggle = screen.getByRole("checkbox", { name: "Dynamic wall" });
     expect(toggle).not.toBeChecked();
-    expect(screen.getByLabelText("First hero slot")).toBeDisabled();
-    expect(screen.getByRole("group", { name: "Priority cameras" })).toBeDisabled();
+    expect(screen.getByLabelText("First hero slot")).not.toBeVisible();
+    expect(screen.queryByRole("group", { name: "Priority cameras" })).not.toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(screen.getByRole("group", { name: "Priority cameras" })).toBeVisible();
     const shown = tiles();
     expect(shown).toHaveLength(10);
     expect(shown.filter((tile) => tile.classList.contains("is-hero")).map((tile) => tile.textContent)).toEqual(["Maingate", "Garage"]);
@@ -132,13 +134,13 @@ describe("AppearancePage Dynamic wall", () => {
   });
 
   it("says heroes need two cameras", () => {
-    page({ cameras: ["maingate"] });
+    page({ dynamicWall: true, cameras: ["maingate"] });
     expect(screen.getByText(/Heroes need at least two cameras/)).toBeInTheDocument();
     expect(tiles()).toHaveLength(1);
   });
 
   it("asks for Frigate before offering hero slots", () => {
-    page({ server: null, cameras: [] });
+    page({ dynamicWall: true, server: null, cameras: [] });
     expect(screen.getByText(/Connect to Frigate to choose hero slots/)).toBeInTheDocument();
     expect(screen.queryByLabelText("First hero slot")).not.toBeInTheDocument();
   });

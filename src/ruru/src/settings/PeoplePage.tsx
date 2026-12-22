@@ -120,7 +120,7 @@ export default function PeoplePage({ onClose, remote = false, onPeople, onSigned
     <div className="settings-body">
       <Title className="settings-title">People</Title>
       <div className="settings-content">
-        <p className="people-intro">Who may open Ruru in a browser{found?.alerts !== false && ", and where their alerts go"}. Each device is signed in once and then opens Ruru without a password.</p>
+        <p className="field-hint">Who may open Ruru in a browser{found?.alerts !== false && ", and where their alerts go"}. Each device is signed in once and then opens Ruru without a password.</p>
         {found && !found.remote && (
           <p className="security-warning" role="note">
             Turn on Remote access to add devices. People open Ruru through it.
