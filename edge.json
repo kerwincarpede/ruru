@@ -1,26 +1,30 @@
 {
-  "version": "0.23.0",
-  "notes": "- Follow incidents live in a new dark browser interface",
-  "pub_date": "2026-12-22T18:13:31Z",
+  "version": "0.23.1",
+  "notes": "",
+  "pub_date": "2026-12-22T20:15:25Z",
   "platforms": {
     "linux-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3BXRzlLUHFCOHBPSEd5NEN4SEJiSFZOVm5MZURsVTZxcVV5c0cveWNiUjFmbEJnTVlXQUVUTG1WTldLdWlCTXg0MGFjMmhzaFk3bWJxYTdYbTlyMkF3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTYzMTg2CWZpbGU6UnVydV8wLjIzLjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjIzLjAKS1BVN0pCbm9XbDVGcjdsWnIzb0doWFVvTFAraStpRWkxdTAyNURGVTZ1K0JHRFBVWFpja2o2V2Z4K25OREhtT1RvK2pPckVUWEFPZXNPdGN1MWs2QXc9PQo=",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.23.0/Ruru_0.23.0_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2lrTkxEdXpGYTlCbURoT056ZEhYNGwyWUdqd0RSKzFpM0xLM1dxM0RrOU12VTI5MTZEM2dIY0NqK0wvN0VEeTdnazk3b3E1cWc4Y1ZraHV3TC84aEE0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTcwNDg5CWZpbGU6UnVydV8wLjIzLjFfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjIzLjEKN3pnK2trbWI4TWhoVGlIRms5TzJub3VCWjZPVUpMWjRlTVVldlNIb2NYc2xrUDZiVWkya3hYYzdJRGlaOHgvTGdCRE56blpoTGlFWUE1NmtYeHhFQ1E9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.23.1/Ruru_0.23.1_amd64.AppImage"
     },
     "linux-x86_64-appimage": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3BXRzlLUHFCOHBPSEd5NEN4SEJiSFZOVm5MZURsVTZxcVV5c0cveWNiUjFmbEJnTVlXQUVUTG1WTldLdWlCTXg0MGFjMmhzaFk3bWJxYTdYbTlyMkF3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTYzMTg2CWZpbGU6UnVydV8wLjIzLjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjIzLjAKS1BVN0pCbm9XbDVGcjdsWnIzb0doWFVvTFAraStpRWkxdTAyNURGVTZ1K0JHRFBVWFpja2o2V2Z4K25OREhtT1RvK2pPckVUWEFPZXNPdGN1MWs2QXc9PQo=",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.23.0/Ruru_0.23.0_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2lrTkxEdXpGYTlCbURoT056ZEhYNGwyWUdqd0RSKzFpM0xLM1dxM0RrOU12VTI5MTZEM2dIY0NqK0wvN0VEeTdnazk3b3E1cWc4Y1ZraHV3TC84aEE0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTcwNDg5CWZpbGU6UnVydV8wLjIzLjFfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjIzLjEKN3pnK2trbWI4TWhoVGlIRms5TzJub3VCWjZPVUpMWjRlTVVldlNIb2NYc2xrUDZiVWkya3hYYzdJRGlaOHgvTGdCRE56blpoTGlFWUE1NmtYeHhFQ1E9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.23.1/Ruru_0.23.1_amd64.AppImage"
     },
     "linux-x86_64-deb": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK20zY1h5UGViVGp6UDZKdzg0L2xWSmVTbE9CSEpmVDZOZ1A0b0VkVUR0ZUJ6eGs0WENDWlZJREcvclY2dnc5N3BuOHcrOUtISWFyL1I3OWRCSnFoSkE4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTYzMTg2CWZpbGU6UnVydV8wLjIzLjBfYW1kNjQuZGViCXZlcnNpb246MC4yMy4wCk1QUU55cmF2Z21Xc0Y2c2lwbklBMlE5NmlJaDlkUSt0UWZZZDY5Tjc4R2dkcEEycmJIaEhXQXlQOXVtdUowdVdPVm51R3cwSEwwV2xnSEJadnRZZkNnPT0K",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.23.0/Ruru_0.23.0_amd64.deb"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3JHeXlkWW1ocHk0Nll6VXZYUU52S3UwVnB2QUFWYi9pYXFDRS9QS2NmbGFRdzJZMjA3U002N0daeU5GWVBDM3AzaFk5a0VXdHdWRzhnUDlNbkxQT2d3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTcwNDg5CWZpbGU6UnVydV8wLjIzLjFfYW1kNjQuZGViCXZlcnNpb246MC4yMy4xCnZrVDJlMVVYOUFJaGZjbmZUYThKWDVJZVoyelB1d2JWRWx6N29HeWRBM0ZETjdqWFFNWVVaTXBWaytlb3c2OFNxNG1LZDBaV2JMT3JzUCtuNThCMURRPT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.23.1/Ruru_0.23.1_amd64.deb"
     },
     "linux-x86_64-rpm": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3VMaDUxQnlQcERPZjNPWkovM1BDMVZJL3lIT2Rsc3NQRHhzendMVHZSZWJLci9obW00b0NPRkh0dHNQOXltc2ViUkNrVXUvMktyMk9QSy91WFpSc3dZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTYzMTg2CWZpbGU6UnVydS0wLjIzLjAtMS54ODZfNjQucnBtCXZlcnNpb246MC4yMy4wCklLOFR3bHBTaVZydStqRlI2dmNKcWJXTlduNHpHRHZTR0RKdGxmajkvRUlTNm5FRk1XYW9RSGtqNHMrMVBjajdiQkh3Q1dQWnF0M29iVUxaaHppTER3PT0K",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.23.0/Ruru-0.23.0-1.x86_64.rpm"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2lHRWU0eEVKZFJqOURNa2ZOM2ppeUluREtTMWVTSWFQNTVRd2FHUW9vOHlQeHE1eW9PeHgrUnVwQ2E1U0gzcU1TVG1XQjVLN2JuK3o1bkhYcHVQcUFFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTcwNDg5CWZpbGU6UnVydS0wLjIzLjEtMS54ODZfNjQucnBtCXZlcnNpb246MC4yMy4xCkJ6ZktSWGV0TkJRUkNLdnJ1dzZqbFZtNWttNDBvOVppMTNCV0h4K3hQQUtJOFRPQTl6blJTMGc2WWxKbDAvZ0IwQzh3ZDh1RDFuSmlLMkVuQTZXRUJnPT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.23.1/Ruru-0.23.1-1.x86_64.rpm"
     }
   },
   "changes": [
+    {
+      "version": "0.23.1",
+      "items": []
+    },
     {
       "version": "0.23.0",
       "items": [
