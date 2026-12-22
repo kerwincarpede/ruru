@@ -28,8 +28,6 @@ tauri-plugin-updater = "2"
 # Keeps one copy running: opening Ruru again brings back the running copy, so
 # two never share a Home Assistant device or fight over the broker.
 tauri-plugin-single-instance = "2"
-# Comparing release versions to find the newest Edge build.
-semver = "1"
 # Reading the camera list from Frigate's HTTP API, over rustls with the ring
 # provider that the updater plugin already uses.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
