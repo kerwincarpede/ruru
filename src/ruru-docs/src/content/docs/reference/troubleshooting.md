@@ -41,7 +41,7 @@ The camera's stream dropped or stopped moving, and Ruru is getting it back. Chec
 
 ## A tile says **Can't play this stream**
 
-The stream's video doesn't play on this computer, often because of its codec. If the camera has a second stream, Ruru plays that instead and says so. Otherwise, set the camera to send H.264, which every platform plays.
+The stream's video doesn't play on this computer, often because of its codec. If the camera has a second stream, Ruru plays that instead and says so. Otherwise, set the camera to send H.264, which Ruru plays everywhere.
 
 ## The wall lags or drops frames
 
@@ -65,10 +65,6 @@ Ruru plays video through GStreamer, which decodes on the graphics card only with
 
 If the **Streams** switch, **Version** or **Update** in Home Assistant keep changing back and forth, two copies of Ruru are sharing one device id. Both connect to the broker under the same name, so each keeps pushing the other off. Opening Ruru again on the same computer only brings the running copy to the front, so look for a copy on another computer whose `settings.json` was copied, such as from a cloned SD card. On that computer, quit Ruru, delete `deviceId` under `mqtt` in [`settings.json`](/ruru/reference/settings/#where-settings-are-kept), then start Ruru and choose **Save** in **Settings → Home Assistant**. Ruru makes a new device id, and that computer shows up in Home Assistant as a device of its own.
 
-## Windows or macOS warns about the app
-
-Ruru isn't signed with a paid certificate, so SmartScreen and Gatekeeper warn the first time. See [Install](/ruru/get-started/install/) for the steps past it.
-
 ## Still stuck?
 
-[Open an issue](https://github.com/kerwincarpede/ruru/issues) with your platform, Ruru version (in **Settings → Updates**) and what you see. Please don't attach pictures from your cameras.
+[Open an issue](https://github.com/kerwincarpede/ruru/issues) with your Linux distribution, Ruru version (in **Settings → Updates**) and what you see. Please don't attach pictures from your cameras.

@@ -12,7 +12,7 @@ export default defineConfig({
 	integrations: [
 		starlight({
 			title: 'Ruru',
-			description: 'Eyes on every camera. A fast, free, low-latency camera wall for Frigate, on Windows, macOS and Linux.',
+			description: 'Eyes on every camera. A fast, free, low-latency camera wall for Frigate, on Linux.',
 			favicon: '/favicon.svg',
 			social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/kerwincarpede/ruru' }],
 			editLink: {

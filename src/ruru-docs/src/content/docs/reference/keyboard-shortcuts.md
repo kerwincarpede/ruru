@@ -1,15 +1,15 @@
 ---
 title: Keyboard shortcuts
-description: Every Ruru keyboard shortcut on Windows, macOS and Linux.
+description: Every Ruru keyboard shortcut.
 sidebar:
   order: 1
 ---
 
-| Action | Windows and Linux | macOS |
-| --- | --- | --- |
-| Open **Settings** | `Ctrl+,` | `⌘ ,` |
-| Enter or exit full screen | `F11` | `Ctrl+⌘ F` |
-| Restore a maximised tile | `Esc` | `Esc` |
+| Action | Key |
+| --- | --- |
+| Open **Settings** | `Ctrl+,` |
+| Enter or exit full screen | `F11` |
+| Restore a maximised tile | `Esc` |
 
 ## In the right-click menu
 

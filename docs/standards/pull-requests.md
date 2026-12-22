@@ -18,6 +18,6 @@
 
 ## Before merging
 
-- Every check in CI is green. That covers the checks in [AGENTS.md](../../AGENTS.md) and the builds on all three platforms.
+- Every check in CI is green. That covers the checks in [AGENTS.md](../../AGENTS.md) and the build.
 - A code PR merged to `main` is released right away. Merge only what is ready for users.
 - Version bumps are automatic. Don't edit the version in `tauri.conf.json`, `Cargo.toml` or `package.json` by hand.

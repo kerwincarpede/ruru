@@ -276,7 +276,8 @@ describe("leaving with unsaved changes", () => {
     expect(closes()).toBe(false);
     fireEvent.click(button("Save to wall"));
     await screen.findByText(/^Saved/);
-    expect(closes()).toBe(true);
+    // The listener goes just after Saved shows.
+    await waitFor(() => expect(closes()).toBe(true));
     fireEvent.click(link("Settings"));
     expect(await screen.findByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
   });

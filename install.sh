@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install the latest Stable Ruru on Linux.
+# Install the latest Stable Ruru on Linux x86_64.
 #
 #   curl -fsSL https://raw.githubusercontent.com/kerwincarpede/ruru/main/install.sh | sh
 #
@@ -15,12 +15,11 @@ say() { printf '%s\n' "$*"; }
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
 
-[ "$(uname -s)" = "Linux" ] || fail "this script installs Ruru on Linux only. Download your installer from https://github.com/$REPO/releases/latest."
+[ "$(uname -s)" = "Linux" ] || fail "this script installs Ruru on Linux, the only system it ships for."
 
 case "$(uname -m)" in
-  x86_64 | amd64) arch=x86_64 ;;
-  aarch64 | arm64) arch=aarch64 ;;
-  *) fail "unsupported CPU: $(uname -m). Ruru ships for x86_64 and arm64." ;;
+  x86_64 | amd64) ;;
+  *) fail "unsupported CPU: $(uname -m). Ruru ships for x86_64 only." ;;
 esac
 
 if have curl; then
@@ -71,17 +70,14 @@ say "Finding the release..."
 urls=$(fetch "$release_url" | grep -o '"browser_download_url": *"[^"]*"' | sed 's/.*"\(https[^"]*\)"/\1/') ||
   fail "could not read the release from GitHub."
 
-case "$format-$arch" in
-  deb-x86_64) pattern='_amd64\.deb$' ;;
-  deb-aarch64) pattern='_arm64\.deb$' ;;
-  rpm-x86_64) pattern='\.x86_64\.rpm$' ;;
-  rpm-aarch64) pattern='\.aarch64\.rpm$' ;;
-  appimage-x86_64) pattern='_amd64\.AppImage$' ;;
-  appimage-aarch64) pattern='_aarch64\.AppImage$' ;;
+case "$format" in
+  deb) pattern='_amd64\.deb$' ;;
+  rpm) pattern='\.x86_64\.rpm$' ;;
+  appimage) pattern='_amd64\.AppImage$' ;;
 esac
 
 url=$(printf '%s\n' "$urls" | grep "$pattern" | head -n 1 || true)
-[ -n "$url" ] || fail "no $format installer for $arch in that release."
+[ -n "$url" ] || fail "no $format installer in that release."
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT INT TERM

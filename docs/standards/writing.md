@@ -7,7 +7,7 @@ This covers UI text, `docs/`, the README and PR titles.
 - Plain words, short sentences, written to the person using it: "Enter your Frigate address."
 - Use British spelling in prose: colour, licence, organise. Code identifiers keep their own spelling (`color` in CSS and TypeScript).
 - Name UI elements exactly as they appear, in bold: **Install and restart**, **Not now**.
-- Write keys as they are labelled, in code: `F11`, `⌘ Q`. Give each platform's key where they differ.
+- Write keys as they are labelled, in code: `F11`, `Ctrl+,`.
 
 ## Keep the docs true
 
