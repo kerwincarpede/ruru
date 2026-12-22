@@ -558,6 +558,10 @@
     display: none;
   }
 
+  .has-queue .home-queue .item {
+    margin-inline: 0;
+  }
+
   .has-queue .home-queue {
     display: grid;
     gap: 20px;

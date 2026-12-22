@@ -6,11 +6,15 @@ import { message } from "../settings/securityText";
 import { useAccess } from "./access";
 import { INCIDENTS, incidentAddress, incidentAt, openPath } from "./address";
 import { announce } from "./announce";
+import { APART_MS } from "./answers";
 import { goNext } from "./arrival";
 import { gesture } from "./gaze";
 import Icon from "./Icon";
 import { nextWaiting, reportAddress, VERDICTS } from "./incidentData";
 import { useSaved } from "./saved";
+import { grave, SURE } from "./triage";
+
+const settled = (since: number) => Date.now() - since >= APART_MS;
 
 function More({ children }: { children: (close: () => void) => ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -77,17 +81,26 @@ export default function Answer({ incident, replace, onDeleted, bar }: AnswerProp
   const { items } = useSaved();
   const [busy, setBusy] = useState(false);
   const [changing, setChanging] = useState(false);
+  const [doubted, setDoubted] = useState(false);
   const [answered, setAnswered] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const move = useRef(false);
+  const askedAt = useRef(0);
   const asking = response === null || changing;
+  const sure = asking && doubted && grave(incident);
   useEffect(() => {
     if (!move.current) return;
     move.current = false;
     const found = (selector: string) => bar.current?.querySelector<HTMLElement>(selector);
-    (asking ? found("[aria-pressed=true]") : (found(".answer-next") ?? found(".answer-change")))?.focus();
-  }, [asking, bar]);
+    (sure ? found("[data-first]") : asking ? (found("[aria-pressed=true]") ?? found("[data-verdict=dismissed]")) : (found(".answer-next") ?? found(".answer-change")))?.focus();
+  }, [asking, sure, bar]);
+
+  useEffect(() => {
+    if (!sure) return;
+    askedAt.current = Date.now();
+    announce(SURE);
+  }, [sure]);
 
   const act = async (work: () => Promise<void>) => {
     if (busy) return;
@@ -112,7 +125,19 @@ export default function Answer({ incident, replace, onDeleted, bar }: AnswerProp
       }
       move.current = true;
       setChanging(false);
+      setDoubted(false);
     });
+  const doubt = (next: boolean) => {
+    move.current = true;
+    setDoubted(next);
+  };
+  const confirm = () => {
+    if (settled(askedAt.current)) void respond("dismissed");
+  };
+  const choose = (verdict: Verdict) => {
+    if (verdict === "dismissed" && response !== "dismissed" && grave(incident)) doubt(true);
+    else void respond(verdict);
+  };
   const remove = () =>
     act(async () => {
       setDeleting(false);
@@ -146,7 +171,7 @@ export default function Answer({ incident, replace, onDeleted, bar }: AnswerProp
     </More>
   );
   const choice = (verdict: Verdict) => (
-    <button type="button" className={`browser-button${response === verdict ? " is-given" : ""}`} aria-pressed={response === verdict} onClick={() => void respond(verdict)}>
+    <button type="button" className={`browser-button${response === verdict ? " is-given" : ""}`} data-verdict={verdict} aria-pressed={response === verdict} onClick={() => choose(verdict)}>
       <Icon name={verdict === "dismissed" ? "tick" : "concern"} />
       {VERDICTS[verdict]}
     </button>
@@ -161,12 +186,36 @@ export default function Answer({ incident, replace, onDeleted, bar }: AnswerProp
       {asking ? (
         <>
           <p className="answer-line" id="answer-question">
-            {incident.ended === null ? "Is this fine?" : "Was this all fine?"}
+            {sure ? SURE : incident.ended === null ? "Is this fine?" : "Was this all fine?"}
           </p>
           <div className="answer-row">
-            <div className="answer-choices" role="group" aria-labelledby="answer-question" aria-busy={busy}>
-              {choice("confirmed")}
-              {choice("dismissed")}
+            <div
+              className="answer-choices"
+              role="group"
+              aria-labelledby="answer-question"
+              aria-busy={busy}
+              onKeyDown={(event) => {
+                if (!sure || event.key !== "Escape") return;
+                event.preventDefault();
+                doubt(false);
+              }}
+            >
+              {sure ? (
+                <>
+                  <button key="back" type="button" className="browser-button" data-first onClick={() => doubt(false)}>
+                    Cancel
+                  </button>
+                  <button key="sure" type="button" className="browser-button" onClick={confirm}>
+                    <Icon name="tick" />
+                    Yes, all fine
+                  </button>
+                </>
+              ) : (
+                <>
+                  {choice("confirmed")}
+                  {choice("dismissed")}
+                </>
+              )}
             </div>
             {more}
           </div>

@@ -5,9 +5,7 @@ import { APART_MS, useAnswers, type Answers, type Given } from "./answers";
 import { gesture } from "./gaze";
 import Icon from "./Icon";
 import { VERDICTS, waits } from "./incidentData";
-import { counted, grave } from "./triage";
-
-const SURE = "Mark a high threat as fine?";
+import { counted, grave, SURE } from "./triage";
 
 const ringed = (target: Element) => {
   try {

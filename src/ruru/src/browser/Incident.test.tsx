@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_MQTT_SETTINGS, DEFAULT_WALL_OPTIONS, type Diagram as Drawing, type IncidentDetail, type IncidentItem } from "../app/api";
 import { resetBridge } from "../app/bridge";
 import BrowserApp from "./BrowserApp";
+import { APART_MS } from "./answers";
 import { STEP_MS } from "./walk";
 import { exactClock } from "../app/times";
 import { LIVE_MS } from "./useLive";
@@ -84,6 +85,11 @@ afterEach(() => {
 });
 
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+const pressFine = async () => {
+  press("All fine");
+  await act(() => new Promise((done) => setTimeout(done, APART_MS + 10)));
+  press("Yes, all fine");
+};
 const open = async () => {
   window.history.replaceState(null, "", "/incidents/1000-ab");
   render(<BrowserApp />);
@@ -459,7 +465,7 @@ describe("an incident", () => {
     press("Real concern");
     expect(await screen.findByRole("alert")).toHaveTextContent("No room left.");
     answers["command/respond_to_incident"] = ({ response }: { response: "dismissed" }) => ({ ...detail, response, responses: [{ response, at: started + 400, by: "Sam" }] });
-    press("All fine");
+    await pressFine();
     const bar = within(screen.getByRole("region", { name: "Your answer" }));
     expect(await bar.findByText("says Sam", { exact: false })).toBeInTheDocument();
     expect(bar.getByText("All fine")).toBeInTheDocument();
@@ -487,6 +493,20 @@ describe("an incident", () => {
     expect(bar.getByText("Real concern")).toBeInTheDocument();
   });
 
+  it("asks once before a high threat is marked as fine", async () => {
+    await open();
+    press("All fine");
+    expect(screen.getByRole("group", { name: "Mark a high threat as fine?" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+    press("Yes, all fine");
+    fireEvent.keyDown(screen.getByRole("button", { name: "Cancel" }), { key: "Escape" });
+    expect(screen.getByRole("button", { name: "All fine" })).toHaveFocus();
+    press("All fine");
+    press("Cancel");
+    expect(screen.getByRole("group", { name: "Was this all fine?" })).toBeInTheDocument();
+    expect(calls.filter(({ path }) => path === "command/respond_to_incident")).toHaveLength(0);
+  });
+
   it("goes on to the next one without an answer", async () => {
     const other = { ...gate, id: "900-cd", title: "Car at the gate" };
     answers["command/security_incidents"] = () => [{ ...gate, id: "1100-ef", title: "Fox" }, gate, { ...gate, id: "950-x", response: "dismissed" }, other];
@@ -494,7 +514,7 @@ describe("an incident", () => {
     answers["command/respond_to_incident"] = ({ response }: { response: "dismissed" }) => ({ ...detail, response, responses: [{ response, at: started + 400, by: null }] });
     await open();
     await screen.findByText("without an answer");
-    press("All fine");
+    await pressFine();
     const next = await screen.findByRole("link", { name: "Next: Car at the gate 2 left" });
     expect(next).toHaveFocus();
     expect(screen.getByText("Saved: All fine. Next: Car at the gate")).toBeInTheDocument();

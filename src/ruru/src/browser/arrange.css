@@ -196,6 +196,10 @@
   background: var(--accent-soft);
 }
 
+.browser .is-target > .arrange-box > * {
+  opacity: 0.35;
+}
+
 .arrange-swap {
   position: absolute;
   bottom: calc(100% + 6px);

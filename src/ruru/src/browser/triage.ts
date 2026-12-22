@@ -8,6 +8,8 @@ export const harmless = (item: IncidentItem) => item.threat === "none" || item.t
 
 export const grave = (item: IncidentItem) => item.threat === "high";
 
+export const SURE = "Mark a high threat as fine?";
+
 export const clearable = (item: IncidentItem) => waits(item) && harmless(item) && item.ended !== null && item.doing === null;
 
 const GOING = { high: 8, medium: 7, unknown: 6, low: 4, none: 3 };

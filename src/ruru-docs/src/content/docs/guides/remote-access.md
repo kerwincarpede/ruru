@@ -91,7 +91,7 @@ While you scroll, a new incident does not move the list. A button at the top nam
 
 **All fine** and **Real concern** are beside each incident without an answer, on **Home** and in the list. On a phone, you can also swipe a row to the right for **All fine**.
 
-- For a high threat, Ruru asks **Mark a high threat as fine?** first, also after a swipe. Choose **Yes, all fine** or **Cancel**.
+- For a high threat, Ruru asks **Mark a high threat as fine?** first, also after a swipe and on the incident’s own page. Choose **Yes, all fine** or **Cancel**.
 - **Undo** is there for 10 seconds, and `Ctrl+Z` does the same. Ruru saves the answer after that, or at once when you leave the page. If it can't be saved, the page says so and offers **Try again**.
 - **Review** shows the incidents that are over, have no answer, and that the AI judged no threat or low. Untick any you want to look at first, then mark the rest all fine together. It never includes one that is medium, high, not assessed or still going on.
 
