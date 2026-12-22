@@ -126,6 +126,19 @@ export function onIncidentChange(hearer: () => void): () => void {
   };
 }
 
+export interface Session {
+  name: string;
+  access: "admin" | "incidents" | "incident";
+}
+
+export function openSession(incident: string | null, code: string | null): Promise<Session> {
+  return ask<Session>("session", { incident, code });
+}
+
+export async function signInWithCode(code: string): Promise<void> {
+  await ask("use-code", { code });
+}
+
 export async function signIn(password: string, keep: boolean): Promise<void> {
   const response = await post("sign-in", { password, keep });
   if (!response.ok) throw new Error(await response.text());
@@ -134,20 +147,4 @@ export async function signIn(password: string, keep: boolean): Promise<void> {
 export async function signOut(): Promise<void> {
   const response = await post("sign-out", {});
   if (!response.ok && response.status !== 401) throw new Error(await response.text());
-}
-
-export interface SignedInBrowser {
-  id: string;
-  name: string;
-  current: boolean;
-  lastUsed: number;
-  until: number;
-}
-
-export function signedInBrowsers(): Promise<SignedInBrowser[]> {
-  return ask<SignedInBrowser[]>("browsers");
-}
-
-export function signOutBrowser(id: string): Promise<SignedInBrowser[]> {
-  return ask<SignedInBrowser[]>("sign-out-browser", { id });
 }

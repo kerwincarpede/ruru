@@ -42,6 +42,12 @@ pub fn write_private(path: &Path, text: &str) -> io::Result<()> {
     private_file(path)?.write_all(text.as_bytes())
 }
 
+pub fn replace_private(path: &Path, text: &str) -> io::Result<()> {
+    let fresh = path.with_extension("new");
+    write_private(&fresh, text)?;
+    fs::rename(&fresh, path)
+}
+
 pub fn private_file(path: &Path) -> io::Result<fs::File> {
     match fs::remove_file(path) {
         Err(err) if err.kind() != io::ErrorKind::NotFound => return Err(err),

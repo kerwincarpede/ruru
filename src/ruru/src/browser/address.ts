@@ -4,8 +4,9 @@ export const HOME = "/";
 export const WALL = "/wall";
 export const SETTINGS = "/settings";
 export const INCIDENTS = "/incidents";
+export const DEVICE = "/device";
 
-export type SettingsPage = "frigate" | "home-assistant" | "host-controls" | "security-agent" | "appearance" | "remote-access" | "updates";
+export type SettingsPage = "frigate" | "home-assistant" | "host-controls" | "security-agent" | "appearance" | "people" | "remote-access" | "updates";
 
 export const SETTINGS_PAGES: { page: SettingsPage; title: string }[] = [
   { page: "frigate", title: "Frigate" },
@@ -13,6 +14,7 @@ export const SETTINGS_PAGES: { page: SettingsPage; title: string }[] = [
   { page: "host-controls", title: "Host controls" },
   { page: "security-agent", title: "Security agent" },
   { page: "appearance", title: "Appearance" },
+  { page: "people", title: "People" },
   { page: "remote-access", title: "Remote access" },
   { page: "updates", title: "Updates" },
 ];
@@ -86,6 +88,19 @@ export function useGuard(unsaved: boolean, ask: (leave: () => void) => void): vo
 
 export function usePath(): string {
   return useSyncExternalStore(subscribe, () => window.location.pathname);
+}
+
+export function takeCode(): { code: string | null; forget: () => void } {
+  const { hash } = window.location;
+  const forget = () => {
+    if (hash && window.location.hash === hash) window.history.replaceState(null, "", window.location.pathname);
+  };
+  return { code: hash.slice(1) || null, forget };
+}
+
+export function replacePath(path: string): void {
+  window.history.replaceState(null, "", path);
+  tell();
 }
 
 export function openPath(path: string): void {

@@ -8,6 +8,7 @@ pub mod host_controls;
 mod instance;
 mod menu;
 mod mqtt;
+mod people;
 mod playback;
 mod remote;
 pub mod security;
@@ -88,9 +89,14 @@ pub fn run() {
             mqtt::camera_activity,
             remote::remote_access,
             remote::save_remote_access,
+            remote::people::people,
+            remote::people::save_person,
+            remote::people::remove_person,
+            remote::people::test_person_gotify,
+            remote::people::add_device,
+            remote::people::sign_out_device,
             security::security_agent,
             security::save_security_agent,
-            security::test_security_gotify,
             security::test_security_ai,
             security::security_past_incidents,
             security::try_security_incident,

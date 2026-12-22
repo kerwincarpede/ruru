@@ -135,6 +135,7 @@ mod tests {
         let response = Response {
             response: Verdict::Confirmed,
             at: 1000,
+            by: None,
         };
         let given = Given {
             incident: "1000-ab".into(),

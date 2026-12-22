@@ -126,7 +126,7 @@ export default function RemoteAccessPage({ onClose, remote = false }: RemoteAcce
                 </label>
                 <input id="remote-password" type="password" value={draft.password} placeholder={saved.passwordSet ? "Saved" : ""} autoComplete="new-password" aria-describedby="remote-password-hint" onChange={(event) => change({ password: event.target.value })} />
                 <span id="remote-password-hint" className="field-hint">
-                  At least 12 characters. A new password signs every browser out.
+                  At least 12 characters. It signs in as the owner. A new password signs everyone out and stops every alert link.
                 </span>
               </div>
             </section>
@@ -203,7 +203,7 @@ export default function RemoteAccessPage({ onClose, remote = false }: RemoteAcce
         >
           {!confirming.enabled && <p className="security-warning">Every browser loses Ruru, this one too. You can only turn it on again on Ruru’s computer.</p>}
           {confirming.enabled && moves && <p className="security-warning">{WARNING}</p>}
-          {confirming.enabled && confirming.password && <p>The new password signs every browser out. Enter the present one below.</p>}
+          {confirming.enabled && confirming.password && <p>The new password signs everyone out and stops every alert link. Enter the present one below.</p>}
         </PasswordDialog>
       )}
     </>

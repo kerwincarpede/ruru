@@ -1,7 +1,7 @@
 import type { IncidentDetail } from "../app/api";
 import Eye from "./Eye";
 import { progress } from "./following";
-import { exactClock } from "./times";
+import { exactClock } from "../app/times";
 
 const SLOW = 2;
 

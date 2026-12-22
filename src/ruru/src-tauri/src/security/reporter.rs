@@ -2,6 +2,7 @@ use super::{
     What,
     frigate::PastReview,
     incident::{Delivery, Response, Shot, Still},
+    post::{Post, Send},
     report::{Channel, Report, Written},
 };
 
@@ -41,12 +42,14 @@ impl Job {
     }
 
     fn settled(&self) -> bool {
-        self.report.written.is_some() && self.report.sends.iter().all(settled)
+        self.report.written.is_some() && self.report.sends.iter().all(Send::is_settled)
     }
 }
 
-fn settled(send: &super::report::Send) -> bool {
-    matches!(send.state, Delivery::Sent | Delivery::Dropped)
+fn sum_up(report: &mut Report) {
+    if let Some(to) = &report.people {
+        report.sends[Channel::Gotify as usize].state = to.outcome();
+    }
 }
 
 #[derive(Debug, Default)]
@@ -54,6 +57,7 @@ pub struct Reporter {
     jobs: Vec<Job>,
     last: Option<Report>,
     changed: Vec<String>,
+    pub holding: bool,
 }
 
 impl Reporter {
@@ -65,6 +69,10 @@ impl Reporter {
                     send.state = Delivery::Sent;
                     reporter.changed.push(report.id.clone());
                 }
+            }
+            if report.people.as_mut().is_some_and(Post::resume) {
+                sum_up(&mut report);
+                reporter.changed.push(report.id.clone());
             }
             reporter.finished(&report);
             if report.written.is_none() {
@@ -200,13 +208,28 @@ impl Reporter {
         }
     }
 
-    pub fn tick(&mut self, now: u64, off: impl Fn(Channel) -> bool) {
+    pub fn tick(&mut self, now: u64, off: impl Fn(Channel) -> bool, people: &[String]) {
         for job in &mut self.jobs {
             if job.report.written.is_none() {
                 continue;
             }
             let old = now >= job.report.created + LIFE;
-            for channel in Channel::ALL {
+            if !self.holding
+                && job.report.sends[Channel::Gotify as usize].state == Delivery::Waiting
+            {
+                let people = if old || off(Channel::Gotify) {
+                    &[]
+                } else {
+                    people
+                };
+                let new = job.report.people.is_none();
+                let to = job.report.people.get_or_insert_with(|| Post::to(people));
+                if to.keep(people) || new {
+                    sum_up(&mut job.report);
+                    self.changed.push(job.report.id.clone());
+                }
+            }
+            for channel in [Channel::Email, Channel::HomeAssistant] {
                 let send = &mut job.report.sends[channel as usize];
                 if send.state == Delivery::Waiting && (old || off(channel)) {
                     send.state = Delivery::Dropped;
@@ -218,36 +241,42 @@ impl Reporter {
 
     pub fn start_send(
         &mut self,
+        person: &str,
         now: u64,
         held: impl Fn(&str) -> bool,
-    ) -> Option<(Channel, Report)> {
-        let (job, channel) = self
-            .jobs
-            .iter_mut()
-            .filter(|job| job.report.written.is_some() && !held(&job.report.id))
-            .find_map(|job| {
-                let channel = [Channel::Gotify, Channel::Email]
-                    .into_iter()
-                    .find(|channel| {
-                        let send = &job.report.sends[*channel as usize];
-                        send.state == Delivery::Waiting && now >= send.retry_at
-                    })?;
-                Some((job, channel))
-            })?;
-        job.report.sends[channel as usize].state = Delivery::Sending;
+    ) -> Option<Report> {
+        let job = self.jobs.iter_mut().find(|job| {
+            let to = job.report.people.as_ref().and_then(|to| to.get(person));
+            to.is_some_and(|send| send.is_ready(now)) && !held(&job.report.id)
+        })?;
+        job.report.people.as_mut()?.begin(person);
         self.changed.push(job.report.id.clone());
-        Some((channel, job.report.clone()))
+        Some(job.report.clone())
     }
 
-    pub fn sent(&mut self, id: &str, channel: Channel, delivered: bool, now: u64) {
-        let Some(job) = self.job(id) else { return };
-        let send = &mut job.report.sends[channel as usize];
-        if delivered {
-            send.state = Delivery::Sent;
-        } else {
-            send.attempts += 1;
-            send.state = Delivery::Waiting;
-            send.retry_at = now + 2u64.saturating_pow(send.attempts).min(MAX_WAIT);
+    pub fn sent(&mut self, person: &str, id: &str, delivered: bool, now: u64) {
+        if let Some(job) = self.job(id)
+            && let Some(to) = &mut job.report.people
+        {
+            to.done(person, delivered, now, MAX_WAIT);
+            sum_up(&mut job.report);
+        }
+    }
+
+    pub fn start_mail(&mut self, now: u64) -> Option<Report> {
+        let email = Channel::Email as usize;
+        let job = self
+            .jobs
+            .iter_mut()
+            .find(|job| job.report.written.is_some() && job.report.sends[email].is_ready(now))?;
+        job.report.sends[email].state = Delivery::Sending;
+        self.changed.push(job.report.id.clone());
+        Some(job.report.clone())
+    }
+
+    pub fn mailed(&mut self, id: &str, delivered: bool, now: u64) {
+        if let Some(job) = self.job(id) {
+            job.report.sends[Channel::Email as usize].done(delivered, now, MAX_WAIT);
         }
     }
 
@@ -316,6 +345,9 @@ impl Reporter {
             job.report.written.get_or_insert_with(|| {
                 Written::failed("The security agent was turned off.".into(), String::new())
             });
+            if let Some(to) = &mut job.report.people {
+                to.keep(&[]);
+            }
             for send in &mut job.report.sends {
                 if send.state != Delivery::Sent {
                     send.state = Delivery::Dropped;
@@ -353,31 +385,43 @@ mod tests {
         false
     }
 
+    fn both() -> [String; 2] {
+        ["kim", "sam"].map(String::from)
+    }
+
+    fn send(reporter: &mut Reporter, person: &str, now: u64) -> Option<Report> {
+        reporter.start_send(person, now, |_| false)
+    }
+
     #[test]
     fn a_report_is_written_then_sent_once_over_each_channel() {
         let mut reporter = Reporter::default();
         reporter.add(waiting());
-        assert!(reporter.start_send(1200, |_| false).is_none());
+        reporter.tick(1200, none_off, &both());
+        assert!(send(&mut reporter, "kim", 1200).is_none());
         written(&mut reporter, "1000-ab");
+        reporter.tick(1210, none_off, &both());
         assert!(
-            reporter.start_send(1210, |id| id == "1000-ab").is_none(),
+            reporter
+                .start_send("kim", 1210, |id| id == "1000-ab")
+                .is_none(),
             "the incident's messages go first"
         );
-        let (channel, _) = reporter.start_send(1210, |_| false).unwrap();
-        assert_eq!(channel, Channel::Gotify);
-        reporter.sent("1000-ab", channel, false, 1210);
-        let (channel, _) = reporter.start_send(1211, |_| false).unwrap();
-        assert_eq!(channel, Channel::Email, "one does not hold up the other");
-        reporter.sent("1000-ab", channel, true, 1211);
-        assert!(reporter.start_send(1211, |_| false).is_none());
-        assert_eq!(
-            reporter.start_send(1212, |_| false).unwrap().0,
-            Channel::Gotify
-        );
+        assert!(send(&mut reporter, "kim", 1210).is_some());
+        reporter.sent("kim", "1000-ab", false, 1210);
+        assert!(send(&mut reporter, "sam", 1211).is_some(), "at once");
+        reporter.sent("sam", "1000-ab", true, 1211);
+        assert!(reporter.start_mail(1211).is_some());
+        reporter.mailed("1000-ab", true, 1211);
+        assert!(reporter.start_mail(1211).is_none());
+        assert!(send(&mut reporter, "sam", 1212).is_none(), "once");
+        assert!(send(&mut reporter, "kim", 1211).is_none());
+        assert!(send(&mut reporter, "kim", 1212).is_some());
 
         let saved = reporter.take_changed();
         let mut reporter = Reporter::resume(saved);
-        assert!(reporter.start_send(9999, |_| false).is_none());
+        reporter.tick(1300, none_off, &both());
+        assert!(send(&mut reporter, "kim", 9999).is_none());
         assert_eq!(reporter.wants_picture(), Some("1000-ab"));
         reporter.shown("1000-ab");
         assert!(reporter.wants_picture().is_none());
@@ -390,14 +434,12 @@ mod tests {
         let mut reporter = Reporter::default();
         reporter.add(waiting());
         written(&mut reporter, "1000-ab");
-        reporter.tick(1300, |channel| channel == Channel::Gotify);
-        assert_eq!(
-            reporter.start_send(1300, |_| false).unwrap().0,
-            Channel::Email
-        );
-        reporter.sent("1000-ab", Channel::Email, false, 1300);
-        reporter.tick(1210 + LIFE, none_off);
-        assert!(reporter.start_send(1210 + LIFE, |_| false).is_none());
+        reporter.tick(1300, |channel| channel == Channel::Gotify, &both());
+        assert!(send(&mut reporter, "kim", 1300).is_none());
+        assert!(reporter.start_mail(1300).is_some());
+        reporter.mailed("1000-ab", false, 1300);
+        reporter.tick(1210 + LIFE, none_off, &both());
+        assert!(reporter.start_mail(1210 + LIFE).is_none());
         assert!(reporter.wants_picture().is_none());
     }
 
@@ -468,6 +510,20 @@ mod tests {
         reporter.abandon();
         let saved = reporter.take_changed();
         assert_eq!(saved[0].level(), "Not assessed");
-        assert!(reporter.start_send(9999, |_| false).is_none());
+        assert!(send(&mut reporter, "kim", 9999).is_none());
+    }
+
+    #[test]
+    fn someone_removed_gets_no_report_and_holds_none_up() {
+        let mut reporter = Reporter::default();
+        reporter.add(waiting());
+        written(&mut reporter, "1000-ab");
+        reporter.tick(1210, none_off, &both());
+        assert!(send(&mut reporter, "sam", 1210).is_some());
+        reporter.sent("sam", "1000-ab", true, 1210);
+        reporter.tick(1211, none_off, &both()[1..]);
+        assert!(send(&mut reporter, "kim", 1211).is_none());
+        let gotify = &reporter.jobs[0].report.sends[Channel::Gotify as usize];
+        assert_eq!(gotify.state, Delivery::Sent);
     }
 }

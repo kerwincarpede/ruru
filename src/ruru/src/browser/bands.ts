@@ -1,6 +1,6 @@
 import type { IncidentItem } from "../app/api";
 import { waits } from "./incidentData";
-import { dateValue, midnight } from "./times";
+import { dateValue, midnight } from "../app/times";
 
 export const DAY = 24 * 60 * 60;
 export const CARD = 148;

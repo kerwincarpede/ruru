@@ -1,14 +1,15 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import BrowserApp, { CAMERAS_RETRY_MS } from "./BrowserApp";
-import { DEFAULT_MQTT_SETTINGS, DEFAULT_WALL_OPTIONS, type HostControlsStatus, type RemoteAccess, type SecurityAgent, type Settings } from "../app/api";
-import { resetBridge, type SignedInBrowser } from "../app/bridge";
+import { CAMERAS_RETRY_MS } from "./AdminApp";
+import BrowserApp from "./BrowserApp";
+import { DEFAULT_MQTT_SETTINGS, DEFAULT_WALL_OPTIONS, type Device, type HostControlsStatus, type People, type PersonInput, type RemoteAccess, type SecurityAgent, type Settings } from "../app/api";
+import { resetBridge } from "../app/bridge";
 import { INSTALL_POLL_MS } from "../app/updates";
 
 const settings: Settings = { frigateUrl: "http://frigate:5000", fullScreen: true, wall: DEFAULT_WALL_OPTIONS, updateChannel: "stable", autoUpdate: false, mqtt: { ...DEFAULT_MQTT_SETTINGS, passwordStorage: "keychain" }, layouts: {}, dynamicWalls: {} };
 const now = Math.floor(Date.now() / 1000);
-const phone: SignedInBrowser = { id: "a", name: "Safari on iPhone", current: true, lastUsed: now, until: now + 1000 };
-const laptop: SignedInBrowser = { id: "b", name: "Chrome on Windows", current: false, lastUsed: now - 7300, until: now + 1000 };
+const phone: Device = { id: "a", name: "Safari on iPhone", current: true, lastUsed: now, until: now + 1000 };
+const laptop: Device = { id: "b", name: "Chrome on Windows", current: false, lastUsed: now - 7300, until: now + 1000 };
 
 const host: HostControlsStatus = { supported: true, enabled: true, connected: true, cleanupPending: false, message: null, rebootEnabled: true, rebootAvailable: false, rebootCanAuthorise: true, rebootMessage: "Reboot requires authorisation." };
 const agent: SecurityAgent = {
@@ -21,8 +22,6 @@ const agent: SecurityAgent = {
   cameras: [],
   alerts: true,
   detections: false,
-  gotifyUrl: "https://gotify.local",
-  gotifyTokenSaved: true,
   linkAddress: "",
   aiProvider: "claude-code",
   aiModel: "sonnet",
@@ -38,6 +37,15 @@ const agent: SecurityAgent = {
 };
 const remote: RemoteAccess = { enabled: true, address: "https://ruru.example.net", port: 8791, proxy: "10.0.3.7", passwordSet: true, running: true, error: null, certificate: null, certificatePath: null, certificateName: "ruru.internal" };
 
+const everyone: People = {
+  remote: true,
+  alerts: true,
+  people: [
+    { id: "owner", name: "Alex", access: "admin", owner: true, gotifyUrl: "https://gotify.local", gotifyTokenSaved: true, gotifyError: null, devices: [phone, laptop] },
+    { id: "s", name: "Sam", access: "incidents", owner: false, gotifyUrl: "", gotifyTokenSaved: false, gotifyError: null, devices: [] },
+  ],
+};
+
 type Answers = Record<string, (body: never) => unknown>;
 class Failure {
   constructor(readonly status: number, readonly text: string) {}
@@ -52,7 +60,8 @@ beforeEach(() => {
   answers = {
     "sign-in": () => null,
     "sign-out": () => null,
-    browsers: () => [phone, laptop],
+    session: () => ({ name: "Alex", access: "admin" }),
+    "command/people": () => everyone,
     "command/get_settings": () => settings,
     "command/app_info": () => ({ name: "Ruru", version: "1.2.3", securityAgent: true }),
     "command/host_controls_status": () => host,
@@ -89,7 +98,7 @@ describe("signing in", () => {
   let signedIn: boolean;
   beforeEach(() => {
     signedIn = false;
-    answers["command/get_settings"] = () => (signedIn ? settings : new Failure(401, "Sign in first."));
+    answers.session = () => (signedIn ? { name: "Alex", access: "admin" } : new Failure(401, "Sign in first."));
     answers["sign-in"] = ({ password }: { password: string }) => {
       signedIn = password === "right";
       return signedIn ? null : new Failure(401, "The password is not right.");
@@ -103,20 +112,22 @@ describe("signing in", () => {
     fireEvent.change(field, { target: { value: "wrong" } });
     press("Sign in");
     expect(await screen.findByRole("alert")).toHaveTextContent("The password is not right.");
-    expect(calls[calls.length - 1].body).toEqual({ password: "wrong", keep: false });
+    expect(calls[calls.length - 1].body).toEqual({ password: "wrong", keep: true });
     fireEvent.change(field, { target: { value: "right" } });
     press("Sign in");
     expect(await title("Home Assistant")).toBeInTheDocument();
     expect(window.location.pathname).toBe("/settings/home-assistant");
   });
 
-  it("keeps this browser signed in when asked", async () => {
+  it("signs in for 12 hours when Keep me signed in is not ticked", async () => {
     render(<BrowserApp />);
     fireEvent.change(await screen.findByLabelText("Remote access password"), { target: { value: "right" } });
-    fireEvent.click(screen.getByLabelText("Keep me signed in"));
+    const keep = screen.getByLabelText("Keep me signed in");
+    expect(keep).toBeChecked();
+    fireEvent.click(keep);
     press("Sign in");
     await title("Frigate");
-    expect(calls).toContainEqual({ path: "sign-in", body: { password: "right", keep: true } });
+    expect(calls).toContainEqual({ path: "sign-in", body: { password: "right", keep: false } });
   });
 });
 
@@ -127,13 +138,15 @@ describe("the pages", () => {
     expect(await title("Settings")).toBeInTheDocument();
     await screen.findByText("Connected, 2 cameras");
     await screen.findByText("On, reboot not approved");
+    await screen.findByText("2 people");
     expect(pages().getAllByRole("link").map((link) => [link.getAttribute("href"), link.textContent])).toEqual([
       ["/settings/frigate", "FrigateConnected, 2 cameras"],
       ["/settings/home-assistant", "Home AssistantOff"],
       ["/settings/host-controls", "Host controlsOn, reboot not approved"],
       ["/settings/security-agent", "Security agentOn, Claude Code"],
       ["/settings/appearance", "AppearanceDynamic wall off"],
-      ["/settings/remote-access", "Remote access2 browsers signed in"],
+      ["/settings/people", "People2 people"],
+      ["/settings/remote-access", "Remote accessOn"],
       ["/settings/updates", "UpdatesRuru 1.2.3"],
     ]);
   });
@@ -333,26 +346,6 @@ describe("signing out", () => {
     expect(await screen.findByLabelText("Remote access password")).toBeInTheDocument();
     expect(window.location.pathname).toBe("/settings/frigate");
   });
-
-  it("lists the signed-in browsers and signs any of them out", async () => {
-    at("/settings/remote-access");
-    render(<BrowserApp />);
-    await title("Remote access");
-    const [first, second] = within(screen.getByRole("region", { name: "Signed-in browsers" })).getAllByRole("listitem");
-    expect(first).toHaveTextContent("Safari on iPhoneThis browserLast used just now.");
-    expect(second).toHaveTextContent("Chrome on WindowsLast used 2 hours ago.");
-    answers["sign-out-browser"] = () => new Failure(500, "Ruru couldn’t save this.");
-    press("Sign out Chrome on Windows");
-    expect(await screen.findByRole("alert")).toHaveTextContent("Ruru couldn’t save this.");
-    answers["sign-out-browser"] = () => [phone];
-    press("Sign out Chrome on Windows");
-    await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(1));
-    expect(calls[calls.length - 1]).toEqual({ path: "sign-out-browser", body: { id: "b" } });
-    expect(screen.getByText("1 browser signed in")).toBeInTheDocument();
-    press("Sign out this browser");
-    expect(await screen.findByLabelText("Remote access password")).toBeInTheDocument();
-    expect(calls[calls.length - 1].path).toBe("sign-out");
-  });
 });
 
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -383,42 +376,37 @@ describe("host controls", () => {
     expect(calls).toContainEqual({ path: "confirmed/approve_host_reboot", body: { password: "right", args: { administratorPassword: "admin" } } });
   });
 
-  it("asks for the password to turn reboot and host controls off, and Cancel changes nothing", async () => {
+  it("changes the rest without a password", async () => {
+    const off = { ...host, enabled: false, connected: false };
+    answers["command/set_host_reboot"] = () => ({ ...host, rebootEnabled: false });
+    answers["command/disable_host_controls"] = () => {
+      answers["command/host_controls_status"] = () => off;
+      return off;
+    };
     render(<BrowserApp />);
     fireEvent.click(await screen.findByRole("checkbox", { name: "Enable host reboot" }));
-    expect(dialog().getByRole("heading")).toHaveTextContent("Turn off host reboot");
-    fireEvent.click(dialog().getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(calls.some(({ path }) => path.startsWith("confirmed/"))).toBe(false);
-
-    const off = { ...host, enabled: false, connected: false };
-    answers["confirmed/disable_host_controls"] = () => off;
-    answers["command/host_controls_status"] = () => off;
+    await waitFor(() => expect(calls).toContainEqual({ path: "command/set_host_reboot", body: { enabled: false } }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Disable host controls" })).toBeEnabled());
     press("Disable host controls");
-    type("Remote access password", "right");
-    fireEvent.click(dialog().getByRole("button", { name: "Turn off" }));
     expect(await screen.findByRole("button", { name: "Enable host controls" })).toBeInTheDocument();
     expect(pages().getByRole("link", { name: /^Host controls/ })).toHaveTextContent("Host controlsOff");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("tests the account and turns them on, then waits for Ruru to restart", async () => {
     answers["command/host_controls_status"] = () => ({ ...host, enabled: false, connected: false, rebootEnabled: false });
     answers["command/get_settings"] = () => ({ ...settings, mqtt: { ...settings.mqtt, enabled: true } });
-    answers["confirmed/test_host_controls"] = () => null;
-    answers["confirmed/enable_host_controls"] = () => null;
+    answers["command/test_host_controls"] = () => null;
+    answers["command/enable_host_controls"] = () => null;
     render(<BrowserApp />);
     fireEvent.click(await screen.findByRole("button", { name: "Enable host controls" }));
     press("Test host controls connection");
-    type("Remote access password", "right");
-    fireEvent.click(dialog().getByRole("button", { name: "Test" }));
     expect(await screen.findByText("Connected with Ruru’s Home Assistant account.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("checkbox", { name: "Let Ruru manage its user service" }));
     press("Enable and restart Ruru");
-    type("Remote access password", "right");
-    fireEvent.click(dialog().getByRole("button", { name: "Turn on and restart" }));
     expect(await screen.findByText(/^Ruru is restarting/)).toBeInTheDocument();
     const credentials = { shared: true, username: "", password: "" };
-    expect(calls).toContainEqual({ path: "confirmed/enable_host_controls", body: { password: "right", args: { credentials, consent: true } } });
+    expect(calls).toContainEqual({ path: "command/enable_host_controls", body: { credentials, consent: true } });
   });
 
   it("says where they are not available", async () => {
@@ -449,7 +437,108 @@ describe("the security agent", () => {
     press("Save");
     expect(await screen.findByText(/^Saved\. Ruru is using/)).toBeInTheDocument();
     expect(pages().getByRole("link", { name: /^Security agent/ })).toHaveTextContent("On, OpenAI");
-    expect(calls.find(({ path }) => path === "command/save_security_agent")?.body).toMatchObject({ input: { detections: true, gotifyToken: null } });
+    expect(calls.find(({ path }) => path === "command/save_security_agent")?.body).toMatchObject({ input: { detections: true } });
+  });
+});
+
+describe("people", () => {
+  beforeEach(() => at("/settings/people"));
+
+  it("signs devices out, this one too", async () => {
+    render(<BrowserApp />);
+    const [first, second] = within(await screen.findByRole("list", { name: "Devices of Alex" })).getAllByRole("listitem");
+    expect(first).toHaveTextContent("Safari on iPhoneThis browserLast used just now.");
+    expect(second).toHaveTextContent("Chrome on WindowsLast used 2 hours ago.");
+    answers["command/sign_out_device"] = () => new Failure(422, "Ruru couldn’t save this.");
+    press("Sign out Chrome on Windows");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Ruru couldn’t save this.");
+    const left = { ...everyone, people: [{ ...everyone.people[0], devices: [phone] }, everyone.people[1]] };
+    answers["command/sign_out_device"] = () => left;
+    answers["command/people"] = () => left;
+    press("Sign out Chrome on Windows");
+    await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(1));
+    expect(calls).toContainEqual({ path: "command/sign_out_device", body: { id: "b" } });
+    press("Sign out this browser");
+    expect(await screen.findByLabelText("Remote access password")).toBeInTheDocument();
+    expect(calls.some(({ path }) => path === "sign-out")).toBe(true);
+  });
+
+  it("asks for the password before it adds or removes someone, or adds a device", async () => {
+    answers["confirmed/save_person"] = ({ password, args }: { password: string; args: { input: PersonInput } }) =>
+      password === "right" ? { ...everyone, people: [...everyone.people, { ...everyone.people[1], id: "k", name: args.input.name }] } : new Failure(403, "The password is not right.");
+    answers["confirmed/remove_person"] = () => ({ ...everyone, people: [everyone.people[0]] });
+    answers["confirmed/add_device"] = () => ({ link: "https://ruru.example.net/device#abc", until: now + 600 });
+    render(<BrowserApp />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add a person" }));
+    type("Name", "Kim");
+    expect(dialog().getByRole("button", { name: "Save" })).toBeDisabled();
+    type("Remote access password", "wrong");
+    fireEvent.click(dialog().getByRole("button", { name: "Save" }));
+    expect(await dialog().findByRole("alert")).toHaveTextContent("The password is not right.");
+    type("Remote access password", "right");
+    fireEvent.click(dialog().getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    const input = { id: null, name: "Kim", access: "incidents", gotify: { url: "", token: null } };
+    expect(calls).toContainEqual({ path: "confirmed/save_person", body: { password: "right", args: { input } } });
+
+    press("Add a device for Sam");
+    type("Remote access password", "right");
+    fireEvent.click(dialog().getByRole("button", { name: "Continue" }));
+    expect(await screen.findByRole("img", { name: /^QR code/ })).toBeInTheDocument();
+    expect(screen.getByLabelText("Link")).toHaveValue("https://ruru.example.net/device#abc");
+    fireEvent.click(dialog().getByRole("button", { name: "Close" }));
+
+    press("Remove Sam");
+    type("Remote access password", "right");
+    fireEvent.click(dialog().getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(calls).toContainEqual({ path: "confirmed/remove_person", body: { password: "right", args: { id: "s" } } }));
+  });
+});
+
+describe("adding this device", () => {
+  it("signs in once asked, and takes the code out of the address", async () => {
+    at("/device#abc");
+    let known = false;
+    answers.session = () => (known ? { name: "Alex", access: "admin" } : new Failure(401, "Sign in first."));
+    answers["use-code"] = () => {
+      known = true;
+      return null;
+    };
+    render(<BrowserApp />);
+    await title("Add this device");
+    expect(calls).toEqual([]);
+    press("Sign in");
+    await screen.findByRole("navigation", { name: "Ruru" });
+    expect(calls[0]).toEqual({ path: "use-code", body: { code: "abc" } });
+    expect(window.location.href).toMatch(/\/$/);
+  });
+
+  it("reads the code of another link pasted into the same tab", async () => {
+    at("/device#abc");
+    answers["use-code"] = () => new Failure(410, "This code has been used or has expired. Ask for a new one.");
+    render(<BrowserApp />);
+    press("Sign in");
+    await screen.findByRole("alert");
+    window.location.hash = "#def";
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    press("Sign in");
+    await screen.findByRole("alert");
+    expect(calls.map((call) => call.body)).toEqual([{ code: "abc" }, { code: "def" }]);
+  });
+
+  it("says when the code was used or is missing", async () => {
+    at("/device#abc");
+    answers["use-code"] = () => new Failure(410, "This code has been used or has expired. Ask for a new one.");
+    const { unmount } = render(<BrowserApp />);
+    press("Sign in");
+    expect(await screen.findByRole("alert")).toHaveTextContent("has been used or has expired");
+    answers.session = () => new Failure(401, "Sign in first.");
+    press("Open Ruru");
+    expect(await screen.findByLabelText("Remote access password")).toBeInTheDocument();
+    unmount();
+    at("/device");
+    render(<BrowserApp />);
+    expect(screen.getByRole("alert")).toHaveTextContent("no code in it");
   });
 });
 

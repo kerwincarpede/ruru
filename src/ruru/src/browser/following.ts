@@ -1,6 +1,6 @@
 import type { Doing, IncidentDetail, IncidentItem } from "../app/api";
 import { levelLabel } from "./incidentData";
-import { lasting } from "./times";
+import { lasting } from "../app/times";
 
 export const DOING: Record<Doing["what"], string> = {
   pictures: "Getting pictures",

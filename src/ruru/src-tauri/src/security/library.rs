@@ -220,6 +220,27 @@ mod tests {
     }
 
     #[test]
+    fn who_answered_stays_out_of_the_ai_s_questions_reports_and_email() {
+        let dir = TestDir::new();
+        let files = Files::at(&dir.0);
+        let report = finished();
+        assert_eq!(report.responses[0].by.as_deref(), Some("Sam"));
+        let letter = letter(&files, &report).unwrap();
+        let (_, attached) = letter.html.unwrap();
+        for (what, text) in [
+            ("a live question", assess::evidence(&incident(), 1300)),
+            ("a report's question", report.evidence()),
+            ("the subject", letter.subject),
+            ("the email", letter.text),
+            ("the attached report", attached),
+            ("Gotify", render::gotify(&report, None).to_string()),
+            ("Home Assistant", render::attributes(&report).to_string()),
+        ] {
+            assert!(!text.contains("Sam"), "{what}: {text}");
+        }
+    }
+
+    #[test]
     fn the_email_carries_the_whole_report() {
         let dir = TestDir::new();
         let (files, _, report) = saved(&dir);

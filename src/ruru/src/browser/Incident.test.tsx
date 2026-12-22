@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_MQTT_SETTINGS, DEFAULT_WALL_OPTIONS, type IncidentDetail, type IncidentItem } from "../app/api";
 import { resetBridge } from "../app/bridge";
 import BrowserApp from "./BrowserApp";
-import { exactClock } from "./times";
+import { exactClock } from "../app/times";
 import { LIVE_MS } from "./useLive";
 import { SKIP_MS } from "./watching";
 
@@ -54,7 +54,7 @@ beforeEach(() => {
   calls = [];
   clip = () => new Response("", { status: 206 });
   answers = {
-    browsers: () => [],
+    session: () => ({ name: "Alex", access: "admin" }),
     "sign-in": () => null,
     "command/get_settings": () => settings,
     "command/app_info": () => ({ name: "Ruru", version: "1.2.3", securityAgent: true }),
@@ -91,7 +91,7 @@ const viewer = () => within(screen.getByRole("region", { name: "Pictures and cli
 describe("an incident", () => {
   it("opens from its address after signing in", async () => {
     let signedIn = false;
-    answers["command/get_settings"] = () => (signedIn ? settings : new Failure(401, "Sign in first."));
+    answers.session = () => (signedIn ? { name: "Alex", access: "admin" } : new Failure(401, "Sign in first."));
     answers["sign-in"] = () => {
       signedIn = true;
       return null;
@@ -363,12 +363,13 @@ describe("an incident", () => {
     await open();
     press("Confirm");
     expect(await screen.findByRole("alert")).toHaveTextContent("No room left.");
-    answers["command/respond_to_incident"] = ({ response }: { response: "dismissed" }) => ({ ...detail, response, responses: [{ response, at: started + 400 }] });
+    answers["command/respond_to_incident"] = ({ response }: { response: "dismissed" }) => ({ ...detail, response, responses: [{ response, at: started + 400, by: "Sam" }] });
     press("Dismiss");
     expect(await screen.findByRole("button", { name: "Dismissed" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByText(/^Dismissed, 1 min after it ended/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "Timeline" }));
-    expect(screen.getByText(/^You answered:/)).toHaveTextContent("You answered: dismissed");
+    expect(screen.getByText(/^Sam answered:/)).toHaveTextContent("Sam answered: dismissed");
+    expect(screen.getByText("Dismissed by Sam")).toBeInTheDocument();
     expect(calls).toContainEqual({ path: "command/respond_to_incident", body: { id: "1000-ab", response: "dismissed" } });
   });
 

@@ -4,7 +4,7 @@ import Icon from "./Icon";
 import { eventNumbers } from "./incidentData";
 import { stops } from "./lanes";
 import { Threat } from "./Threat";
-import { exactClock, lasting } from "./times";
+import { exactClock, lasting } from "../app/times";
 import type { Watching } from "./watching";
 
 export const MOST_ZOOM = 16;

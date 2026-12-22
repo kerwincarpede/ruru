@@ -228,6 +228,74 @@ export function saveRemoteAccess(input: RemoteAccessInput, password?: string): P
   return invoke<RemoteAccess>("save_remote_access", { input }, password);
 }
 
+export type PersonAccess = "admin" | "incidents";
+
+export interface Device {
+  id: string;
+  name: string;
+  current: boolean;
+  lastUsed: number;
+  until: number;
+}
+
+export interface Person {
+  id: string;
+  name: string;
+  access: PersonAccess;
+  owner: boolean;
+  gotifyUrl: string;
+  gotifyTokenSaved: boolean;
+  gotifyError: string | null;
+  devices: Device[];
+}
+
+export interface People {
+  remote: boolean;
+  alerts: boolean;
+  people: Person[];
+}
+
+export interface GotifyInput {
+  url: string;
+  token: string | null;
+}
+
+export interface PersonInput {
+  id: string | null;
+  name: string;
+  access: PersonAccess;
+  gotify: GotifyInput | null;
+}
+
+export interface DeviceLink {
+  link: string;
+  until: number;
+}
+
+export function people(): Promise<People> {
+  return invoke<People>("people");
+}
+
+export function savePerson(input: PersonInput, password?: string): Promise<People> {
+  return invoke<People>("save_person", { input }, password);
+}
+
+export function removePerson(id: string, password?: string): Promise<People> {
+  return invoke<People>("remove_person", { id }, password);
+}
+
+export function addDevice(person: string, password?: string): Promise<DeviceLink> {
+  return invoke<DeviceLink>("add_device", { person }, password);
+}
+
+export function testPersonGotify(id: string | null, gotify: GotifyInput): Promise<void> {
+  return invoke<void>("test_person_gotify", { id, gotify });
+}
+
+export function signOutDevice(id: string): Promise<People> {
+  return invoke<People>("sign_out_device", { id });
+}
+
 export function testFrigate(url: string): Promise<FrigateStatus> {
   return invoke<FrigateStatus>("test_frigate", { url });
 }
@@ -346,20 +414,20 @@ export function hostControlsStatus(): Promise<HostControlsStatus> {
   return invoke<HostControlsStatus>("host_controls_status");
 }
 
-export function testHostControls(credentials: HostControlsCredentials, password?: string): Promise<void> {
-  return invoke<void>("test_host_controls", { credentials }, password);
+export function testHostControls(credentials: HostControlsCredentials): Promise<void> {
+  return invoke<void>("test_host_controls", { credentials });
 }
 
-export function enableHostControls(credentials: HostControlsCredentials, consent: boolean, password?: string): Promise<void> {
-  return invoke<void>("enable_host_controls", { credentials, consent }, password);
+export function enableHostControls(credentials: HostControlsCredentials, consent: boolean): Promise<void> {
+  return invoke<void>("enable_host_controls", { credentials, consent });
 }
 
-export function disableHostControls(password?: string): Promise<HostControlsStatus> {
-  return invoke<HostControlsStatus>("disable_host_controls", {}, password);
+export function disableHostControls(): Promise<HostControlsStatus> {
+  return invoke<HostControlsStatus>("disable_host_controls");
 }
 
-export function setHostReboot(enabled: boolean, password?: string): Promise<HostControlsStatus> {
-  return invoke<HostControlsStatus>("set_host_reboot", { enabled }, password);
+export function setHostReboot(enabled: boolean): Promise<HostControlsStatus> {
+  return invoke<HostControlsStatus>("set_host_reboot", { enabled });
 }
 
 export function authoriseHostReboot(): Promise<HostControlsStatus> {
@@ -460,8 +528,6 @@ export interface SecurityAgent {
   cameras: string[];
   alerts: boolean;
   detections: boolean;
-  gotifyUrl: string;
-  gotifyTokenSaved: boolean;
   linkAddress: string;
   aiProvider: AiProvider;
   aiModel: string;
@@ -482,8 +548,6 @@ export interface SecurityInput {
   cameras: string[];
   alerts: boolean;
   detections: boolean;
-  gotifyUrl: string;
-  gotifyToken: string | null;
   linkAddress: string;
   ai: AiInput;
   instructions: string;
@@ -497,10 +561,6 @@ export function securityAgent(): Promise<SecurityAgent> {
 
 export function saveSecurityAgent(input: SecurityInput): Promise<SecurityAgent> {
   return invoke<SecurityAgent>("save_security_agent", { input });
-}
-
-export function testSecurityGotify(url: string, token: string | null): Promise<void> {
-  return invoke<void>("test_security_gotify", { url, token });
 }
 
 export function testSecurityAi(ai: AiInput, reports: boolean): Promise<Assessment> {
@@ -589,6 +649,7 @@ export interface IncidentAssessment extends Assessment {
 export interface IncidentResponse {
   response: Verdict;
   at: number;
+  by: string | null;
 }
 
 export type Cite = { picture: string } | { event: number };

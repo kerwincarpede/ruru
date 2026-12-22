@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_MQTT_SETTINGS, DEFAULT_WALL_OPTIONS, type IncidentItem, type RuruStatus } from "../app/api";
 import { resetBridge } from "../app/bridge";
 import { RELEASE_MS, STATUS_MS } from "./Home";
-import BrowserApp, { CAMERAS_RETRY_MS } from "./BrowserApp";
+import { CAMERAS_RETRY_MS } from "./AdminApp";
+import BrowserApp from "./BrowserApp";
 
 const settings = { frigateUrl: "http://f", fullScreen: true, wall: DEFAULT_WALL_OPTIONS, updateChannel: "stable", autoUpdate: false, mqtt: DEFAULT_MQTT_SETTINGS, layouts: {}, dynamicWalls: {} };
 const started = Math.floor(Date.now() / 1000) - 600;
@@ -24,7 +25,7 @@ beforeEach(() => {
   window.history.replaceState(null, "", "/");
   calls = [];
   answers = {
-    browsers: () => [],
+    session: () => ({ name: "Alex", access: "admin" }),
     "command/get_settings": () => settings,
     "command/app_info": () => ({ name: "Ruru", version: "1.2.3", securityAgent: true }),
     "command/frigate_cameras": () => [],

@@ -40,7 +40,7 @@ export default function PasswordDialog({ title, action, children, administrator 
             Remote access password
           </label>
           <input id="confirm-password" type="password" autoComplete="current-password" data-autofocus value={password} onChange={(event) => setPassword(event.target.value)} />
-          <span className="field-hint">The one you sign in to this page with.</span>
+          <span className="field-hint">The one set in Remote access.</span>
         </div>
         {administrator && (
           <div className="field">

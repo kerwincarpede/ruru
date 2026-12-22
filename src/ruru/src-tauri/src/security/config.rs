@@ -17,6 +17,7 @@ use super::{
 use crate::{
     host_controls::{app_config_dir, write_private},
     mqtt::client::Broker,
+    people::{self, Gotify, Person},
 };
 
 const SETTINGS: &str = "agent.json";
@@ -78,10 +79,13 @@ pub struct Config {
     pub cameras: Vec<String>,
     pub alerts: bool,
     pub detections: bool,
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub gotify_url: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub gotify_token: String,
     pub link_address: String,
     pub remote_address: String,
+    pub link_key: String,
     pub ai: Ai,
     pub instructions: Option<String>,
     pub normal: Option<String>,
@@ -140,6 +144,7 @@ impl Default for Config {
             gotify_token: String::new(),
             link_address: String::new(),
             remote_address: String::new(),
+            link_key: String::new(),
             ai: Ai::default(),
             instructions: None,
             normal: None,
@@ -168,6 +173,13 @@ impl Config {
         }
     }
 
+    pub fn old_gotify(&self) -> Option<Gotify> {
+        (!self.gotify_url.is_empty() && !self.gotify_token.is_empty()).then(|| Gotify {
+            url: self.gotify_url.clone(),
+            token: self.gotify_token.clone(),
+        })
+    }
+
     pub fn report_ai(&self) -> &Ai {
         self.reports.ai.as_ref().unwrap_or(&self.ai)
     }
@@ -192,16 +204,25 @@ impl Default for Controls {
 }
 
 #[derive(Clone)]
-pub struct Files(PathBuf);
+pub struct Files(PathBuf, PathBuf);
 
 impl Files {
     pub fn locate() -> Result<Self, String> {
-        Ok(Self(app_config_dir()?.join("security-agent")))
+        let folder = app_config_dir()?;
+        Ok(Self(
+            folder.join("security-agent"),
+            folder.join(people::FILE),
+        ))
     }
 
     #[cfg(test)]
     pub fn at(path: &Path) -> Self {
-        Self(path.into())
+        Self(path.into(), path.join(people::FILE))
+    }
+
+    pub fn people(&self, config: &Config) -> Result<Vec<Person>, String> {
+        let saved = people::read(&self.1)?;
+        Ok(saved.unwrap_or_else(|| vec![people::owner(config.old_gotify())]))
     }
 
     pub fn incidents(&self) -> PathBuf {

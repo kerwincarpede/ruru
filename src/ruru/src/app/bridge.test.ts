@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CHANGES_RETRY_MS, connectBrowser, fileReady, Gone, inBrowser, invoke, onIncidentChange, resetBridge, signedInBrowsers, signIn, signOut, signOutBrowser, SignedOut, Unreachable } from "./bridge";
+import { CHANGES_RETRY_MS, connectBrowser, fileReady, Gone, inBrowser, invoke, onIncidentChange, openSession, resetBridge, signIn, signInWithCode, signOut, SignedOut, Unreachable } from "./bridge";
 import { mockCommands } from "../test/mockCommands";
 
 const answer = (body: string, status = 200) => new Response(body, { status });
@@ -113,14 +113,14 @@ describe("the bridge in a browser", () => {
     await expect(signOut()).rejects.toThrow("Ruru couldn’t save this.");
   });
 
-  it("lists the browsers and signs another out", async () => {
-    fetching.mockImplementation(async () => answer("[]"));
-    expect(await signedInBrowsers()).toEqual([]);
-    expect(await signOutBrowser("abc")).toEqual([]);
-    expect(fetching.mock.calls.map(([path, init]) => [path, init?.body])).toEqual([
-      ["/api/browsers", "{}"],
-      ["/api/sign-out-browser", '{"id":"abc"}'],
-    ]);
+  it("says who this browser is for, or that a link or code no longer works", async () => {
+    fetching.mockImplementation(async () => answer('{"name":"Sam","access":"incident"}'));
+    expect(await openSession("1000-ab", "abc")).toEqual({ name: "Sam", access: "incident" });
+    expect(fetching.mock.calls.map(([path, init]) => [path, init?.body])).toEqual([["/api/session", '{"incident":"1000-ab","code":"abc"}']]);
+    fetching.mockImplementation(async () => answer("This link has expired.", 410));
+    await expect(openSession("1000-ab", "abc")).rejects.toBeInstanceOf(Gone);
+    await expect(signInWithCode("abc")).rejects.toThrow("This link has expired.");
+    expect(onSignedOut).not.toHaveBeenCalled();
   });
 });
 

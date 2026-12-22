@@ -2,7 +2,7 @@ import type { InvokeArgs } from "@tauri-apps/api/core";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import type { AppInfo } from "../app/api";
 import type { Camera, FrigateStatus } from "../app/frigate";
-import type { Activity, AiInput, Assessment, DynamicWall, HostControlsCredentials, HostControlsStatus, IncidentDetail, IncidentItem, MailInput, MqttInput, PastIncident, RemoteAccess, RemoteAccessInput, ReportItem, SavedLayout, SecurityAgent, SecurityInput, Settings, StreamPlayback, UpdateChannel, Verdict, WallOptions, WallReport } from "../app/api";
+import type { Activity, AiInput, Assessment, DeviceLink, DynamicWall, GotifyInput, HostControlsCredentials, HostControlsStatus, IncidentDetail, IncidentItem, MailInput, MqttInput, PastIncident, People, PersonInput, RemoteAccess, RemoteAccessInput, ReportItem, SavedLayout, SecurityAgent, SecurityInput, Settings, StreamPlayback, UpdateChannel, Verdict, WallOptions, WallReport } from "../app/api";
 
 type Commands = {
   app_info: () => AppInfo;
@@ -35,7 +35,12 @@ type Commands = {
   save_remote_access: (args: { input: RemoteAccessInput }) => RemoteAccess;
   security_agent: () => SecurityAgent;
   save_security_agent: (args: { input: SecurityInput }) => SecurityAgent;
-  test_security_gotify: (args: { url: string; token: string | null }) => null;
+  people: () => People;
+  save_person: (args: { input: PersonInput }) => People;
+  remove_person: (args: { id: string }) => People;
+  test_person_gotify: (args: { id: string | null; gotify: GotifyInput }) => null;
+  add_device: (args: { person: string }) => DeviceLink;
+  sign_out_device: (args: { id: string }) => People;
   test_security_ai: (args: { ai: AiInput; reports: boolean }) => Assessment;
   security_past_incidents: () => PastIncident[];
   try_security_incident: (args: { id: string; ai: AiInput; instructions: string; normal: string }) => Assessment;

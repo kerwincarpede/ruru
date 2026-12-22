@@ -3,7 +3,7 @@ import { incidentAddress } from "./address";
 import { cameraNames, pictureAddress, waits } from "./incidentData";
 import PageLink from "./PageLink";
 import { Answered, Busy, ItemThreat } from "./Threat";
-import { clock, dayName, lasting } from "./times";
+import { clock, dayName, lasting } from "../app/times";
 
 export function Picture({ item, className }: { item: IncidentItem; className: string }) {
   if (!item.picture) return <span className={`${className} is-missing`}>No picture</span>;

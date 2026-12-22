@@ -2,7 +2,7 @@ import type { AgentHealth, AppInfo, RuruStatus, Settings, UpdateChannel } from "
 import { cameraLabel } from "../app/frigate";
 import { versionLabel } from "../app/updates";
 import { settingsAddress, WALL } from "./address";
-import { dateValue } from "./times";
+import { dateValue } from "../app/times";
 
 export interface Release {
   channel: UpdateChannel;

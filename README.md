@@ -21,7 +21,7 @@ Watching all your cameras at once, live, on a spare monitor or a wall display, s
 - **Live, with little delay:** video plays straight from Frigate's own restreamer (go2rtc), over WebRTC or MSE. Ruru never copies or re-encodes it.
 - **Your layout:** drag and resize tiles until the wall looks right. Ruru remembers it.
 - **Always on:** Ruru runs full screen, reconnects on its own when a camera or the network drops, and is light enough to leave running all day.
-- **More when you want it:** show Frigate's motion and alerts on the tiles, control the wall from [Home Assistant](https://kerwincarpede.github.io/ruru/guides/home-assistant/), and on Ubuntu get told about incidents by a [security agent](https://kerwincarpede.github.io/ruru/guides/security-agent/). All of it is off until you turn it on.
+- **More when you want it:** show Frigate's motion and alerts on the tiles, control the wall from [Home Assistant](https://kerwincarpede.github.io/ruru/guides/home-assistant/), and on Ubuntu get told about incidents by a [security agent](https://kerwincarpede.github.io/ruru/guides/security-agent/). With [remote access](https://kerwincarpede.github.io/ruru/guides/remote-access/), everyone at home can open them on their own phone, each with their own access. All of it is off until you turn it on.
 
 Ruru is named after the ruru, the morepork: a small New Zealand owl that keeps watch through the night.
 

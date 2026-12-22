@@ -65,6 +65,14 @@ Ruru plays video through GStreamer, which decodes on the graphics card only with
 
 If the **Streams** switch, **Version** or **Update** in Home Assistant keep changing back and forth, two copies of Ruru are sharing one device id. Both connect to the broker under the same name, so each keeps pushing the other off. Opening Ruru again on the same computer only brings the running copy to the front, so look for a copy on another computer whose `settings.json` was copied, such as from a cloned SD card. On that computer, quit Ruru, delete `deviceId` under `mqtt` in [`settings.json`](/ruru/reference/settings/#where-settings-are-kept), then start Ruru and choose **Save** in **Settings → Home Assistant**. Ruru makes a new device id, and that computer shows up in Home Assistant as a device of its own.
 
+## Someone gets no alerts
+
+Open **Settings → People**. Below their name, Ruru says when their last message did not arrive, and why. Choose **Edit** and **Test** to try again. If the test is sent but nothing reaches their phone, the application token belongs to another Gotify user: only the user who created the application gets its messages.
+
+## An alert says **This link has expired**
+
+A link in an alert works until 24 hours after its incident ends, and stops when the remote access password changes or the person is removed. Sign in, or [add the phone as a device](/ruru/guides/remote-access/#add-people-and-their-devices) so that it opens every incident without a password.
+
 ## Still stuck?
 
 [Open an issue](https://github.com/kerwincarpede/ruru/issues) with your Linux distribution, Ruru version (in **Settings → Updates**) and what you see. Please don't attach pictures from your cameras.

@@ -2,7 +2,7 @@ import type { CSSProperties } from "react";
 import type { IncidentItem } from "../app/api";
 import { week, weeks } from "./bands";
 import Mark from "./Mark";
-import { dayName } from "./times";
+import { dayName } from "../app/times";
 
 const HOURS = [0, 3, 6, 9, 12, 15, 18, 21, 24];
 const weekday = new Intl.DateTimeFormat("en-GB", { weekday: "short" });

@@ -14,8 +14,6 @@ const off: SecurityAgent = {
   cameras: [],
   alerts: true,
   detections: false,
-  gotifyUrl: "",
-  gotifyTokenSaved: false,
   linkAddress: "",
   aiProvider: "none",
   aiModel: "",
@@ -51,7 +49,7 @@ const off: SecurityAgent = {
     minutes: 10,
   },
 };
-const on: SecurityAgent = { ...off, enabled: true, running: true, connected: true, gotifyUrl: "https://gotify.local", gotifyTokenSaved: true };
+const on: SecurityAgent = { ...off, enabled: true, running: true, connected: true };
 const withAi: SecurityAgent = { ...on, aiProvider: "openai", aiModel: "eyes-1", aiKeySaved: true };
 const high: Assessment = { at: 1000, threat: "high", confidence: "medium", seen: "Someone forces the door.", why: "It looks like a break-in.", model: "OpenAI (eyes-1)" };
 
@@ -79,18 +77,13 @@ describe("SecurityAgentPage", () => {
     expect(screen.getByRole("checkbox", { name: "All cameras" })).toBeChecked();
     expect(screen.queryByRole("checkbox", { name: "Garage" })).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Security agent is off");
-    expect(screen.getByRole("button", { name: "Test" })).toBeDisabled();
     expect(screen.getByRole("heading", { name: "What is sent where" })).toBeInTheDocument();
   });
 
-  it("asks for a saved token and mail password again when their server changes", async () => {
+  it("asks for a saved mail password again when its server changes", async () => {
     const saved = { ...on, report: { ...on.report, email: true, mailHost: "mail.local", mailPort: 465, mailUsername: "me", mailPasswordSaved: true, mailFrom: "a@b", mailTo: "a@b" } };
     await open(saved);
-    expect(screen.getByLabelText("Application token")).toHaveAttribute("placeholder", "Saved");
     expect(screen.queryByText(/Enter the .* again/)).not.toBeInTheDocument();
-    type("Gotify URL", "https://other.local");
-    expect(screen.getByLabelText("Application token")).toHaveAttribute("placeholder", "");
-    expect(screen.getByText(/Enter the token again/)).toBeInTheDocument();
     fireEvent.change(screen.getByRole("textbox", { name: "Mail server" }), { target: { value: "other.local" } });
     expect(screen.getByLabelText("Mail password")).toHaveAttribute("placeholder", "");
     expect(screen.getByText(/Enter the password again/)).toBeInTheDocument();
@@ -114,7 +107,7 @@ describe("SecurityAgentPage", () => {
     expect(screen.getAllByText(again)).toHaveLength(1);
   });
 
-  it("turns the agent on with the chosen cameras, severities and Gotify", async () => {
+  it("turns the agent on with the chosen cameras and severities", async () => {
     const { calls, onClose } = await open(off, { save_security_agent: () => on });
     click("checkbox", "Turn on the security agent");
     click("checkbox", "Detections");
@@ -124,8 +117,6 @@ describe("SecurityAgentPage", () => {
     click("checkbox", "Front door");
     click("checkbox", "Garage");
     click("checkbox", "Garage");
-    type("Gotify URL", "https://gotify.local");
-    type("Application token", "secret");
     type("Link address", "http://wall.local:8790");
     click("button", "Save");
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
@@ -138,8 +129,6 @@ describe("SecurityAgentPage", () => {
           cameras: ["front_door"],
           alerts: true,
           detections: true,
-          gotifyUrl: "https://gotify.local",
-          gotifyToken: "secret",
           linkAddress: "http://wall.local:8790",
           ai: { provider: "none", model: "", url: "", key: null },
           instructions: "Ruru's instructions",
@@ -158,34 +147,12 @@ describe("SecurityAgentPage", () => {
     });
   });
 
-  it("sends Incident analysis only when it was changed here, and keeps the saved token", async () => {
+  it("sends Incident analysis only when it was changed here", async () => {
     const { calls, onClose } = await open(on, { save_security_agent: () => on });
-    expect(screen.getByLabelText("Application token")).toHaveAttribute("placeholder", "Saved");
     click("checkbox", "Incident analysis");
     click("button", "Save");
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-    expect(calls[calls.length - 1].payload).toMatchObject({ input: { analysis: false, gotifyToken: null, cameras: [] } });
-  });
-
-  it("tests Gotify with what was typed or the saved token, and says how it went", async () => {
-    let fail = false;
-    const { calls } = await open(on, {
-      test_security_gotify: () => {
-        if (fail) throw "Gotify refused the application token.";
-        return null;
-      },
-    });
-    click("button", "Test");
-    expect(await screen.findByText("Sent. Check your phone.")).toBeInTheDocument();
-    expect(calls[calls.length - 1]).toEqual({ cmd: "test_security_gotify", payload: { url: "https://gotify.local", token: null } });
-    fail = true;
-    type("Application token", "wrong");
-    expect(screen.queryByText("Sent. Check your phone.")).not.toBeInTheDocument();
-    click("button", "Test");
-    expect(await screen.findByRole("alert")).toHaveTextContent("Gotify refused the application token.");
-    type("Application token", "");
-    type("Gotify URL", "https://other.local");
-    expect(screen.getByRole("button", { name: "Test" })).toBeDisabled();
+    expect(calls[calls.length - 1].payload).toMatchObject({ input: { analysis: false, cameras: [] } });
   });
 
   it("shows how the service is doing", async () => {

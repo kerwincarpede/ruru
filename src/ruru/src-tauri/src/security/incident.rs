@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 pub use super::Verdict;
 use super::brief::{self, Brief, Words};
 use super::frigate::{ReviewEvent, Severity, Stage};
+pub use super::post::Delivery;
+use super::post::Post;
 use super::report::Report;
 use super::wire::Request;
 use super::{Assessment, Threat, assess::choose};
@@ -21,6 +23,7 @@ const LIVE_TRIES: u8 = 3;
 const REPORT_WAIT: u64 = 120;
 const REVIEW_LIFE: u64 = 60 * 60;
 const MESSAGE_LIFE: u64 = 24 * 60 * 60;
+const LONGEST_WAIT: u64 = 60;
 const ASSESS_GAP: u64 = 60;
 const MAX_PICTURES: usize = 4;
 const LOUD: u8 = 8;
@@ -66,14 +69,6 @@ pub enum Kind {
     End,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Delivery {
-    Waiting,
-    Sending,
-    Sent,
-    Dropped,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Outgoing {
     pub kind: Kind,
@@ -83,19 +78,53 @@ pub struct Outgoing {
     pub priority: u8,
     pub delivery: Delivery,
     #[serde(default)]
+    to: Option<Post>,
+    #[serde(default)]
     pub brief: bool,
     #[serde(default)]
     held_until: Option<u64>,
     created: u64,
     settled: Option<u64>,
-    attempts: u32,
-    retry_at: u64,
 }
 
 impl Outgoing {
     fn settle(&mut self, delivery: Delivery, now: u64) {
         self.delivery = delivery;
         self.settled = Some(now);
+    }
+
+    fn unsettled(&self) -> bool {
+        matches!(self.delivery, Delivery::Waiting | Delivery::Sending)
+    }
+
+    fn sum_up(&mut self, now: u64) {
+        let Some(to) = &self.to else { return };
+        self.delivery = to.outcome();
+        if self.settled.is_none() && (to.reached_someone() || !self.unsettled()) {
+            self.settled = Some(now);
+        }
+    }
+
+    fn address(&mut self, people: &[String], now: u64) -> bool {
+        if !self.unsettled() {
+            return false;
+        }
+        let old = now >= self.created + MESSAGE_LIFE;
+        let new = self.to.is_none();
+        let to = self.to.get_or_insert_with(|| Post::to(people));
+        let dropped = to.keep(if old { &[] } else { people });
+        if new || dropped {
+            self.sum_up(now);
+        }
+        new || dropped
+    }
+
+    fn waits_for(&self, person: &str) -> bool {
+        self.unsettled() && self.to.as_ref().is_none_or(|to| to.waits_for(person))
+    }
+
+    fn is_held(&self) -> bool {
+        self.held_until.is_some() && self.unsettled() && !self.to.as_ref().is_some_and(Post::is_out)
     }
 }
 
@@ -123,6 +152,8 @@ pub struct Assessed {
 pub struct Response {
     pub response: Verdict,
     pub at: u64,
+    #[serde(default)]
+    pub by: Option<String>,
 }
 
 impl Response {
@@ -223,7 +254,7 @@ impl Incident {
     }
 
     fn unsettled(&self) -> bool {
-        self.messages.iter().any(|m| m.settled.is_none())
+        self.messages.iter().any(Outgoing::unsettled)
     }
 
     fn join(&mut self, camera: &str, now: u64) {
@@ -294,8 +325,7 @@ impl Incident {
             held_until: None,
             created: now,
             settled: None,
-            attempts: 0,
-            retry_at: now,
+            to: None,
         });
         self.announced = self.cameras.len();
     }
@@ -507,7 +537,7 @@ impl Incident {
             } else {
                 self.late_pictures()
             };
-            if !waiting && !(joined.is_empty() && late.is_empty()) {
+            if !waiting && (!joined.is_empty() || !late.is_empty()) {
                 if let Some(brief) = brief {
                     let new = self.cameras[self.announced..].to_vec();
                     let since = new
@@ -568,6 +598,7 @@ pub struct Engine {
     assessment: Option<Assessment>,
     ended: Vec<String>,
     pub brief: Option<Brief>,
+    pub holding: bool,
     going_on: BTreeMap<String, (String, u64)>,
 }
 
@@ -580,6 +611,9 @@ impl Engine {
             for message in &mut incident.messages {
                 if message.delivery == Delivery::Sending {
                     message.settle(Delivery::Sent, now);
+                    engine.changed.insert(incident.id.clone());
+                } else if message.to.as_mut().is_some_and(Post::resume) {
+                    message.sum_up(now);
                     engine.changed.insert(incident.id.clone());
                 }
             }
@@ -650,8 +684,11 @@ impl Engine {
             .collect()
     }
 
-    pub fn holds(&self, id: &str) -> bool {
-        self.incidents.iter().any(|incident| incident.id == id)
+    pub fn holds(&self, id: &str, person: &str) -> bool {
+        self.incidents.iter().any(|incident| {
+            incident.id == id
+                && (incident.is_open() || incident.messages.iter().any(|m| m.waits_for(person)))
+        })
     }
 
     pub fn forget(&mut self, id: &str) {
@@ -705,12 +742,7 @@ impl Engine {
     pub fn awaits_report(&self) -> Option<&str> {
         self.incidents
             .iter()
-            .find(|incident| {
-                incident
-                    .messages
-                    .iter()
-                    .any(|m| m.held_until.is_some() && m.delivery == Delivery::Waiting)
-            })
+            .find(|incident| incident.messages.iter().any(Outgoing::is_held))
             .map(|incident| incident.id.as_str())
     }
 
@@ -719,11 +751,7 @@ impl Engine {
             return;
         };
         let words = brief::ended_with(incident, report);
-        if let Some(message) = incident
-            .messages
-            .iter_mut()
-            .find(|m| m.held_until.is_some() && m.delivery == Delivery::Waiting)
-        {
+        if let Some(message) = incident.messages.iter_mut().find(|m| m.is_held()) {
             message.title = words.title;
             message.body = words.body;
             message.pictures = words.picture.into_iter().collect();
@@ -833,9 +861,7 @@ impl Engine {
             incident.ended.get_or_insert(now);
             incident.shots.clear();
             for message in &mut incident.messages {
-                if message.delivery == Delivery::Waiting {
-                    message.settle(Delivery::Dropped, now);
-                }
+                message.address(&[], now);
             }
             self.changed.insert(incident.id.clone());
         }
@@ -844,7 +870,7 @@ impl Engine {
         }
     }
 
-    pub fn tick(&mut self, now: u64, gotify: bool) {
+    pub fn tick(&mut self, now: u64, people: &[String]) {
         for incident in &mut self.incidents {
             let was_open = incident.is_open();
             let alone = self
@@ -855,11 +881,9 @@ impl Engine {
             if was_open && !incident.is_open() {
                 self.ended.push(incident.id.clone());
             }
-            for message in &mut incident.messages {
-                let old = now >= message.created + MESSAGE_LIFE;
-                if message.delivery == Delivery::Waiting && (!gotify || old) {
-                    message.settle(Delivery::Dropped, now);
-                    changed = true;
+            if !self.holding {
+                for message in &mut incident.messages {
+                    changed |= message.address(people, now);
                 }
             }
             if changed {
@@ -930,40 +954,36 @@ impl Engine {
         }
     }
 
-    pub fn start_send(&mut self, now: u64) -> Option<(String, usize, Outgoing)> {
+    pub fn start_send(&mut self, person: &str, now: u64) -> Option<(String, usize, Outgoing)> {
         let (incident, index) = self
             .incidents
             .iter()
             .enumerate()
             .filter_map(|(incident, value)| {
-                let index = value.messages.iter().position(|m| m.settled.is_none())?;
+                let index = value.messages.iter().position(|m| m.waits_for(person))?;
                 let message = &value.messages[index];
-                let ready = message.delivery == Delivery::Waiting
-                    && now >= message.retry_at
+                let ready = message.to.as_ref()?.get(person)?.is_ready(now)
                     && message.held_until.is_none_or(|until| now >= until);
                 ready.then_some((message.priority != LOUD, incident, index))
             })
             .min()
             .map(|(_, incident, index)| (incident, index))?;
         let incident = &mut self.incidents[incident];
-        incident.messages[index].delivery = Delivery::Sending;
+        if let Some(to) = &mut incident.messages[index].to {
+            to.begin(person);
+        }
         self.changed.insert(incident.id.clone());
         Some((incident.id.clone(), index, incident.messages[index].clone()))
     }
 
-    pub fn sent(&mut self, id: &str, index: usize, delivered: bool, now: u64) {
-        let Some(message) = self
+    pub fn sent(&mut self, person: &str, id: &str, index: usize, delivered: bool, now: u64) {
+        if let Some(message) = self
             .get_mut(id)
             .and_then(|incident| incident.messages.get_mut(index))
-        else {
-            return;
-        };
-        if delivered {
-            message.settle(Delivery::Sent, now);
-        } else {
-            message.attempts += 1;
-            message.delivery = Delivery::Waiting;
-            message.retry_at = now + 2u64.saturating_pow(message.attempts).min(60);
+            && let Some(to) = &mut message.to
+        {
+            to.done(person, delivered, now, LONGEST_WAIT);
+            message.sum_up(now);
         }
     }
 }
@@ -971,6 +991,12 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const ME: &str = "me";
+
+    fn me() -> [String; 1] {
+        [ME.into()]
+    }
 
     fn event(id: &str, camera: &str, stage: Stage) -> ReviewEvent {
         ReviewEvent {
@@ -1011,8 +1037,8 @@ mod tests {
 
     fn deliver(engine: &mut Engine, now: u64) -> Vec<Outgoing> {
         let mut out = Vec::new();
-        while let Some((id, index, message)) = engine.start_send(now) {
-            engine.sent(&id, index, true, now);
+        while let Some((id, index, message)) = engine.start_send(ME, now) {
+            engine.sent(ME, &id, index, true, now);
             out.push(message);
         }
         out
@@ -1022,10 +1048,13 @@ mod tests {
     fn an_alert_sends_a_loud_picture_then_silent_updates_and_an_end() {
         let mut engine = Engine::default();
         engine.review(event("r1", "front_door", Stage::New), 1000, || "a".into());
-        engine.tick(1000, true);
-        assert!(engine.start_send(1000).is_none(), "waits for its picture");
+        engine.tick(1000, &me());
+        assert!(
+            engine.start_send(ME, 1000).is_none(),
+            "waits for its picture"
+        );
         assert_eq!(take_shots(&mut engine, 1001).len(), 1);
-        engine.tick(1001, true);
+        engine.tick(1001, &me());
         let first = deliver(&mut engine, 1001);
         assert_eq!(first.len(), 1);
         assert_eq!(first[0].title, "Alert at Front door");
@@ -1035,9 +1064,9 @@ mod tests {
         engine.review(event("r2", "garage", Stage::New), 1010, || "b".into());
         engine.review(event("r3", "yard", Stage::New), 1020, || "b".into());
         take_shots(&mut engine, 1020);
-        engine.tick(1060, true);
+        engine.tick(1060, &me());
         assert!(deliver(&mut engine, 1060).is_empty(), "once a minute");
-        engine.tick(1061, true);
+        engine.tick(1061, &me());
         let update = deliver(&mut engine, 1061);
         assert_eq!(update.len(), 1);
         assert_eq!(update[0].priority, 2);
@@ -1047,9 +1076,9 @@ mod tests {
             engine.review(event(id, camera, Stage::End), 1100, || "b".into());
         }
         take_shots(&mut engine, 1100);
-        engine.tick(1219, true);
+        engine.tick(1219, &me());
         assert!(engine.open().is_some());
-        engine.tick(1220, true);
+        engine.tick(1220, &me());
         assert!(engine.open().is_none());
         let end = deliver(&mut engine, 1220);
         assert_eq!(end[0].title, "Ended: Alert at Front door");
@@ -1069,9 +1098,9 @@ mod tests {
     fn the_first_alert_goes_without_a_picture_when_frigate_does_not_answer() {
         let mut engine = Engine::default();
         engine.review(event("r1", "front_door", Stage::New), 1000, || "a".into());
-        engine.tick(1002, true);
+        engine.tick(1002, &me());
         assert!(deliver(&mut engine, 1002).is_empty());
-        engine.tick(1003, true);
+        engine.tick(1003, &me());
         assert!(deliver(&mut engine, 1003)[0].pictures.is_empty());
 
         let mut engine = Engine::default();
@@ -1079,7 +1108,7 @@ mod tests {
         while let Some((id, shot)) = engine.next_shot() {
             engine.shot_failed(&id, &shot, true);
         }
-        engine.tick(1000, true);
+        engine.tick(1000, &me());
         assert_eq!(
             deliver(&mut engine, 1000).len(),
             1,
@@ -1098,23 +1127,23 @@ mod tests {
         let mut engine = Engine::default();
         engine.request(&cameras, &request(1), 1000, || "a".into());
         for now in [1000, 1001, 1002] {
-            engine.tick(now, true);
-            assert!(engine.start_send(now).is_none());
+            engine.tick(now, &me());
+            assert!(engine.start_send(ME, now).is_none());
             take_shot(&mut engine, now);
         }
-        engine.tick(1002, true);
-        assert!(engine.start_send(1002).is_none(), "the gate is missing");
-        engine.tick(1003, true);
+        engine.tick(1002, &me());
+        assert!(engine.start_send(ME, 1002).is_none(), "the gate is missing");
+        engine.tick(1003, &me());
         assert_eq!(deliver(&mut engine, 1003)[0].pictures.len(), 3);
         take_shot(&mut engine, 1004);
-        engine.tick(1062, true);
+        engine.tick(1062, &me());
         assert!(deliver(&mut engine, 1062).is_empty());
-        engine.tick(1063, true);
+        engine.tick(1063, &me());
         let update = deliver(&mut engine, 1063);
         assert_eq!(update[0].pictures, ["gate-1004"]);
         assert_eq!(update[0].priority, 2);
         assert!(update[0].body.ends_with("More pictures: Gate."));
-        engine.tick(1123, true);
+        engine.tick(1123, &me());
         assert!(
             deliver(&mut engine, 1123)
                 .iter()
@@ -1126,7 +1155,7 @@ mod tests {
         for _ in 0..4 {
             take_shot(&mut engine, 1001);
         }
-        engine.tick(1001, true);
+        engine.tick(1001, &me());
         assert_eq!(deliver(&mut engine, 1001)[0].pictures.len(), 4);
     }
 
@@ -1136,24 +1165,27 @@ mod tests {
             let mut engine = Engine::default();
             engine.review(event("r1", "yard", Stage::New), 1000, || "a".into());
             take_shots(&mut engine, 1001);
-            engine.tick(1001, true);
+            engine.tick(1001, &me());
             deliver(&mut engine, 1001);
             engine.review(event("r2", "garage", Stage::New), 1300, || "b".into());
-            engine.tick(1300, true);
-            assert!(engine.start_send(1300).is_none(), "waits for its picture");
+            engine.tick(1300, &me());
+            assert!(
+                engine.start_send(ME, 1300).is_none(),
+                "waits for its picture"
+            );
             engine
         };
         let mut engine = start();
         take_shots(&mut engine, 1301);
-        engine.tick(1301, true);
+        engine.tick(1301, &me());
         let update = deliver(&mut engine, 1301);
         assert_eq!(update[0].pictures, ["garage-1301"]);
         assert!(update[0].body.contains("Now also at: Garage."));
 
         let mut engine = start();
-        engine.tick(1302, true);
-        assert!(engine.start_send(1302).is_none());
-        engine.tick(1303, true);
+        engine.tick(1302, &me());
+        assert!(engine.start_send(ME, 1302).is_none());
+        engine.tick(1303, &me());
         let update = deliver(&mut engine, 1303);
         assert!(update[0].pictures.is_empty());
         assert!(update[0].body.contains("Now also at: Garage."));
@@ -1174,11 +1206,11 @@ mod tests {
             .filter_map(|shot| shot.at)
             .collect();
         assert_eq!(front, [9800, 9600, 9400]);
-        engine.tick(10_001, true);
+        engine.tick(10_001, &me());
         let first = deliver(&mut engine, 10_001);
         assert_eq!(first[0].title, "Gate beam");
         assert_eq!(first[0].pictures.len(), 2);
-        engine.tick(10_121, true);
+        engine.tick(10_121, &me());
         assert!(engine.open().is_none());
     }
 
@@ -1187,16 +1219,16 @@ mod tests {
         let mut engine = Engine::default();
         engine.review(event("r1", "front_door", Stage::New), 1000, || "a".into());
         take_shots(&mut engine, 1000);
-        engine.tick(1000, true);
-        engine.start_send(1000).unwrap();
+        engine.tick(1000, &me());
+        engine.start_send(ME, 1000).unwrap();
         let saved = engine.take_changed();
         let text = serde_json::to_string(&saved).unwrap();
         let mut engine = Engine::resume(serde_json::from_str(&text).unwrap(), 1010);
-        engine.tick(1010, true);
+        engine.tick(1010, &me());
         assert!(deliver(&mut engine, 1010).is_empty());
         assert_eq!(engine.open().unwrap().id, "a");
         engine.review(event("r1", "front_door", Stage::End), 1020, || "b".into());
-        engine.tick(1140, true);
+        engine.tick(1140, &me());
         assert_eq!(deliver(&mut engine, 1140)[0].kind, Kind::End);
     }
 
@@ -1205,16 +1237,16 @@ mod tests {
         let mut engine = Engine::default();
         engine.request(&["yard".into()], &request(1), 1000, || "a".into());
         take_shots(&mut engine, 1000);
-        engine.tick(1000, true);
-        let (id, index, _) = engine.start_send(1000).unwrap();
-        engine.sent(&id, index, false, 1000);
-        assert!(engine.start_send(1001).is_none());
-        assert_eq!(engine.start_send(1002).unwrap().2.kind, Kind::First);
-        engine.sent(&id, index, true, 1002);
-        engine.tick(1120, true);
+        engine.tick(1000, &me());
+        let (id, index, _) = engine.start_send(ME, 1000).unwrap();
+        engine.sent(ME, &id, index, false, 1000);
+        assert!(engine.start_send(ME, 1001).is_none());
+        assert_eq!(engine.start_send(ME, 1002).unwrap().2.kind, Kind::First);
+        engine.sent(ME, &id, index, true, 1002);
+        engine.tick(1120, &me());
         engine.request(&["yard".into()], &request(1), 1121, || "b".into());
         take_shots(&mut engine, 1121);
-        engine.tick(1121, true);
+        engine.tick(1121, &me());
         let order: Vec<_> = deliver(&mut engine, 1121).iter().map(|m| m.kind).collect();
         assert_eq!(order, [Kind::First, Kind::End]);
     }
@@ -1227,11 +1259,11 @@ mod tests {
         assert_eq!(engine.stale_review(1059, 60), None);
         assert_eq!(engine.stale_review(1060, 60).as_deref(), Some("r1"));
         engine.review_checked("r1", false, 1060);
-        engine.tick(5000, true);
+        engine.tick(5000, &me());
         assert!(engine.open().is_some());
         take_shots(&mut engine, 5000);
         engine.review_checked("r1", true, 5000);
-        engine.tick(5120, true);
+        engine.tick(5120, &me());
         assert!(engine.open().is_none());
     }
 
@@ -1240,9 +1272,9 @@ mod tests {
         let mut engine = Engine::default();
         engine.request(&["yard".into()], &request(1), 1000, || "a".into());
         take_shots(&mut engine, 1000);
-        engine.tick(1000, false);
-        engine.tick(1001, true);
-        assert!(engine.start_send(1001).is_none());
+        engine.tick(1000, &[]);
+        engine.tick(1001, &me());
+        assert!(engine.start_send(ME, 1001).is_none());
     }
 
     #[test]
@@ -1251,9 +1283,9 @@ mod tests {
         engine.review(event("r1", "yard", Stage::New), 1000, || "a".into());
         take_shots(&mut engine, 1000);
         engine.drop_reviews(1030);
-        engine.tick(1149, true);
+        engine.tick(1149, &me());
         assert!(engine.open().is_some());
-        engine.tick(1150, true);
+        engine.tick(1150, &me());
         assert!(engine.open().is_none());
     }
 
@@ -1284,6 +1316,7 @@ mod tests {
             ..answered(threat, now)
         };
         engine.assessed(&id, new, now);
+        engine.tick(now, &me());
         deliver(engine, now)
     }
 
@@ -1292,7 +1325,7 @@ mod tests {
         engine.review(event("r1", "front_door", Stage::New), now, || "a".into());
         assert!(engine.assessment_due(now).is_none(), "the alert goes first");
         take_shots(&mut engine, now);
-        engine.tick(now, true);
+        engine.tick(now, &me());
         deliver(&mut engine, now);
         engine
     }
@@ -1306,7 +1339,7 @@ mod tests {
         assert!(engine.assessment_due(1059).is_none());
         assess(&mut engine, Some(Threat::Low), 1060);
         assert!(engine.assessment_due(1200).is_none(), "nothing new to see");
-        engine.tick(1200, true);
+        engine.tick(1200, &me());
         assert!(engine.assessment_due(1200).is_none(), "a still is coming");
         take_shots(&mut engine, 1201);
         assert!(engine.assessment_due(1201).is_some());
@@ -1321,7 +1354,7 @@ mod tests {
             for _ in 0..count {
                 take_shot(&mut engine, 1000);
             }
-            engine.tick(1000, true);
+            engine.tick(1000, &me());
             assert_eq!(deliver(&mut engine, 1000).len(), 1);
             assert!(engine.assessment_due(1000).is_none(), "recordings to come");
             if count == 2 {
@@ -1348,7 +1381,7 @@ mod tests {
         let sent = assess(&mut engine, Some(Threat::High), 1061);
         assert_eq!(sent[0].priority, LOUD);
         assert!(engine.assessment_due(1120).is_none(), "answered");
-        engine.tick(1121, true);
+        engine.tick(1121, &me());
         assert!(engine.open().is_none());
     }
 
@@ -1359,7 +1392,7 @@ mod tests {
         let mut next = |threat| {
             let sent = assess(&mut engine, threat, at);
             at += 60;
-            engine.tick(at, true);
+            engine.tick(at, &me());
             take_shots(&mut engine, at);
             sent.into_iter()
                 .map(|message| (message.title, message.priority, message.body))
@@ -1390,16 +1423,16 @@ mod tests {
         engine.assessment_begun("a", 1000);
         engine.review(event("r2", "garage", Stage::New), 1009, || "b".into());
         engine.assessed("a", answered(Some(Threat::High), 1010), 1010);
-        engine.tick(1010, true);
+        engine.tick(1010, &me());
         let high = deliver(&mut engine, 1010);
         assert_eq!(high.len(), 1);
         assert_eq!(high[0].priority, LOUD);
         assert!(high[0].body.contains("Garage"));
         assert_eq!(high[0].pictures, ["front_door-1000"]);
         take_shots(&mut engine, 1011);
-        engine.tick(1069, true);
+        engine.tick(1069, &me());
         assert!(deliver(&mut engine, 1069).is_empty());
-        engine.tick(1070, true);
+        engine.tick(1070, &me());
         let update = deliver(&mut engine, 1070);
         assert_eq!(update[0].pictures, ["garage-1011"]);
         assert_eq!(update[0].priority, SILENT);
@@ -1411,11 +1444,11 @@ mod tests {
         let mut engine = alerted(1000);
         engine.review(event("r1", "front_door", Stage::End), 1001, || "b".into());
         engine.assessment_begun("a", 1100);
-        engine.tick(1130, true);
+        engine.tick(1130, &me());
         assert!(engine.open().is_some());
         engine.assessed("a", answered(Some(Threat::High), 1140), 1140);
         assert_eq!(engine.assessment().unwrap().threat, Some(Threat::High));
-        engine.tick(1140, true);
+        engine.tick(1140, &me());
         assert!(engine.open().is_none());
         let sent = deliver(&mut engine, 1140);
         assert_eq!(sent[0].priority, LOUD);
@@ -1435,7 +1468,7 @@ mod tests {
         while let Some((id, shot)) = engine.next_shot() {
             engine.shot_failed(&id, &shot, true);
         }
-        engine.tick(1000, true);
+        engine.tick(1000, &me());
         deliver(&mut engine, 1000);
         assert_eq!(assess(&mut engine, None, 1000).len(), 1);
         assert!(engine.assessment_due(1100).is_none());
@@ -1456,7 +1489,7 @@ mod tests {
         engine.notice(&new, 1000);
         engine.review(new, 1000, || "1000-ab".into());
         take_shots(&mut engine, 1000);
-        engine.tick(1000, true);
+        engine.tick(1000, &me());
         let first = deliver(&mut engine, 1000);
         assert_eq!(first[0].title, "Person at the front gate");
         assert!(first[0].brief && first[0].body.contains("Nobody else"));
@@ -1467,7 +1500,7 @@ mod tests {
     fn end_briefly(engine: &mut Engine) {
         engine.review(event("r1", "front_gate", Stage::End), 1180, || "b".into());
         take_shots(engine, 1180);
-        engine.tick(1300, true);
+        engine.tick(1300, &me());
         assert!(engine.open().is_none());
         assert!(engine.take_ended()[0].ended_briefly());
     }
@@ -1488,14 +1521,17 @@ mod tests {
         engine.review(event("r2", "driveway", Stage::New), 1120, || "b".into());
         engine.review(event("r2", "driveway", Stage::End), 1121, || "b".into());
         take_shots(&mut engine, 1121);
-        engine.tick(1121, true);
+        engine.tick(1121, &me());
         let joined = deliver(&mut engine, 1121);
         assert!(joined[0].title.starts_with("Also on Driveway: "));
         assert_eq!(joined[0].pictures, ["driveway-1121"]);
 
         end_briefly(&mut engine);
         assert_eq!(engine.awaits_report(), Some("1000-ab"));
-        assert!(engine.start_send(1300).is_none(), "waits for the report");
+        assert!(
+            engine.start_send(ME, 1300).is_none(),
+            "waits for the report"
+        );
         engine.report_ready(&report());
         assert!(engine.awaits_report().is_none());
         let end = deliver(&mut engine, 1310);
@@ -1516,12 +1552,12 @@ mod tests {
         let text = serde_json::to_string(&engine.take_changed()).unwrap();
         let mut engine = Engine::resume(serde_json::from_str(&text).unwrap(), 1310);
         assert_eq!(engine.awaits_report(), Some("1000-ab"));
-        assert!(engine.start_send(1419).is_none());
+        assert!(engine.start_send(ME, 1419).is_none());
         let end = deliver(&mut engine, 1420);
         assert_eq!(end.len(), 1);
         assert!(end[0].body.ends_with("The report will be in Ruru."));
         engine.report_ready(&report());
-        assert!(engine.start_send(1430).is_none(), "nothing follows");
+        assert!(engine.start_send(ME, 1430).is_none(), "nothing follows");
 
         let mut engine = brief_alert();
         engine.brief = Some(Brief {
@@ -1541,7 +1577,78 @@ mod tests {
         engine.notice(&event("r9", "yard", Stage::New), 990);
         engine.review(event("r1", "front_gate", Stage::New), 1000, || "a".into());
         take_shots(&mut engine, 1000);
-        engine.tick(1000, true);
+        engine.tick(1000, &me());
         assert!(!deliver(&mut engine, 1000)[0].body.contains("Nobody else"));
+    }
+
+    #[test]
+    fn one_failing_gotify_delays_nobody_else() {
+        let people = ["kim", "sam"].map(String::from);
+        let mut engine = Engine::default();
+        engine.review(event("r1", "front_door", Stage::New), 1000, || "a".into());
+        take_shots(&mut engine, 1000);
+        engine.tick(1000, &people);
+        let (id, index, first) = engine.start_send("kim", 1000).unwrap();
+        engine.sent("kim", &id, index, false, 1000);
+        let (_, _, same) = engine.start_send("sam", 1000).unwrap();
+        assert_eq!(same.title, first.title);
+        engine.sent("sam", &id, index, true, 1000);
+        assert!(engine.start_send("sam", 1001).is_none(), "sent once");
+
+        engine.review(event("r2", "garage", Stage::New), 1010, || "b".into());
+        take_shots(&mut engine, 1010);
+        engine.tick(1060, &people);
+        let (_, next, update) = engine.start_send("sam", 1060).unwrap();
+        assert_eq!(update.kind, Kind::Update);
+        engine.sent("sam", &id, next, true, 1060);
+        assert!(engine.holds(&id, "sam"), "it is open");
+        let (_, again, _) = engine.start_send("kim", 1060).unwrap();
+        assert_eq!(again, index);
+        engine.sent("kim", &id, index, true, 1060);
+        assert_eq!(engine.start_send("kim", 1060).unwrap().1, next);
+    }
+
+    #[test]
+    fn messages_waiting_for_someone_removed_are_dropped() {
+        let people = ["kim", "sam"].map(String::from);
+        let mut engine = Engine::default();
+        engine.review(event("r1", "front_door", Stage::New), 1000, || "a".into());
+        take_shots(&mut engine, 1000);
+        engine.tick(1000, &people);
+        let (id, index, _) = engine.start_send("kim", 1000).unwrap();
+        engine.tick(1001, &people[1..]);
+        engine.sent("kim", &id, index, false, 1001);
+        engine.tick(1002, &people[1..]);
+        assert!(engine.start_send("kim", 9999).is_none());
+        assert!(engine.start_send("sam", 1002).is_some());
+        engine.tick(1003, &["new".to_string(), "sam".into()]);
+        assert!(engine.start_send("new", 1003).is_none());
+    }
+
+    #[test]
+    fn messages_of_an_older_ruru_are_sent_once() {
+        let mut engine = Engine::default();
+        engine.review(event("r1", "front_door", Stage::New), 1000, || "a".into());
+        take_shots(&mut engine, 1000);
+        engine.tick(1000, &me());
+        let saved = engine.take_changed().remove(0);
+        for (state, settled, goes) in [
+            ("Waiting", serde_json::Value::Null, true),
+            ("Sending", serde_json::Value::Null, false),
+            ("Sent", 1000.into(), false),
+        ] {
+            let mut old = serde_json::to_value(&saved).unwrap();
+            let message = old["messages"][0].as_object_mut().unwrap();
+            message.remove("to");
+            message.insert("delivery".into(), state.into());
+            message.insert("settled".into(), settled);
+            message.insert("attempts".into(), 1.into());
+            message.insert("retry_at".into(), 1002.into());
+            let old: Incident = serde_json::from_value(old).unwrap();
+            let mut engine = Engine::resume(vec![old], 1003);
+            assert!(engine.open().is_some(), "it carries on");
+            engine.tick(1003, &me());
+            assert_eq!(engine.start_send(ME, 1003).is_some(), goes, "{state}");
+        }
     }
 }

@@ -3,7 +3,7 @@ import type { IncidentItem } from "../app/api";
 import { incidentAddress } from "./address";
 import { waits } from "./incidentData";
 import PageLink from "./PageLink";
-import { clock } from "./times";
+import { clock } from "../app/times";
 
 interface MarkProps {
   item: IncidentItem;

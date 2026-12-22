@@ -4,11 +4,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager};
 
-use super::{RemoteAccessInput, status};
+use super::{
+    RemoteAccessInput, RemoteState, people,
+    server::{Scope, Visitor},
+    status,
+};
 use crate::{
     frigate,
     host_controls::{self, HostControlsCredentials},
     mqtt::{self, MqttInput},
+    people::{GotifyInput, PersonInput},
     security::{self, AiInput, MailInput, SecurityInput, Verdict},
     settings::{self, DynamicWall, SavedLayout, SharedSettings, UpdateChannel, WallOptions},
     update,
@@ -93,10 +98,6 @@ pub enum Request {
     SaveSecurityAgent {
         input: Box<SecurityInput>,
     },
-    TestSecurityGotify {
-        url: String,
-        token: Option<String>,
-    },
     TestSecurityAi {
         ai: AiInput,
         reports: bool,
@@ -147,6 +148,23 @@ pub enum Request {
     ApproveHostReboot {
         administrator_password: String,
     },
+    People,
+    SavePerson {
+        input: PersonInput,
+    },
+    RemovePerson {
+        id: String,
+    },
+    TestPersonGotify {
+        id: Option<String>,
+        gotify: GotifyInput,
+    },
+    AddDevice {
+        person: String,
+    },
+    SignOutDevice {
+        id: String,
+    },
     RemoteAccess,
     SaveRemoteAccess {
         input: RemoteAccessInput,
@@ -162,14 +180,29 @@ impl Request {
         serde_json::from_value(request).ok()
     }
 
+    pub fn allowed(&self, scope: &Scope) -> bool {
+        match scope {
+            Scope::Admin => true,
+            Scope::Incidents => matches!(
+                self,
+                Self::SecurityIncidents
+                    | Self::SecurityIncident { .. }
+                    | Self::RespondToIncident { .. }
+            ),
+            Scope::Incident(only) => match self {
+                Self::SecurityIncident { id } | Self::RespondToIncident { id, .. } => id == only,
+                _ => false,
+            },
+        }
+    }
+
     pub fn needs_password(&self) -> bool {
         matches!(
             self,
-            Self::TestHostControls { .. }
-                | Self::EnableHostControls { .. }
-                | Self::DisableHostControls
-                | Self::SetHostReboot { .. }
-                | Self::ApproveHostReboot { .. }
+            Self::ApproveHostReboot { .. }
+                | Self::SavePerson { .. }
+                | Self::RemovePerson { .. }
+                | Self::AddDevice { .. }
                 | Self::SaveRemoteAccess { .. }
         )
     }
@@ -226,9 +259,9 @@ fn json(value: impl Serialize) -> Result<Value, String> {
     serde_json::to_value(value).map_err(|err| err.to_string())
 }
 
-pub async fn run(app: &AppHandle, request: Request) -> Result<Value, String> {
+pub async fn run(app: &AppHandle, request: Request, visitor: &Visitor) -> Result<Value, String> {
     let changes = request.changes_settings();
-    let answer = answer(app, request).await?;
+    let answer = answer(app, request, visitor).await?;
     if changes {
         let saved = settings::lock(&app.state::<SharedSettings>())
             .current()
@@ -240,7 +273,7 @@ pub async fn run(app: &AppHandle, request: Request) -> Result<Value, String> {
     Ok(answer)
 }
 
-async fn answer(app: &AppHandle, request: Request) -> Result<Value, String> {
+async fn answer(app: &AppHandle, request: Request, visitor: &Visitor) -> Result<Value, String> {
     match request {
         Request::AppInfo => json(crate::app_info(app.clone())),
         Request::GetSettings => json(settings::get_settings(app.state())),
@@ -304,14 +337,13 @@ async fn answer(app: &AppHandle, request: Request) -> Result<Value, String> {
         Request::SecurityIncidents => json(security::security_incidents().await?),
         Request::SecurityIncident { id } => json(security::security_incident(id).await?),
         Request::RespondToIncident { id, response } => {
-            json(security::respond_to_incident(id, response).await?)
+            let by = Some(visitor.name.clone());
+            json(security::respond_to_incident(id, response, by).await?)
         }
         Request::SecurityAgent => json(security::security_agent().await?),
         Request::SaveSecurityAgent { input } => {
-            json(security::save_security_agent(app.state(), *input).await?)
-        }
-        Request::TestSecurityGotify { url, token } => {
-            json(security::test_security_gotify(url, token).await?)
+            let remote = app.state::<RemoteState>();
+            json(security::save_security_agent(app.state(), remote, *input).await?)
         }
         Request::TestSecurityAi { ai, reports } => {
             json(security::test_security_ai(ai, reports).await?)
@@ -355,6 +387,23 @@ async fn answer(app: &AppHandle, request: Request) -> Result<Value, String> {
         Request::ApproveHostReboot {
             administrator_password,
         } => json(host_controls::approve_host_reboot(administrator_password).await?),
+        Request::People => json(people::view(app, visitor.device.as_deref()).await),
+        Request::SavePerson { input } => {
+            people::save(app, input)?;
+            json(people::view(app, visitor.device.as_deref()).await)
+        }
+        Request::RemovePerson { id } => {
+            people::remove(app, &id).await?;
+            json(people::view(app, visitor.device.as_deref()).await)
+        }
+        Request::TestPersonGotify { id, gotify } => {
+            json(people::test_person_gotify(app.state(), id, gotify).await?)
+        }
+        Request::AddDevice { person } => json(people::add(app, &person).await?),
+        Request::SignOutDevice { id } => {
+            people::sign_out(app, &id).await?;
+            json(people::view(app, visitor.device.as_deref()).await)
+        }
         Request::RemoteAccess => json(super::remote_access(app.clone(), app.state()).await?),
         Request::SaveRemoteAccess { input } => json(super::save_from_browser(app, input).await?),
     }
@@ -450,11 +499,72 @@ mod tests {
         }
     }
 
-    #[test]
-    fn host_controls_reboot_and_remote_access_need_the_password_again() {
+    fn every_command() -> Vec<(&'static str, Value)> {
         let account = json!({ "shared": true, "username": "", "password": "" });
         let remote = json!({ "enabled": true, "address": "https://r", "port": 8791, "proxy": "127.0.0.1", "password": null });
-        for (name, args) in [
+        let mqtt = json!({ "enabled": true, "host": "ha", "port": 1883, "tls": false, "username": "u", "discoveryPrefix": "homeassistant", "frigatePrefix": "frigate" });
+        let ai = json!({ "provider": "none", "model": "", "url": "", "key": null });
+        let mail = json!({ "host": "", "port": 0, "security": "tls", "username": "", "password": null, "from": "", "to": "" });
+        let report = json!({ "ai": null, "instructions": "", "gotify": true, "homeAssistant": true, "email": false, "mail": mail, "keepDays": 30 });
+        let agent = json!({ "enabled": true, "analysis": null, "cameras": [], "alerts": true, "detections": false, "linkAddress": "", "ai": ai, "instructions": "", "normal": "", "report": report });
+        let options = serde_json::to_value(WallOptions::default()).unwrap();
+        let dynamic = serde_json::to_value(DynamicWall::default()).unwrap();
+        let layout = json!({ "tiles": [], "hidden": [] });
+        let gotify = json!({ "url": "https://gotify.local", "token": null });
+        let person = json!({ "id": null, "name": "Sam", "access": "incidents", "gotify": gotify });
+        vec![
+            ("app_info", json!({})),
+            ("get_settings", json!({})),
+            ("test_frigate", json!({ "url": "http://f" })),
+            ("frigate_cameras", json!({ "url": "http://f" })),
+            ("save_frigate_url", json!({ "url": "http://f" })),
+            ("test_mqtt", json!({ "input": mqtt, "password": null })),
+            ("save_mqtt", json!({ "input": mqtt, "password": null })),
+            ("save_wall_options", json!({ "options": options })),
+            (
+                "save_dynamic_wall",
+                json!({ "options": options, "server": null, "dynamic": dynamic }),
+            ),
+            (
+                "replace_layout",
+                json!({ "server": "http://f", "before": null, "layout": layout }),
+            ),
+            ("set_full_screen", json!({ "fullScreen": true })),
+            ("ruru_status", json!({})),
+            ("set_update_channel", json!({ "channel": "edge" })),
+            ("set_auto_update", json!({ "enabled": true })),
+            ("fake_update", json!({})),
+            ("check_update", json!({})),
+            ("install_update", json!({})),
+            ("install_state", json!({})),
+            ("security_incidents", json!({})),
+            ("security_incident", json!({ "id": "1000-ab" })),
+            (
+                "respond_to_incident",
+                json!({ "id": "1000-ab", "response": "confirmed" }),
+            ),
+            ("security_agent", json!({})),
+            ("save_security_agent", json!({ "input": agent })),
+            ("test_security_ai", json!({ "ai": ai, "reports": false })),
+            ("test_security_mail", json!({ "mail": mail })),
+            ("security_past_incidents", json!({})),
+            (
+                "try_security_incident",
+                json!({ "id": "1", "ai": ai, "instructions": "", "normal": "" }),
+            ),
+            ("security_on_this_computer", json!({ "url": "http://o" })),
+            ("security_reports", json!({})),
+            ("security_report", json!({ "id": "1000-ab" })),
+            ("delete_security_report", json!({ "id": "1000-ab" })),
+            (
+                "analyse_recent_events",
+                json!({ "target": "All cameras", "minutes": 5 }),
+            ),
+            (
+                "try_security_report",
+                json!({ "id": "1", "ai": ai, "reportAi": null, "instructions": "", "normal": "" }),
+            ),
+            ("host_controls_status", json!({})),
             ("test_host_controls", json!({ "credentials": account })),
             (
                 "enable_host_controls",
@@ -466,27 +576,72 @@ mod tests {
                 "approve_host_reboot",
                 json!({ "administratorPassword": "p" }),
             ),
-            ("save_remote_access", json!({ "input": remote })),
-        ] {
-            let request = Request::parse(name, args).expect(name);
-            assert!(request.needs_password(), "{name}");
-        }
-        for name in ["host_controls_status", "remote_access", "security_agent"] {
-            let request = Request::parse(name, json!({})).expect(name);
-            assert!(!request.needs_password(), "{name}");
-        }
-        let layout = json!({ "tiles": [], "hidden": [] });
-        for (name, args) in [
+            ("people", json!({})),
+            ("save_person", json!({ "input": person })),
+            ("remove_person", json!({ "id": "sam" })),
             (
-                "replace_layout",
-                json!({ "server": "http://f", "before": null, "layout": layout }),
+                "test_person_gotify",
+                json!({ "id": null, "gotify": gotify }),
             ),
-            ("set_full_screen", json!({ "fullScreen": true })),
-            ("security_incident", json!({ "id": "1000-ab" })),
-        ] {
-            let request = Request::parse(name, args).expect(name);
-            assert!(!request.needs_password(), "{name}");
-        }
+            ("add_device", json!({ "person": "sam" })),
+            ("sign_out_device", json!({ "id": "1" })),
+            ("remote_access", json!({})),
+            ("save_remote_access", json!({ "input": remote })),
+        ]
+    }
+
+    fn commands(pick: impl Fn(&Request) -> bool) -> Vec<&'static str> {
+        let every = every_command().into_iter();
+        every
+            .filter(|(name, args)| {
+                pick(&Request::parse(name, args.clone()).unwrap_or_else(|| panic!("{name}")))
+            })
+            .map(|(name, _)| name)
+            .collect()
+    }
+
+    #[test]
+    fn every_command_a_browser_may_send_is_tested() {
+        let unknown = serde_json::from_value::<Request>(json!({ "name": "nonsense" }));
+        let known = unknown.err().unwrap().to_string();
+        let known: Vec<_> = known.split('`').skip(3).step_by(2).collect();
+        assert_eq!(known, commands(|_| true));
+    }
+
+    #[test]
+    fn each_access_has_its_own_commands() {
+        assert_eq!(
+            commands(|request| request.allowed(&Scope::Admin)).len(),
+            every_command().len()
+        );
+        assert_eq!(
+            commands(|request| request.allowed(&Scope::Incidents)),
+            [
+                "security_incidents",
+                "security_incident",
+                "respond_to_incident"
+            ]
+        );
+        let link = |id: &str| Scope::Incident(id.into());
+        assert_eq!(
+            commands(|request| request.allowed(&link("1000-ab"))),
+            ["security_incident", "respond_to_incident"]
+        );
+        assert!(commands(|request| request.allowed(&link("2000-ab"))).is_empty());
+    }
+
+    #[test]
+    fn only_these_need_the_password_again() {
+        assert_eq!(
+            commands(Request::needs_password),
+            [
+                "approve_host_reboot",
+                "save_person",
+                "remove_person",
+                "add_device",
+                "save_remote_access"
+            ]
+        );
     }
 
     #[test]
