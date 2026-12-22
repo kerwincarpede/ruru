@@ -133,7 +133,7 @@ pub async fn again(files: Files, id: &str, ai: Ai, texts: Texts) -> Result<Writt
         return Err("That report is still being written.".into());
     }
     let turn = assess::take_turn(&files, now()).map_err(assess::Refused::explain)?;
-    let written = report::write(turn, ai, files, texts, report).await;
+    let written = report::write(turn, ai, files, texts, report, |_| {}).await;
     if written.findings.is_some() {
         Ok(written)
     } else {

@@ -1,8 +1,9 @@
 import "../App.css";
 import "../settings/settings.css";
+import "./theme.css";
 import "./browser.css";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { appInfo, DEFAULT_DYNAMIC_WALL, frigateCameras, getSettings, hostControlsStatus, securityAgent, type AppInfo, type HostControlsStatus, type SecurityAgent, type Settings } from "../app/api";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { appInfo, DEFAULT_DYNAMIC_WALL, frigateCameras, getSettings, hostControlsStatus, securityAgent, securityIncidents, type AppInfo, type HostControlsStatus, type IncidentItem, type SecurityAgent, type Settings } from "../app/api";
 import { connectBrowser, signedInBrowsers, signOut, SignedOut, type SignedInBrowser } from "../app/bridge";
 import type { Camera } from "../app/frigate";
 import Owl from "../app/Owl";
@@ -17,12 +18,17 @@ import SecurityAgentPage from "../settings/SecurityAgentPage";
 import UpdatesPage from "../settings/UpdatesPage";
 import { wallPlacements } from "../wall/layout";
 import { HOME, INCIDENTS, incidentAt, sectionAt, SETTINGS, SETTINGS_PAGES, settingsAddress, settingsPageAt, usePath, WALL, type Section, type SettingsPage } from "./address";
+import { announce, useAnnounced } from "./announce";
 import Browsers from "./Browsers";
 import type { Release } from "./health";
 import Home from "./Home";
+import Icon, { type IconName } from "./Icon";
+import { waits } from "./incidentData";
 import Incidents from "./Incidents";
 import PageLink from "./PageLink";
+import { Saved } from "./saved";
 import SignIn from "./SignIn";
+import { LIVE_MS, useLive } from "./useLive";
 import WallPage from "./WallPage";
 
 /** The wall's size for the Dynamic wall preview; the browser can't know the real one. */
@@ -101,50 +107,91 @@ function summary(page: SettingsPage, { settings, info, browsers }: Loaded, camer
   }
 }
 
-const SECTIONS: { section: Section; title: string; icon: ReactNode }[] = [
-  { section: HOME, title: "Home", icon: <path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z" /> },
-  { section: INCIDENTS, title: "Incidents", icon: <path d="M12 3l8 3v6c0 5-3.500 7.500-8 9-4.500-1.500-8-4-8-9V6z" /> },
-  {
-    section: WALL,
-    title: "Wall",
-    icon: (
-      <>
-        <rect x="3" y="4" width="11" height="9" rx="1" />
-        <path d="M17 4h4v4h-4zM17 11h4v9h-4zM3 16h11v4H3z" />
-      </>
-    ),
-  },
-  {
-    section: SETTINGS,
-    title: "Settings",
-    icon: (
-      <>
-        <path d="M4 7h10M18 7h2M4 17h2M10 17h10" />
-        <circle cx="16" cy="7" r="2" />
-        <circle cx="8" cy="17" r="2" />
-      </>
-    ),
-  },
+const SECTIONS: { section: Section; title: string; icon: IconName }[] = [
+  { section: HOME, title: "Home", icon: "home" },
+  { section: INCIDENTS, title: "Incidents", icon: "incidents" },
+  { section: WALL, title: "Wall", icon: "wall" },
+  { section: SETTINGS, title: "Settings", icon: "settings" },
 ];
 
-/** The app's sections, down the side or along the bottom of a phone, around the open one. */
-function Frame({ section, incidents, children }: { section: Section; incidents: boolean; children: ReactNode }) {
+/** How often the incidents are read again on a page that only counts them. */
+const COUNT_MS = 30_000;
+
+const noIncidents = () => Promise.resolve<IncidentItem[]>([]);
+
+/** What a screen reader says as things change, wherever they are on the page. */
+function Announced() {
   return (
-    <div className="browser browser-frame">
+    <p className="visually-hidden" aria-live="polite">
+      {useAnnounced()}
+    </p>
+  );
+}
+
+interface FrameProps {
+  section: Section;
+  /** Incidents has a place in the navigation. */
+  incidents: boolean;
+  /** This copy of Ruru has the security agent. */
+  agent: boolean;
+  /** The page shows one incident, so it takes the whole window. */
+  one?: boolean;
+  children: ReactNode;
+}
+
+/** The app's sections, along the top or the bottom of a phone, and the open one. */
+function Frame({ section, incidents, agent, one = false, children }: FrameProps) {
+  const listed = !one && (section === HOME || section === INCIDENTS);
+  const { value: items, error } = useLive(agent ? securityIncidents : noIncidents, listed ? LIVE_MS : COUNT_MS, agent);
+  const waiting = items?.filter(waits).length ?? 0;
+  // Only one that begins while the page is open is news.
+  const newest = items?.[0];
+  const seen = useRef<string | null>(null);
+  useEffect(() => {
+    if (!newest) return;
+    if (seen.current !== null && newest.id !== seen.current && newest.ended === null) announce(`New incident: ${newest.title}`);
+    seen.current = newest.id;
+  }, [newest]);
+  const saved = useMemo(() => ({ items, error }), [items, error]);
+  return (
+    <div className={`browser browser-frame${one ? " is-incident" : ""}`}>
+      <a
+        className="browser-skip"
+        href="#page"
+        onClick={(event) => {
+          event.preventDefault();
+          document.getElementById("page")?.focus();
+        }}
+      >
+        Skip to the page
+      </a>
       <nav className="browser-nav" aria-label="Ruru">
-        <span className="browser-brand" aria-hidden="true">
-          Ruru
-        </span>
-        {SECTIONS.filter((item) => incidents || item.section !== INCIDENTS).map((item) => (
-          <PageLink key={item.section} to={item.section} className="browser-section" current={section === item.section ? "true" : undefined}>
-            <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-              {item.icon}
-            </svg>
-            {item.title}
-          </PageLink>
-        ))}
+        <PageLink extra to={HOME} className="browser-brand">
+          <Owl mood="awake" />
+          <b>Ruru</b>
+        </PageLink>
+        <div className="browser-sections">
+          {SECTIONS.filter((item) => incidents || item.section !== INCIDENTS).map((item) => (
+            <PageLink key={item.section} to={item.section} className="browser-section" current={section === item.section ? "true" : undefined}>
+              <Icon name={item.icon} />
+              {item.title}
+              {item.section === INCIDENTS && waiting > 0 && (
+                <>
+                  {" "}
+                  <span className="browser-count">
+                    {waiting}{" "}
+                    <span className="visually-hidden">without an answer</span>
+                  </span>
+                </>
+              )}
+            </PageLink>
+          ))}
+        </div>
       </nav>
-      <main className="browser-main">{children}</main>
+      <main className="browser-main" id="page" tabIndex={-1}>
+        <Saved value={saved}>{children}</Saved>
+      </main>
+      <Announced />
     </div>
   );
 }
@@ -268,7 +315,7 @@ export default function BrowserApp({ reload = () => window.location.reload() }: 
   if (!loaded) {
     return (
       <main className="browser browser-alone">
-        <Owl mood="awake" className="browser-owl" />
+        <Owl mood={failed ? "puzzled" : "searching"} className="browser-owl" />
         <h1>Ruru</h1>
         {failed}
       </main>
@@ -277,7 +324,7 @@ export default function BrowserApp({ reload = () => window.location.reload() }: 
 
   if (incident !== null) {
     return (
-      <Frame section={INCIDENTS} incidents>
+      <Frame section={INCIDENTS} incidents agent={loaded.info.securityAgent} one={incident !== ""}>
         <Incidents id={incident} supported={loaded.info.securityAgent} />
       </Frame>
     );
@@ -293,7 +340,7 @@ export default function BrowserApp({ reload = () => window.location.reload() }: 
   if (section === HOME || section === WALL) {
     const open = loaded.path === path;
     return (
-      <Frame section={section} incidents={loaded.info.securityAgent}>
+      <Frame section={section} incidents={loaded.info.securityAgent} agent={loaded.info.securityAgent}>
         {failed}
         {!failed && open && section === HOME && <Home settings={loaded.settings} info={loaded.info} reachable={known !== null} release={release} onRelease={setRelease} />}
         {!failed && open && section === WALL && (
@@ -372,7 +419,7 @@ export default function BrowserApp({ reload = () => window.location.reload() }: 
 
   const Title = page ? "p" : "h1";
   return (
-    <Frame section={SETTINGS} incidents={loaded.info.securityAgent}>
+    <Frame section={SETTINGS} incidents={loaded.info.securityAgent} agent={loaded.info.securityAgent}>
       <div className={`browser-settings${page ? " is-open" : ""}${failed ? " has-problem" : ""}`}>
         <div className="browser-pages">
           <Title className="browser-pages-title">Settings</Title>

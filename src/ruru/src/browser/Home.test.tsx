@@ -7,7 +7,7 @@ import BrowserApp, { CAMERAS_RETRY_MS } from "./BrowserApp";
 
 const settings = { frigateUrl: "http://f", fullScreen: true, wall: DEFAULT_WALL_OPTIONS, updateChannel: "stable", autoUpdate: false, mqtt: DEFAULT_MQTT_SETTINGS, layouts: {}, dynamicWalls: {} };
 const started = Math.floor(Date.now() / 1000) - 600;
-const gate: IncidentItem = { id: "1000-ab", title: "Person at the gate", started, ended: started + 300, recent: false, cameras: ["front_gate"], threat: "high", picture: null, summary: "", response: null };
+const gate: IncidentItem = { id: "1000-ab", title: "Person at the gate", started, ended: started + 300, recent: false, cameras: ["front_gate"], threat: "high", picture: null, summary: "", response: null, doing: null };
 const answered = (id: string): IncidentItem => ({ ...gate, id, title: `Cat ${id}`, threat: "none", response: "dismissed" });
 const good: RuruStatus = {
   version: "1.2.3",
@@ -65,10 +65,40 @@ describe("Home", () => {
     answers["command/security_incidents"] = () => [report, answered("a"), gate, { ...gate, id: "older" }];
     render(<BrowserApp />);
     const now = await screen.findByRole("region", { name: "Unanswered incident" });
-    expect(now).toHaveTextContent("High threat: Person at the gate");
+    expect(now).toHaveTextContent("High threat");
+    expect(within(now).getByRole("heading", { level: 2, name: "Person at the gate" })).toBeInTheDocument();
+    expect(within(now).getByRole("heading", { level: 3, name: "1 more without an answer" })).toBeInTheDocument();
     expect(within(now).getByRole("link", { name: "See what happened" })).toHaveAttribute("href", "/incidents/1000-ab");
     expect(within(screen.getByRole("list", { name: "Recent incidents" })).getAllByRole("listitem")).toHaveLength(3);
     expect(screen.queryByText(/Everything is well/)).not.toBeInTheDocument();
+  });
+
+  it("puts what goes on now first, with what Ruru is doing", async () => {
+    answers["command/security_incidents"] = () => [gate, { ...gate, id: "now", title: "Van outside", ended: null, threat: null, doing: { what: "pictures", since: started, pictures: 0 } }];
+    render(<BrowserApp />);
+    const now = await screen.findByRole("region", { name: "Unanswered incident" });
+    for (const part of ["Van outside", "Not assessed yet", "Happening now", "Getting pictures", "Getting the first picture…"]) expect(now).toHaveTextContent(part);
+    expect(screen.getByRole("link", { name: /^Incidents/ })).toHaveTextContent("2 without an answer");
+  });
+
+  it("shows the last 24 hours, and has nothing to show without incidents", async () => {
+    answers["command/security_incidents"] = () => [];
+    const { unmount } = render(<BrowserApp />);
+    expect(await screen.findByText("There have been no incidents.")).toBeInTheDocument();
+    unmount();
+    answers["command/security_incidents"] = () => [answered("a"), { ...answered("old"), started: started - 200_000, ended: started - 199_000 }];
+    render(<BrowserApp />);
+    const day = within(await screen.findByRole("region", { name: "Last 24 hours" }));
+    expect(day.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(["/incidents/a"]);
+  });
+
+  it("lights an incident everywhere when it is pointed at", async () => {
+    render(<BrowserApp />);
+    const row = within(await screen.findByRole("list", { name: "Recent incidents" })).getAllByRole("link")[0];
+    fireEvent.focus(row);
+    expect(document.querySelectorAll('.is-lit[data-incident="a"]').length).toBeGreaterThan(1);
+    fireEvent.focus(screen.getByRole("heading", { level: 1 }));
+    expect(document.querySelector(".is-lit")).toBeNull();
   });
 
   it("says what needs attention", async () => {
@@ -78,6 +108,8 @@ describe("Home", () => {
     expect(await heading("Ruru needs attention")).toBeInTheDocument();
     expect(status().getByText("Garage camera").parentElement).toHaveTextContent("Not playing");
     expect(status().getByText("Not connected")).toBeInTheDocument();
+    const problems = within(screen.getByRole("list", { name: "Problems" }));
+    expect(problems.getByRole("link", { name: "Open Home Assistant settings" })).toHaveAttribute("href", "/settings/home-assistant");
     expect(await status().findByText("2.0.0 is ready to install")).toBeInTheDocument();
     expect(status().getByRole("link", { name: "Ruru 1.2.3" })).toHaveAttribute("href", "/settings/updates");
   });

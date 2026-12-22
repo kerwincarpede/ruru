@@ -17,7 +17,8 @@ These apply to `src/ruru/src/`: React, TypeScript (strict) and Vite.
 ## Styling
 
 - Colours come from the tokens in `App.css` (`--bg`, `--text`, `--accent` and so on). Those tokens are redefined for dark mode. Never hard-code a colour that has a token, and check new UI in both light and dark.
-- A feature's stylesheet builds on the shared tokens. It does not redefine them.
+- In a browser Ruru is always dark. `browser/theme.css` redefines the tokens under `:root.is-browser`, so check a settings page there too. Amber means "here", "yours to answer" or the main action, and nothing else.
+- Any other stylesheet builds on the shared tokens. It does not redefine them.
 - Under `prefers-reduced-motion`, use `transition: none`.
 
 ## Tests

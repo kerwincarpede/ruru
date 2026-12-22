@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { connectBrowser, fileReady, Gone, inBrowser, invoke, resetBridge, signedInBrowsers, signIn, signOut, signOutBrowser, SignedOut, Unreachable } from "./bridge";
+import { CHANGES_RETRY_MS, connectBrowser, fileReady, Gone, inBrowser, invoke, onIncidentChange, resetBridge, signedInBrowsers, signIn, signOut, signOutBrowser, SignedOut, Unreachable } from "./bridge";
 import { mockCommands } from "../test/mockCommands";
 
 const answer = (body: string, status = 200) => new Response(body, { status });
@@ -121,5 +121,81 @@ describe("the bridge in a browser", () => {
       ["/api/browsers", "{}"],
       ["/api/sign-out-browser", '{"id":"abc"}'],
     ]);
+  });
+});
+
+describe("hearing of changes", () => {
+  class FakeSource {
+    static readonly CLOSED = 2;
+    static made: FakeSource[] = [];
+    onmessage = () => {};
+    onerror = () => {};
+    readyState = 1;
+    constructor(readonly url: string) {
+      FakeSource.made.push(this);
+    }
+    close() {
+      this.readyState = 2;
+    }
+  }
+  const settle = () => new Promise<void>((resolve) => queueMicrotask(resolve));
+  beforeEach(() => {
+    FakeSource.made = [];
+    vi.stubGlobal("EventSource", FakeSource);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("asks once for everyone who listens, and stops after the last", async () => {
+    const [first, second] = [vi.fn(), vi.fn()];
+    const stopFirst = onIncidentChange(first);
+    const stopSecond = onIncidentChange(second);
+    expect(FakeSource.made.map(({ url }) => url)).toEqual(["/changes"]);
+    const [source] = FakeSource.made;
+    source.onmessage();
+    stopFirst();
+    source.onmessage();
+    expect([first.mock.calls.length, second.mock.calls.length]).toEqual([1, 2]);
+    stopSecond();
+    // The next page listens in the same moment, so the connection stays.
+    const stopNext = onIncidentChange(first);
+    await settle();
+    expect(source.readyState).toBe(1);
+    stopNext();
+    await settle();
+    expect(source.readyState).toBe(2);
+  });
+
+  it("asks again a while after a refusal, and leaves a drop to the browser", async () => {
+    vi.useFakeTimers();
+    const stop = onIncidentChange(vi.fn());
+    const [source] = FakeSource.made;
+    source.onerror();
+    vi.advanceTimersByTime(CHANGES_RETRY_MS);
+    expect(FakeSource.made).toHaveLength(1);
+    source.close();
+    source.onerror();
+    vi.advanceTimersByTime(CHANGES_RETRY_MS - 1);
+    expect(FakeSource.made).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(FakeSource.made).toHaveLength(2);
+    stop();
+    await settle();
+  });
+
+  it("rests while the page is out of view", async () => {
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    const stop = onIncidentChange(vi.fn());
+    hidden.mockReturnValue(true);
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(FakeSource.made[0].readyState).toBe(2);
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(FakeSource.made).toHaveLength(2);
+    stop();
+    await settle();
   });
 });

@@ -7,7 +7,7 @@ sidebar:
 
 Ruru often runs on a wall display without a keyboard. Remote access opens its settings, the wall's layout and the security agent's incidents in a browser on another computer or your phone. It is off until you turn it on.
 
-In the browser, **Home** says whether everything is well, **Wall** arranges the cameras, and **Settings** has every page of Ruru's settings. The wall follows a saved change at once. With Ubuntu's `.deb`, the settings include the [security agent](/ruru/guides/security-agent/) and [host controls](/ruru/guides/home-assistant/#ubuntu-host-controls), and **Incidents** shows what the agent saved. The browser never shows your cameras live.
+In the browser, **Home** says whether everything is well, **Wall** arranges the cameras, and **Settings** has every page of Ruru's settings. The wall follows a saved change at once. With Ubuntu's `.deb`, the settings include the [security agent](/ruru/guides/security-agent/) and [host controls](/ruru/guides/home-assistant/#ubuntu-host-controls), and **Incidents** shows what the agent saved. The browser never shows your cameras live. Its pages are always dark, whatever you choose in **Settings → Appearance** for the wall.
 
 ## Before you start
 
@@ -47,7 +47,7 @@ ruru.example.net {
 
 The certificate is always for the name `ruru.internal`, whatever your address is. It keeps the connection between Caddy and Ruru encrypted, so your passwords never cross your network in the clear. Copy only `certificate.pem`; `key.pem` beside it is private and stays where it is.
 
-With another proxy, do the same: pass on the `Host` header, connect to Ruru over HTTPS, trust that certificate, and check it for `ruru.internal`.
+With another proxy, do the same: pass on the `Host` header, connect to Ruru over HTTPS, trust that certificate, and check it for `ruru.internal`. An open page keeps one request to `/changes` going, so that it hears of news at once. A proxy that holds back or ends long answers only makes the page a few seconds slower.
 
 ## Use it
 
@@ -57,7 +57,7 @@ After 5 wrong passwords, signing in pauses for a minute.
 
 ### See how Ruru is doing
 
-**Home** shows the newest incident you have not confirmed or dismissed, the last three incidents, and the state of each part of Ruru. When something is wrong, the heading says **Ruru needs attention** and that line is red:
+**Home** shows the incident you have yet to confirm or dismiss, the last three incidents, and the state of each part of Ruru. When something is wrong, the heading says **Ruru needs attention** and that line is red:
 
 - **Frigate** is there only when it can't be reached or isn't set up.
 - **Wall** says how long Ruru has been running, or that its streams are stopped or its window is hidden. Home then does not say that everything is well.
@@ -79,11 +79,18 @@ Under **Display**, **Dynamic wall**, **Keep tiles 16:9**, **Fit to window** and 
 
 ### Look at incidents
 
-With the [security agent](/ruru/guides/security-agent/) on, **Incidents** lists what it saved, newest first. Search it, or narrow it by threat, camera and date. An incident has its pictures, timeline, assessments and report. Choose the picture or event named after a statement to see what it is based on. An open incident updates by itself every few seconds.
+With the [security agent](/ruru/guides/security-agent/) on, **Incidents** lists what it saved, newest first. Search it, or narrow it by threat, camera and date.
+
+You can open an incident while it is still going on. The page says what Ruru is doing, such as getting pictures or writing the report, and new pictures, events, assessments and each finished sentence of the report appear as they come.
+
+An incident has its pictures and clips, **Report** and **Timeline**, and below them the lanes: a row for each camera, with its events and pictures in time order. Drag along the lanes, or choose something in them, to go to that moment. Choose the picture or event named after a statement to see what it is based on.
 
 - **Play clip** plays Frigate's recording of an event, from 5 seconds before it to 5 seconds after, and at most 5 minutes. A long one takes a moment to start. Frigate needs up to a minute to save what it records, so you may have to try a new one again. Frigate deletes recordings after the days you set there, and Ruru then says that it is gone.
+- **Play through** plays the incident's clips one after another. **Speed** makes them faster.
+- The lanes leave out long stretches in which nothing happened. On a computer, **Show quiet time** puts them back, and the plus and minus buttons zoom.
+- **On a keyboard**, press the left and right arrow keys for the picture or event before and after, `Shift` with them to move by a second, and the space bar to play or pause.
 - **Confirm** and **Dismiss** save your answer with the incident, like a [response](/ruru/guides/security-agent/#responses) from Home Assistant.
-- **Export** downloads one HTML file with the report and its pictures.
+- **Export**, under **More** on a phone, downloads one HTML file with the report and its pictures.
 - **Delete** asks first, then removes the incident with its pictures and report from Ruru's computer. It does not take back messages already sent.
 
 The security agent's Gotify messages [become short](/ruru/guides/security-agent/#short-messages-that-open-the-incident) and open the incident here. Anyone who signs in can see the pictures and clips.

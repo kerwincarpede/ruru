@@ -731,6 +731,15 @@ export function onThisComputer(url: string): Promise<boolean> {
 /** Mirrors `Verdict` in src-tauri/src/security.rs: what the owner answered to an incident. */
 export type Verdict = "confirmed" | "dismissed";
 
+/** Mirrors `Doing` in src-tauri/src/security.rs: what Ruru is doing about an incident now. */
+export interface Doing {
+  what: "pictures" | "looking" | "events" | "writing";
+  /** When it began. */
+  since: number;
+  /** How many pictures the AI is looking at. */
+  pictures: number;
+}
+
 /** Mirrors `IncidentItem` in src-tauri/src/security.rs: an incident in the browser's list, or a report on recent events. */
 export interface IncidentItem {
   id: string;
@@ -749,6 +758,8 @@ export interface IncidentItem {
   summary: string;
   /** The owner's last answer. */
   response: Verdict | null;
+  /** Null when nothing is under way. */
+  doing: Doing | null;
 }
 
 /** Mirrors `IncidentPicture` in src-tauri/src/security.rs. */
@@ -788,7 +799,7 @@ export interface Statement {
   cites: Cite[];
 }
 
-/** Mirrors `IncidentReport` in src-tauri/src/security.rs. */
+/** Mirrors `IncidentReport` in src-tauri/src/security.rs. One being written has the sentences finished so far. */
 export interface IncidentReport {
   /** It is done, assessed or not. */
   finished: boolean;

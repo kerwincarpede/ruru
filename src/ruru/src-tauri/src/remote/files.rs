@@ -134,13 +134,15 @@ pub fn range(header: Option<&str>, size: u64) -> Result<Option<(u64, u64)>, ()> 
     Ok(Some(part))
 }
 
-/// The body of an answer: held whole, or read from a clip as it is sent.
+/// The body of an answer: held whole, read from a clip as it is sent, or one
+/// that goes on until either side ends it.
 pub enum Contents {
     Whole(Full<Bytes>),
     Part {
         left: u64,
         blocks: mpsc::Receiver<io::Result<Bytes>>,
     },
+    Endless(mpsc::Receiver<Bytes>),
 }
 
 impl Contents {
@@ -194,6 +196,9 @@ impl Body for Contents {
                 None if *left > 0 => Some(Err(io::ErrorKind::UnexpectedEof.into())),
                 None => None,
             }),
+            Self::Endless(blocks) => blocks
+                .poll_recv(context)
+                .map(|block| block.map(|block| Ok(Frame::data(block)))),
         }
     }
 
@@ -201,6 +206,7 @@ impl Body for Contents {
         match self {
             Self::Whole(body) => body.is_end_stream(),
             Self::Part { left, .. } => *left == 0,
+            Self::Endless(_) => false,
         }
     }
 
@@ -208,6 +214,7 @@ impl Body for Contents {
         match self {
             Self::Whole(body) => body.size_hint(),
             Self::Part { left, .. } => SizeHint::with_exact(*left),
+            Self::Endless(_) => SizeHint::default(),
         }
     }
 }

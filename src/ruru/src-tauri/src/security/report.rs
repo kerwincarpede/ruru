@@ -2,7 +2,12 @@
 //! what the AI made of them. Every claim cites a picture or an event from the
 //! facts; one that does not is dropped.
 
-use std::{collections::BTreeSet, fs, io, time::Duration};
+use std::{
+    collections::BTreeSet,
+    fs, io,
+    sync::{Mutex, PoisonError},
+    time::Duration,
+};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -14,7 +19,7 @@ use super::{
     config::Files,
     frigate::{PastReview, Severity},
     incident::{Delivery, Incident, Response, Shot, Still},
-    now,
+    now, partial,
     store::Store,
 };
 use crate::mqtt::discovery::camera_label;
@@ -98,6 +103,16 @@ pub struct Findings {
     pub uncertainties: Vec<String>,
     /// How many claims cited nothing and were left out.
     pub dropped: usize,
+}
+
+/// The finished parts of a report the AI is still writing.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Draft {
+    pub observations: Vec<Claim>,
+    pub conclusions: Vec<Claim>,
+    pub summary: Vec<Claim>,
+    pub uncertainties: Vec<String>,
 }
 
 /// How writing the report went.
@@ -492,24 +507,51 @@ impl Report {
         kept
     }
 
-    /// Reads the AI's answer. One without a supported summary and conclusion
-    /// says nothing that can be relied on, so it counts as none.
-    fn read(&self, text: &str) -> Option<Findings> {
-        let answer: Answer = serde_json::from_str(text.trim()).ok()?;
-        let mut dropped = 0;
-        let findings = Findings {
-            threat: answer.threat,
-            confidence: answer.confidence,
-            summary: self.supported(answer.summary, 5, &mut dropped),
-            observations: self.supported(answer.observations, 20, &mut dropped),
-            conclusions: self.supported(answer.conclusions, 10, &mut dropped),
-            uncertainties: answer
+    /// `said` without what the report may not show, counting the claims that
+    /// were left out.
+    fn kept(&self, said: Draft, dropped: &mut usize) -> Draft {
+        Draft {
+            observations: self.supported(said.observations, 20, dropped),
+            conclusions: self.supported(said.conclusions, 10, dropped),
+            summary: self.supported(said.summary, 5, dropped),
+            uncertainties: said
                 .uncertainties
                 .iter()
                 .map(|text| line(text))
                 .filter(|text| !text.is_empty())
                 .take(10)
                 .collect(),
+        }
+    }
+
+    /// Reads the parts that are finished of an answer the AI is still
+    /// writing.
+    fn draft(&self, text: &str) -> Option<Draft> {
+        let said = serde_json::from_str(&partial::finished(text)?).ok()?;
+        Some(self.kept(said, &mut 0))
+    }
+
+    /// Reads the AI's answer. One without a supported summary and conclusion
+    /// says nothing that can be relied on, so it counts as none.
+    fn read(&self, text: &str) -> Option<Findings> {
+        let answer: Answer = serde_json::from_str(text.trim()).ok()?;
+        let mut dropped = 0;
+        let kept = self.kept(
+            Draft {
+                observations: answer.observations,
+                conclusions: answer.conclusions,
+                summary: answer.summary,
+                uncertainties: answer.uncertainties,
+            },
+            &mut dropped,
+        );
+        let findings = Findings {
+            threat: answer.threat,
+            confidence: answer.confidence,
+            summary: kept.summary,
+            observations: kept.observations,
+            conclusions: kept.conclusions,
+            uncertainties: kept.uncertainties,
             dropped,
         };
         (!findings.summary.is_empty() && !findings.conclusions.is_empty()).then_some(findings)
@@ -575,8 +617,16 @@ fn schema() -> Value {
     })
 }
 
-/// Has the AI write up `report`, holding `turn` until it is done.
-pub async fn write(turn: Turn, ai: Ai, files: Files, texts: Texts, report: Report) -> Written {
+/// Has the AI write up `report`, holding `turn` until it is done. `show` gets
+/// what is finished each time that is more.
+pub async fn write(
+    turn: Turn,
+    ai: Ai,
+    files: Files,
+    texts: Texts,
+    report: Report,
+    show: impl Fn(Draft) + Sync,
+) -> Written {
     let pictures = Store::open(files.incidents()).and_then(|store| {
         report
             .stills
@@ -603,7 +653,15 @@ pub async fn write(turn: Turn, ai: Ai, files: Files, texts: Texts, report: Repor
                 pictures,
                 schema: schema(),
             };
-            ai.ask_within(TIMEOUT, &question, &files.claude())
+            let shown = Mutex::new(Draft::default());
+            let hear = |text: &str| {
+                let mut shown = shown.lock().unwrap_or_else(PoisonError::into_inner);
+                if let Some(draft) = report.draft(text).filter(|draft| *draft != *shown) {
+                    shown.clone_from(&draft);
+                    show(draft);
+                }
+            };
+            ai.ask_within(TIMEOUT, &question, &files.claude(), Some(&hear))
                 .await
                 .and_then(|reply| {
                     report.read(&reply).ok_or_else(|| {
@@ -715,6 +773,33 @@ pub mod tests {
         ] {
             assert!(report.read(&bad).is_none(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_draft_grows_by_what_is_finished_and_supported() {
+        let report = finished();
+        let ends: Vec<usize> = (0..=ANSWER.len())
+            .filter(|end| ANSWER.is_char_boundary(*end))
+            .collect();
+        let mut drafts: Vec<Draft> = ends
+            .into_iter()
+            .filter_map(|end| report.draft(&ANSWER[..end]))
+            .collect();
+        drafts.dedup();
+        let last = drafts.last().unwrap();
+        let findings = report.findings().unwrap();
+        assert_eq!(
+            (&last.summary, &last.observations, &last.conclusions),
+            (
+                &findings.summary,
+                &findings.observations,
+                &findings.conclusions
+            )
+        );
+        assert_eq!(last.uncertainties, ["It is dark."]);
+        // Empty, then one part after another. What cites nothing never shows.
+        assert_eq!(drafts.len(), 5);
+        assert!(report.draft("Nothing happened.").is_none());
     }
 
     #[test]

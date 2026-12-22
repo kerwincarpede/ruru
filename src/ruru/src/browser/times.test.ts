@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ago, dateValue, dayOf, exactClock, moment, span } from "./times";
+import { ago, dateValue, dayName, dayOf, exactClock, lasting, midnight, moment, roughly, span } from "./times";
 
 const HOUR = 3600;
 
@@ -34,6 +34,20 @@ describe("an incident's times", () => {
     expect(span(at(21, 2, 14), at(21, 2, 19), now)).toBe("Today 02:14 to 02:19");
     expect(span(at(21, 2, 14), at(21, 2, 14), now)).toBe("Today 02:14");
     expect(span(at(20, 23, 58), at(21, 0, 3), now)).toBe("Yesterday 23:58 to Today 00:03");
+  });
+
+  it("names a day alone, and finds where days begin", () => {
+    expect(dayName(at(21, 2), now)).toBe("Today");
+    expect(dayName(at(3, 8), now)).toBe("3 January");
+    expect(midnight(at(21, 2, 14))).toBe(new Date(2026, 0, 21).getTime() / 1000);
+    expect(midnight(at(31, 2, 14), 1)).toBe(new Date(2026, 1, 1).getTime() / 1000);
+  });
+
+  it("says how long something took, with seconds only while they matter", () => {
+    for (const [seconds, said, rough] of [[-3, "0 s", "0 s"], [45, "45 s", "45 s"], [180, "3 min", "3 min"], [200, "3 min 20 s", "3 min"], [640, "10 min", "10 min"], [7200, "2 h", "2 h"], [7500, "2 h 5 min", "2 h 5 min"]] as const) {
+      expect(lasting(seconds)).toBe(said);
+      expect(roughly(seconds)).toBe(rough);
+    }
   });
 
   it("gives seconds and date fields", () => {

@@ -15,7 +15,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     process::Command,
 };
 
@@ -26,10 +26,13 @@ use crate::settings::normalise_frigate_url;
 const TIMEOUT: Duration = Duration::from_secs(60);
 /// The most an answer may think and write, in tokens.
 const MAX_TOKENS: u32 = 4096;
-/// The largest reply read, in bytes.
+/// The largest reply read, in bytes. One sent as it is written comes in very
+/// many small wrappings, which are not kept.
 const MAX_REPLY: usize = 1024 * 1024;
-/// Claude Code also reports on itself, so it writes more.
-const MAX_CLAUDE_OUTPUT: usize = 8 * 1024 * 1024;
+const MAX_STREAM: usize = 32 * 1024 * 1024;
+
+/// Hears an answer while it is being written: all there is of it each time.
+pub type Hear<'a> = &'a (dyn Fn(&str) + Sync);
 
 /// The AI the owner chose.
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -132,27 +135,32 @@ impl Ai {
     /// Asks for an answer in the question's schema, giving back its text. An
     /// error is for the owner to read.
     pub async fn ask(&self, question: &Question, claude: &Path) -> Result<String, String> {
-        self.ask_within(TIMEOUT, question, claude).await
+        self.ask_within(TIMEOUT, question, claude, None).await
     }
 
-    /// [`Ai::ask`] with a time limit of its own.
+    /// [`Ai::ask`] with a time limit of its own, and with `hear`, if any,
+    /// following the answer.
     pub async fn ask_within(
         &self,
         limit: Duration,
         question: &Question,
         claude: &Path,
+        hear: Option<Hear<'_>>,
     ) -> Result<String, String> {
         let answer = async {
             match self.provider {
                 Provider::None => Err("No AI is chosen.".into()),
-                Provider::Ollama => self.chat(&format!("{}/v1", self.url), question).await,
-                Provider::OpenRouter => self.chat("https://openrouter.ai/api/v1", question).await,
-                Provider::OpenAi => self.chat("https://api.openai.com/v1", question).await,
+                Provider::Ollama => self.chat(&format!("{}/v1", self.url), question, hear).await,
+                Provider::OpenRouter => {
+                    self.chat("https://openrouter.ai/api/v1", question, hear)
+                        .await
+                }
+                Provider::OpenAi => self.chat("https://api.openai.com/v1", question, hear).await,
                 Provider::ClaudeCode => {
                     let program = find_claude().ok_or(
                         "Claude Code was not found. Install it for the account Ruru runs as.",
                     )?;
-                    self.claude(&program, claude, question).await
+                    self.claude(&program, claude, question, hear).await
                 }
             }
         };
@@ -168,8 +176,9 @@ impl Ai {
             })
     }
 
-    /// The chat completions request.
-    fn body(&self, question: &Question) -> Value {
+    /// The chat completions request. `stream` has the answer sent as it is
+    /// written.
+    fn body(&self, question: &Question, stream: bool) -> Value {
         let mut content = vec![json!({ "type": "text", "text": question.text })];
         for picture in &question.pictures {
             let data = STANDARD.encode(&picture.jpeg);
@@ -181,7 +190,7 @@ impl Ai {
         }
         let mut body = json!({
             "model": self.model,
-            "stream": false,
+            "stream": stream,
             "messages": [
                 { "role": "system", "content": question.rules },
                 { "role": "user", "content": content },
@@ -214,7 +223,12 @@ impl Ai {
         body
     }
 
-    async fn chat(&self, base: &str, question: &Question) -> Result<String, String> {
+    async fn chat(
+        &self,
+        base: &str,
+        question: &Question,
+        hear: Option<Hear<'_>>,
+    ) -> Result<String, String> {
         let client = crate::frigate::client_builder()
             // `ask` keeps the time.
             .timeout(TIMEOUT * 2)
@@ -225,7 +239,7 @@ impl Ai {
         let mut request = client
             .post(format!("{base}/chat/completions"))
             .header("Content-Type", "application/json")
-            .body(self.body(question).to_string());
+            .body(self.body(question, hear.is_some()).to_string());
         if !self.key.is_empty() {
             request = request.bearer_auth(&self.key);
         }
@@ -238,22 +252,20 @@ impl Ai {
         if !status.is_success() {
             return Err(self.refused(status.as_u16()));
         }
-        let mut bytes = Vec::new();
+        let mut reply = Reply::default();
+        let mut size = 0;
         while let Some(chunk) = response.chunk().await.map_err(lost)? {
-            if bytes.len() + chunk.len() > MAX_REPLY {
+            size += chunk.len();
+            let grown = reply.take(&chunk);
+            if size > MAX_STREAM || reply.size() > MAX_REPLY {
                 return Err(format!("{}’s answer was too long.", self.name()));
             }
-            bytes.extend_from_slice(&chunk);
+            if grown && let Some(hear) = hear {
+                hear(&reply.text);
+            }
         }
-        serde_json::from_slice::<Value>(&bytes)
-            .ok()
-            .and_then(|reply| {
-                Some(
-                    reply["choices"][0]["message"]["content"]
-                        .as_str()?
-                        .to_string(),
-                )
-            })
+        reply
+            .answer()
             .ok_or_else(|| format!("{} gave no answer.", self.name()))
     }
 
@@ -288,6 +300,7 @@ impl Ai {
         program: &Path,
         folder: &Path,
         question: &Question,
+        hear: Option<Hear<'_>>,
     ) -> Result<String, String> {
         private_dir(folder).map_err(|err| format!("Claude Code could not start: {err}"))?;
         let mut content = vec![json!({ "type": "text", "text": question.text })];
@@ -338,6 +351,9 @@ impl Ai {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .kill_on_drop(true);
+        if hear.is_some() {
+            command.arg("--include-partial-messages");
+        }
         if !self.key.is_empty() {
             command.env("CLAUDE_CODE_OAUTH_TOKEN", &self.key);
         }
@@ -350,21 +366,113 @@ impl Ai {
         let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
             return Err("Claude Code could not start.".into());
         };
-        let mut output = Vec::new();
-        let mut stdout = stdout.take(MAX_CLAUDE_OUTPUT as u64);
+        let mut stdout = BufReader::new(stdout.take(MAX_STREAM as u64));
+        let output = async {
+            let (mut line, mut last) = (Vec::new(), Vec::new());
+            let mut written = String::new();
+            // Of all it says about itself, only its result is kept.
+            while stdout.read_until(b'\n', &mut line).await? > 0 {
+                if let Ok(said) = serde_json::from_slice::<Value>(&line) {
+                    if said["type"] == "result" {
+                        last.clone_from(&line);
+                    }
+                    if let Some(hear) = hear
+                        && follow_claude(&said, &mut written)
+                    {
+                        hear(&written);
+                    }
+                }
+                line.clear();
+            }
+            io::Result::Ok(last)
+        };
         let write = async {
             // One that stops early explains itself on standard output.
             let _ = stdin.write_all(input.as_bytes()).await;
             drop(stdin);
         };
-        let (_, read) = tokio::join!(write, stdout.read_to_end(&mut output));
-        read.map_err(|err| format!("Claude Code’s answer was lost: {err}"))?;
+        let (_, output) = tokio::join!(write, output);
+        let output = output.map_err(|err| format!("Claude Code’s answer was lost: {err}"))?;
         let answer = read_claude(&output);
         if answer.is_err() && child.wait().await.is_ok_and(killed) {
             return Err("Claude Code was stopped, probably because it ran out of memory.".into());
         }
         answer
     }
+}
+
+/// A chat completion as it comes in: one JSON object, or the events of a
+/// streamed one. Something that cannot stream answers in one piece.
+#[derive(Default)]
+struct Reply {
+    /// What has yet to make a whole line.
+    rest: Vec<u8>,
+    /// What came outside events.
+    plain: Vec<u8>,
+    /// What the events add up to.
+    text: String,
+    failed: bool,
+}
+
+impl Reply {
+    /// Takes in the next bytes, returning whether [`Reply::text`] grew.
+    fn take(&mut self, bytes: &[u8]) -> bool {
+        let before = self.text.len();
+        self.rest.extend_from_slice(bytes);
+        while let Some(end) = self.rest.iter().position(|byte| *byte == b'\n') {
+            let line: Vec<u8> = self.rest.drain(..=end).collect();
+            self.line(&line);
+        }
+        self.text.len() > before
+    }
+
+    fn line(&mut self, line: &[u8]) {
+        let Some(data) = line.strip_prefix(b"data:") else {
+            // Lines with a colon first only keep the connection open.
+            if !line.starts_with(b":") {
+                self.plain.extend_from_slice(line);
+            }
+            return;
+        };
+        // The last one is no JSON.
+        if let Ok(event) = serde_json::from_slice::<Value>(data) {
+            self.failed |= !event["error"].is_null();
+            if let Some(more) = event["choices"][0]["delta"]["content"].as_str() {
+                self.text.push_str(more);
+            }
+        }
+    }
+
+    fn size(&self) -> usize {
+        self.rest.len() + self.plain.len() + self.text.len()
+    }
+
+    /// The whole answer, once all of it came.
+    fn answer(mut self) -> Option<String> {
+        let rest = std::mem::take(&mut self.rest);
+        self.line(&rest);
+        if self.failed {
+            return None;
+        }
+        if !self.text.is_empty() {
+            return Some(self.text);
+        }
+        let reply: Value = serde_json::from_slice(&self.plain).ok()?;
+        let text = reply["choices"][0]["message"]["content"].as_str()?;
+        Some(text.to_string())
+    }
+}
+
+/// Adds what Claude Code `said` to the answer it is writing, returning
+/// whether that grew. It may begin another one.
+fn follow_claude(said: &Value, written: &mut String) -> bool {
+    let event = &said["event"];
+    if event["content_block"]["type"] == "tool_use" {
+        written.clear();
+    }
+    let more = event["delta"]["partial_json"].as_str().unwrap_or_default();
+    written.push_str(more);
+    !more.is_empty()
 }
 
 fn is_graphic(text: &str) -> bool {
@@ -517,9 +625,9 @@ mod tests {
 
     #[test]
     fn openrouter_and_openai_are_asked_not_to_keep_pictures() {
-        let body = ai(Provider::OpenRouter, "").body(&question());
+        let body = ai(Provider::OpenRouter, "").body(&question(), false);
         assert_eq!(body["provider"]["data_collection"], "deny");
-        let body = ai(Provider::OpenAi, "").body(&question());
+        let body = ai(Provider::OpenAi, "").body(&question(), false);
         assert_eq!(body["store"], false);
         assert!(body.get("max_tokens").is_none());
     }
@@ -545,11 +653,63 @@ mod tests {
                 .unwrap();
             let url = format!("http://{}", silent.local_addr().unwrap());
             let error = ai(Provider::Ollama, &url)
-                .ask_within(Duration::from_secs(1), &question(), Path::new("/"))
+                .ask_within(Duration::from_secs(1), &question(), Path::new("/"), None)
                 .await
                 .unwrap_err();
             assert_eq!(error, "Ollama did not answer within 1 seconds.");
         });
+    }
+
+    /// Asks while listening, giving the answer and what was heard of it.
+    async fn listen(ai: &Ai) -> (Result<String, String>, Vec<String>) {
+        let heard = std::sync::Mutex::new(Vec::new());
+        let hear = |text: &str| heard.lock().unwrap().push(text.to_string());
+        let answer = ai
+            .ask_within(TIMEOUT, &question(), Path::new("/"), Some(&hear))
+            .await;
+        (answer, heard.into_inner().unwrap())
+    }
+
+    #[test]
+    fn an_answer_is_heard_while_it_is_written() {
+        tauri::async_runtime::block_on(async {
+            let events = b": waiting\r\n\r\ndata: {\"choices\":[{\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"{\\\"a\\\":\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"1}\"}}]}\n\ndata: {\"choices\":[],\"usage\":{}}\n\ndata: [DONE]\n\n";
+            let (url, mut seen) = server(move |_| events.to_vec()).await;
+            let (answer, heard) = listen(&ai(Provider::Ollama, &url)).await;
+            assert_eq!(answer.unwrap(), "{\"a\":1}");
+            assert_eq!(heard.last().unwrap(), "{\"a\":1}");
+            assert!(seen.recv().await.unwrap().contains("\"stream\":true"));
+
+            // Something that cannot stream answers in one piece.
+            let (url, _seen) = answer_once(
+                "200 OK",
+                b"{\"choices\":[{\"message\":{\"content\":\"yes\"}}]}",
+            )
+            .await;
+            let (answer, heard) = listen(&ai(Provider::Ollama, &url)).await;
+            assert_eq!((answer.unwrap().as_str(), heard.len()), ("yes", 0));
+
+            // A failure halfway is no answer.
+            let (url, _seen) = answer_once(
+                "200 OK",
+                b"data: {\"choices\":[{\"delta\":{\"content\":\"{\"}}]}\n\ndata: {\"error\":{\"code\":502},\"choices\":[{\"delta\":{\"content\":\"\"}}]}\n\n",
+            )
+            .await;
+            let (answer, _) = listen(&ai(Provider::Ollama, &url)).await;
+            assert!(answer.unwrap_err().contains("gave no answer"));
+        });
+    }
+
+    #[test]
+    fn a_reply_may_be_cut_anywhere_on_its_way() {
+        let events = "data: {\"choices\":[{\"delta\":{\"content\":\"Zoë \"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"waits.\"}}]}";
+        for size in 1..events.len() {
+            let mut reply = Reply::default();
+            for part in events.as_bytes().chunks(size) {
+                reply.take(part);
+            }
+            assert_eq!(reply.answer().unwrap(), "Zoë waits.", "{size}");
+        }
     }
 
     /// Writes a stand-in for `claude` from another process. Held open for
@@ -584,6 +744,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"","structu
             &program,
             &folder,
             &question(),
+            None,
         ));
         assert_eq!(answer.unwrap(), "{\"a\":1}");
         let read = |name: &str| std::fs::read_to_string(folder.join(name)).unwrap();
@@ -592,6 +753,41 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"","structu
         assert_eq!(read("token"), "secret\n");
         let input: Value = serde_json::from_str(&read("input")).unwrap();
         assert_eq!(input["message"]["content"][2]["source"]["data"], "/9j/");
+    }
+
+    #[test]
+    fn claude_code_is_heard_from_its_last_answer_only() {
+        let dir = TestDir::new();
+        let program = dir.0.join("claude");
+        write_program(
+            &program,
+            r#"#!/bin/sh
+cat > /dev/null
+case "$*" in *--include-partial-messages*) ;; *) exit 1 ;; esac
+say() { echo '{"type":"stream_event","event":'"$1"'}'; }
+say '{"type":"content_block_start","content_block":{"type":"text"}}'
+say '{"type":"content_block_delta","delta":{"type":"text_delta","text":"Let me see."}}'
+say '{"type":"content_block_start","content_block":{"type":"tool_use","name":"StructuredOutput"}}'
+say '{"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"{\"b\""}}'
+say '{"type":"content_block_start","content_block":{"type":"tool_use","name":"StructuredOutput"}}'
+say '{"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"{\"a\""}}'
+say '{"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":":1}"}}'
+echo '{"type":"result","subtype":"success","is_error":false,"result":"","structured_output":{"a":1}}'
+"#,
+        );
+        let heard = std::sync::Mutex::new(Vec::new());
+        let hear = |text: &str| heard.lock().unwrap().push(text.to_string());
+        let answer = tauri::async_runtime::block_on(ai(Provider::ClaudeCode, "").claude(
+            &program,
+            &dir.0.join("empty"),
+            &question(),
+            Some(&hear),
+        ));
+        assert_eq!(answer.unwrap(), "{\"a\":1}");
+        assert_eq!(
+            heard.into_inner().unwrap(),
+            ["{\"b\"", "{\"a\"", "{\"a\":1}"]
+        );
     }
 
     #[test]
@@ -614,6 +810,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"yes"}'
             &program,
             &folder,
             &question(),
+            None,
         ))
         .unwrap();
         let score = |path: &Path| -> i32 {
@@ -639,6 +836,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"yes"}'
                 &program,
                 &dir.0.join("empty"),
                 &question(),
+                None,
             ));
             assert!(result.unwrap_err().contains(error), "{script}");
         }
