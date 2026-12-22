@@ -36,10 +36,68 @@ export function Then({ incident, at }: { incident: IncidentDetail; at: number })
   );
 }
 
-interface TransportProps {
+function PlayKey({ incident, watching, words = true }: { incident: IncidentDetail; watching: Watching; words?: boolean }) {
+  const { playable, playing, clip } = watching;
+  if (playable === null) return null;
+  const event = incident.events[playable];
+  if (!event) return null;
+  const label = playing ? "Pause" : `Play clip of event ${eventNumbers(incident.events)[playable]}, ${cameraLabel(event.camera)}`;
+  return (
+    <button type="button" className={`browser-button${words ? " transport-play" : " is-square"}`} aria-label={label} title={words ? "Space" : undefined} aria-keyshortcuts="Space K" onClick={watching.toggle}>
+      <Icon name={playing ? "pause" : "play"} />
+      {words && <span>{playing ? "Pause" : clip ? "Play" : "Play clip"}</span>}
+    </button>
+  );
+}
+
+function StepKey({ incident, watching, direction }: { incident: IncidentDetail; watching: Watching; direction: 1 | -1 }) {
+  if (stops(incident).length < 2) return null;
+  const back = direction < 0;
+  return (
+    <button
+      type="button"
+      className="browser-button is-square"
+      aria-label={back ? "Previous picture or event" : "Next picture or event"}
+      title={back ? "Left arrow. With Shift, one second back" : "Right arrow. With Shift, one second on"}
+      aria-keyshortcuts={back ? "ArrowLeft" : "ArrowRight"}
+      onClick={() => watching.step(direction)}
+    >
+      <Icon name={back ? "previous" : "next"} />
+    </button>
+  );
+}
+
+interface StripProps {
   incident: IncidentDetail;
   watching: Watching;
   now: number;
+  narrow: boolean;
+}
+
+export function Strip({ incident, watching, now, narrow }: StripProps) {
+  return (
+    <div className="strip">
+      {narrow && <PlayKey incident={incident} watching={watching} words={false} />}
+      <p className="strip-readout">
+        <Readout incident={incident} watching={watching} now={now} />
+      </p>
+      {narrow ? (
+        <>
+          <StepKey incident={incident} watching={watching} direction={-1} />
+          <StepKey incident={incident} watching={watching} direction={1} />
+        </>
+      ) : (
+        <p className="then">
+          <Then incident={incident} at={watching.look.at} />
+        </p>
+      )}
+    </div>
+  );
+}
+
+interface TransportProps {
+  incident: IncidentDetail;
+  watching: Watching;
   narrow: boolean;
   zoom: number;
   onZoom: (zoom: number) => void;
@@ -47,34 +105,23 @@ interface TransportProps {
   onFold: () => void;
 }
 
-export default function Transport({ incident, watching, now, narrow, zoom, onZoom, folded, onFold }: TransportProps) {
-  const { playable, playing, clip, through, speed } = watching;
+export default function Transport({ incident, watching, narrow, zoom, onZoom, folded, onFold }: TransportProps) {
+  const { through, speed } = watching;
   const clips = incident.events.filter((event) => event.camera).length;
-  const event = playable === null ? null : incident.events[playable];
-  const steps = stops(incident).length > 1;
   return (
     <div className="transport">
       <div className="transport-keys">
-        {steps && (
-          <button type="button" className="browser-button is-square" aria-label="Previous picture or event" onClick={() => watching.step(-1)}>
-            <Icon name="previous" />
-          </button>
-        )}
-        {event && playable !== null && (
-          <button type="button" className="browser-button is-primary" aria-label={playing ? "Pause" : `Play clip of event ${eventNumbers(incident.events)[playable]}, ${cameraLabel(event.camera)}`} onClick={watching.toggle}>
-            <Icon name={playing ? "pause" : "play"} />
-            {playing ? "Pause" : clip ? "Play" : "Play clip"}
-          </button>
-        )}
-        {steps && (
-          <button type="button" className="browser-button is-square" aria-label="Next picture or event" onClick={() => watching.step(1)}>
-            <Icon name="next" />
-          </button>
+        {!narrow && (
+          <>
+            <StepKey incident={incident} watching={watching} direction={-1} />
+            <PlayKey incident={incident} watching={watching} />
+            <StepKey incident={incident} watching={watching} direction={1} />
+          </>
         )}
         {clips > 1 && (
-          <button type="button" className="browser-button transport-through" onClick={watching.playAll}>
+          <button type="button" className="browser-button transport-through" aria-label={through ? "Stop" : "Play through"} title="Play every clip, one after another" onClick={watching.playAll}>
             <Icon name={through ? "stop" : "through"} />
-            {through ? "Stop" : "Play through"}
+            <span>{through ? "Stop" : "Play through"}</span>
           </button>
         )}
         {clips > 0 && (
@@ -83,28 +130,24 @@ export default function Transport({ incident, watching, now, narrow, zoom, onZoo
           </button>
         )}
       </div>
-      {!narrow && (
-        <>
-          <p className="transport-readout">
-            <Readout incident={incident} watching={watching} now={now} />
-          </p>
-          <p className="then">
-            <Then incident={incident} at={watching.look.at} />
-          </p>
-          <div className="transport-zoom">
-            {folded !== null && (
-              <button type="button" className="browser-button" onClick={onFold}>
-                {folded ? "Show quiet time" : "Hide quiet time"}
-              </button>
-            )}
-            <button type="button" className="browser-button is-square" aria-label="Zoom out" disabled={zoom <= 1} onClick={() => onZoom(zoom / 2)}>
-              <Icon name="minus" />
+      {narrow ? (
+        <p className="then">
+          <Then incident={incident} at={watching.look.at} />
+        </p>
+      ) : (
+        <div className="transport-zoom">
+          {folded !== null && (
+            <button type="button" className="browser-button" onClick={onFold}>
+              {folded ? "Show quiet time" : "Hide quiet time"}
             </button>
-            <button type="button" className="browser-button is-square" aria-label="Zoom in" disabled={zoom >= MOST_ZOOM} onClick={() => onZoom(zoom * 2)}>
-              <Icon name="plus" />
-            </button>
-          </div>
-        </>
+          )}
+          <button type="button" className="browser-button is-square" aria-label="Zoom out" disabled={zoom <= 1} onClick={() => onZoom(zoom / 2)}>
+            <Icon name="minus" />
+          </button>
+          <button type="button" className="browser-button is-square" aria-label="Zoom in" disabled={zoom >= MOST_ZOOM} onClick={() => onZoom(zoom * 2)}>
+            <Icon name="plus" />
+          </button>
+        </div>
       )}
     </div>
   );

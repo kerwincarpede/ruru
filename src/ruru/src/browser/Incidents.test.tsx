@@ -89,7 +89,7 @@ describe("the list of incidents", () => {
     expect(first).toHaveTextContent("Front gate, Driveway");
     expect(first).toHaveTextContent("High threat");
     expect(first.querySelector("img")).toHaveAttribute("src", `/files/1000-ab/${tokens[1]}.jpg`);
-    expect(second).toHaveTextContent("No threatDismissed");
+    expect(second).toHaveTextContent("No threatAll fine");
     expect(document.title).toBe("Incidents · Ruru");
     expect(screen.getByRole("link", { name: "Incidents 1 without an answer" })).toHaveAttribute("aria-current", "true");
   });

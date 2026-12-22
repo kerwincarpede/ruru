@@ -26,6 +26,7 @@ const DRAWINGS = {
   more: <path d="M5 12h.01M12 12h.01M19 12h.01" strokeWidth="3" />,
   minus: <path d="M6 12h12" />,
   plus: <path d="M6 12h12M12 6v12" />,
+  concern: <path d="M12 4l9 16H3zM12 10v4.500M12 17.200h.01" />,
   tick: <path d="M5 12.500l4.500 4.500L19 7.500" />,
 } satisfies Record<string, ReactNode>;
 

@@ -27,7 +27,7 @@ export function levelLabel(threat: Assessment["threat"]): string {
   return threat ? LEVELS[threat] : "Not assessed";
 }
 
-export const VERDICTS: Record<Verdict, string> = { confirmed: "Confirmed", dismissed: "Dismissed" };
+export const VERDICTS: Record<Verdict, string> = { confirmed: "Real concern", dismissed: "All fine" };
 
 export function cameraNames(cameras: string[]): string {
   return cameras.map(cameraLabel).join(", ");
@@ -35,6 +35,12 @@ export function cameraNames(cameras: string[]): string {
 
 export function waits(item: IncidentItem): boolean {
   return !item.recent && item.response === null;
+}
+
+export function nextWaiting(items: IncidentItem[], id: string): { next: IncidentItem | null; left: number } {
+  const place = items.findIndex((item) => item.id === id);
+  const others = [...items.slice(place + 1), ...items.slice(0, Math.max(0, place))].filter((item) => item.id !== id && waits(item));
+  return { next: others[0] ?? null, left: others.length };
 }
 
 export function matching(items: IncidentItem[], filter: Filter): IncidentItem[] {
