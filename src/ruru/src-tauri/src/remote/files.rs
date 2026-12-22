@@ -1,7 +1,3 @@
-//! The files of an incident a signed-in browser loads by address: pictures,
-//! recorded clips and the report. Part of a clip can be asked for, which an
-//! iPhone needs to play it.
-
 use std::{
     fs,
     io::{self, Read, Seek, SeekFrom},
@@ -16,20 +12,14 @@ use tokio::sync::mpsc;
 
 use super::clips::Clip;
 
-/// How much of a file is read at a time, in bytes.
 const BLOCK: usize = 64 * 1024;
 
-/// What an address under `/files/` names.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Wanted {
     Picture {
         incident: String,
         token: String,
     },
-    /// The clip of the event that began on `camera` at `at`. Its place in the
-    /// list would not do: the report can put the events in another order.
-    /// `play` tells one playing from the next. All its parts come from the
-    /// same recording, though an event that goes on has more by then.
     Clip {
         incident: String,
         camera: String,
@@ -42,10 +32,6 @@ pub enum Wanted {
 }
 
 impl Wanted {
-    /// Reads `<incident>/<token>.jpg`, `<incident>/clip-<at>-<play>-<camera>.mp4`
-    /// or `<incident>/report.html`. Frigate allows only the letters, digits,
-    /// `-` and `_` taken here in a camera's name. Mirrored by
-    /// `src/browser/incidentData.ts`.
     pub fn parse(path: &str) -> Option<Self> {
         let (incident, file) = path.split_once('/')?;
         if !is_incident(incident) {
@@ -77,7 +63,6 @@ impl Wanted {
     }
 }
 
-/// Whether `id` could name an incident.
 pub fn is_incident(id: &str) -> bool {
     (1..=40).contains(&id.len())
         && id
@@ -85,21 +70,13 @@ pub fn is_incident(id: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b) || b == b'-')
 }
 
-/// What a file holds.
 #[derive(Debug)]
 pub enum File {
     Picture(Vec<u8>),
     Clip(Arc<Clip>),
-    /// A report, saved under this name.
-    Report {
-        name: String,
-        html: String,
-    },
+    Report { name: String, html: String },
 }
 
-/// The part of `size` bytes that a `Range` header asks for, as its first and
-/// last byte. `None` for the whole, which is also what an unclear one gets,
-/// and an error for a part that is not there.
 pub fn range(header: Option<&str>, size: u64) -> Result<Option<(u64, u64)>, ()> {
     let Some((first, last)) = header
         .and_then(|header| header.trim().strip_prefix("bytes="))
@@ -134,8 +111,6 @@ pub fn range(header: Option<&str>, size: u64) -> Result<Option<(u64, u64)>, ()> 
     Ok(Some(part))
 }
 
-/// The body of an answer: held whole, read from a clip as it is sent, or one
-/// that goes on until either side ends it.
 pub enum Contents {
     Whole(Full<Bytes>),
     Part {
@@ -146,7 +121,6 @@ pub enum Contents {
 }
 
 impl Contents {
-    /// `clip` from byte `first` to byte `last`.
     pub fn part(clip: Arc<Clip>, first: u64, last: u64) -> Self {
         let left = last + 1 - first;
         let (send, blocks) = mpsc::channel(2);
@@ -161,7 +135,6 @@ impl Contents {
                     file.read_exact(&mut block)?;
                     left -= size as u64;
                     if send.blocking_send(Ok(block.into())).is_err() {
-                        // The browser has seen enough.
                         break;
                     }
                 }

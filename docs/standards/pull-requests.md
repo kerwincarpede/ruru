@@ -2,7 +2,7 @@
 
 ## Branches
 
-- Name a branch `<type>/<issue>-<short-description>`, or `<type>/<short-description>` when there is no issue. `<type>` is `feature`, `fix` or `ci`. Examples: `feature/12-frigate-sync`, `fix/tile-reconnect`.
+- Name a branch `<type>/<issue>-<short-description>`, or `<type>/<short-description>` when there is no issue. `<type>` is `feature`, `fix`, `ci` or `docs`. Examples: `feature/12-frigate-sync`, `fix/tile-reconnect`.
 - Branch from the latest `origin/main`. Give each change its own branch.
 
 ## Scope

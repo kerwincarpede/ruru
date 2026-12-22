@@ -4,7 +4,6 @@ import { PROVIDERS, aiInput, aiReady, type AiChoice, type AiDraft } from "./aiDr
 import { computer, LEVELS, message, when } from "./securityText";
 import { useAsked } from "./useAsked";
 
-/** One assessment. Without a threat level it is not assessed, which never reads as safe. */
 function Answer({ title, answer, remote }: { title: string; answer: Assessment | null; remote: boolean }) {
   const Title = remote ? "h3" : "h5";
   return (
@@ -40,20 +39,15 @@ export function Editor({ id, label, hint, value, original, onChange }: { id: str
 
 interface AiFieldsProps {
   id: string;
-  /** The AI for reports, which has a saved key of its own. */
   forReports?: boolean;
   choice: AiChoice;
-  /** The part of the page it is on. An edit there clears the answer to **Test**. */
   draft: object;
   keySaved: boolean;
   onChange: (part: Partial<AiChoice>) => void;
-  /** The page is open in a browser. */
   remote?: boolean;
 }
 
-/** What the chosen AI needs, with its **Test**. */
 export function AiFields({ id, forReports = false, choice, draft, keySaved, onChange, remote = false }: AiFieldsProps) {
-  // Sets the names apart from the other AI's on the page.
   const prefix = forReports ? "Report " : "";
   const { provider, model, url, key } = choice;
   const { asked: test, ask } = useAsked<Assessment>(draft);
@@ -157,16 +151,13 @@ export function AiFields({ id, forReports = false, choice, draft, keySaved, onCh
 }
 
 interface SecurityAiProps {
-  /** Refreshed while the page is open, for the hour's count. */
   agent: SecurityAgent;
   saved: SecurityAgent;
   draft: AiDraft;
   onChange: (draft: AiDraft) => void;
-  /** The page is open in a browser. */
   remote?: boolean;
 }
 
-/** The AI that assesses incidents, what it is told, and trying that out. */
 export default function SecurityAi({ agent, saved, draft, onChange, remote = false }: SecurityAiProps) {
   const Section = remote ? "h2" : "h4";
   const { provider } = draft;
@@ -226,7 +217,6 @@ export default function SecurityAi({ agent, saved, draft, onChange, remote = fal
   );
 }
 
-/** Asks about a saved incident again with what is on the page, beside the answer kept with it. */
 function TryPast({ draft, ready, remote }: { draft: AiDraft; ready: boolean; remote: boolean }) {
   const Section = remote ? "h2" : "h4";
   const [incidents, setIncidents] = useState<PastIncident[] | null>(null);

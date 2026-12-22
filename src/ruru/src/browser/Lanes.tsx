@@ -11,23 +11,18 @@ import { clamp, lane, makeScale, nearest, ticks, untilOf, type Pointed, type Sca
 import { clock, exactClock, lasting, roughly } from "./times";
 import type { Watching } from "./watching";
 
-/** Beside the lanes, in pixels: their names, and what is left after them. */
 const NAMES = 124;
 const AFTER = 28;
-/** How many pixels a second takes on a phone, and the widest that gets. */
 const PHONE_PACE = 2.6;
 const WIDEST = 9000;
 
 const RANKS = { none: 0, low: 1, medium: 2, high: 3 };
 
-/** What an incident's lanes say at a moment. */
 interface Marked {
-  /** The camera the viewer shows. */
   camera: string | null;
   picture: string | null;
   event: number | null;
   assessment: number;
-  /** The cameras with something going on, with spaces between them. */
   live: string;
 }
 
@@ -49,7 +44,6 @@ function Track({ kind, name, camera, lines, on, live, children }: { kind: string
   );
 }
 
-/** The AI's lane: how high each answer put the threat, until the next. */
 function Assessments({ incident, scale, now, on }: { incident: IncidentDetail; scale: Scale; now: number; on: number }) {
   const { assessments, doing } = incident;
   const asking = doing?.what === "looking" ? doing : null;
@@ -60,7 +54,6 @@ function Assessments({ incident, scale, now, on }: { incident: IncidentDetail; s
       {assessments.map(({ at, threat, title }, index) => {
         const x = scale.x(at);
         const width = Math.max(3, scale.x(assessments[index + 1]?.at ?? Math.max(end, at)) - x);
-        // Its words go after a fold that would cut through them.
         const fold = folds.find((stretch) => x > stretch.x - 80 && x < stretch.x + stretch.width);
         const past = fold ? fold.x + fold.width - x : 0;
         const skip = width - past > 84 ? past : 0;
@@ -82,7 +75,6 @@ function Assessments({ incident, scale, now, on }: { incident: IncidentDetail; s
   );
 }
 
-/** The owner's lane: each answer, or that there is none yet. */
 function Answers({ incident, scale }: { incident: IncidentDetail; scale: Scale }) {
   const { responses, recent } = incident;
   const inside = responses.filter(({ at }) => at <= scale.to);
@@ -106,7 +98,6 @@ function Answers({ incident, scale }: { incident: IncidentDetail; scale: Scale }
   );
 }
 
-/** Everything that stays where it is while the playhead moves. */
 const Rows = memo(function Rows({ incident, scale, now, camera, picture, event, assessment, live }: RowsProps) {
   const end = incident.ended ?? now;
   const requests = incident.events.map((item, index) => ({ item, index })).filter(({ item }) => !item.camera);
@@ -179,12 +170,10 @@ interface LanesProps {
   zoom: number;
   onZoom: (zoom: number) => void;
   fold: boolean;
-  /** A moment pointed at elsewhere, such as a sentence's picture. */
   pointed: Pointed | null;
   onAssessment: (index: number) => void;
 }
 
-/** Time from left to right, with a lane for each camera, the AI and the owner. */
 export default function Lanes({ incident, watching, now, zoom, onZoom, fold, pointed, onAssessment }: LanesProps) {
   const { look, picture, clip, go } = watching;
   const [box, width] = useWidth(1000);
@@ -192,9 +181,7 @@ export default function Lanes({ incident, watching, now, zoom, onZoom, fold, poi
   const lanes = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLDivElement>(null);
-  /** A press that may turn into a drag, and what was under it. */
   const press = useRef<{ x: number; target: Element; camera: string | null; moved: boolean } | null>(null);
-  /** A finger or a wheel moves the lanes, not the page. */
   const hand = useRef(false);
   const [hover, setHover] = useState<Pointed | null>(null);
   const [scrolled, setScrolled] = useState(0);
@@ -216,7 +203,6 @@ export default function Lanes({ incident, watching, now, zoom, onZoom, fold, poi
     .map((event) => event.camera)
     .join(" ");
 
-  // The lanes keep the playhead in sight, or under the middle of a phone.
   useLayoutEffect(() => {
     const view = lanes.current;
     if (!view?.scrollTo) return;
@@ -230,7 +216,6 @@ export default function Lanes({ incident, watching, now, zoom, onZoom, fold, poi
       if (place < view.scrollLeft + names + 40 || place > view.scrollLeft + view.clientWidth - 40) view.scrollTo({ left: place - view.clientWidth / 2, behavior });
     }
   }, [x, narrow, look.how, names]);
-  // With many cameras the lanes scroll up and down too.
   useEffect(() => {
     const view = lanes.current;
     const row = view?.querySelector<HTMLElement>(".lane.is-shown");
@@ -242,7 +227,6 @@ export default function Lanes({ incident, watching, now, zoom, onZoom, fold, poi
   }, [camera, narrow]);
   useEffect(() => lookAt(head.current), [x]);
 
-  /** Where a pointer is on the lanes, in pixels from their first moment. */
   const place = (clientX: number) => clamp(clientX - (inner.current?.getBoundingClientRect().x ?? 0) - names, 0, scale.width);
   const choose = (target: Element, clientX: number) => {
     const data = target.closest<HTMLElement>("[data-picture], [data-assessment], [data-event]")?.dataset ?? {};
@@ -265,7 +249,6 @@ export default function Lanes({ incident, watching, now, zoom, onZoom, fold, poi
       if (!pressed.moved && Math.abs(event.clientX - pressed.x) < 4) return;
       pressed.moved = true;
       const to = scale.at(place(event.clientX));
-      // On a camera's lane, its own pictures, where it has something to show.
       const own = incident.events.some((item) => item.camera && item.camera === pressed.camera && to >= item.at && to <= untilOf(item, end));
       go(to, "drag", { camera: own ? pressed.camera : null });
       return;
@@ -289,7 +272,6 @@ export default function Lanes({ incident, watching, now, zoom, onZoom, fold, poi
     go(event.key === "Home" ? scale.from : end, "step");
   };
 
-  // React's own wheel listener can't keep the page from zooming.
   useEffect(() => {
     const view = lanes.current;
     if (!view) return;

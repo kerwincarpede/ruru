@@ -2,21 +2,13 @@ import { cameraLabel } from "../app/frigate";
 import { frigateProblem } from "./frigateProblem";
 import WallNotice from "./WallNotice";
 
-/** Above this many cameras the dots give way to a bar. */
 export const MAX_DOTS = 12;
 
 type ConnectingProps =
-  /**
-   * Asking Frigate for its cameras. `error` is set after an attempt failed;
-   * Ruru then tries again on its own, and `attempt` counts each try.
-   */
   | { stage: "frigate"; server: string; error?: string | null; attempt?: number; onRetry: () => void; onSettings: () => void }
-  /** The cameras are known and their tiles are starting their streams, `connected` in the order they started. */
   | { stage: "cameras"; cameras: string[]; connected: string[] }
-  /** Most tiles lost their video at once, such as while Frigate restarts. */
   | { stage: "reconnecting"; cameras: string[]; reconnecting: string[] };
 
-/** What the wall says when Frigate's cameras could not be read. */
 function problemText(error: string, server: string) {
   const problem = frigateProblem(error);
   switch (problem.kind) {
@@ -43,7 +35,6 @@ function problemText(error: string, server: string) {
   }
 }
 
-/** A dot per camera, lit once it plays, or a bar when there are too many. */
 function CameraDots({ cameras, isOn, offLabel }: { cameras: string[]; isOn: (camera: string) => boolean; offLabel: string }) {
   const total = cameras.length;
   const done = cameras.filter(isOn).length;
@@ -61,7 +52,6 @@ function CameraDots({ cameras, isOn, offLabel }: { cameras: string[]; isOn: (cam
   );
 }
 
-/** Covers the wall while Ruru first reaches Frigate and its cameras, and while most of them reconnect. */
 export default function Connecting(props: ConnectingProps) {
   if (props.stage === "reconnecting") {
     const { cameras, reconnecting } = props;
@@ -79,7 +69,6 @@ export default function Connecting(props: ConnectingProps) {
     const { cameras, connected } = props;
     const done = cameras.filter((camera) => connected.includes(camera)).length;
     const total = cameras.length;
-    // The owl glances towards the camera that connected last.
     const latest = connected.length ? cameras.indexOf(connected[connected.length - 1]) : -1;
     const look = latest < 0 || total < 2 ? 0 : (latest / (total - 1)) * 2 - 1;
     return (

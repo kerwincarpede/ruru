@@ -1,6 +1,3 @@
-//! What a browser may ask for, and nothing else. Host controls, reboot
-//! approval and remote access itself need the remote access password again.
-
 use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
@@ -17,25 +14,18 @@ use crate::{
     update,
 };
 
-/// The event the wall hears, with the settings, after a browser changed them.
 pub const SETTINGS_EVENT: &str = "settings-changed";
-/// The event the wall hears, with a [`LayoutChange`], after a browser
-/// arranged it. Apart from the settings, so no other save can put back a
-/// layout the wall has just changed itself.
 pub const LAYOUT_EVENT: &str = "layout-changed";
 
 const PASSWORD_AGAIN: &str =
     "Enter the MQTT password again. It is needed when you change the broker, port or TLS remotely.";
 
-/// Mirrored by `LayoutChange` in `src/app/api.ts`.
 #[derive(Clone, Serialize)]
 struct LayoutChange {
     server: String,
     layout: SavedLayout,
 }
 
-/// One request, by the name and arguments the page would use in Ruru's own
-/// window. Mirrored by the calls `src/app/bridge.ts` makes.
 #[derive(Deserialize)]
 #[serde(
     tag = "name",
@@ -71,7 +61,6 @@ pub enum Request {
         server: Option<String>,
         dynamic: DynamicWall,
     },
-    /// `before` is the saved layout the browser started from.
     ReplaceLayout {
         server: String,
         before: Option<SavedLayout>,
@@ -102,7 +91,6 @@ pub enum Request {
     },
     SecurityAgent,
     SaveSecurityAgent {
-        // Much larger than the other requests.
         input: Box<SecurityInput>,
     },
     TestSecurityGotify {
@@ -166,8 +154,6 @@ pub enum Request {
 }
 
 impl Request {
-    /// Reads a request, or `None` when a browser may not make it or its
-    /// arguments are wrong.
     pub fn parse(name: &str, args: Value) -> Option<Self> {
         let mut request = serde_json::json!({ "name": name });
         if args.as_object().is_some_and(|args| !args.is_empty()) {
@@ -176,8 +162,6 @@ impl Request {
         serde_json::from_value(request).ok()
     }
 
-    /// The remote access password has to come with it again, so a browser
-    /// left signed in is not enough.
     pub fn needs_password(&self) -> bool {
         matches!(
             self,
@@ -190,7 +174,6 @@ impl Request {
         )
     }
 
-    /// The wall needs to hear about the settings afterwards.
     fn changes_settings(&self) -> bool {
         matches!(
             self,
@@ -204,10 +187,6 @@ impl Request {
     }
 }
 
-/// How an install a browser started is going. Installing takes longer than a
-/// proxy waits for an answer, so the page asks again until Ruru restarts.
-///
-/// Mirrored by `InstallState` in `src/app/updates.ts`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "camelCase")]
 pub enum InstallState {
@@ -234,7 +213,6 @@ impl Install {
             .clone()
     }
 
-    /// Marks an install as running, unless one already is.
     fn start(&self) -> bool {
         let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         *state != InstallState::Running && {
@@ -248,7 +226,6 @@ fn json(value: impl Serialize) -> Result<Value, String> {
     serde_json::to_value(value).map_err(|err| err.to_string())
 }
 
-/// Carries out a request with the commands Ruru's own window uses.
 pub async fn run(app: &AppHandle, request: Request) -> Result<Value, String> {
     let changes = request.changes_settings();
     let answer = answer(app, request).await?;
@@ -298,7 +275,6 @@ async fn answer(app: &AppHandle, request: Request) -> Result<Value, String> {
                 .get_webview_window("main")
                 .ok_or("Ruru’s window is not open.")?;
             settings::set_full_screen(window, app.state(), full_screen).await?;
-            // The window only tells the page about changes not yet saved.
             if let Err(err) = app.emit(settings::FULL_SCREEN_EVENT, full_screen) {
                 eprintln!("Ruru: full screen could not reach the wall: {err}");
             }
@@ -331,8 +307,6 @@ async fn answer(app: &AppHandle, request: Request) -> Result<Value, String> {
             json(security::respond_to_incident(id, response).await?)
         }
         Request::SecurityAgent => json(security::security_agent().await?),
-        // These refuse to send a saved token, password or key to an address
-        // it was not saved for.
         Request::SaveSecurityAgent { input } => {
             json(security::save_security_agent(app.state(), *input).await?)
         }
@@ -386,11 +360,6 @@ async fn answer(app: &AppHandle, request: Request) -> Result<Value, String> {
     }
 }
 
-/// Saves the layout a browser arranged and shows it on the wall. When the
-/// wall's has changed since, it is left alone. Either way the browser gets
-/// the settings as they are now.
-///
-/// Mirrored by `LayoutAnswer` in `src/app/api.ts`.
 fn replace_layout(
     app: &AppHandle,
     server: String,
@@ -411,7 +380,6 @@ fn replace_layout(
     Ok(serde_json::json!({ "saved": saved, "settings": settings }))
 }
 
-/// Refuses to send the saved broker password somewhere new.
 fn check_broker(app: &AppHandle, input: &MqttInput, password: Option<&str>) -> Result<(), String> {
     let state = app.state::<SharedSettings>();
     let store = settings::lock(&state);
@@ -472,7 +440,6 @@ mod tests {
     #[test]
     fn what_belongs_on_this_computer_is_refused() {
         for name in [
-            // Its prompt and its file would be on that computer.
             "authorise_host_reboot",
             "export_security_report",
             "save_layout",

@@ -9,10 +9,8 @@ import PageLink from "./PageLink";
 import { clock, dayName } from "./times";
 
 const HOUR = 60 * 60;
-/** The narrowest band that has pictures over it. */
 const WIDE = 700;
 
-/** The hours along the band, the ones with room for a label named. */
 function hours(from: number, to: number, width: number, x: (at: number) => number) {
   const step = width < 500 ? 6 : width < 1000 ? 3 : 2;
   const found = [];
@@ -26,7 +24,6 @@ function hours(from: number, to: number, width: number, x: (at: number) => numbe
   return found;
 }
 
-/** The last 24 hours, with each incident where it happened. */
 export default function DayBand({ items, now, lit }: { items: IncidentItem[]; now: number; lit: string | null }) {
   const [box, width] = useWidth(1000);
   const from = now - DAY;

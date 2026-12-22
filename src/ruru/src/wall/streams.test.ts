@@ -3,10 +3,8 @@ import { AUTO_MAIN_PX, automaticStream, forgetWidths, knownWidth, recordWidth } 
 
 describe("automaticStream", () => {
   it("plays main on tiles well wider than the sub stream's picture", () => {
-    // A 640-wide sub stream switches at 960 device pixels.
     expect(automaticStream(959, 640)).toBe("sub");
     expect(automaticStream(960, 640)).toBe("main");
-    // A 1280-wide sub stream is sharp enough up to 1920.
     expect(automaticStream(1800, 1280)).toBe("sub");
     expect(automaticStream(1920, 1280)).toBe("main");
   });
@@ -20,7 +18,6 @@ describe("automaticStream", () => {
     expect(automaticStream(900, 640, "main")).toBe("main");
     expect(automaticStream(768, 640, "main")).toBe("main");
     expect(automaticStream(767, 640, "main")).toBe("sub");
-    // From sub it still needs the full width.
     expect(automaticStream(900, 640, "sub")).toBe("sub");
   });
 });

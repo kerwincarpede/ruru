@@ -8,7 +8,6 @@ export default defineConfig({
     setupFiles: ["./src/test/setup.ts"],
     include: ["src/**/*.test.{ts,tsx}"],
     restoreMocks: true,
-    // npm run test:coverage. Coverage can't drop below these floors.
     coverage: {
       provider: "v8",
       include: ["src/**/*.{ts,tsx}"],

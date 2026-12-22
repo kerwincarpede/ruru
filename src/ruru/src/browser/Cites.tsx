@@ -7,12 +7,10 @@ import type { Watching } from "./watching";
 export interface CitesProps {
   incident: IncidentDetail;
   watching: Watching;
-  /** Shows a moment on the lanes before it is chosen, or null to stop. */
   onPoint: (moment: Pointed | null) => void;
   cites: Cite[];
 }
 
-/** What a sentence rests on. Each goes to its moment. */
 export default function Cites({ incident, watching, onPoint, cites }: CitesProps) {
   const { events, pictures } = incident;
   const numbers = eventNumbers(events);

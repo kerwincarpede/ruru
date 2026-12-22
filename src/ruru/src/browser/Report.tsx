@@ -37,7 +37,6 @@ function NotAssessed({ why, seen }: { why: string; seen: boolean }) {
   );
 }
 
-/** What the AI says happened. It fills in while the report is written, and before that has what is known so far. */
 export default function Report(props: ReportProps) {
   const { incident } = props;
   const { report, events } = incident;
@@ -59,7 +58,6 @@ export default function Report(props: ReportProps) {
   );
   const written = report !== null && !(report.finished && report.threat === null);
 
-  /** The first part: the summary, or the best there is until it comes. */
   const lead = () => {
     if (written && report.summary.length > 0) return claims(report.summary);
     const seen = last?.threat && (

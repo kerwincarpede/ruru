@@ -9,29 +9,21 @@ import SecurityReports from "./SecurityReports";
 import { computer, message } from "./securityText";
 
 interface SecurityAgentPageProps {
-  /** Every camera on the Frigate server, in Frigate's order. */
   cameras: string[];
-  /** Closes Settings, in Ruru's window. */
   onClose?: () => void;
-  /** The settings were saved, leaving the agent like this. */
   onSaved?: (agent: SecurityAgent) => void;
-  /** How the agent is doing was read again. Keep it the same function. */
   onStatus?: (agent: SecurityAgent) => void;
-  /** The page is open in a browser, in its design. */
   remote?: boolean;
 }
 
-/** How the service is doing, in a few words. */
 function state(agent: SecurityAgent): string {
   if (!agent.enabled) return agent.running ? "Turning off…" : "Security agent is off";
   if (!agent.running) return "Security agent is not running";
   return agent.connected ? "Security agent is connected" : "Security agent is connecting…";
 }
 
-/** Settings › Security agent: the Ubuntu service that sends a picture and updates during an incident. */
 export default function SecurityAgentPage({ cameras, onClose, onSaved, onStatus, remote = false }: SecurityAgentPageProps) {
   const Title = remote ? "h1" : "h3";
-  // Refreshed for the state line only; the form keeps what the user typed.
   const [agent, setAgent] = useState<SecurityAgent | null>(null);
   const [saved, setSaved] = useState<SecurityAgent | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -78,7 +70,6 @@ export default function SecurityAgentPage({ cameras, onClose, onSaved, onStatus,
 function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = false }: SecurityAgentPageProps & { agent: SecurityAgent; saved: SecurityAgent }) {
   const [Title, Section] = remote ? (["h1", "h2"] as const) : (["h3", "h4"] as const);
   const [enabled, setEnabled] = useState(saved.enabled);
-  // Null until changed here, so a change made in Home Assistant shows and stays.
   const [analysis, setAnalysis] = useState<boolean | null>(null);
   const [everyCamera, setEveryCamera] = useState(saved.cameras.length === 0);
   const [chosen, setChosen] = useState(saved.cameras);
@@ -94,7 +85,6 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  // A chosen camera Frigate no longer lists stays, so it can be unticked.
   const choices = [...cameras, ...saved.cameras.filter((name) => !cameras.includes(name))];
   const tokenSaved = saved.gotifyTokenSaved && gotifyUrl.trim().replace(/\/+$/, "") === saved.gotifyUrl;
 
@@ -108,7 +98,6 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
     }
   };
 
-  // Saving can fail for the same reason as a test, which is then said once.
   const testMail = (next: Test) => {
     setMailTest(next);
     if (next.kind === "testing") setSaveError(null);

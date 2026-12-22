@@ -27,7 +27,3 @@ npm ci
 cd src/ruru-docs
 npm run dev
 ```
-
-## Inspiration
-
-Ruru is inspired by [CCTV Viewer](https://github.com/iEvgeny/cctv-viewer), a simple Qt app for watching many RTSP streams at once. Ruru takes the same idea and builds it around Frigate, so your cameras are found for you.

@@ -1,7 +1,3 @@
-//! Incidents on disk: one folder each, holding `incident.json` and its
-//! stills and report, in files only the owner can read. Kept for the days
-//! the owner chose.
-
 use std::{
     fs, io,
     io::{Read, Write},
@@ -16,14 +12,12 @@ const INCIDENT: &str = "incident.json";
 const REPORT: &str = "report.json";
 const DAY: u64 = 24 * 60 * 60;
 
-/// `bytes` random bytes from the system as lowercase hex.
 pub fn random_hex(bytes: usize) -> io::Result<String> {
     let mut data = vec![0; bytes];
     fs::File::open("/dev/urandom")?.read_exact(&mut data)?;
     Ok(data.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
-/// Creates `path` and what is missing above it, readable only by the owner.
 pub fn private_dir(path: &Path) -> io::Result<()> {
     fs::DirBuilder::new()
         .recursive(true)
@@ -31,8 +25,6 @@ pub fn private_dir(path: &Path) -> io::Result<()> {
         .create(path)
 }
 
-/// Whether `id` is one [`Store::new_id`] could have made, so it is safe in a
-/// path.
 pub fn valid_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 40
@@ -51,7 +43,6 @@ impl Store {
         Ok(Self { root })
     }
 
-    /// An id for an incident starting at `now`, which sorts by time.
     pub fn new_id(now: u64) -> String {
         let suffix =
             random_hex(4).unwrap_or_else(|_| crate::settings::new_device_id()[..8].to_string());
@@ -72,7 +63,6 @@ impl Store {
         write_private(&folder.join(INCIDENT), &serde_json::to_vec(incident)?)
     }
 
-    /// Saves a still under a new unguessable token, which it returns.
     pub fn save_still(&self, id: &str, jpeg: &[u8]) -> io::Result<String> {
         private_dir(&self.folder(id))?;
         let token = random_hex(16)?;
@@ -93,14 +83,11 @@ impl Store {
         Ok(serde_json::from_slice(&bytes)?)
     }
 
-    /// Saves a new report, making its folder when there is none.
     pub fn begin_report(&self, report: &Report) -> io::Result<()> {
         private_dir(&self.folder(&report.id))?;
         self.save_report(report)
     }
 
-    /// Saves a report again. One deleted meanwhile stays deleted and gives
-    /// `NotFound`.
     pub fn save_report(&self, report: &Report) -> io::Result<()> {
         write_private(
             &self.folder(&report.id).join(REPORT),
@@ -108,8 +95,6 @@ impl Store {
         )
     }
 
-    /// A report with the owner's responses so far. Those to an incident are
-    /// kept with the incident.
     pub fn load_report(&self, id: &str) -> io::Result<Report> {
         if !valid_id(id) {
             return Err(io::ErrorKind::InvalidInput.into());
@@ -122,7 +107,6 @@ impl Store {
         Ok(report)
     }
 
-    /// Every report that can be read, newest first.
     pub fn reports(&self) -> io::Result<Vec<Report>> {
         Ok(self
             .ids()?
@@ -132,12 +116,10 @@ impl Store {
             .collect())
     }
 
-    /// Whether `id` is still here.
     pub fn has(&self, id: &str) -> bool {
         self.folder(id).is_dir()
     }
 
-    /// Deletes an incident with its report and stills.
     pub fn delete(&self, id: &str) -> io::Result<()> {
         if !valid_id(id) {
             return Err(io::ErrorKind::InvalidInput.into());
@@ -148,13 +130,11 @@ impl Store {
         }
     }
 
-    /// Every saved incident. One that cannot be read is reported and left.
     pub fn load_all(&self) -> io::Result<Vec<Incident>> {
         let mut incidents = Vec::new();
         for id in self.ids()? {
             match self.load(&id) {
                 Ok(incident) => incidents.push(incident),
-                // A report on recent events has no incident.
                 Err(err) if err.kind() == io::ErrorKind::NotFound => {}
                 Err(err) => eprintln!("Ruru security agent: could not read incident {id}: {err}"),
             }
@@ -162,7 +142,6 @@ impl Store {
         Ok(incidents)
     }
 
-    /// The newest `count` incidents that `keep` accepts, newest first.
     pub fn newest(
         &self,
         count: usize,
@@ -178,7 +157,6 @@ impl Store {
             .collect())
     }
 
-    /// Every id here, oldest first.
     pub fn ids(&self) -> io::Result<Vec<String>> {
         let mut ids: Vec<String> = fs::read_dir(&self.root)?
             .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
@@ -188,8 +166,6 @@ impl Store {
         Ok(ids)
     }
 
-    /// Deletes what started more than `days` before `now`, except the incident
-    /// named `open`.
     pub fn prune(&self, now: u64, days: u16, open: Option<&str>) -> io::Result<()> {
         for id in self.ids()? {
             let started = id
@@ -206,7 +182,6 @@ impl Store {
     }
 }
 
-/// A folder for one test, removed when dropped.
 #[cfg(test)]
 pub struct TestDir(pub PathBuf);
 

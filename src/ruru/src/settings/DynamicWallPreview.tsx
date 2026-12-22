@@ -11,11 +11,6 @@ interface DynamicWallPreviewProps {
   size: WallSize;
 }
 
-/**
- * The wall as the Dynamic wall would draw it at the wall area's size, with
- * the hero slots, or the first two cameras, as heroes. With fewer than two
- * cameras, or feeds too small to read, it shows the saved layout and says why.
- */
 export default function DynamicWallPreview({ cameras, layout, heroSlots, priority, size }: DynamicWallPreviewProps) {
   const saved = toGridItems(wallPlacements(cameras, layout));
   const custom = heroSlots.length === 2 && heroSlots[0] !== heroSlots[1] && heroSlots.every((slot) => cameras.includes(slot));

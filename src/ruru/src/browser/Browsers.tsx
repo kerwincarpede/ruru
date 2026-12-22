@@ -4,13 +4,10 @@ import { ago, dayOf } from "./times";
 
 interface BrowsersProps {
   browsers: SignedInBrowser[];
-  /** Another browser was signed out, leaving these. */
   onChanged: (browsers: SignedInBrowser[]) => void;
-  /** This browser was signed out. */
   onSignedOut: () => void;
 }
 
-/** Who is signed in, on Settings › Remote access. */
 export default function Browsers({ browsers, onChanged, onSignedOut }: BrowsersProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

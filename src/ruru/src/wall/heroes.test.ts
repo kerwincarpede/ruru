@@ -7,7 +7,6 @@ const objects = (counts: Record<string, number>) => ({ motion: true, objects: co
 const car = objects({ car: 1 });
 const person = objects({ person: 1 });
 
-/** Steps through `events` in order, each at its time. */
 function run(events: [number, Activity][], priority: string[] = [], start: DynamicState = IDLE): DynamicState {
   return events.reduce((state, [now, activity]) => stepDynamic(state, { cameras, activity, priority, now }), start);
 }
@@ -25,7 +24,6 @@ describe("stepDynamic", () => {
     const dog = objects({ dog: 2 });
     const state = stepDynamic(IDLE, { cameras, activity: { yard: dog, drive: car }, priority: [], ignored: ["dog"], now: 0 });
     expect(dynamicView(state)).toEqual({ kind: "heroes", heroes: ["drive"] });
-    // A takeover still needs a person, whatever is left out, and carries empty heroes when none qualify.
     const gate = stepDynamic(IDLE, { cameras, activity: { maingate: person }, priority: ["maingate"], ignored: ["person"], now: 0 });
     expect(dynamicView(gate)).toEqual({ kind: "takeover", camera: "maingate", heroes: [] });
   });
@@ -39,17 +37,14 @@ describe("stepDynamic", () => {
 
   it("holds a hero for the minimum hold and the clearing grace, then fills its place", () => {
     let state = run([[0, { garage: car, yard: car }]]);
-    // Cleared after 8 s: the grace from then outlasts the 10 s hold.
     state = run([[8000, { yard: car }]], [], state);
     expect(dynamicView(state)).toEqual({ kind: "heroes", heroes: ["garage", "yard"] });
     expect(nextExpiry(state, { cameras, activity: { yard: car }, priority: [], now: 8000 })).toBe(Math.max(HERO_HOLD_MS, 8000 + HERO_GRACE_MS));
-    // Cleared after the hold: the grace lasts 5 s from when it cleared.
     state = run([[2000, { garage: car, yard: car }], [12_000, { garage: car, yard: car }], [13_000, { yard: car, drive: car }]]);
     expect(dynamicView(state)).toEqual({ kind: "heroes", heroes: ["garage", "yard"] });
     state = run([[13_000 + HERO_GRACE_MS - 1, { yard: car, drive: car }]], [], state);
     expect(dynamicView(state)).toEqual({ kind: "heroes", heroes: ["garage", "yard"] });
     state = run([[13_000 + HERO_GRACE_MS, { yard: car, drive: car }]], [], state);
-    // The garage's place goes to the drive; the yard keeps its own.
     expect(dynamicView(state)).toEqual({ kind: "heroes", heroes: ["drive", "yard"] });
     state = run([[30_000, {}], [30_000 + HERO_GRACE_MS, {}]], [], state);
     expect(dynamicView(state)).toEqual({ kind: "overview" });
@@ -63,7 +58,6 @@ describe("stepDynamic", () => {
     expect(nextExpiry(state, { cameras, activity: {}, priority: [], now: 30_000 })).toBe(30_000 + HERO_GRACE_MS);
     state = run([[30_000 + HERO_GRACE_MS, {}]], ["garage"], state);
     expect(dynamicView(state)).toEqual({ kind: "overview" });
-    // A priority camera's takeover gets the same grace.
     state = run([[0, { yard: person }], [30_000, {}]], ["yard"]);
     expect(dynamicView(state)).toEqual({ kind: "takeover", camera: "yard", heroes: ["yard"] });
     state = run([[30_000 + HERO_GRACE_MS, {}]], ["yard"], state);
@@ -78,7 +72,6 @@ describe("stepDynamic", () => {
   it("lets a person at a priority camera take the wall, breaking ties in wall order", () => {
     const state = run([[0, { yard: person, drive: person, garage: car }]], ["drive", "yard"]);
     expect(dynamicView(state)).toEqual({ kind: "takeover", camera: "yard", heroes: ["garage", "yard"] });
-    // A person at a camera that is not a priority camera only makes it a hero.
     expect(dynamicView(run([[0, { garage: person }]]))).toEqual({ kind: "heroes", heroes: ["garage"] });
   });
 
@@ -105,7 +98,6 @@ describe("stepDynamic", () => {
     expect(dismissDynamic(state, { cameras, activity: busy, priority: ["yard"] })).toBe(state);
     state = run([[2000, busy]], ["yard"], state);
     expect(dynamicView(state)).toEqual({ kind: "overview" });
-    // Once the activity clears, new activity counts again.
     state = run([[3000, {}], [4000, { yard: person }]], ["yard"], state);
     expect(dynamicView(state)).toEqual({ kind: "takeover", camera: "yard", heroes: ["yard"] });
   });
@@ -116,14 +108,11 @@ describe("stepDynamic", () => {
     let state = run([[0, busy]], priority);
     expect(dynamicView(state)).toEqual({ kind: "takeover", camera: "yard", heroes: ["garage", "yard"] });
     state = dismissDynamic(state, { cameras, activity: busy, priority });
-    // The drive also sees a person, so it does not take over in the yard's place.
     state = run([[1000, busy]], priority, state);
     expect(dynamicView(state)).toEqual({ kind: "heroes", heroes: ["garage", "yard"] });
     state = dismissDynamic(state, { cameras, activity: busy, priority });
-    // The drive was busy too, so it does not fill a freed hero place.
     state = run([[2000, busy]], priority, state);
     expect(dynamicView(state)).toEqual({ kind: "overview" });
-    // A camera that gets busy after Esc still counts.
     state = run([[3000, { ...busy, maingate: car }]], priority, state);
     expect(dynamicView(state)).toEqual({ kind: "heroes", heroes: ["maingate"] });
   });

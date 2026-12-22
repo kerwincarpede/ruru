@@ -1,6 +1,3 @@
-//! What the security agent reads from Frigate: reviews from MQTT, and
-//! cameras, groups and stills over HTTP. Never clips.
-
 use std::{collections::BTreeMap, time::Duration};
 
 use serde::{Deserialize, Serialize};
@@ -11,16 +8,11 @@ use crate::{
     settings::valid_camera_name,
 };
 
-/// The largest still Ruru keeps or sends.
 pub const MAX_STILL: usize = 2 * 1024 * 1024;
-/// How high stills are, in pixels.
 const HEIGHT: &str = "720";
-/// A live still has to make the first alert; a recorded one makes Frigate
-/// decode a recording.
 const LIVE_TIMEOUT: Duration = Duration::from_secs(4);
 const RECORDED_TIMEOUT: Duration = Duration::from_secs(15);
 
-/// How serious Frigate thinks a review is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Severity {
@@ -36,7 +28,6 @@ pub enum Stage {
     End,
 }
 
-/// One message on Frigate's `reviews` topic.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReviewEvent {
     pub id: String,
@@ -47,7 +38,6 @@ pub struct ReviewEvent {
 }
 
 impl ReviewEvent {
-    /// When it began, in Unix seconds, which Frigate puts in its id.
     pub fn started(&self) -> Option<u64> {
         self.id.split('.').next()?.parse().ok()
     }
@@ -75,7 +65,6 @@ struct SegmentData {
     objects: Vec<String>,
 }
 
-/// Whether Frigate could have made `id`, so it can go in an address.
 fn valid_review_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 64
@@ -85,7 +74,6 @@ fn valid_review_id(id: &str) -> bool {
         && !id.starts_with('.')
 }
 
-/// Reads a review message. Kinds Ruru does not follow give `None`.
 pub fn parse_review(payload: &[u8]) -> Option<ReviewEvent> {
     let wire: Wire = serde_json::from_slice(payload).ok()?;
     let Segment {
@@ -114,10 +102,8 @@ fn labels(data: SegmentData) -> Vec<String> {
         .collect()
 }
 
-/// Frigate's cameras and camera groups.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Layout {
-    /// The enabled cameras, by name.
     pub cameras: Vec<String>,
     pub groups: BTreeMap<String, Vec<String>>,
 }
@@ -138,7 +124,6 @@ struct ConfigGroup {
     cameras: Members,
 }
 
-/// Frigate lets a group with one camera name it as a plain string.
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum Members {
@@ -178,7 +163,6 @@ fn parse_layout(text: &str) -> Result<Layout, FrigateError> {
                 Members::Many(members) => members,
                 Members::One(member) => vec![member],
             };
-            // Birdseye and disabled cameras have no stills of their own.
             members.retain(|member| cameras.contains(member));
             (name, members)
         })
@@ -188,12 +172,10 @@ fn parse_layout(text: &str) -> Result<Layout, FrigateError> {
     Ok(Layout { cameras, groups })
 }
 
-/// The cameras and groups of the Frigate server at `base`.
 pub async fn layout(client: &reqwest::Client, base: &str) -> Result<Layout, FrigateError> {
     parse_layout(&get(client, base, "/api/config").await?)
 }
 
-/// Whether Frigate has closed `review`. One it no longer knows is closed.
 pub async fn review_ended(
     client: &reqwest::Client,
     base: &str,
@@ -210,12 +192,10 @@ pub async fn review_ended(
     }
 }
 
-/// A review from Frigate's history.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PastReview {
     pub camera: String,
     pub started: u64,
-    /// `None` while it goes on.
     pub ended: Option<u64>,
     pub severity: Severity,
     pub objects: Vec<String>,
@@ -231,8 +211,6 @@ struct HistoryItem {
     data: SegmentData,
 }
 
-/// How long before a period a review may have started and still reach into
-/// it, in seconds.
 const REVIEW_REACH: u64 = 60 * 60;
 
 fn parse_history(
@@ -245,11 +223,9 @@ fn parse_history(
         serde_json::from_str(text).map_err(|err| FrigateError::Parse(err.to_string()))?;
     let mut reviews: Vec<PastReview> = items
         .into_iter()
-        // A kind Ruru does not know is left out, not the whole history.
         .filter_map(|item| serde_json::from_value::<HistoryItem>(item).ok())
         .map(|item| PastReview {
             camera: item.camera,
-            // Casting clamps what is out of range.
             started: item.start_time as u64,
             ended: item.end_time.map(|end| end as u64),
             severity: item.severity,
@@ -265,8 +241,6 @@ fn parse_history(
     Ok(reviews)
 }
 
-/// The reviews of `cameras` that touch the time between `from` and `to`,
-/// oldest first.
 pub async fn history(
     client: &reqwest::Client,
     base: &str,
@@ -279,10 +253,8 @@ pub async fn history(
     parse_history(&get(client, base, &path).await?, cameras, from, to)
 }
 
-/// Why a still could not be had.
 #[derive(Debug, PartialEq, Eq)]
 pub struct StillError {
-    /// Frigate did not answer at all.
     pub unreachable: bool,
     pub message: String,
 }
@@ -304,12 +276,10 @@ fn still_url(base: &str, shot: &Shot) -> Result<url::Url, String> {
     }
     url.query_pairs_mut()
         .append_pair("height", HEIGHT)
-        // Frigate before 0.14 calls it `h`.
         .append_pair("h", HEIGHT);
     Ok(url)
 }
 
-/// One still, as JPEG.
 pub async fn still(
     client: &reqwest::Client,
     base: &str,

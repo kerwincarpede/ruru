@@ -160,7 +160,6 @@ describe("hearing of changes", () => {
     source.onmessage();
     expect([first.mock.calls.length, second.mock.calls.length]).toEqual([1, 2]);
     stopSecond();
-    // The next page listens in the same moment, so the connection stays.
     const stopNext = onIncidentChange(first);
     await settle();
     expect(source.readyState).toBe(1);

@@ -38,7 +38,6 @@ const agent: SecurityAgent = {
 };
 const remote: RemoteAccess = { enabled: true, address: "https://ruru.example.net", port: 8791, proxy: "10.0.3.7", passwordSet: true, running: true, error: null, certificate: null, certificatePath: null, certificateName: "ruru.internal" };
 
-/** What the server answers for each path: a value, or a status and message. */
 type Answers = Record<string, (body: never) => unknown>;
 class Failure {
   constructor(readonly status: number, readonly text: string) {}
@@ -185,7 +184,6 @@ describe("the pages", () => {
     render(<BrowserApp />);
     await title("Frigate");
     const link = pages().getByRole("link", { name: /^Updates/ });
-    // jsdom can't open one, so stop it there.
     link.parentElement!.addEventListener("click", (event) => event.preventDefault());
     fireEvent.click(link, { metaKey: true });
     expect(window.location.pathname).toBe("/settings/frigate");
@@ -230,7 +228,6 @@ describe("the pages", () => {
     go(/^Home Assistant/);
     fireEvent.change(await screen.findByLabelText("Broker"), { target: { value: "typed" } });
     await act(async () => finish({ ...settings, frigateUrl: null }));
-    // The list has what was saved.
     expect(await screen.findByText("Not set up")).toBeInTheDocument();
     expect(screen.getByLabelText("Broker")).toHaveValue("typed");
     expect(screen.queryByText(/^Saved/)).not.toBeInTheDocument();

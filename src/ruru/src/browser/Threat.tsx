@@ -5,7 +5,6 @@ import { levelLabel, VERDICTS } from "./incidentData";
 
 const BARS = { none: 0, low: 1, medium: 2, high: 3 };
 
-/** The threat as bars that rise, so it never rests on colour alone. */
 export function Meter({ threat }: { threat: Assessment["threat"] }) {
   return (
     <svg className="meter" viewBox="0 0 16 14" aria-hidden="true">
@@ -32,12 +31,10 @@ export function Threat({ threat, yet = false }: { threat: Assessment["threat"]; 
   );
 }
 
-/** The threat of an incident, which may still be open. */
 export function ItemThreat({ item }: { item: IncidentItem }) {
   return <Threat threat={item.threat} yet={pending(item)} />;
 }
 
-/** What Ruru is doing about an incident, if anything. */
 export function Busy({ item }: { item: IncidentItem }) {
   return (
     item.doing && (
@@ -49,7 +46,6 @@ export function Busy({ item }: { item: IncidentItem }) {
   );
 }
 
-/** Whether the owner has answered. */
 export function Answered({ item }: { item: IncidentItem }) {
   if (item.response) return <span className="soft">{VERDICTS[item.response]}</span>;
   return item.recent ? <span className="soft">Recent events</span> : <span className="need">No answer yet</span>;

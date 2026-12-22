@@ -1,6 +1,3 @@
-//! The certificate remote access shows the reverse proxy. Ruru makes it
-//! once and keeps it, so a proxy told to trust it goes on trusting it.
-
 use std::{fs, io, path::Path, sync::Arc};
 
 use rustls::{
@@ -8,21 +5,16 @@ use rustls::{
     pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject},
 };
 
-/// The name in the certificate, which the proxy checks. The same on every
-/// computer: the proxy trusts the certificate itself, not an authority.
 pub const NAME: &str = "ruru.internal";
-/// The folder in the app config folder, and the files in it.
 pub const FOLDER: &str = "remote-access";
 pub const CERTIFICATE: &str = "certificate.pem";
 const KEY: &str = "key.pem";
 
-/// A certificate and its private key, as PEM.
 pub struct Identity {
     pub certificate: String,
     key: String,
 }
 
-/// The saved identity in `folder`, made first when there is none.
 pub fn load_or_create(folder: &Path) -> Result<Identity, String> {
     let failed = |err: io::Error| format!("The certificate could not be read or saved: {err}");
     let saved = |name: &str| match fs::read_to_string(folder.join(name)) {
@@ -45,16 +37,12 @@ pub fn load_or_create(folder: &Path) -> Result<Identity, String> {
     Ok(identity)
 }
 
-/// Writes a file only this account can read.
 pub fn write_private(path: &Path, text: &str) -> io::Result<()> {
     use io::Write;
     private_file(path)?.write_all(text.as_bytes())
 }
 
-/// Makes an empty file only this account can read, in place of any there.
-/// Elsewhere than Unix, the account's own folders already keep others out.
 pub fn private_file(path: &Path) -> io::Result<fs::File> {
-    // A file left behind would keep its old permissions.
     match fs::remove_file(path) {
         Err(err) if err.kind() != io::ErrorKind::NotFound => return Err(err),
         _ => {}
@@ -66,7 +54,6 @@ pub fn private_file(path: &Path) -> io::Result<fs::File> {
     options.open(path)
 }
 
-/// The TLS setup that serves with `identity`.
 pub fn tls(identity: &Identity) -> Result<Arc<ServerConfig>, String> {
     let bad = |err: &dyn std::fmt::Display| {
         format!(
@@ -91,7 +78,6 @@ pub fn tls(identity: &Identity) -> Result<Arc<ServerConfig>, String> {
 pub mod tests {
     use super::*;
 
-    /// A fresh folder for one test, removed when it is dropped.
     pub struct TempDir(pub std::path::PathBuf);
 
     impl TempDir {

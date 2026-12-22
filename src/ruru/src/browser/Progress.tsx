@@ -3,18 +3,15 @@ import Eye from "./Eye";
 import { progress } from "./following";
 import { exactClock } from "./times";
 
-/** How long something takes before its seconds are worth counting. */
 const SLOW = 2;
 
 interface ProgressProps {
   incident: IncidentDetail;
   now: number;
-  /** Why the page could not be read again, and when it last was. */
   error: string | null;
   read: number;
 }
 
-/** One line on what Ruru is doing about an incident, while there is more to come. */
 export default function Progress({ incident, now, error, read }: ProgressProps) {
   if (error) {
     return (

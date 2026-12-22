@@ -1,7 +1,3 @@
-//! Turning the service on and off, and what Settings shows about it. This
-//! runs in the wall; everything that sends or fetches runs in the service or
-//! in a one-off unit with the same limits.
-
 use std::{
     env, fs,
     io::{Read, Write},
@@ -33,7 +29,6 @@ use crate::{
 
 const UNIT: &str = "ruru-security-agent.service";
 const PACKAGED: &str = "/usr/lib/systemd/user/ruru-security-agent.service";
-/// The service's limits, for one-off work. The unit has the same ones.
 const LIMITS: [&str; 8] = [
     "CPUQuota=50%",
     "CPUWeight=10",
@@ -45,14 +40,11 @@ const LIMITS: [&str; 8] = [
     "NoNewPrivileges=yes",
 ];
 
-/// The longest incidents and reports can be kept, in days.
 const MAX_DAYS: u16 = 365;
 
-/// Said when a saved token would go to another server.
 const TOKEN_AGAIN: &str =
     "Enter the Gotify application token again. It is needed when you change the Gotify URL.";
 
-/// Whether this is the Ubuntu `.deb`, which brings the service.
 pub fn supported() -> bool {
     host_controls::installed() && Path::new(PACKAGED).is_file()
 }
@@ -68,7 +60,6 @@ struct Status {
     message: Option<String>,
 }
 
-/// Leaves the service's state where Settings reads it.
 pub fn write_status(connected: bool, message: Option<&str>) {
     if cfg!(test) {
         return;
@@ -92,7 +83,6 @@ pub fn clear_status() {
     }
 }
 
-/// Stops the service starting at sign-in, once it has nothing left to do.
 pub fn forget_service() {
     if cfg!(test) {
         return;
@@ -111,7 +101,6 @@ pub fn running() -> Option<u32> {
         .filter(|pid| *pid != 0)
 }
 
-/// What Settings shows. Blocks.
 pub fn describe(files: &Files) -> Result<SecurityAgent, String> {
     let config = files.config()?;
     let controls = files.controls()?;
@@ -190,7 +179,6 @@ fn describe_reports(files: &Files, config: &Config) -> ReportSettings {
     }
 }
 
-/// Checks a Gotify address as typed. Empty sends nothing there.
 fn normalise_gotify(input: &str) -> Result<String, String> {
     if input.trim().is_empty() {
         return Ok(String::new());
@@ -209,8 +197,6 @@ fn checked_token(token: Option<String>) -> Result<Option<String>, String> {
     }
 }
 
-/// Puts what the page sent into `config`. A missing token keeps the saved
-/// one, but only for the server it was saved for.
 fn apply(config: &mut Config, input: SecurityInput) -> Result<(), String> {
     if input.cameras.len() > MAX_TILES || !input.cameras.iter().all(|name| valid_camera_name(name))
     {
@@ -273,8 +259,6 @@ fn apply_reports(config: &mut Config, input: ReportInput) -> Result<(), String> 
         &input.instructions,
         report::INSTRUCTIONS,
     )?;
-    // With email off its fields are hidden, so what they hold is not checked
-    // and the saved server stays, unless its name was cleared.
     if input.email || input.mail.host.trim().is_empty() {
         reports.mail.set(input.mail)?;
     }
@@ -298,8 +282,6 @@ fn set_texts(config: &mut Config, instructions: &str, normal: &str) -> Result<()
     Ok(())
 }
 
-/// The wall's saved connection as the agent uses it, or `None` while it is
-/// off. Reads the keychain, so it blocks.
 fn connection(mqtt: &MqttSettings) -> Result<Option<Connection>, String> {
     if !mqtt.enabled || mqtt.host.is_empty() || mqtt.device_id.is_empty() {
         return Ok(None);
@@ -316,15 +298,12 @@ fn connection(mqtt: &MqttSettings) -> Result<Option<Connection>, String> {
     }))
 }
 
-/// Changes `config` to what the page sent, from Ruru's window or a browser,
-/// and to where a browser opens Ruru now.
 fn set(config: &mut Config, settings: &Settings, input: SecurityInput) -> Result<(), String> {
     apply(config, input)?;
     config.remote_address = remote_address(settings.remote.as_ref());
     Ok(())
 }
 
-/// Saves what the page sent and turns the service on or off. Blocks.
 pub fn save(files: &Files, settings: &Settings, input: SecurityInput) -> Result<(), String> {
     if !supported() {
         return Err("The security agent needs Ruru’s Ubuntu .deb.".into());
@@ -349,8 +328,6 @@ pub fn save(files: &Files, settings: &Settings, input: SecurityInput) -> Result<
             files.set_active(true)?;
         }
         files.save_config(&config)?;
-        // A running agent follows the files. One that is off but was never
-        // cleaned up is started to do so.
         if config.enabled {
             ctl(&["daemon-reload"])?;
             ctl(&["enable", UNIT])?;
@@ -365,8 +342,6 @@ pub fn save(files: &Files, settings: &Settings, input: SecurityInput) -> Result<
     Ok(())
 }
 
-/// Hands a changed Frigate address or Home Assistant connection to the
-/// agent. Blocks.
 pub fn follow(files: &Files, settings: &Settings) -> Result<(), String> {
     if !files.exists() {
         return Ok(());
@@ -374,7 +349,6 @@ pub fn follow(files: &Files, settings: &Settings) -> Result<(), String> {
     let _lock = files.lock()?;
     let mut config = files.config()?;
     if !config.enabled {
-        // It may still need the old connection to clean up.
         return Ok(());
     }
     config.connection = connection(&settings.mqtt)?;
@@ -382,7 +356,6 @@ pub fn follow(files: &Files, settings: &Settings) -> Result<(), String> {
     files.save_config(&config)
 }
 
-/// Where a browser opens Ruru, or empty while remote access is off.
 fn remote_address(remote: Option<&RemoteSettings>) -> String {
     remote
         .filter(|remote| remote.enabled)
@@ -390,7 +363,6 @@ fn remote_address(remote: Option<&RemoteSettings>) -> String {
         .unwrap_or_default()
 }
 
-/// Tells the agent where a browser opens Ruru now. Blocks.
 pub fn follow_remote(files: &Files, remote: &RemoteSettings) -> Result<(), String> {
     if !files.exists() {
         return Ok(());
@@ -405,8 +377,6 @@ pub fn follow_remote(files: &Files, remote: &RemoteSettings) -> Result<(), Strin
     files.save_config(&config)
 }
 
-/// What Settings hands to a one-off unit, over standard input so no token,
-/// key or instruction shows in a process list.
 #[derive(Serialize, Deserialize)]
 #[cfg_attr(test, derive(Debug, PartialEq))]
 enum Job {
@@ -428,11 +398,8 @@ enum Job {
     },
 }
 
-/// The largest [`Job`] read, in bytes.
 const MAX_JOB: u64 = 128 * 1024;
 
-/// Runs a job in a one-off unit with the service's limits, giving back what it
-/// wrote. Blocks.
 fn run_apart(job: &Job, seconds: u8) -> Result<Vec<u8>, String> {
     if !supported() {
         return Err("The security agent needs Ruru’s Ubuntu .deb.".into());
@@ -453,7 +420,6 @@ fn run_apart(job: &Job, seconds: u8) -> Result<Vec<u8>, String> {
         .map_err(|err| format!("Could not start the test: {err}"))?;
     let bytes = serde_json::to_vec(job).map_err(|err| err.to_string())?;
     if let Some(mut stdin) = child.stdin.take() {
-        // A unit that failed to start explains itself on standard error.
         let _ = stdin.write_all(&bytes);
     }
     let output = child.wait_with_output().map_err(|err| err.to_string())?;
@@ -469,16 +435,12 @@ fn run_apart(job: &Job, seconds: u8) -> Result<Vec<u8>, String> {
     })
 }
 
-/// Runs **Test** beside Gotify. Blocks.
 pub fn test_gotify(files: &Files, url: &str, token: Option<String>) -> Result<(), String> {
     run_apart(&gotify_job(&files.config()?, url, token)?, 20).map(|_| ())
 }
 
-/// How long a job that asks the AI may take, in seconds: the answer's 60 and
-/// what comes around it.
 const AI_SECONDS: u8 = 80;
 
-/// The AI in Settings, with the saved key when none was typed.
 fn chosen_ai(files: &Files, input: AiInput) -> Result<Ai, String> {
     let mut ai = files.config()?.ai;
     ai.set(input)?;
@@ -489,7 +451,6 @@ fn chosen_ai(files: &Files, input: AiInput) -> Result<Ai, String> {
     }
 }
 
-/// Runs **Test** beside the AI. Blocks.
 pub fn test_ai(files: &Files, ai: AiInput, reports: bool) -> Result<Assessment, String> {
     let ai = if reports {
         report_ai(files, ai)?
@@ -499,7 +460,6 @@ pub fn test_ai(files: &Files, ai: AiInput, reports: bool) -> Result<Assessment, 
     read_answer(&run_apart(&Job::Ai(ai), AI_SECONDS)?)
 }
 
-/// The reports' own AI in Settings, with its saved key when none was typed.
 fn report_ai(files: &Files, input: AiInput) -> Result<Ai, String> {
     let mut ai = files.config()?.reports.ai.unwrap_or_default();
     ai.set(input)?;
@@ -510,7 +470,6 @@ fn report_ai(files: &Files, input: AiInput) -> Result<Ai, String> {
     }
 }
 
-/// Runs **Try on a past incident**. Blocks.
 pub fn try_past(
     files: &Files,
     incident: String,
@@ -534,17 +493,13 @@ pub fn try_past(
     read_answer(&run_apart(&job, AI_SECONDS)?)
 }
 
-/// How long a job that writes a report may take, in seconds.
 const REPORT_SECONDS: u8 = 140;
-/// How long sending a test email may take, in seconds.
 const MAIL_SECONDS: u8 = 130;
 
-/// Runs **Test** beside the mail server. Blocks.
 pub fn test_mail(files: &Files, input: MailInput) -> Result<(), String> {
     run_apart(&Job::Mail(typed_mail(files, input)?), MAIL_SECONDS).map(|_| ())
 }
 
-/// The mail server in Settings, with the saved password when none was typed.
 fn typed_mail(files: &Files, input: MailInput) -> Result<Mail, String> {
     let mut mail = files.config()?.reports.mail;
     mail.set(input)?;
@@ -555,8 +510,6 @@ fn typed_mail(files: &Files, input: MailInput) -> Result<Mail, String> {
     }
 }
 
-/// Writes a saved report again with what is on the page, giving it back as
-/// HTML. `ai` is the reports' own; without one the live AI writes it. Blocks.
 pub fn try_report(
     files: &Files,
     id: String,
@@ -590,7 +543,6 @@ pub fn try_report(
     library::open(files, &id, Some(written))
 }
 
-/// Asks the running agent for a report on recent events. Blocks.
 pub fn analyse_recent(files: &Files, target: String, minutes: u8) -> Result<(), String> {
     if !files.config()?.enabled || running().is_none() {
         return Err("Turn on the security agent and save first.".into());
@@ -622,7 +574,6 @@ fn gotify_job(config: &Config, url: &str, token: Option<String>) -> Result<Job, 
     if url.is_empty() {
         return Err("Enter the Gotify URL.".into());
     }
-    // A saved token goes only to the server it was saved for.
     let saved = (url == config.gotify_url && !config.gotify_token.is_empty())
         .then(|| config.gotify_token.clone());
     let token = checked_token(token)?
@@ -631,8 +582,6 @@ fn gotify_job(config: &Config, url: &str, token: Option<String>) -> Result<Job, 
     Ok(Job::Gotify { url, token })
 }
 
-/// The one-off unit's side: reads its job, does it, and writes any answer to
-/// standard output.
 pub fn run_test() -> Result<(), String> {
     let mut input = String::new();
     std::io::stdin()

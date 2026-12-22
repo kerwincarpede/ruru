@@ -1,6 +1,4 @@
 ---
-// The landing page's own layout: head, theme, header and footer. Docs and
-// reference pages keep Starlight's layout.
 import '@fontsource-variable/instrument-sans';
 import '@fontsource-variable/geist-mono';
 import '../../styles/tokens.css';
@@ -38,8 +36,6 @@ const guide = [
 		<meta property="og:type" content="website" />
 		<meta property="og:url" content={canonical} />
 		<meta name="color-scheme" content="dark light" />
-		{/* Before the first paint, as Starlight's ThemeProvider does: the theme
-		    picked on a docs page wins, otherwise the system setting. */}
 		<script is:inline>
 			(() => {
 				const stored = () => {
@@ -87,7 +83,6 @@ const guide = [
 </html>
 
 <script>
-	// The header gains its glass once the page has scrolled.
 	const head = document.querySelector<HTMLElement>('[data-head]');
 	const onScroll = () => head?.classList.toggle('is-stuck', window.scrollY > 24);
 	window.addEventListener('scroll', onScroll, { passive: true });
@@ -122,7 +117,6 @@ const guide = [
 		font-family: var(--ru-font-mono);
 	}
 
-	/* Buttons, shared by the header, hero and downloads */
 	.ru-btn {
 		display: inline-flex;
 		align-items: center;
@@ -158,7 +152,6 @@ const guide = [
 		font-size: 14px;
 	}
 
-	/* Section headings: the second line is quieter */
 	.ru-h2 {
 		margin: 0 auto;
 		text-align: center;

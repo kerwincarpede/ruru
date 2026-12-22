@@ -1,6 +1,5 @@
 import WallNotice from "./WallNotice";
 
-/** Frigate answered, but its config has no cameras. */
 export function NoCameras({ onCheck }: { onCheck: () => void }) {
   return (
     <WallNotice mood="puzzled" title="Frigate has no cameras yet">
@@ -20,7 +19,6 @@ interface EveryCameraHiddenProps {
   onEdit: () => void;
 }
 
-/** Every camera was hidden in Edit layout, so the wall has nothing to show. */
 export function EveryCameraHidden({ count, onShowAll, onEdit }: EveryCameraHiddenProps) {
   return (
     <WallNotice mood="closed" title="Every camera is hidden">

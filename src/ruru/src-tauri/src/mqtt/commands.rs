@@ -1,86 +1,45 @@
-//! The commands Home Assistant sends on Ruru's command topics: maximise a
-//! camera, restore the wall, turn full screen on or off, stop or start every
-//! stream, turn the Dynamic wall on or off, check for an update, install the
-//! pending update and turn the display off or on. Each one is checked before it is carried out, since
-//! anything on the broker can publish to these topics.
-
 use serde::Serialize;
 
-/// The event the page hears, with the command, when Home Assistant asks the
-/// wall to change.
 pub const EVENT: &str = "wall-command";
 
-/// The select that maximises a camera; `none` restores the wall.
 pub const MAXIMISE: &str = "maximise";
-/// The button that restores the wall.
 pub const RESTORE: &str = "restore";
-/// The switch that turns full screen on and off.
 pub const FULL_SCREEN: &str = "full_screen";
-/// The switch that stops and starts every camera's stream.
 pub const STREAMS: &str = "streams";
-/// The switch that turns the Dynamic wall on and off.
 pub const DYNAMIC_WALL: &str = "dynamic_wall";
-/// The button that checks for an update now.
 pub const CHECK_FOR_UPDATES: &str = "check_for_updates";
-/// The update entity's Install.
 pub const INSTALL: &str = "install";
-/// The switch that turns the display off and on.
 pub const DISPLAY: &str = "display";
 
-/// What the Maximise select offers for no camera.
 pub const NONE: &str = "none";
-/// What a button that needs no payload sends.
 pub const PRESS: &str = "PRESS";
-/// What the update entity sends to install.
 pub const INSTALL_PAYLOAD: &str = "INSTALL";
 
-/// The longest payload Ruru reads: a camera name or a word.
 const MAX_PAYLOAD: usize = 256;
 
-/// A change the page carries out on the wall.
-///
-/// Mirrored by `WallCommand` in `src/app/api.ts`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum WallCommand {
-    /// Fill the window with one camera on the wall.
     Maximise { camera: String },
-    /// Show the whole wall again.
     Restore,
-    /// Enter or leave full screen.
     FullScreen { on: bool },
-    /// Start every tile's stream, or stop them all and leave the snapshots.
     Streams { on: bool },
-    /// Turn the Dynamic wall on or off, and save it as Settings › Appearance
-    /// does.
     DynamicWall { on: bool },
 }
 
-/// A command from Home Assistant.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
     Wall(WallCommand),
-    /// Check the update channel now, rather than waiting for the next
-    /// scheduled check.
     CheckForUpdates,
-    /// Install the pending update and restart full screen.
     Install,
-    /// Turn the display on, or off.
-    Display {
-        on: bool,
-    },
+    Display { on: bool },
 }
 
-/// Why a command was ignored.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refused {
-    /// The topic names no command Ruru has.
     Unknown(String),
-    /// The payload is not text, or too long.
     Unreadable,
-    /// The camera is not on the wall.
     NotOnWall(String),
-    /// A switch sent something other than `ON` or `OFF`.
     NotOnOrOff(String),
 }
 
@@ -95,8 +54,6 @@ impl std::fmt::Display for Refused {
     }
 }
 
-/// Reads command `name` with `payload`. A camera must be one of `cameras`,
-/// those on the wall now.
 pub fn parse(name: &str, payload: &[u8], cameras: &[String]) -> Result<Command, Refused> {
     if payload.len() > MAX_PAYLOAD {
         return Err(Refused::Unreadable);
@@ -175,7 +132,6 @@ mod tests {
             Ok(Command::CheckForUpdates)
         );
         assert_eq!(wall("install", INSTALL_PAYLOAD), Ok(Command::Install));
-        // Tiles reconnect on their own: Home Assistant has no Reconnect.
         assert_eq!(
             wall("reconnect", "front_door"),
             Err(Refused::Unknown("reconnect".into()))

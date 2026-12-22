@@ -342,7 +342,6 @@ async fn finish_reboot_cleanup(broker: &Broker, wire: &Wire<'_>) -> Result<(), S
     let Some(reboot::Setting::Cleanup(value)) = reboot::read_setting()? else {
         return Ok(());
     };
-    // Keep optional reboot ACL errors off the base host controls connection.
     let (client, mut events) = connection(
         broker,
         format!("ruru-reboot-cleanup-{}", crate::settings::new_device_id()),
@@ -468,7 +467,6 @@ async fn session(
     client
         .try_subscribe_many(wire.filters(reboot_enabled))
         .map_err(|err| err.to_string())?;
-    // Drop waiting commands and republish state for a new clean session.
     state.reconnect();
     bounded(subscribed(&mut events, |event| {
         state.enqueue_event(wire, event, reboot_enabled)
@@ -490,8 +488,6 @@ async fn session(
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
     loop {
-        // Keep the current MQTT poll alive across ticks. Dropping it during
-        // a socket write could leave a partial packet on the connection.
         let next = incoming(&mut events);
         tokio::pin!(next);
         let event = loop {
@@ -499,8 +495,6 @@ async fn session(
                 event = &mut next => break event?,
                 _ = ticker.tick() => {
                     if !setup::enabled() || reboot::read_setting()? != reboot_setting {
-                        // Dropping the connection publishes its offline will.
-                        // The next clean session applies the new subscription.
                         return Ok(());
                     }
                     state.report(wire, &client, reboot_enabled).await?;
@@ -612,7 +606,6 @@ impl State {
         reboot_generation: Option<&[u8]>,
     ) -> Result<(), String> {
         self.start_next_with(wire, client, |action| {
-            // The queue belongs to this MQTT session and is cleared on reconnect.
             let generation = reboot_generation.map(<[u8]>::to_vec);
             async_runtime::spawn_blocking(move || {
                 let result = match action {
@@ -1129,8 +1122,6 @@ mod tests {
         assert!(state.reboot_busy(now + Duration::from_secs(1)));
         assert!(!state.reboot_busy(now + REBOOT_RETRY));
         state.complete(Action::Reboot, Ok(()));
-        // Clearing the publish and command queues during reconnect does not
-        // make a successful reboot request eligible to run again.
         state.reconnect();
         assert!(state.reboot_busy(now + REBOOT_RETRY));
     }

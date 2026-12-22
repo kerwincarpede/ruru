@@ -1,18 +1,13 @@
 name: CI
 
-# Ordinary PRs link native apps without bundling. Packaging inputs exercise
-# the real installers. Use Run workflow with package enabled to force packaging;
-# release.yml always packages.
 on:
   pull_request:
     paths:
       - '**'
       - '!docs/**'
-      # The docs site is built by docs.yml.
       - '!src/ruru-docs/**'
       - '!.github/workflows/docs.yml'
       - '!**/*.md'
-      # Native resources include licenses and other shipped Markdown.
       - 'src/ruru/src-tauri/**/*.md'
   workflow_dispatch:
     inputs:
@@ -31,7 +26,6 @@ on:
         type: string
         default: ''
 
-# Releases are never cancelled; a newer push to a PR cancels the older run.
 concurrency:
   group: ${{ github.workflow == 'Release' && format('release-{0}', github.run_id) || format('{0}-{1}', github.workflow, github.ref) }}
   cancel-in-progress: ${{ github.workflow != 'Release' }}
@@ -41,11 +35,9 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  # Silences git's default-branch hint during checkout.
   GIT_CONFIG_COUNT: 1
   GIT_CONFIG_KEY_0: init.defaultBranch
   GIT_CONFIG_VALUE_0: main
-  # Tauri's Linux build dependencies (webkit2gtk 4.1 and friends).
   LINUX_DEPS: >-
     libwebkit2gtk-4.1-dev
     libayatana-appindicator3-dev
@@ -97,16 +89,10 @@ jobs:
       - name: Test the release scripts
         working-directory: .
         run: python3 -m unittest discover .github/scripts
-      # Fails below the floors in vitest.config.ts.
       - run: npm run test:coverage
-      # Also produces dist/, which the Rust build embeds.
       - run: npm run build
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
       - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-      # Runs the Rust tests once, instrumented, then writes the reports from
-      # that run. Branch coverage needs nightly Rust, so only lines count.
-      # The line floor sits 1 point below the 62.96% measured when it was set,
-      # and never above 68%.
       - name: Test Rust with coverage
         run: cargo llvm-cov --manifest-path src-tauri/Cargo.toml --no-report
       - name: Write the Rust coverage reports
@@ -115,7 +101,6 @@ jobs:
           cargo llvm-cov report --manifest-path src-tauri/Cargo.toml --lcov --output-path src-tauri/target/llvm-cov/lcov.info
           cargo llvm-cov report --manifest-path src-tauri/Cargo.toml --summary-only --fail-under-lines 61
 
-      # Uploaded even when a test or a floor fails, to show what dropped.
       - name: Upload coverage reports
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
@@ -143,9 +128,6 @@ jobs:
   build:
     needs: build-route
     name: Build
-    # A release build (release.yml, main only) runs in the release
-    # environment, which holds the updater signing key. Other builds
-    # use no environment and do not get it.
     environment: ${{ inputs.release_id != '' && 'release' || '' }}
     permissions:
       contents: write
@@ -171,8 +153,6 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      # A release also signs its installers for the in-app updater. Other
-      # builds skip that, so they need no signing key.
       - name: Stamp the release version
         if: inputs.version != ''
         shell: bash
@@ -193,9 +173,6 @@ jobs:
         working-directory: src/ruru
         run: npm run tauri -- build --no-bundle
 
-      # With a release id (release.yml only) the installers and their .sig
-      # files are also uploaded to the draft release; without one,
-      # tauri-action only builds. release.yml writes latest.json afterwards.
       - name: Build installers
         if: needs.build-route.outputs.package == 'true'
         uses: tauri-apps/tauri-action@v0

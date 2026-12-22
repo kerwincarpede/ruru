@@ -16,8 +16,6 @@ interface GridProps {
   children: ReactNode;
 }
 const grid = vi.hoisted(() => ({ props: null as unknown }));
-// react-grid-layout measures the DOM to drag, which jsdom cannot; this
-// stand-in hands the test the callbacks the editor gives it.
 vi.mock("react-grid-layout", () => ({
   default: (props: GridProps) => {
     grid.props = props;
@@ -31,7 +29,6 @@ const tile = (camera: string, x: number, y: number, w = 12) => ({ camera, x, y, 
 const layout: SavedLayout = { tiles: [tile("front", 0, 0), tile("garage", 12, 0)], hidden: ["pool"] };
 const saved: Settings = { frigateUrl: URL, fullScreen: false, wall: DEFAULT_WALL_OPTIONS, updateChannel: "stable", autoUpdate: false, mqtt: DEFAULT_MQTT_SETTINGS, layouts: { [URL]: layout }, dynamicWalls: {} };
 
-/** The settings on Ruru's computer. */
 let now: Settings;
 let answers: Record<string, (body: never) => unknown>;
 let calls: { path: string; body: unknown }[];
@@ -45,7 +42,6 @@ beforeEach(() => {
     "command/get_settings": () => now,
     "command/app_info": () => ({ name: "Ruru", version: "1.2.3", securityAgent: false }),
     "command/frigate_cameras": () => ["front", "garage", "pool"].map((name) => ({ name, enabled: true, mainStream: name, subStream: name })),
-    // As Ruru does: only over the layout the browser started from.
     "command/replace_layout": ({ server, before, layout: next }: { server: string; before: SavedLayout | null; layout: SavedLayout }) => {
       const same = JSON.stringify(before) === JSON.stringify(now.layouts[server] ?? null);
       if (same) now = { ...now, layouts: { ...now.layouts, [server]: next } };
@@ -95,7 +91,6 @@ describe("arranging the wall", () => {
     fireEvent.click(button("Save to wall"));
     expect(await screen.findByText("Saved. The wall has the new layout.")).toBeInTheDocument();
     expect(now.layouts[URL]).toEqual({ tiles: [tile("front", 12, 0), tile("garage", 0, 0)], hidden: ["pool"] });
-    // The next save starts from this one.
     fireEvent.keyDown(box("Front"), { key: "ArrowLeft" });
     expect(screen.queryByText(/^Saved/)).not.toBeInTheDocument();
     fireEvent.click(button("Save to wall"));
@@ -207,7 +202,6 @@ describe("the display options", () => {
   it("change the wall at once, keep other choices and leave the editor alone", async () => {
     await open();
     drag(swapped);
-    // Home Assistant turned the Dynamic wall on meanwhile.
     now = { ...now, wall: { ...now.wall, dynamicWall: true } };
     fireEvent.click(screen.getByLabelText("Keep tiles 16:9"));
     await waitFor(() => expect(screen.getByLabelText("Keep tiles 16:9")).not.toBeChecked());
@@ -246,7 +240,6 @@ describe("leaving with unsaved changes", () => {
     fireEvent.click(button("Leave"));
     expect(await screen.findByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
     expect(window.location.pathname).toBe("/settings");
-    // Nothing is left to ask about.
     fireEvent.click(link("Wall"));
     await screen.findByRole("group", { name: "Cameras on the wall" });
     expect(places()[0]).toBe("front 0,0 12x12");
@@ -276,7 +269,6 @@ describe("leaving with unsaved changes", () => {
     expect(closes()).toBe(false);
     fireEvent.click(button("Save to wall"));
     await screen.findByText(/^Saved/);
-    // The listener goes just after Saved shows.
     await waitFor(() => expect(closes()).toBe(true));
     fireEvent.click(link("Settings"));
     expect(await screen.findByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
@@ -290,7 +282,6 @@ describe("when the cameras can't be read again", () => {
     await screen.findByText("Connected, 3 cameras");
     const cameras = answers["command/frigate_cameras"];
     let fail = () => {};
-    // The page opens with the cameras it knows while it asks for them again.
     answers["command/frigate_cameras"] = () => new Promise((resolve) => (fail = () => resolve(undefined)));
     fireEvent.click(screen.getByRole("link", { name: "Wall" }));
     await screen.findByRole("group", { name: "Cameras on the wall" });

@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
-/** Where the page has no room beside the lanes, and they slide under a playhead that stays. The styles have the same width. */
 export const NARROW = "(max-width: 899px)";
 
-/** An element's width, followed as the page resizes. It is `first` until known. */
 export function useWidth(first: number) {
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(first);
@@ -17,7 +15,6 @@ export function useWidth(first: number) {
   return [box, width] as const;
 }
 
-/** Whether a media query matches, as it changes. */
 export function useMedia(query: string): boolean {
   return useSyncExternalStore(
     (changed) => {
@@ -29,7 +26,6 @@ export function useMedia(query: string): boolean {
   );
 }
 
-/** The time in seconds since 1970, again each second while `on`. */
 export function useNow(on: boolean): number {
   const [now, setNow] = useState(() => Date.now() / 1000);
   useEffect(() => {

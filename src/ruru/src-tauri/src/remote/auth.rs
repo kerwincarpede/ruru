@@ -1,6 +1,3 @@
-//! Signing in to remote access: the hashed password and the browsers signed in
-//! now.
-
 use std::{
     cmp::Reverse,
     fs, io,
@@ -18,19 +15,12 @@ use serde::{Deserialize, Serialize};
 use super::cert;
 use crate::attempts::Attempts;
 
-/// The shortest password remote access takes.
 pub const MIN_PASSWORD: usize = 12;
-/// The longest password remote access takes.
 pub const MAX_PASSWORD: usize = 1024;
-/// How long a browser stays signed in, at most until Ruru restarts.
 const SESSION_LIFE: Duration = Duration::from_secs(12 * 60 * 60);
-/// How long it stays signed in with Keep me signed in, restarts included.
 const KEPT_LIFE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
-/// The file in [`cert::FOLDER`] with the sessions kept across restarts.
 const FILE: &str = "sessions.json";
-/// How many seconds a last use may go unsaved.
 const SAVE_EVERY: u64 = 5 * 60;
-/// The most browsers signed in at once; the least recently used makes way.
 const MAX_SESSIONS: usize = 32;
 
 const SCHEME: &str = "pbkdf2-sha256";
@@ -60,13 +50,10 @@ fn random<const N: usize>() -> Result<[u8; N], String> {
     Ok(bytes)
 }
 
-/// A name nobody can guess, such as for work a browser asks about again.
 pub fn random_id() -> Result<String, String> {
     Ok(hex(&random::<16>()?))
 }
 
-/// Checks a new password and hashes it for the settings file. Slow on
-/// purpose: run it off the main thread.
 pub fn hash(password: &str) -> Result<String, String> {
     if password.chars().count() < MIN_PASSWORD {
         return Err(format!(
@@ -87,8 +74,6 @@ pub fn hash(password: &str) -> Result<String, String> {
     ))
 }
 
-/// Whether `password` is the one behind `hash`. A hash Ruru can't read
-/// matches nothing. Slow on purpose.
 pub fn matches(hash: &str, password: &str) -> bool {
     if password.len() > MAX_PASSWORD {
         return false;
@@ -107,82 +92,59 @@ pub fn matches(hash: &str, password: &str) -> bool {
     pbkdf2::verify(ALGORITHM, iterations, &salt, password.as_bytes(), &expected).is_ok()
 }
 
-/// One browser signed in. Its token is only ever kept as a hash.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Session {
-    /// Names the session to the page, which never sees the token's hash.
     id: String,
     key: String,
-    /// The browser, as [`super::browser::name`] reads it.
     name: String,
-    /// When it was last used and when it ends, in seconds since 1970.
     used: u64,
     until: u64,
-    /// The user ticked Keep me signed in, so it outlives a restart.
     #[serde(skip, default = "kept")]
     kept: bool,
 }
 
-/// Every session read from the file is one that was kept.
 fn kept() -> bool {
     true
 }
 
-/// The sessions kept across restarts, as the file holds them.
 #[derive(Serialize, Deserialize)]
 struct Saved<S> {
-    /// The [`key`] of the password hash they signed in with. Sessions from
-    /// before a password change are never read back.
     password: String,
     sessions: S,
 }
 
-/// A signed-in browser as Remote access lists it in the browser.
-///
-/// Mirrored by `SignedInBrowser` in `src/app/bridge.ts`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SignedInBrowser {
     pub id: String,
     pub name: String,
-    /// It is the browser asking.
     pub current: bool,
-    /// Seconds since 1970.
     pub last_used: u64,
     pub until: u64,
 }
 
-/// The browsers signed in with one password, and the wrong passwords so far.
-/// Those that asked to stay signed in are also in [`FILE`].
 pub struct Sessions {
     file: PathBuf,
     password: String,
     list: Vec<Session>,
-    /// When the file was last written, in seconds since 1970.
     saved: u64,
-    /// Wrong remote access passwords, at sign-in or when it is asked again.
     pub attempts: Attempts,
 }
 
-/// The hash a token, or the password's own hash, is known by.
 fn key(token: &str) -> String {
     hex(digest::digest(&digest::SHA256, token.as_bytes()).as_ref())
 }
 
-/// The time sessions are measured in: seconds since 1970, which still count
-/// after a restart.
 pub fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_secs())
 }
 
-/// How long a browser stays signed in.
 pub fn life(keep: bool) -> Duration {
     if keep { KEPT_LIFE } else { SESSION_LIFE }
 }
 
-/// Deletes the sessions kept in `folder`, signing those browsers out.
 pub fn forget(folder: &Path) -> io::Result<()> {
     remove(&folder.join(FILE))
 }
@@ -195,8 +157,6 @@ fn remove(file: &Path) -> io::Result<()> {
 }
 
 impl Sessions {
-    /// The sessions kept in `folder` that signed in with the password behind
-    /// `password_hash`. A file Ruru can't read signs everyone out.
     pub fn load(folder: &Path, password_hash: &str) -> Self {
         let file = folder.join(FILE);
         let password = key(password_hash);
@@ -215,15 +175,10 @@ impl Sessions {
         }
     }
 
-    /// Whether these browsers signed in with the password behind
-    /// `password_hash`.
     pub fn belong_to(&self, password_hash: &str) -> bool {
         self.password == key(password_hash)
     }
 
-    /// Writes the kept sessions. When that fails, removes the file instead:
-    /// better to sign in again after a restart than to bring back a browser
-    /// that was signed out.
     fn save(&mut self, now: u64) -> Result<(), String> {
         self.saved = now;
         let kept = Saved {
@@ -242,7 +197,6 @@ impl Sessions {
         })
     }
 
-    /// Signs the browser called `name` in at `now`, returning its token.
     pub fn open(&mut self, name: String, keep: bool, now: u64) -> Result<String, String> {
         let token = hex(&random::<32>()?);
         let id = hex(&random::<8>()?);
@@ -268,7 +222,6 @@ impl Sessions {
         Ok(token)
     }
 
-    /// Whether `token` is signed in at `now`, which counts as using it.
     pub fn touch(&mut self, token: &str, now: u64) -> bool {
         let key = key(token);
         let Some(session) = self
@@ -279,16 +232,12 @@ impl Sessions {
             return false;
         };
         session.used = now;
-        // Often enough to be useful after a restart, without a write for
-        // every request. A failed one is logged and changes nothing here.
         if session.kept && now.abs_diff(self.saved) >= SAVE_EVERY {
             let _ = self.save(now);
         }
         true
     }
 
-    /// Whether `token` is still signed in at `now`, without counting as using
-    /// it.
     pub fn holds(&self, token: &str, now: u64) -> bool {
         let key = key(token);
         self.list
@@ -296,8 +245,6 @@ impl Sessions {
             .any(|session| session.key == key && session.until > now)
     }
 
-    /// The browsers signed in at `now`, the last used first. `token` is the
-    /// one asking.
     pub fn browsers(&self, token: &str, now: u64) -> Vec<SignedInBrowser> {
         let current = key(token);
         let mut browsers: Vec<_> = self
@@ -316,13 +263,11 @@ impl Sessions {
         browsers
     }
 
-    /// Signs the browser with `token` out.
     pub fn close(&mut self, token: &str, now: u64) -> Result<(), String> {
         let key = key(token);
         self.close_where(now, |session| session.key == key)
     }
 
-    /// Signs the browser listed as `id` out.
     pub fn close_id(&mut self, id: &str, now: u64) -> Result<(), String> {
         self.close_where(now, |session| session.id == id)
     }
@@ -397,7 +342,6 @@ mod tests {
         assert_eq!(used(&sessions), DAY, "listening is not using");
         assert!(sessions.touch(&short, DAY + DAY / 2 - 1));
         assert!(!sessions.touch(&short, DAY + DAY / 2));
-        // Using it does not make it last longer.
         assert!(sessions.touch(&long, 31 * DAY - 1));
         assert!(!sessions.touch(&long, 31 * DAY));
         assert!(sessions.browsers(&long, 31 * DAY).is_empty());
@@ -472,7 +416,6 @@ mod tests {
         let dir = TempDir::new();
         let mut sessions = sessions(&dir);
         let token = open(&mut sessions, true, DAY);
-        // Neither replaced by a file nor removed as one.
         fs::remove_file(dir.0.join(FILE)).unwrap();
         fs::create_dir_all(dir.0.join(FILE).join("x")).unwrap();
         assert!(sessions.close(&token, DAY).is_err());

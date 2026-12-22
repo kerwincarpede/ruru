@@ -3,7 +3,6 @@ import type { GridItem } from "../wall/layout";
 import { arranged, move, resize, sameLayout, settle } from "./arrange";
 
 const box = (i: string, x: number, y: number, w = 6, h = w): GridItem => ({ i, x, y, w, h });
-/** Each item as "name x,y wxh". */
 const text = (items: GridItem[]) => items.map(({ i, x, y, w, h }) => `${i} ${x},${y} ${w}x${h}`);
 const row = [box("a", 0, 0), box("b", 6, 0), box("c", 0, 6)];
 

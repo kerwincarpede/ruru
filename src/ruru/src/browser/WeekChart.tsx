@@ -11,19 +11,15 @@ const placed = (at: number) => ({ "--at": share(at) }) as CSSProperties;
 
 interface WeekChartProps {
   items: IncidentItem[];
-  /** The incidents the filters leave. */
   shown: Set<IncidentItem>;
   now: number;
-  /** How many weeks back it shows. */
   back: number;
   onBack: (back: number) => void;
-  /** The chosen day, as a date field has it, or empty. */
   date: string;
   onDate: (date: string) => void;
   lit: string | null;
 }
 
-/** A week of incidents, a line for each day from midnight to midnight. A day filters the list. */
 export default function WeekChart({ items, shown, now, back, onBack, date, onDate, lit }: WeekChartProps) {
   const last = weeks(items, now) - 1;
   return (
@@ -38,7 +34,6 @@ export default function WeekChart({ items, shown, now, back, onBack, date, onDat
       </div>
       <div className="days-rows">
         {week(items, back, now).map((day) => {
-          // One with 23 or 25 hours still fills its line.
           const at = (time: number) => (Math.max(time, day.from) - day.from) / (day.to - day.from);
           const chosen = date === day.date;
           const count = day.items.length === 1 ? "1 incident" : `${day.items.length} incidents`;

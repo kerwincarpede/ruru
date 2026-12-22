@@ -1,11 +1,6 @@
 import { useState, type FocusEvent, type PointerEvent } from "react";
 import { lookAt } from "./gaze";
 
-/**
- * Pointing at an incident anywhere on a page lights it everywhere there, and
- * the owl looks at its mark. Spread `watch` on the page, and give what stands
- * for an incident `data-incident`.
- */
 export function useLit() {
   const [lit, setLit] = useState<string | null>(null);
   const point = (target: EventTarget) => {

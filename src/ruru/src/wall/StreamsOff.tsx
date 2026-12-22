@@ -1,12 +1,10 @@
 import WallNotice from "./WallNotice";
 
 interface StreamsOffProps {
-  /** Home Assistant is connected, so its Streams switch can turn them back on too. */
   homeAssistant: boolean;
   onStart: () => void;
 }
 
-/** Fills the wall while every stream is stopped, such as overnight, and says how to start them again. */
 export default function StreamsOff({ homeAssistant, onStart }: StreamsOffProps) {
   return (
     <WallNotice mood="asleep" title="Streams are off">

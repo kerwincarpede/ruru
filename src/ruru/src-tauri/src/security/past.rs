@@ -1,7 +1,3 @@
-//! **Try on a past incident**: the same pictures and details again, with the
-//! instructions on the page. It sends no messages and saves nothing but its
-//! place in the hourly count.
-
 use super::{
     Assessment, PastIncident,
     ai::Ai,
@@ -12,11 +8,8 @@ use super::{
     store::Store,
 };
 
-/// The most incidents offered.
 const OFFERED: usize = 50;
 
-/// The assessment to compare with: the last real answer, or else the last
-/// failure that was asked about pictures.
 fn saved(incident: &Incident) -> Option<&Assessed> {
     let newest = || incident.assessments.iter().rev();
     newest()
@@ -28,7 +21,6 @@ fn usable(incident: &Incident) -> bool {
     !incident.is_open() && !incident.stills.is_empty()
 }
 
-/// The newest ended incidents with pictures. Blocks.
 pub fn list(files: &Files) -> Result<Vec<PastIncident>, String> {
     if !files.incidents().exists() {
         return Ok(Vec::new());
@@ -47,7 +39,6 @@ pub fn list(files: &Files) -> Result<Vec<PastIncident>, String> {
         .collect())
 }
 
-/// Asks about a saved incident again.
 pub async fn again(files: Files, id: &str, ai: Ai, texts: Texts) -> Result<Assessment, String> {
     let incident = Store::open(files.incidents())
         .and_then(|store| store.load(id))

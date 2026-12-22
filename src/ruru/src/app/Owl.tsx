@@ -1,23 +1,10 @@
 import { useId, type CSSProperties } from "react";
 import "./owl.css";
 
-/**
- * What the owl is doing, one per screen:
- * - `awake`: open eyes that blink now and then, with a rare double-blink or wink (the welcome screen).
- * - `scanning`: pupils sweep side to side and now and then stare straight out (looking for cameras).
- * - `counting`: pupils glance towards the camera that last connected; see `look`.
- * - `drowsy`: heavy lids that droop until the owl is remounted, such as on each retry.
- * - `puzzled`: a glance left, a glance right and a little shrug of the brows (no cameras).
- * - `closed`: shut eyes, with one eye peeking open now and then (every camera hidden).
- * - `asleep`: shut eyes, breathing brows and a drifting "z" (streams off).
- * - `dim`: small and quiet, with a slow sleepy blink (a tile with no picture).
- * - `searching`: pupils dart side to side while the eyes' glow pulses (reconnecting).
- */
 export type OwlMood = "awake" | "scanning" | "counting" | "drowsy" | "puzzled" | "closed" | "asleep" | "dim" | "searching";
 
 interface OwlProps {
   mood: OwlMood;
-  /** Where the pupils look sideways, from -1 (left) to 1 (right). Used by `counting`. */
   look?: number;
   className?: string;
 }
@@ -28,10 +15,8 @@ const EYES = [
 ] as const;
 const CY = 86;
 const R = 40;
-/** The farthest the pupils move sideways inside the iris. */
 const LOOK_RANGE = 13;
 
-/** Ruru's owl: two glowing eyes under a pale brow, drawn in the theme's colours. */
 export default function Owl({ mood, look = 0, className }: OwlProps) {
   const id = useId();
   const style = { "--owl-look": `${Math.max(-1, Math.min(1, look)) * LOOK_RANGE}px` } as CSSProperties;

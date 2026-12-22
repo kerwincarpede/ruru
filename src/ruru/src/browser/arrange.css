@@ -1,4 +1,3 @@
-/* Wall in a browser: the cameras as named boxes, and the display options. */
 .browser .arrange-page h1 {
   margin-bottom: 8px;
 }
@@ -13,7 +12,6 @@
   color: var(--accent);
 }
 
-/* Phones and tablets have no arrow keys to explain. */
 @media (hover: none) {
   .arrange-keys {
     display: none;
@@ -34,7 +32,6 @@
   text-align: center;
 }
 
-/* A drag that starts on a box moves it, not the page. */
 .arrange-cell {
   touch-action: none;
 }
@@ -99,7 +96,6 @@
   border-color: var(--on-wall);
 }
 
-/* The chosen box has a corner large enough for a finger, reaching past it. */
 .arrange .is-chosen > .react-resizable-handle-se {
   right: -10px;
   bottom: -10px;
@@ -118,7 +114,7 @@
 
 .arrange .lock-ratio .arrange-cell.resizing {
   aspect-ratio: 16 / 9;
-  height: auto !important; /* Override the grid's freehand inline drag preview. */
+  height: auto !important;
 }
 
 .arrange .react-grid-item.react-grid-placeholder {

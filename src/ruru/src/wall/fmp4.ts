@@ -1,29 +1,16 @@
-/**
- * Reads the few numbers MSE playback needs from go2rtc's fMP4: the track's
- * timescale and how many frames its H.264 decoder can hold back (from the
- * init segment), and each fragment's start time. Nothing is decoded.
- */
-
-/** What the init segment says about the video track. */
 export interface TrackInfo {
-  /** Media time units per second. */
   timescale: number;
-  /** Frames the decoder may hold before it shows one; undefined when the codec is not H.264. */
   holdFrames?: number;
 }
 
-/** H.264's largest decoded picture buffer, in frames. */
 export const MAX_DPB_FRAMES = 16;
 
-/** MaxDpbMbs for each level_idc, from table A-1 of the H.264 spec. Level 1b is 9. */
 const MAX_DPB_MBS: Record<number, number> = {
   9: 396, 10: 396, 11: 900, 12: 2376, 13: 2376, 20: 2376, 21: 4752, 22: 8100, 30: 8100, 31: 18000,
   32: 20480, 40: 32768, 41: 32768, 42: 34816, 50: 110400, 51: 184320, 52: 184320, 60: 696320, 61: 696320, 62: 696320,
 };
-/** Profiles whose SPS carries chroma format, bit depth and scaling lists. */
 const HIGH_PROFILES = new Set([100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135]);
 
-/** The child box `type` within `[start, end)` of `view`, as its content range. */
 function box(view: DataView, type: string, start = 0, end = view.byteLength): [number, number] | undefined {
   let at = start;
   while (at + 8 <= end) {
@@ -34,7 +21,6 @@ function box(view: DataView, type: string, start = 0, end = view.byteLength): [n
   }
 }
 
-/** The box at the end of `path`, looking inside each box on the way. */
 function path(view: DataView, types: string[]): [number, number] | undefined {
   let range: [number, number] | undefined = [0, view.byteLength];
   for (const type of types) {
@@ -47,7 +33,6 @@ function path(view: DataView, types: string[]): [number, number] | undefined {
 const fourcc = (view: DataView, at: number) =>
   String.fromCharCode(view.getUint8(at), view.getUint8(at + 1), view.getUint8(at + 2), view.getUint8(at + 3));
 
-/** The track's timescale and decoder hold-back, or undefined when `chunk` is not an init segment. */
 export function parseInit(chunk: ArrayBuffer): TrackInfo | undefined {
   const view = new DataView(chunk);
   try {
@@ -62,11 +47,9 @@ export function parseInit(chunk: ArrayBuffer): TrackInfo | undefined {
   }
 }
 
-/** The first SPS in the track's avcC box, or undefined when the track is not H.264. */
 function avcSps(view: DataView): Uint8Array | undefined {
   const stsd = path(view, ["moov", "trak", "mdia", "minf", "stbl", "stsd"]);
   if (!stsd) return;
-  // stsd: version and flags, entry count, then the sample entry, whose own fields take 78 bytes after its header.
   const entry = stsd[0] + 8;
   if (entry + 8 > stsd[1] || !fourcc(view, entry + 4).startsWith("avc")) return;
   const avcC = box(view, "avcC", entry + 8 + 78, Math.min(entry + view.getUint32(entry), stsd[1]));
@@ -74,7 +57,6 @@ function avcSps(view: DataView): Uint8Array | undefined {
   return new Uint8Array(view.buffer, view.byteOffset + avcC[0] + 8, view.getUint16(avcC[0] + 6));
 }
 
-/** When the fragment in `chunk` starts, in seconds, or undefined when it is not a fragment. */
 export function fragmentStart(chunk: ArrayBuffer, timescale: number): number | undefined {
   const view = new DataView(chunk);
   try {
@@ -87,7 +69,6 @@ export function fragmentStart(chunk: ArrayBuffer, timescale: number): number | u
   }
 }
 
-/** Reads an H.264 RBSP bit by bit, skipping emulation prevention bytes. */
 class Bits {
   private readonly bytes: number[] = [];
   private at = 0;
@@ -140,14 +121,6 @@ function skipHrd(bits: Bits): void {
   bits.u(20);
 }
 
-/**
- * How many frames GStreamer's H.264 decoder holds back for the stream in
- * `sps`, a whole SPS NAL unit. In a pipeline that is not live, such as MSE,
- * it shows a frame only once its decoded picture buffer is full. That buffer
- * is the stream's `max_dec_frame_buffering` when the SPS gives one, and
- * otherwise as many frames as the level allows at this picture size. Returns
- * undefined for an SPS it cannot read.
- */
 export function holdFrames(sps: Uint8Array): number | undefined {
   try {
     const bits = new Bits(sps.subarray(1));

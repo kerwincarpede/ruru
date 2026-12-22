@@ -7,7 +7,7 @@ sidebar:
 
 When Ruru starts, the Ruru owl in the middle of the window says **Looking for cameras** while Ruru asks Frigate for its cameras, then **Connecting to your cameras** with a count such as **2 of 5 cameras connected**. The wall appears once every tile plays, or after 20 seconds if a camera is slow, and that camera's tile then says what is wrong. The same happens after you choose **Start streams**.
 
-If Ruru can't read Frigate's cameras, the owl says what went wrong: **Ruru can't reach Frigate** when nothing answers, **Frigate turned Ruru away** when Frigate answers with an error, or **That doesn't look like Frigate** when something else answers. The error itself shows underneath. Ruru tries again every 5 seconds until Frigate answers. Choose **Try again** to try at once, or **Settings** to fix the address.
+If Ruru can't read Frigate's cameras, the owl says what went wrong: **Ruru can't reach Frigate** when nothing answers, **Frigate turned Ruru away** when Frigate answers with an error, or **That doesn't look like Frigate** when something else answers. The error itself shows underneath. Ruru tries again after a few seconds, then every 30 seconds until Frigate answers. Choose **Try again** to try at once, or **Settings** to fix the address.
 
 If Frigate has no cameras yet, the owl says so. Add a camera to Frigate's config, then come back to the Ruru window or choose **Check again**. If you hide every camera, the owl says **Every camera is hidden**. Choose **Show all cameras** to put them all back in Frigate's order, or **Edit layout** to pick which ones.
 

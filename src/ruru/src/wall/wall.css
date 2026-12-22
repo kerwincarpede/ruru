@@ -1,8 +1,3 @@
-/* The wall always takes the remaining space under the toolbar row and scrolls
-   its own grid. Keeping its flex and scroll mode constant stops WebKitGTK
-   rebuilding composited video layers when the Dynamic wall switches views.
-   Auto margins centre a fitted grid and still let a taller grid scroll from
-   its top. */
 .wall {
   position: relative;
   display: flex;
@@ -50,18 +45,12 @@
   object-fit: contain;
 }
 
-/* The two video slots share a local stacking context so the front video always
-   paints over a retiring outgoing video regardless of DOM order, while staying
-   under captions, chips and outlines. */
 .tile-videos {
   position: absolute;
   inset: 0;
   z-index: 0;
 }
 
-/* The snapshot shows until the video plays over it. A tile has a second,
-   hidden video for the stream it is switching to; the outgoing video stays
-   opaque underneath briefly (.is-retiring) while the new layer takes over. */
 .tile-video,
 .tile-freeze {
   opacity: 0;
@@ -85,29 +74,19 @@
   opacity: 1;
 }
 
-/* WebKitGTK shows what is behind a video for a frame or two whenever its
-   decoder restarts. That must not be the snapshot, which is as old as the
-   last time the cameras were loaded. */
 .tile.is-playing .tile-snapshot {
   visibility: hidden;
 }
 
-/* A reconnecting tile never falls back to the snapshot, which can be hours
-   old on a wall that runs unattended. It keeps its own last frame for a
-   while, then shows the owl. */
 .tile.is-reconnecting .tile-snapshot {
   visibility: hidden;
 }
 
-/* A frozen picture is dimmed while the tile waits for new frames. */
 .tile.is-stale .tile-video,
 .tile.is-stale .tile-freeze {
   filter: grayscale(0.6) brightness(0.45);
 }
 
-/* Keep the playing tile and its grid cell in the same positioning mode
-   during takeover. Override only the cell's inline geometry with the
-   visible wall rectangle measured from the grid origin. */
 .wall-cell.is-takeover {
   left: var(--takeover-left) !important;
   top: var(--takeover-top) !important;
@@ -138,7 +117,6 @@
   pointer-events: none;
 }
 
-/* A tile with neither a snapshot nor video: a small, quiet owl. */
 .tile-waiting {
   position: absolute;
   inset: 0;
@@ -158,7 +136,6 @@
   height: auto;
 }
 
-/* Reconnecting with no recent picture: the owl searches for the stream. */
 .tile-lost {
   font-size: 0.9rem;
   opacity: 0.85;
@@ -184,7 +161,7 @@
   position: absolute;
   top: .4rem;
   left: .4rem;
-  max-width: calc(100% - 4.5rem); /* Keep the Hide control clear. */
+  max-width: calc(100% - 4.5rem);
   padding: .3rem .55rem;
   border-radius: 6px;
   background: var(--surface);
@@ -238,7 +215,7 @@
 
 .lock-ratio .wall-cell.resizing {
   aspect-ratio: 16 / 9;
-  height: auto !important; /* Override the grid's freehand inline drag preview. */
+  height: auto !important;
 }
 
 .wall-menu [aria-checked="true"]::after {
@@ -300,9 +277,6 @@
   outline: none;
 }
 
-/* Frigate's activity, drawn in the style chosen in Settings › Appearance:
-   yellow while there is motion, red during an alert. No style covers more
-   than a few pixels of the picture. */
 .tile::after {
   content: "";
   position: absolute;
@@ -312,9 +286,6 @@
   transition: border-color 0.2s ease, background-color 0.2s ease;
 }
 
-/* Outline between tiles: drawn in the gap, outside the picture. The gap
-   between rows is little more than 2px, so the outline is no wider. A
-   maximised tile has no gap around it, so it gets the thin outline. */
 .wall.activity-ring .wall-cell.has-motion {
   box-shadow: 0 0 0 2px var(--motion);
 }
@@ -323,8 +294,6 @@
   box-shadow: 0 0 0 2px var(--alert);
 }
 
-/* Thin outline, just inside the picture's edge. Name only outlines motion
-   the same way. */
 .wall.activity-outline .tile.has-motion::after,
 .wall.activity-caption .tile.has-motion::after,
 .wall.activity-ring .tile.is-maximised.has-motion::after {
@@ -342,7 +311,6 @@
   border-color: transparent;
 }
 
-/* Corner marks, larger during an alert. */
 .wall.activity-corners .tile::after {
   --mark: transparent;
   --arm: 14px;
@@ -370,7 +338,6 @@
   --weight: 3px;
 }
 
-/* Top edge: a bar along the top of the picture. */
 .wall.activity-strip .tile::after {
   bottom: auto;
   height: 3px;
@@ -385,7 +352,6 @@
   background-color: var(--alert);
 }
 
-/* The name turns red during an alert, and in Name only gets a pulsing dot. */
 .wall:is(.activity-ring, .activity-outline, .activity-caption) .tile.is-alert .tile-name {
   background: var(--alert);
 }
@@ -428,7 +394,7 @@
 }
 
 .tile.is-editing .tile-objects {
-  top: 2.4rem; /* Keep the Hide control clear. */
+  top: 2.4rem;
 }
 
 .tile-chip {
@@ -443,8 +409,6 @@
   background: var(--alert);
 }
 
-/* Outside Edit layout, tiles jump straight to their places without geometry
-   animation: sliding live video cells hitches the page in WebKitGTK. */
 .wall:not(.is-editing) .react-grid-layout,
 .wall:not(.is-editing) .react-grid-item,
 .wall:not(.is-editing) .wall-cell {

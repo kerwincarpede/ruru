@@ -1,8 +1,3 @@
-//! What an incident is and how it moves on: opened by a Frigate review or a
-//! request, joined by more cameras, ended once it has been quiet. No clock,
-//! network or files here; the agent passes the time in and carries out the
-//! shots and messages this asks for.
-
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use serde::{Deserialize, Serialize};
@@ -15,50 +10,30 @@ use super::wire::Request;
 use super::{Assessment, Threat, assess::choose};
 use crate::mqtt::discovery::camera_label;
 
-/// How long nothing may happen before an incident ends, in seconds.
 pub const QUIET: u64 = 120;
-/// The shortest time between two messages about one incident, in seconds.
 const UPDATE_GAP: u64 = 60;
-/// How often the cameras that still see something are looked at, in seconds.
 const LOOK_GAP: u64 = 60;
-/// How long a message waits for a picture from each camera it names, in
-/// seconds.
 const PICTURE_WAIT: u64 = 3;
-/// The most stills of one camera taken in one look.
 pub const STILLS_A_LOOK: u64 = 4;
-/// Repeat looks stop once an incident has this many stills.
 const MAX_STILLS: usize = 400;
-/// The most cameras one incident follows.
 const MAX_CAMERAS: usize = crate::settings::MAX_TILES;
-/// How often a live still is tried.
 const LIVE_TRIES: u8 = 3;
-/// How long the last brief message waits for the report, in seconds.
 const REPORT_WAIT: u64 = 120;
-/// How long a review that Frigate said no more about counts as going on, in
-/// seconds.
 const REVIEW_LIFE: u64 = 60 * 60;
-/// How long an unsent message is worth sending, in seconds.
 const MESSAGE_LIFE: u64 = 24 * 60 * 60;
-/// The shortest time between two assessments, in seconds.
 const ASSESS_GAP: u64 = 60;
-/// The most pictures one message shows.
 const MAX_PICTURES: usize = 4;
-/// Gotify priorities: the first alert and a threat turning high sound, the
-/// rest arrive silently.
 const LOUD: u8 = 8;
 const SILENT: u8 = 2;
 
-/// A still to fetch.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Shot {
     pub camera: String,
-    /// The recorded moment, in Unix seconds, or `None` for now.
     pub at: Option<u64>,
     tries: u8,
 }
 
 impl Shot {
-    /// The recorded picture of `camera` at `at`.
     pub fn recorded(camera: &str, at: u64) -> Self {
         Self {
             at: Some(at),
@@ -75,14 +50,11 @@ impl Shot {
     }
 }
 
-/// A saved still. Its token names the file and its link.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Still {
     pub token: String,
     pub camera: String,
-    /// The moment it shows, in Unix seconds.
     pub shows: u64,
-    /// When Ruru saved it, which its link's life counts from.
     pub saved: u64,
 }
 
@@ -97,32 +69,24 @@ pub enum Kind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Delivery {
     Waiting,
-    /// Handed to the network. Found after a crash, it may have arrived, so it
-    /// is not sent again.
     Sending,
     Sent,
     Dropped,
 }
 
-/// One message to the phones, written down before it is sent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Outgoing {
     pub kind: Kind,
     pub title: String,
-    /// Markdown.
     pub body: String,
-    /// Tokens of the stills it shows.
     pub pictures: Vec<String>,
     pub priority: u8,
     pub delivery: Delivery,
-    /// It is plain text that leaves the rest to the incident in a browser.
     #[serde(default)]
     pub brief: bool,
-    /// It waits for the report until then.
     #[serde(default)]
     held_until: Option<u64>,
     created: u64,
-    /// When it was sent, or dropped.
     settled: Option<u64>,
     attempts: u32,
     retry_at: u64,
@@ -140,22 +104,17 @@ pub(super) struct Review {
     pub camera: String,
     pub seen: u64,
     pub ended: bool,
-    /// When it began, or 0 when an older Ruru saved it.
     #[serde(default)]
     pub started: u64,
     #[serde(default)]
     pub objects: Vec<String>,
 }
 
-/// What the AI answered, with what it was shown, so the same question can be
-/// asked again.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Assessed {
     pub result: Assessment,
-    /// The words sent with the pictures.
     #[serde(default)]
     pub evidence: String,
-    /// The pictures sent, in order.
     #[serde(default)]
     pub stills: Vec<Still>,
 }
@@ -167,24 +126,19 @@ pub struct Response {
 }
 
 impl Response {
-    /// Puts it among `given` by its time: one left for a stopped agent is
-    /// taken in after newer ones, and the last is the one that counts.
     pub fn keep(self, given: &mut Vec<Self>) {
         let place = given.partition_point(|other| other.at <= self.at);
         given.insert(place, self);
     }
 }
 
-/// A request that opened or joined an incident.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Asked {
     pub at: u64,
-    /// How far it looks back.
     pub minutes: u8,
     pub reason: String,
 }
 
-/// One incident, as saved in its `incident.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Incident {
     pub id: String,
@@ -192,21 +146,16 @@ pub struct Incident {
     pub ended: Option<u64>,
     last_activity: u64,
     last_look: u64,
-    /// Why requests were made, in order.
     pub reasons: Vec<String>,
-    /// The requests themselves, for the report.
     #[serde(default)]
     pub requests: Vec<Asked>,
     pub cameras: Vec<String>,
-    /// When each camera joined.
     #[serde(default)]
     pub(super) joined: BTreeMap<String, u64>,
-    /// How many of `cameras` a message has named.
     announced: usize,
     severity: Option<Severity>,
     pub objects: BTreeSet<String>,
     pub(super) reviews: BTreeMap<String, Review>,
-    /// Stills still to fetch.
     shots: Vec<Shot>,
     pub stills: Vec<Still>,
     pub messages: Vec<Outgoing>,
@@ -214,19 +163,14 @@ pub struct Incident {
     pub responses: Vec<Response>,
     #[serde(default)]
     pub assessments: Vec<Assessed>,
-    /// When the last assessment began.
     #[serde(default)]
     asked: u64,
-    /// How many facts apart from the pictures it was told.
     #[serde(default)]
     considered: usize,
-    /// The same for the one going on.
     #[serde(skip)]
     considering: Option<usize>,
 }
 
-/// Backslash-escapes what Markdown would act on, because reasons and names
-/// come from outside.
 pub(super) fn plain(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
@@ -301,7 +245,6 @@ impl Incident {
         }
     }
 
-    /// Whether `camera`'s first picture is still on its way.
     fn awaits_picture(&self, camera: &str) -> bool {
         self.shots
             .iter()
@@ -309,7 +252,6 @@ impl Incident {
             && !self.stills.iter().any(|still| still.camera == camera)
     }
 
-    /// The cameras already named whose pictures missed every message so far.
     fn late_pictures(&self) -> Vec<String> {
         let shown: HashSet<&str> = self
             .messages
@@ -326,7 +268,6 @@ impl Incident {
             .collect()
     }
 
-    /// The newest still of each of `cameras`, for one message.
     fn pictures(&self, cameras: &[String]) -> Vec<String> {
         cameras
             .iter()
@@ -367,7 +308,6 @@ impl Incident {
         message
     }
 
-    /// What happened in a few words: as the AI last put it, or from the facts.
     pub fn subject(&self) -> String {
         self.assessments
             .iter()
@@ -377,7 +317,6 @@ impl Incident {
             .map_or_else(|| brief::facts(self), |title| brief::outside(title))
     }
 
-    /// The last threat level the AI gave, whatever failed since.
     pub fn known_threat(&self) -> Option<Threat> {
         self.assessments
             .iter()
@@ -385,8 +324,6 @@ impl Incident {
             .find_map(|assessed| assessed.result.threat)
     }
 
-    /// Whether its last message was a brief one, which takes the report's
-    /// place.
     pub fn ended_briefly(&self) -> bool {
         self.messages
             .iter()
@@ -472,15 +409,10 @@ impl Incident {
             .unwrap_or_default()
     }
 
-    /// How much is known apart from the pictures. It only grows.
     fn facts(&self) -> usize {
         self.cameras.len() + self.reviews.len() + self.objects.len() + self.reasons.len()
     }
 
-    /// Whether to ask the AI now: when it would see something the last
-    /// question did not show, or to try again after a failure. Pictures on
-    /// their way first get their chance to come. Without any there is nothing
-    /// to ask, which is said once.
     fn assessment_due(&self, now: u64) -> bool {
         let looked = self.joined.values().copied().fold(self.last_look, u64::max);
         self.is_open()
@@ -499,16 +431,12 @@ impl Incident {
             }
     }
 
-    /// Takes in an assessment, with a message when the threat level changed.
-    /// One that failed changes it to **Not assessed**; the level before that
-    /// decides whether high is news.
     fn assessed(&mut self, new: Assessed, now: u64, brief: bool) {
         self.considered = self.considering.take().unwrap_or(self.facts());
         let last = self.assessments.last().map(|last| &last.result);
         let changed = last.is_none_or(|last| last.threat != new.result.threat);
         let known = self.known_threat();
         let sounds = new.result.threat == Some(Threat::High) && known != Some(Threat::High);
-        // The same failure each minute is kept once.
         if new.result.threat.is_none()
             && last.is_some_and(|last| last.threat.is_none() && last.why == new.result.why)
         {
@@ -530,8 +458,6 @@ impl Incident {
             }
             body.push_str(&format!("Cameras: {}.", plain(&names(&self.cameras))));
             let title = format!("{}: {}", result.level(), self.headline());
-            // It names every camera, so those not shown yet go first. One whose
-            // picture is still coming gets it in a later update.
             let mut first = self.cameras[self.announced..].to_vec();
             first.extend(self.late_pictures());
             let rest = self.cameras.iter().filter(|name| !first.contains(name));
@@ -548,8 +474,6 @@ impl Incident {
         self.assessments.push(new);
     }
 
-    /// Moves the incident on to `now`, returning whether it changed. `alone`
-    /// when Frigate reports nothing on other cameras.
     fn tick(&mut self, now: u64, brief: Option<Brief>, alone: bool) -> bool {
         if !self.is_open() {
             return false;
@@ -578,7 +502,6 @@ impl Incident {
                 let since = self.joined.get(name).copied().unwrap_or_default();
                 self.awaits_picture(name) && now < since + PICTURE_WAIT
             });
-            // A brief message has one picture; the rest are in the incident.
             let late = if brief.is_some() {
                 Vec::new()
             } else {
@@ -636,28 +559,19 @@ impl Incident {
     }
 }
 
-/// The incident that is open, if any, and ended ones with messages to send.
 #[derive(Debug, Default)]
 pub struct Engine {
     incidents: Vec<Incident>,
-    /// Reviews of ended incidents, which never open another.
     finished: HashSet<String>,
-    /// Incidents changed since [`Engine::take_changed`].
     changed: BTreeSet<String>,
     latest: Option<(String, bool)>,
-    /// The newest incident's last assessment.
     assessment: Option<Assessment>,
-    /// Incidents that ended since [`Engine::take_ended`].
     ended: Vec<String>,
-    /// Set while a browser can open incidents, so messages are brief.
     pub brief: Option<Brief>,
-    /// Frigate's reviews going on, whether they matter here or not: the
-    /// camera and when each was last heard of.
     going_on: BTreeMap<String, (String, u64)>,
 }
 
 impl Engine {
-    /// Picks up the saved incidents after a restart.
     pub fn resume(saved: Vec<Incident>, now: u64) -> Self {
         let mut engine = Self::default();
         let mut saved = saved;
@@ -689,22 +603,18 @@ impl Engine {
         self.incidents.iter_mut().find(|incident| incident.id == id)
     }
 
-    /// The newest incident's id and whether it is still open.
     pub fn latest(&self) -> Option<(&str, bool)> {
         self.latest.as_ref().map(|(id, open)| (id.as_str(), *open))
     }
 
-    /// The newest incident's last assessment.
     pub fn assessment(&self) -> Option<&Assessment> {
         self.assessment.as_ref()
     }
 
-    /// The open incident, when it is time to ask the AI about it.
     pub fn assessment_due(&self, now: u64) -> Option<&Incident> {
         self.open().filter(|incident| incident.assessment_due(now))
     }
 
-    /// The AI is being asked. The incident stays open until it has answered.
     pub fn assessment_begun(&mut self, id: &str, now: u64) {
         if let Some(incident) = self.get_mut(id) {
             incident.asked = now;
@@ -725,15 +635,12 @@ impl Engine {
         }
     }
 
-    /// The AI is no longer being asked, and no answer will come.
     pub fn assessment_dropped(&mut self) {
         for incident in &mut self.incidents {
             incident.considering = None;
         }
     }
 
-    /// The incidents that ran their course since the last call, for their
-    /// reports. One that was abandoned is not among them.
     pub fn take_ended(&mut self) -> Vec<Incident> {
         let ended = std::mem::take(&mut self.ended);
         self.incidents
@@ -743,18 +650,14 @@ impl Engine {
             .collect()
     }
 
-    /// Whether incident `id` is open or still has messages to send.
     pub fn holds(&self, id: &str) -> bool {
         self.incidents.iter().any(|incident| incident.id == id)
     }
 
-    /// Drops an ended incident the owner deleted.
     pub fn forget(&mut self, id: &str) {
         self.incidents.retain(|incident| incident.id != id);
     }
 
-    /// The incidents to save. Ended ones with nothing left to send are then
-    /// forgotten.
     pub fn take_changed(&mut self) -> Vec<Incident> {
         let changed = std::mem::take(&mut self.changed);
         let out = self
@@ -788,8 +691,6 @@ impl Engine {
         &mut self.incidents[index]
     }
 
-    /// Takes note of any review, so a message can say whether something goes
-    /// on elsewhere.
     pub fn notice(&mut self, event: &ReviewEvent, now: u64) {
         self.going_on
             .retain(|_, (_, heard)| now < *heard + REVIEW_LIFE);
@@ -801,7 +702,6 @@ impl Engine {
         }
     }
 
-    /// The ended incident whose last message waits for its report.
     pub fn awaits_report(&self) -> Option<&str> {
         self.incidents
             .iter()
@@ -814,7 +714,6 @@ impl Engine {
             .map(|incident| incident.id.as_str())
     }
 
-    /// Joins a finished report with the last message about its incident.
     pub fn report_ready(&mut self, report: &Report) {
         let Some(incident) = self.get_mut(&report.id) else {
             return;
@@ -832,7 +731,6 @@ impl Engine {
         }
     }
 
-    /// Takes in a review Frigate reported on a camera the owner chose.
     pub fn review(&mut self, event: ReviewEvent, now: u64, id: impl FnOnce() -> String) {
         let known = self
             .open()
@@ -875,7 +773,6 @@ impl Engine {
         );
     }
 
-    /// Takes in a request for `cameras`, looking back over its minutes.
     pub fn request(
         &mut self,
         cameras: &[String],
@@ -903,7 +800,6 @@ impl Engine {
                 continue;
             }
             incident.look(camera);
-            // A repeated request does not stack a second look back.
             if incident
                 .shots
                 .iter()
@@ -919,7 +815,6 @@ impl Engine {
         }
     }
 
-    /// Stops following reviews, as when **Incident analysis** is turned off.
     pub fn drop_reviews(&mut self, now: u64) {
         if let Some(id) = self.open().map(|incident| incident.id.clone())
             && let Some(incident) = self.get_mut(&id)
@@ -933,8 +828,6 @@ impl Engine {
         }
     }
 
-    /// Ends everything without another message, as when the agent is turned
-    /// off.
     pub fn abandon(&mut self, now: u64) {
         for incident in &mut self.incidents {
             incident.ended.get_or_insert(now);
@@ -951,8 +844,6 @@ impl Engine {
         }
     }
 
-    /// Moves the open incident on. Without anywhere to send messages they are
-    /// dropped, so setting Gotify up later does not send old news.
     pub fn tick(&mut self, now: u64, gotify: bool) {
         for incident in &mut self.incidents {
             let was_open = incident.is_open();
@@ -982,7 +873,6 @@ impl Engine {
         }
     }
 
-    /// The next still to fetch, live ones first.
     pub fn next_shot(&self) -> Option<(String, Shot)> {
         let incident = self.open()?;
         let shot = incident
@@ -1000,8 +890,6 @@ impl Engine {
         }
     }
 
-    /// A still could not be fetched. A live one is tried again; when Frigate
-    /// is `unreachable`, looking back is given up.
     pub fn shot_failed(&mut self, id: &str, shot: &Shot, unreachable: bool) {
         if let Some(incident) = self.get_mut(id) {
             incident.shots.retain(|waiting| waiting != shot);
@@ -1010,7 +898,6 @@ impl Engine {
                     incident.shots.retain(|waiting| waiting.at.is_none());
                 }
             } else if shot.tries + 1 < LIVE_TRIES {
-                // To the back, so one dead camera does not hold up the rest.
                 incident.shots.push(Shot {
                     tries: shot.tries + 1,
                     ..shot.clone()
@@ -1019,8 +906,6 @@ impl Engine {
         }
     }
 
-    /// An open review not heard about for `age` seconds, to ask Frigate about
-    /// in case its end was missed.
     pub fn stale_review(&self, now: u64, age: u64) -> Option<String> {
         self.open()?
             .reviews
@@ -1030,7 +915,6 @@ impl Engine {
             .map(|(id, _)| id.clone())
     }
 
-    /// Frigate's answer about a review: over or still going.
     pub fn review_checked(&mut self, review: &str, ended: bool, now: u64) {
         let Some(id) = self.open().map(|incident| incident.id.clone()) else {
             return;
@@ -1046,9 +930,6 @@ impl Engine {
         }
     }
 
-    /// The next message to send, now marked as being sent. Save it before
-    /// sending. One that sounds goes ahead of anything else, and one
-    /// incident's messages stay in order.
     pub fn start_send(&mut self, now: u64) -> Option<(String, usize, Outgoing)> {
         let (incident, index) = self
             .incidents
@@ -1070,8 +951,6 @@ impl Engine {
         Some((incident.id.clone(), index, incident.messages[index].clone()))
     }
 
-    /// How sending went. A failure is tried again after 2 seconds, doubling
-    /// to a minute.
     pub fn sent(&mut self, id: &str, index: usize, delivered: bool, now: u64) {
         let Some(message) = self
             .get_mut(id)
@@ -1179,7 +1058,6 @@ mod tests {
         assert_eq!(engine.take_ended()[0].id, "a");
         assert!(engine.take_ended().is_empty(), "one report each");
 
-        // A late word about a finished review opens nothing.
         engine.take_changed();
         engine.review(event("r1", "front_door", Stage::Update), 1230, || {
             "c".into()
@@ -1209,7 +1087,6 @@ mod tests {
         );
     }
 
-    /// Fetches only the next still, as the agent does.
     fn take_shot(engine: &mut Engine, now: u64) {
         let (id, shot) = engine.next_shot().unwrap();
         engine.shot_saved(&id, &shot, still(&shot.camera, now));
@@ -1397,7 +1274,6 @@ mod tests {
         }
     }
 
-    /// Assesses the open incident as `threat` and gives back what was sent.
     fn assess(engine: &mut Engine, threat: Option<Threat>, now: u64) -> Vec<Outgoing> {
         let id = engine.assessment_due(now).expect("due").id.clone();
         let stills = choose(engine.open().unwrap());
@@ -1411,7 +1287,6 @@ mod tests {
         deliver(engine, now)
     }
 
-    /// An incident on one camera whose first alert is out.
     fn alerted(now: u64) -> Engine {
         let mut engine = Engine::default();
         engine.review(event("r1", "front_door", Stage::New), now, || "a".into());
@@ -1439,8 +1314,6 @@ mod tests {
 
     #[test]
     fn a_request_is_asked_about_once_unless_something_is_new() {
-        // More cameras than pictures in a question: late recordings of them
-        // would change nothing in it.
         for count in [2, 6] {
             let cameras: Vec<String> = (0..count).map(|n| format!("camera_{n}")).collect();
             let mut engine = Engine::default();
@@ -1498,7 +1371,6 @@ mod tests {
         assert!(low[0].2.contains("A \\*person\\*.") && low[0].2.contains("They wait."));
         assert!(next(Some(Threat::Low)).is_empty(), "unchanged");
         assert_eq!(next(Some(Threat::High))[0].1, LOUD);
-        // A failure is never passed off as safe, and high is not news after it.
         let failed = next(None);
         assert_eq!(failed[0].0, "Not assessed: Alert at Front door");
         assert_eq!(failed[0].1, SILENT);
@@ -1549,7 +1421,6 @@ mod tests {
         assert_eq!(sent[0].priority, LOUD);
         assert!(sent[1].body.contains("Last assessment: High threat."));
 
-        // A restart keeps the answer; a new incident starts without one.
         let text = serde_json::to_string(&engine.take_changed()).unwrap();
         let mut engine = Engine::resume(serde_json::from_str(&text).unwrap(), 1150);
         assert!(engine.assessment().is_some());
@@ -1576,7 +1447,6 @@ mod tests {
         report: true,
     };
 
-    /// A brief engine whose first alert is out, at 1000.
     fn brief_alert() -> Engine {
         let mut engine = Engine {
             brief: Some(BRIEF),
@@ -1594,7 +1464,6 @@ mod tests {
         engine
     }
 
-    /// Lets a brief incident end at 1300, giving back its id.
     fn end_briefly(engine: &mut Engine) {
         engine.review(event("r1", "front_gate", Stage::End), 1180, || "b".into());
         take_shots(engine, 1180);
@@ -1654,7 +1523,6 @@ mod tests {
         engine.report_ready(&report());
         assert!(engine.start_send(1430).is_none(), "nothing follows");
 
-        // With reports kept from Gotify there is nothing to wait for.
         let mut engine = brief_alert();
         engine.brief = Some(Brief {
             report: false,

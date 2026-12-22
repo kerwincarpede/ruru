@@ -1,8 +1,3 @@
-//! A name for a signed-in browser that its owner would recognise, from the
-//! `User-Agent` it sends.
-
-/// What a browser's `User-Agent` says it is. Most claim to be others too, so
-/// the more particular come first.
 const BROWSERS: [(&str, &str); 9] = [
     ("Edg", "Edge"),
     ("OPR/", "Opera"),
@@ -14,7 +9,6 @@ const BROWSERS: [(&str, &str); 9] = [
     ("Safari/", "Safari"),
     ("AppleWebKit/", "Safari"),
 ];
-/// What it runs on, again with the more particular first.
 const DEVICES: [(&str, &str); 7] = [
     ("iPhone", "iPhone"),
     ("iPad", "iPad"),
@@ -25,8 +19,6 @@ const DEVICES: [(&str, &str); 7] = [
     ("Linux", "Linux"),
 ];
 
-/// Such as "Safari on iPhone". Only names listed here come out, whatever the
-/// browser sent.
 pub fn name(user_agent: &str) -> String {
     let find = |names: &[(&str, &'static str)]| {
         names

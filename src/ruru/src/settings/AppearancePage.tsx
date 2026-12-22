@@ -8,27 +8,18 @@ import DynamicWallPreview from "./DynamicWallPreview";
 interface AppearancePageProps {
   wall: WallOptions;
   mqttEnabled: boolean;
-  /** The current Frigate server, whose wall the Dynamic wall choices are for. */
   server: string | null;
-  /** That server's saved Dynamic wall choices. */
   dynamic: DynamicWall;
-  /** The cameras on that server's wall, in wall order. */
   cameras: string[];
-  /** The object labels Frigate tracks on those cameras. */
   objects: string[];
   layout: SavedLayout | undefined;
-  /** The wall area's size, for the preview. */
   wallSize: WallSize;
   onSaved: (options: WallOptions) => void;
-  /** Saved with the Dynamic wall's choices, which return every setting. */
   onDynamicSaved: (settings: Settings) => void;
-  /** Closes Settings, in Ruru's window. */
   onClose?: () => void;
-  /** The page is open in a browser, in the browser's design. */
   remote?: boolean;
 }
 
-/** The same cameras, in any order. */
 const sameCameras = (a: string[], b: string[]) => a.length === b.length && a.every((camera) => b.includes(camera));
 
 export default function AppearancePage({ wall, mqttEnabled, server, dynamic, cameras, objects, layout, wallSize, onSaved, onDynamicSaved, onClose, remote = false }: AppearancePageProps) {
@@ -37,8 +28,6 @@ export default function AppearancePage({ wall, mqttEnabled, server, dynamic, cam
   const [activityStyle, setActivityStyle] = useState(wall.activityStyle);
   const [mainWhenEnlarged, setMainWhenEnlarged] = useState(wall.mainWhenEnlarged);
   const [streamInfo, setStreamInfo] = useState(wall.streamInfo);
-  // Home Assistant can turn the Dynamic wall on or off while this page is
-  // open, so the checkbox follows the saved setting until it is changed here.
   const [dynamicWallPick, setDynamicWallPick] = useState<boolean | null>(null);
   const dynamicWall = dynamicWallPick ?? wall.dynamicWall;
   const [slots, setSlots] = useState<[string, string]>([dynamic.heroSlots[0] ?? "", dynamic.heroSlots[1] ?? ""]);
@@ -46,15 +35,12 @@ export default function AppearancePage({ wall, mqttEnabled, server, dynamic, cam
   const [ignored, setIgnored] = useState(dynamic.ignoredObjects);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Both slots on Automatic, or two different cameras.
   const slotsValid = slots[0] === slots[1] ? slots[0] === "" : slots[0] !== "" && slots[1] !== "";
   const heroSlots = slots[0] && slots[1] ? [...slots] : [];
   const dynamicChanged = dynamicWall !== wall.dynamicWall || (server !== null && (heroSlots.join("\n") !== dynamic.heroSlots.join("\n") || !sameCameras(priority, dynamic.priorityCameras) || !sameCameras(ignored, dynamic.ignoredObjects)));
   const changed = activity !== wall.activity || activityStyle !== wall.activityStyle || streamInfo !== wall.streamInfo || mainWhenEnlarged !== wall.mainWhenEnlarged || dynamicChanged;
   const offerChoices = server !== null && cameras.length > 0;
-  // A saved slot for a camera no longer on the wall is still offered, so it can be seen and changed.
   const slotChoices = [...cameras, ...slots.filter((slot) => slot && !cameras.includes(slot))];
-  // Likewise a left-out object Frigate no longer tracks, so it can be ticked again.
   const objectChoices = [...objects, ...ignored.filter((label) => !objects.includes(label))];
 
   const save = async (event: FormEvent) => {

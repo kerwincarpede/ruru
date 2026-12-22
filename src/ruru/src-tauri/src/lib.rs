@@ -4,34 +4,25 @@ use tauri::Manager;
 mod attempts;
 mod display;
 mod frigate;
-/// Entry points for the packaged host controls.
 pub mod host_controls;
 mod instance;
 mod menu;
 mod mqtt;
 mod playback;
 mod remote;
-/// The security agent's service and its settings.
 pub mod security;
 mod settings;
 mod update;
 mod webview;
 
-/// The app's name and version, for the window footer.
-///
-/// Mirrored by `AppInfo` in `src/app/api.ts`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppInfo {
     pub name: String,
     pub version: String,
-    /// This copy brings the security agent, so Settings offers it.
     pub security_agent: bool,
 }
 
-/// Ruru's name and the version this binary was built as, so the page shows
-/// the version that is actually running. Not `pub`: a public command at the
-/// crate root clashes with the macros `#[tauri::command]` exports (E0255).
 #[tauri::command]
 fn app_info(app: tauri::AppHandle) -> AppInfo {
     AppInfo {
@@ -41,14 +32,10 @@ fn app_info(app: tauri::AppHandle) -> AppInfo {
     }
 }
 
-/// The version this build is: `tauri.conf.json`'s, which a release stamps
-/// and the updater compares. `Cargo.toml`'s stays at its placeholder.
 pub fn app_version(package: &tauri::PackageInfo) -> String {
     package.version.to_string()
 }
 
-/// Starts the app. Kept thin: each feature lives in its own module and only
-/// its commands are registered here.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     webview::prepare_environment();

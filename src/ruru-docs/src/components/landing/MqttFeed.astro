@@ -1,7 +1,4 @@
 ---
-// The MQTT messages behind the hero's story, as `mosquitto_sub -v` would show
-// them: Frigate's activity topics and Ruru's own. The newest message scrolls
-// in at the bottom in step with the wall (see HeroWall.astro).
 ---
 
 <div class="fdp" role="log" aria-label="MQTT messages between Frigate, Home Assistant and Ruru">
@@ -33,8 +30,6 @@
 </div>
 
 <style>
-	/* ---------- MQTT feed ---------- */
-
 	.fdp { box-sizing: border-box; width: 100%; overflow: hidden; border: 1px solid var(--ru-hair-strong); border-radius: 14px; background: rgba(12, 14, 18, 0.88); backdrop-filter: blur(14px); box-shadow: 0 30px 80px -24px rgba(0, 0, 0, 0.85); font-family: var(--ru-font-mono); color: var(--ru-text); }
 	.fdp-h { display: flex; align-items: center; gap: 9px; padding: 11px 14px; border-bottom: 1px solid var(--ru-hair); font-size: 11.5px; color: var(--ru-muted); white-space: nowrap; }
 	.fdp-h b { color: var(--ru-text); font-weight: 600; letter-spacing: 0.04em; }
@@ -50,7 +45,6 @@
 	.fr-p { font-weight: 600; }
 	.p-on { color: #e8b73f; } .p-al { color: #ff6b70; } .p-off { color: #7c776f; } .p-v { color: #ece9e3; }
 
-	/* Rows are 26 px; the newest row sits at the bottom of the window. */
 	@keyframes cr-feed-scroll {
 		0%, 1.6% { transform: translateY(338px); }
 		2%, 3.6% { transform: translateY(312px); }

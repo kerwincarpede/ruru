@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { SPS_MAIN, SPS_RESTRICTED, SPS_SUB, fragment, initSegment, mp4Box } from "../test/fmp4";
 import { MAX_DPB_FRAMES, fragmentStart, holdFrames, parseInit } from "./fmp4";
 
-/** Writes an SPS field by field, adding emulation prevention bytes as an encoder does. */
 class SpsWriter {
   private bits: number[] = [];
   u(count: number, value: number) {
@@ -35,12 +34,10 @@ class SpsWriter {
   }
 }
 
-/** An SPS with every optional part this reader has to step over. */
 function fullSps({ profile = 100, level = 40, widthMbs = 120, heightUnits = 34, frameMbsOnly = 0, refs = 3, restriction = 6 as number | null, constraints = 0 } = {}) {
   const sps = new SpsWriter().u(8, profile).u(8, constraints).u(8, level).ue(0);
   if (profile === 100 || profile === 244) {
     sps.ue(3).u(1, 0).ue(0).ue(0).u(1, 0).u(1, 1);
-    // Twelve scaling lists: the first sends deltas until one ends the list; the rest are absent.
     sps.u(1, 1).se(4).se(-12);
     for (let i = 1; i < 12; i++) sps.u(1, 0);
   }
@@ -48,7 +45,6 @@ function fullSps({ profile = 100, level = 40, widthMbs = 120, heightUnits = 34, 
   sps.ue(refs).u(1, 0).ue(widthMbs - 1).ue(heightUnits - 1).u(1, frameMbsOnly);
   if (!frameMbsOnly) sps.u(1, 0);
   sps.u(1, 1).u(1, 1).ue(0).ue(0).ue(0).ue(4);
-  // VUI: extended aspect ratio, overscan, colour, chroma location, timing, NAL and VCL HRD.
   sps.u(1, 1).u(1, 1).u(8, 255).u(16, 1).u(16, 1).u(1, 1).u(1, 0).u(1, 1).u(3, 5).u(1, 0).u(1, 1).u(24, 0x010101);
   sps.u(1, 1).ue(0).ue(0).u(1, 1).u(32, 1).u(32, 50).u(1, 1);
   for (let hrd = 0; hrd < 2; hrd++) sps.u(1, 1).ue(1).u(4, 0).u(4, 0).ue(1).ue(1).u(1, 0).ue(2).ue(2).u(1, 1).u(20, 0);
@@ -66,17 +62,13 @@ describe("holdFrames", () => {
   it("is the stream's own frame buffering when it gives one", () => {
     expect(holdFrames(new Uint8Array(SPS_RESTRICTED))).toBe(1);
     expect(holdFrames(fullSps({ restriction: 6 }))).toBe(6);
-    // Never fewer than the reference frames, never more than H.264 allows.
     expect(holdFrames(fullSps({ restriction: 0, refs: 3 }))).toBe(3);
     expect(holdFrames(fullSps({ restriction: 40, refs: 3 }))).toBe(MAX_DPB_FRAMES);
   });
 
   it("reads past scaling lists, picture order type 1, fields, cropping and HRD parameters", () => {
-    // Level 4.0, 1920×1088 in fields: 32768 / 8160 = 4 frames.
     expect(holdFrames(fullSps({ restriction: null }))).toBe(4);
-    // Level 1b on Main, 176×144: 396 / 99 = 4 frames.
     expect(holdFrames(fullSps({ profile: 77, level: 11, constraints: 0x10, widthMbs: 11, heightUnits: 9, frameMbsOnly: 1, refs: 1, restriction: null }))).toBe(4);
-    // An unknown level counts as the largest.
     expect(holdFrames(fullSps({ profile: 77, level: 99, widthMbs: 11, heightUnits: 9, frameMbsOnly: 1, refs: 1, restriction: null }))).toBe(MAX_DPB_FRAMES);
   });
 
@@ -101,9 +93,7 @@ describe("parseInit", () => {
     expect(parseInit(fragment(0))).toBeUndefined();
     expect(parseInit(new ArrayBuffer(4))).toBeUndefined();
     expect(parseInit(initSegment(0))).toBeUndefined();
-    // A box that claims more bytes than there are.
     expect(parseInit(new Uint8Array([0, 0, 1, 0, ...mp4Box("moov").slice(4)]).buffer)).toBeUndefined();
-    // A truncated mdhd.
     const short = new Uint8Array(mp4Box("moov", mp4Box("trak", mp4Box("mdia", mp4Box("mdhd", [1, 0, 0, 0])))));
     expect(parseInit(short.buffer)).toBeUndefined();
   });

@@ -14,7 +14,6 @@ import { message } from "./securityText";
 
 type Action = "test" | "enable" | "disable" | "toggle-reboot" | "authorise-reboot";
 
-/** What a browser asks the password for. */
 const CONFIRM: Record<Exclude<Action, "toggle-reboot">, { title: string; action: string; about?: string }> = {
   test: { title: "Test host controls", action: "Test" },
   enable: { title: "Turn on host controls", action: "Turn on and restart", about: "The wall closes and opens again, so the cameras are away for a moment. Without Keep me signed in, you sign in again." },
@@ -24,13 +23,10 @@ const CONFIRM: Record<Exclude<Action, "toggle-reboot">, { title: string; action:
 
 interface HostControlsProps {
   mqttEnabled: boolean;
-  /** It is a page of its own in a browser, which asks for the password before each change. */
   remote?: boolean;
-  /** How they are doing was read again, or changed. Keep it the same function. */
   onStatus?: (status: HostControlsStatus) => void;
 }
 
-/** Sets up the independent Ubuntu service, signed in with Ruru’s Home Assistant account or its own. */
 export default function HostControls({ mqttEnabled, remote = false, onStatus }: HostControlsProps) {
   const [confirming, setConfirming] = useState<Action>();
   const [restarting, setRestarting] = useState(false);
@@ -58,7 +54,6 @@ export default function HostControls({ mqttEnabled, remote = false, onStatus }: 
         const next = await hostControlsStatus();
         if (active) setStatus(next);
       } catch {
-        // A later refresh can recover from a transient failure.
       }
     };
     if (busy === undefined) void refresh();
@@ -86,7 +81,6 @@ export default function HostControls({ mqttEnabled, remote = false, onStatus }: 
 
   const ready = busy === undefined && (shared || (username.trim() !== "" && password !== ""));
 
-  /** Does `action`. A browser sends the passwords typed for it. */
   const run = async (action: Action, confirmed?: string, administratorPassword = "") => {
     setBusy(action);
     setError(undefined);
@@ -132,8 +126,6 @@ export default function HostControls({ mqttEnabled, remote = false, onStatus }: 
     }
   };
 
-  // These fields sit inside the Home Assistant page's form, whose Enter saves the
-  // broker and closes Settings. Enter here tests the host controls account instead.
   const testOnEnter = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "Enter" || event.nativeEvent.isComposing || !(event.target instanceof HTMLInputElement)) return;
     event.preventDefault();

@@ -2,12 +2,10 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { remoteAccess, saveRemoteAccess, type RemoteAccess, type RemoteAccessInput } from "../app/api";
 import PasswordDialog from "./PasswordDialog";
 
-/** The error's message for the user. Commands reject with a string. */
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** The fields as typed. The password is empty until a new one is typed. */
 interface Draft {
   enabled: boolean;
   address: string;
@@ -21,13 +19,10 @@ const draftOf = (saved: RemoteAccess): Draft => ({ enabled: saved.enabled, addre
 const WARNING = "With a wrong address, port or proxy, no browser can open Ruru, and you can only put it right on Ruru’s computer.";
 
 interface RemoteAccessPageProps {
-  /** Closes Settings, in Ruru's window. */
   onClose?: () => void;
-  /** The page is open in a browser, which asks for the password before it saves. */
   remote?: boolean;
 }
 
-/** What a browser has to know once `now` replaced `before`. */
 function outcome(before: RemoteAccess, now: RemoteAccess, newPassword: boolean): ReactNode {
   if (!now.enabled) return "Remote access is off, so this page no longer works. Turn it on again on Ruru’s computer.";
   if (now.address !== before.address) {
@@ -40,7 +35,6 @@ function outcome(before: RemoteAccess, now: RemoteAccess, newPassword: boolean):
   return newPassword ? "Saved. Sign in with the new password." : "Saved. Remote access starts again in a moment.";
 }
 
-/** Settings › Remote access: changing settings from a browser, through the user's reverse proxy. */
 export default function RemoteAccessPage({ onClose, remote = false }: RemoteAccessPageProps) {
   const [Title, Section] = remote ? (["h1", "h2"] as const) : (["h3", "h4"] as const);
   const [confirming, setConfirming] = useState<RemoteAccessInput | null>(null);

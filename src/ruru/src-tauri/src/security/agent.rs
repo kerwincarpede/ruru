@@ -1,7 +1,3 @@
-//! The service: one loop that hears MQTT, moves the incident on, and starts
-//! one still, one message and one assessment or report at a time. Everything slow runs in a task that
-//! reports back to the loop.
-
 use std::{collections::BTreeMap, fs, time::Duration};
 
 use rumqttc::{
@@ -35,31 +31,19 @@ use super::{
 use crate::mqtt::{client, discovery::Message, topics::Topics};
 
 const QOS: QoS = QoS::AtLeastOnce;
-/// The largest message taken in, as for the wall.
 const MAX_INCOMING: usize = 1024 * 1024;
 const QUEUE: usize = 128;
-/// How often Frigate's cameras and groups are read again.
 const LAYOUT_EVERY: Duration = Duration::from_secs(10 * 60);
 const LAYOUT_RETRY: Duration = Duration::from_secs(30);
-/// How long a review may be silent before Frigate is asked about it.
 const REVIEW_SILENCE: u64 = 60;
-/// How many incidents a report on recent events looks at.
 const OVERLAPPING: usize = 20;
-/// How long a request from Settings waits for the agent, in seconds.
 const RECENT_LIFE: u64 = 60;
-/// How long stopping waits for a message on its way out, inside the unit's
-/// `TimeoutStopSec`.
 const STOP_WAIT: Duration = Duration::from_secs(11);
-/// Asks systemd for a start on the updated program. The unit names it too.
 const RESTART: i32 = 75;
 
-/// What the agent's tasks tell its loop.
 enum Event {
-    /// Connected and subscribed.
     Up(u64, AsyncClient),
-    /// The connection ended: because Ruru asked, or with an error.
     Down(u64, Option<String>),
-    /// The broker took one message.
     Acked(u64),
     Heard(u64, Publish),
     Shot(u64, Result<Vec<u8>, StillError>),
@@ -68,24 +52,18 @@ enum Event {
     Layout(u64, Result<Layout, String>),
     Review(String, bool),
     History(String, Result<Vec<PastReview>, String>),
-    /// More of the report is written.
     Drafted(u64, Box<Draft>),
     Written(u64, Box<Written>),
     Reported(Result<(), String>),
 }
 
-/// The MQTT connection for one saved [`Connection`].
 struct Link {
     generation: u64,
     connection: Connection,
     wire: Wire,
     client: Option<AsyncClient>,
-    /// Messages the broker has not acknowledged.
     unacked: usize,
-    /// Disconnecting on purpose, once everything is acknowledged: closing
-    /// the socket sooner can lose what the broker has not read.
     closing: bool,
-    /// That disconnect empties what the agent retained.
     forgetting: bool,
     task: JoinHandle<()>,
 }
@@ -96,7 +74,6 @@ impl Drop for Link {
     }
 }
 
-/// The still being fetched.
 struct Fetch {
     sequence: u64,
     incident: String,
@@ -104,11 +81,9 @@ struct Fetch {
     task: JoinHandle<()>,
 }
 
-/// The AI being asked.
 struct Asking {
     sequence: u64,
     incident: String,
-    /// How many it was shown.
     pictures: usize,
     task: JoinHandle<()>,
 }
@@ -132,21 +107,13 @@ struct Agent {
     asking: Option<Asking>,
     checking: bool,
     reporter: Reporter,
-    /// Frigate is being asked for a report's events.
     gathering: bool,
     writing: Option<Asking>,
-    /// What is written so far of that report, by its id.
     draft: Option<(String, Draft)>,
-    /// The report on its way to Gotify or by email.
     reporting: Option<(String, Channel)>,
-    /// The report whose picture was published, and how many messages the
-    /// broker has yet to acknowledge up to and including it.
     showing: Option<(String, usize)>,
-    /// Home Assistant shows another report's picture, or one it should not.
     repicture: bool,
-    /// The last connection made.
     linked: Option<Connection>,
-    /// The live still Home Assistant should show, until it is published.
     picture: Option<Vec<u8>>,
     published: BTreeMap<String, String>,
     faults: BTreeMap<&'static str, String>,
@@ -155,14 +122,10 @@ struct Agent {
     links_retry: Instant,
     next_prune: u64,
     status: Option<(bool, Option<String>)>,
-    /// What browsers were last told.
     live: Live,
-    /// An incident or a report was saved since.
     saved: bool,
 }
 
-/// Keeps one connection up, reporting to the loop, until Ruru disconnects or
-/// the task is aborted.
 async fn connect(
     generation: u64,
     connection: Connection,
@@ -183,7 +146,6 @@ async fn connect(
                 let filters = subscriptions
                     .iter()
                     .map(|topic| SubscribeFilter::new(topic.clone(), QOS));
-                // A new client's queue is empty, so this cannot fail.
                 let _ = client.try_subscribe_many(filters);
                 let deadline = Instant::now() + client::CONNECT_TIMEOUT;
                 let mut up = false;
@@ -217,8 +179,6 @@ async fn connect(
                             let _ = events.send(Event::Acked(generation));
                         }
                         Ok(MqttEvent::Outgoing(Sent::Disconnect)) => {
-                            // Let the broker close first, or it could miss the
-                            // goodbye and publish the last will.
                             let _ = tokio::time::timeout(Duration::from_secs(1), async {
                                 while polled.poll().await.is_ok() {}
                             })
@@ -248,7 +208,6 @@ impl Link {
         sent
     }
 
-    /// Disconnects once the broker has everything.
     fn finish(&mut self) {
         if self.closing
             && self.unacked == 0
@@ -284,8 +243,6 @@ impl Agent {
                     }
                 }
                 index.expire(started);
-                // A crash can leave a report begun before its incident was
-                // saved as ended. It begins again when the incident ends.
                 reports.retain(|report| {
                     !saved
                         .iter()
@@ -361,8 +318,6 @@ impl Agent {
         }
     }
 
-    /// Follows what Settings changed. Returns `false` once the agent is off
-    /// and Home Assistant has forgotten it.
     fn follow_settings(&mut self) -> bool {
         match self.files.config() {
             Ok(config) => {
@@ -405,7 +360,6 @@ impl Agent {
                 if wanted.is_none() || self.link_cleaned() {
                     return !self.retire();
                 }
-                // Connect only to clean up.
                 self.start_link();
             }
             self.close_link(true);
@@ -417,7 +371,6 @@ impl Agent {
                     .as_ref()
                     .is_none_or(|new| !new.same_device(&link.connection));
                 if !self.close_link(forget) {
-                    // Never connected, so there is nothing to say goodbye to.
                     self.link = None;
                 }
             }
@@ -433,13 +386,10 @@ impl Agent {
         true
     }
 
-    /// Whether the last connection ended with its cleanup done.
     fn link_cleaned(&self) -> bool {
         self.published.contains_key(CLEANED)
     }
 
-    /// Turns the service off for good, unless it was turned on again
-    /// meanwhile.
     fn retire(&mut self) -> bool {
         let Ok(_lock) = self.files.lock() else {
             return false;
@@ -495,8 +445,6 @@ impl Agent {
         });
     }
 
-    /// Says goodbye on a live connection, first emptying what it retained
-    /// when `forget`. Returns whether there was one.
     fn close_link(&mut self, forget: bool) -> bool {
         let Some(link) = &mut self.link else {
             return false;
@@ -708,7 +656,6 @@ impl Agent {
         }
     }
 
-    /// Tells answers from an earlier Frigate address apart.
     fn layout_generation(&self) -> u64 {
         use std::hash::{DefaultHasher, Hash, Hasher};
         let mut hasher = DefaultHasher::new();
@@ -752,12 +699,10 @@ impl Agent {
                     self.change_controls(|controls| controls.target = target);
                 }
             }
-            // Announce everything again.
             Input::HomeAssistantStarted => self.published.clear(),
         }
     }
 
-    /// Keeps the owner's answer to incident or report `id`.
     fn respond(&mut self, id: &str, response: Response) {
         let in_hand = self.reporter.respond(id, &response);
         let result = if let Some(incident) = self.engine.get_mut(id) {
@@ -770,7 +715,6 @@ impl Agent {
                     self.store.save(&incident)
                 }
                 Err(_) if in_hand => Ok(()),
-                // A report on recent events has no incident.
                 Err(_) => self.store.load_report(id).and_then(|mut report| {
                     response.keep(&mut report.responses);
                     self.store.save_report(&report)
@@ -797,8 +741,6 @@ impl Agent {
         }
     }
 
-    /// Begins a report on the last `minutes` of the chosen cameras. It opens
-    /// no incident and sends no alert.
     fn report_recent(&mut self, target: &str, minutes: u8) {
         let result = Request::recent(target, minutes, "Recent events")
             .resolve(self.layout.as_ref())
@@ -822,12 +764,10 @@ impl Agent {
         })?;
         let id = Store::new_id(now);
         let mut report = Report::on_recent(id, label, cameras, minutes, &incidents, now);
-        // Pressed twice.
         if self.reporter.busy_with(&report.title) {
             return Ok(());
         }
         self.store.begin_report(&report)?;
-        // Half the pictures may come from incidents; the rest are new.
         let earlier: Vec<Still> = incidents
             .iter()
             .flat_map(|incident| &incident.stills)
@@ -857,13 +797,10 @@ impl Agent {
         Ok(())
     }
 
-    /// Takes in a still for a report on recent events. One that could not be
-    /// had is left out, and the report says which cameras it lacks.
     fn fetched_for_report(&mut self, id: &str, shot: &Shot, result: Result<Vec<u8>, StillError>) {
         let saved = now();
         let still = result
             .ok()
-            // Deleted meanwhile, it must not come back.
             .filter(|_| self.store.has(id))
             .and_then(|jpeg| self.store.save_still(id, &jpeg).ok())
             .map(|token| Still {
@@ -884,7 +821,6 @@ impl Agent {
         if self.reporter.wants(&incident, &shot) {
             return self.fetched_for_report(&incident, &shot, result);
         }
-        // Deleted meanwhile, it must not come back.
         let open = self.engine.open().is_some_and(|open| open.id == incident);
         if !open && !self.store.has(&incident) {
             return;
@@ -893,7 +829,6 @@ impl Agent {
             Ok(jpeg) => jpeg,
             Err(err) => {
                 self.engine.shot_failed(&incident, &shot, err.unreachable);
-                // A missing recording is ordinary; a missing live view is not.
                 if shot.at.is_none() || err.unreachable {
                     self.fault("still", Some(err.message));
                 }
@@ -931,7 +866,6 @@ impl Agent {
         }
     }
 
-    /// Moves everything on after an event or a tick.
     fn drive(&mut self) {
         let now = now();
         if self.config.enabled {
@@ -952,7 +886,6 @@ impl Agent {
                 && let Some(gotify) = gotify
                 && let Some((id, index, message)) = self.engine.start_send(now)
             {
-                // Written down as on its way before it can arrive.
                 if self.save() {
                     let links = &self.config.link_address;
                     let body = gotify::payload(
@@ -979,8 +912,6 @@ impl Agent {
         self.report();
     }
 
-    /// What is being done about each incident and report, and with how many
-    /// pictures.
     fn doing(&self) -> BTreeMap<String, (What, usize)> {
         let mut doing = BTreeMap::new();
         if !self.config.enabled {
@@ -989,7 +920,6 @@ impl Agent {
         if let Some((id, what)) = self.reporter.gathering() {
             doing.insert(id.to_string(), (what, 0));
         }
-        // More pictures come in all along. Only without any is that news.
         if self.config.frigate_url.is_some()
             && let Some((id, _)) = self.engine.next_shot()
             && self
@@ -1010,7 +940,6 @@ impl Agent {
         doing
     }
 
-    /// Tells browsers, once what changed is saved.
     fn tell(&mut self, now: u64) {
         let doing = self.doing();
         if self
@@ -1018,23 +947,19 @@ impl Agent {
             .update(now, self.saved, doing, self.draft.as_ref())
         {
             self.saved = false;
-            // They ask again after a while, so they only learn it later.
             let _ = self.files.save_live(&self.live);
         }
     }
 
-    /// Tells browsers that nothing goes on, before the agent ends.
     fn fall_silent(&self) {
         let _ = self.files.save_live(&Live::begin(now()));
     }
 
-    /// Where a browser opens incident `id`, while remote access is on.
     fn page(&self, id: &str) -> Option<String> {
         let address = &self.config.remote_address;
         (!address.is_empty()).then(|| format!("{address}/incidents/{id}"))
     }
 
-    /// Hands a finished report to the brief message that waits for it.
     fn join_report(&mut self) {
         let report = self
             .engine
@@ -1046,7 +971,6 @@ impl Agent {
         }
     }
 
-    /// Moves the reports on.
     fn drive_reports(&mut self, now: u64) {
         if !self.gathering
             && let Some(report) = self.reporter.wants_events()
@@ -1081,7 +1005,6 @@ impl Agent {
             return;
         };
         let id = report.id.clone();
-        // Written down as on its way before it can arrive.
         if !self.save() {
             self.reporter.sent(&id, channel, false, now);
             return;
@@ -1113,7 +1036,6 @@ impl Agent {
         self.reporting = Some((id, channel));
     }
 
-    /// Has the AI write the next report, once no live assessment needs it.
     fn start_writing(&mut self, now: u64) {
         if self.writing.is_some() {
             return;
@@ -1165,7 +1087,6 @@ impl Agent {
         });
     }
 
-    /// Lets go of what the owner deleted in Settings.
     fn follow_deletions(&mut self) {
         for id in self.reporter.ids() {
             if !self.store.has(&id) {
@@ -1188,10 +1109,8 @@ impl Agent {
         }
     }
 
-    /// Saves what changed, returning whether it all was.
     fn save(&mut self) -> bool {
         let mut error = None;
-        // Before the incidents, so none is saved as ended without a report.
         for incident in self.engine.take_ended() {
             if !self.config.enabled || !self.store.has(&incident.id) {
                 continue;
@@ -1232,8 +1151,6 @@ impl Agent {
         saved
     }
 
-    /// Fetches the next still. A live one takes over from a recording being
-    /// decoded, which waits its turn again.
     fn start_fetch(&mut self) {
         let Some(base) = self.config.frigate_url.clone() else {
             return;
@@ -1265,7 +1182,6 @@ impl Agent {
         });
     }
 
-    /// Asks the AI about the open incident when it is time.
     fn start_assessment(&mut self, now: u64) {
         let ai = self.config.ai.clone();
         if !ai.chosen() {
@@ -1288,16 +1204,12 @@ impl Agent {
             self.engine.assessed(&id, refused(why), now);
             return;
         }
-        // A live assessment already went before this report. One that keeps
-        // failing would otherwise hold it up for as long as the incident is open.
         if self.reporter.is_next() {
             return;
         }
         let evidence = assess::evidence(incident, now);
         let turn = match assess::take_turn(&self.files, now) {
             Ok(turn) => turn,
-            // Settings is trying something, or a report is being written and
-            // gives way; the next tick asks again.
             Err(assess::Refused::Busy) => {
                 if let Some(writing) = &self.writing
                     && self.reporter.interrupt(&writing.incident)
@@ -1372,7 +1284,6 @@ impl Agent {
             if self.published.get(&message.topic) == Some(&message.payload) {
                 continue;
             }
-            // A full queue is tried again on the next tick.
             if !link.publish(
                 message.topic.clone(),
                 message.retain,
@@ -1387,8 +1298,6 @@ impl Agent {
         {
             eprintln!("Ruru security agent: the picture was not sent.");
         }
-        // Published once, because each one changes the image's time in Home
-        // Assistant. The broker's word that it has it settles the report.
         if self.showing.is_none() && (self.repicture || self.reporter.wants_picture().is_some()) {
             let jpeg = last
                 .and_then(|report| {
@@ -1404,7 +1313,6 @@ impl Agent {
         }
     }
 
-    /// Tells Settings how the agent is doing.
     fn report(&mut self) {
         let connected = self.link.as_ref().is_some_and(|link| link.client.is_some());
         let message = if self.config.enabled {
@@ -1419,7 +1327,6 @@ impl Agent {
         }
     }
 
-    /// Runs once a second. Returns `false` when the agent is done.
     async fn tick(&mut self) -> bool {
         if !self.follow_settings() {
             return false;
@@ -1479,7 +1386,6 @@ impl Agent {
         true
     }
 
-    /// Starts, moves or stops the link server as Settings asks.
     async fn serve_links(&mut self) {
         let wanted = if self.config.enabled {
             self.config.link_address.clone()
@@ -1489,7 +1395,6 @@ impl Agent {
         if self.links.as_ref().is_some_and(|(at, _)| *at != wanted) {
             if let Some((_, task)) = self.links.take() {
                 task.abort();
-                // Let go of the port before it is asked for again.
                 let _ = task.await;
             }
             self.links_retry = Instant::now();
@@ -1517,8 +1422,6 @@ impl Agent {
         }
     }
 
-    /// Waits for a message on its way out, so it is not sent again after the
-    /// restart, then says goodbye.
     async fn stop(mut self, events: &mut UnboundedReceiver<Event>) {
         self.stop_fetch();
         self.stop_asking();
@@ -1541,22 +1444,17 @@ impl Agent {
                     _ => break,
                 }
             }
-            // A report's picture may have been acknowledged on the way out.
             self.save();
         }
     }
 }
 
-/// A key in `published`, which no topic can be, marking that the broker has
-/// forgotten the agent.
 const CLEANED: &str = "#cleaned";
 
-/// Whether an update replaced this program while it ran.
 fn replaced() -> bool {
     std::env::current_exe().is_ok_and(|path| path.to_string_lossy().ends_with(" (deleted)"))
 }
 
-/// Runs the service until it is stopped or turned off.
 pub fn run(files: Files) -> Result<(), String> {
     if async_runtime::block_on(serve(files))? {
         std::process::exit(RESTART);
@@ -1564,11 +1462,9 @@ pub fn run(files: Files) -> Result<(), String> {
     Ok(())
 }
 
-/// The loop. Returns whether to start again on an updated program.
 async fn serve(files: Files) -> Result<bool, String> {
     let (sender, mut events) = unbounded_channel();
     let mut agent = Agent::open(files, sender)?;
-    // One that crashed may have left what it was doing.
     agent.fall_silent();
     let mut stop = signal(SignalKind::terminate()).map_err(|err| err.to_string())?;
     let mut ticker = tokio::time::interval(Duration::from_secs(1));
@@ -1577,7 +1473,6 @@ async fn serve(files: Files) -> Result<bool, String> {
         tokio::select! {
             Some(event) = events.recv() => {
                 agent.handle(event);
-                // Take in all that is waiting before acting on it.
                 while let Ok(event) = events.try_recv() {
                     agent.handle(event);
                 }
@@ -1592,7 +1487,6 @@ async fn serve(files: Files) -> Result<bool, String> {
                 }
                 if replaced() {
                     agent.stop(&mut events).await;
-                    // Removing the package leaves nothing to start again.
                     return Ok(std::path::Path::new("/usr/bin/ruru").exists());
                 }
             }
@@ -1642,7 +1536,6 @@ mod tests {
         async_runtime::block_on(async {
             let dir = TestDir::new();
             let files = Files::at(&dir.0);
-            // Larger than Ruru's other MQTT clients would send.
             let picture = [JPEG, &[7; 200 * 1024]].concat();
             let body = picture.clone();
             let (frigate, mut stills) = server(move |line| {
@@ -1701,7 +1594,6 @@ mod tests {
             assert!(message.contains("Alert at Front door"));
             assert!(message.contains("\"priority\":8"));
 
-            // A restart picks the incident up and sends nothing again.
             let store = Store::open(files.incidents()).unwrap();
             let deadline = Instant::now() + Duration::from_secs(5);
             let saved = loop {
@@ -1716,14 +1608,12 @@ mod tests {
             resumed.tick(now(), true);
             assert!(resumed.open().is_some() && resumed.start_send(now()).is_none());
 
-            // Home Assistant's switch is kept for Settings to show.
             publish
                 .send((topic("command/analysis"), "OFF".into()))
                 .unwrap();
             hear(topic("analysis/state"), Some(b"OFF")).await;
             assert!(!files.controls().unwrap().analysis);
 
-            // Turned off, it takes its entities away and finishes.
             config.enabled = false;
             files.save_config(&config).unwrap();
             let discovery = "homeassistant/image/0123456789ab/incident_picture/config";
@@ -1829,8 +1719,6 @@ mod tests {
         });
     }
 
-    /// Runs the agent with a stand-in for everything it talks to, giving back
-    /// what each was sent. `ai` answers every question.
     struct Stand {
         dir: TestDir,
         files: Files,
@@ -1884,7 +1772,6 @@ mod tests {
                 gotify_token: "token".into(),
                 link_address: String::new(),
                 reports: crate::security::config::Reports {
-                    // The live AI stays off; reports have their own.
                     ai: chosen.then(|| crate::security::ai::Ai {
                         provider: crate::security::Provider::Ollama,
                         model: "eyes-1".into(),
@@ -1930,7 +1817,6 @@ mod tests {
             .await
         }
 
-        /// The one report, once every channel has it.
         async fn settled(&self) -> Report {
             let store = Store::open(self.files.incidents()).unwrap();
             let deadline = Instant::now() + Duration::from_secs(5);
@@ -1960,7 +1846,6 @@ mod tests {
             })))
             .await;
             let agent = tokio::spawn(serve(stand.files.clone()));
-            // Offered once Frigate has listed its cameras.
             let options = "homeassistant/select/0123456789ab/cameras_to_analyse/config";
             within("the cameras", async {
                 loop {
@@ -1995,7 +1880,6 @@ mod tests {
             assert!(stand.messages.try_recv().is_err(), "one message only");
             assert!(stand.asked.try_recv().is_err(), "asked once");
 
-            // Deleted in Settings, Home Assistant loses it too.
             crate::security::library::delete(&stand.files, &report.id).unwrap();
             stand.hear("report/state", "none").await;
             assert!(stand.hear("report/picture", "").await.is_empty());
@@ -2004,7 +1888,6 @@ mod tests {
         });
     }
 
-    /// An agent that nothing drives.
     fn still_agent(dir: &TestDir) -> (Agent, UnboundedReceiver<Event>) {
         let (sender, events) = unbounded_channel();
         let agent = Agent::open(Files::at(&dir.0), sender).unwrap();
@@ -2019,7 +1902,6 @@ mod tests {
         agent.save();
     }
 
-    /// The finished report `id`, with every channel in `state`.
     fn finished_report(id: &str, state: Delivery) -> Report {
         let mut report = crate::security::report::tests::finished();
         report.id = id.into();
@@ -2057,7 +1939,6 @@ mod tests {
             assert!(!agent.faults.contains_key("request"));
             assert_eq!(store.load(&id).unwrap().responses.len(), 1);
 
-            // Home Assistant still shows it after a restart.
             drop(agent);
             let (mut agent, _events) = still_agent(&dir);
             assert_eq!(given(agent.reporter.last().unwrap()), [Verdict::Dismissed]);
@@ -2128,7 +2009,6 @@ mod tests {
                     ai: crate::security::ai::Ai {
                         provider: crate::security::Provider::Ollama,
                         model: "eyes-1".into(),
-                        // Nothing listens there.
                         url: "http://127.0.0.1:1".into(),
                         key: String::new(),
                     },
@@ -2160,7 +2040,6 @@ mod tests {
             agent.reporter.add(report);
             agent.reporter.events(&waiting, Ok(Vec::new()));
 
-            // A live assessment that is due goes first, once.
             agent.start_assessment(start);
             agent.start_writing(start);
             assert!(agent.asking.is_some() && agent.writing.is_none());
@@ -2168,7 +2047,6 @@ mod tests {
             agent.handle(failed);
             assert!(agent.asking.is_none() && agent.faults.contains_key("ai"));
 
-            // Due again as soon as a slow failure is in, it lets the report go.
             assert!(agent.engine.assessment_due(start + 60).is_some());
             agent.start_assessment(start + 60);
             agent.start_writing(start + 60);
@@ -2195,7 +2073,6 @@ mod tests {
             files
                 .save_config(&Config {
                     enabled: true,
-                    // Nothing listens there.
                     frigate_url: Some("http://127.0.0.1:1".into()),
                     reports: crate::security::config::Reports {
                         ai: Some(crate::security::ai::Ai {
@@ -2272,7 +2149,6 @@ mod tests {
             assert_eq!(what(&writing), None);
             assert!(files.live_now().draft(&writing).is_none());
 
-            // Whatever goes on, one that ends says so.
             agent.reporter.add({
                 let mut next = crate::security::report::tests::finished();
                 next.written = None;
@@ -2325,7 +2201,6 @@ mod tests {
                     "on Yard. Someone climbs the gate. It is not clear whether they left."
                 )
             );
-            // Email still gets the whole report, and Gotify nothing more.
             let letter = within("the email", stand.letters.recv()).await;
             assert!(letter.contains("filename=\"report-"));
             assert!(stand.messages.try_recv().is_err());
@@ -2333,7 +2208,6 @@ mod tests {
             let report = store.load_report(&id).unwrap();
             assert_eq!(report.sends[gotify].state, Delivery::Dropped);
 
-            // An answer from a browser is taken in by the running agent.
             stand
                 .files
                 .leave_response(crate::security::config::Given {
@@ -2346,7 +2220,6 @@ mod tests {
                 .unwrap();
             stand.hear("report/attributes", "dismissed").await;
             assert_eq!(store.load(&id).unwrap().responses.len(), 1);
-            // One given earlier goes before it.
             let earlier = Response {
                 response: Verdict::Confirmed,
                 at: now() - 60,
@@ -2373,7 +2246,6 @@ mod tests {
     fn an_incident_that_ends_is_reported_even_without_an_ai() {
         async_runtime::block_on(async {
             let mut stand = stand(None).await;
-            // Quiet for long enough, so it ends once its pictures are in.
             let mut engine = Engine::default();
             let request = crate::security::testing::request("Gate beam");
             engine.request(&["yard".into()], &request, now() - 300, || {
@@ -2409,7 +2281,6 @@ mod tests {
                     .any(|event| event.what == "Alert: Person")
             );
 
-            // Turned off, it takes the report away from Home Assistant too.
             let mut config = stand.files.config().unwrap();
             config.enabled = false;
             stand.files.save_config(&config).unwrap();
@@ -2429,7 +2300,6 @@ mod tests {
                 assert_eq!(left.get(topic), Some(&Vec::new()), "{topic}");
             }
 
-            // A restart sends nothing again.
             let mut reporter = Reporter::resume(vec![report]);
             assert!(reporter.start_send(now(), |_| false).is_none());
             assert!(reporter.wants_picture().is_none());

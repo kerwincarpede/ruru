@@ -24,7 +24,6 @@ import { LIVE_MS, useLive } from "./useLive";
 import Viewer from "./Viewer";
 import { useWatching, type Watching } from "./watching";
 
-/** How often an incident that is over is read again. */
 const SETTLED_MS = 15_000;
 
 const back = (
@@ -34,7 +33,6 @@ const back = (
   </PageLink>
 );
 
-/** The buttons beside the title, or along the bottom of a phone. */
 function Actions({ incident, replace, onDeleted, onFailure }: { incident: IncidentDetail; replace: (incident: IncidentDetail) => void; onDeleted: () => void; onFailure: (text: string | null) => void }) {
   const { id } = incident;
   const [busy, setBusy] = useState(false);
@@ -74,7 +72,6 @@ function Actions({ incident, replace, onDeleted, onFailure }: { incident: Incide
     act(async () => {
       setDeleting(false);
       await deleteSecurityReport(id);
-      // Another page may have opened since.
       if (incidentAt(window.location.pathname) !== id) return;
       onDeleted();
       openPath(INCIDENTS);
@@ -131,7 +128,6 @@ const TABS = [
   { tab: "log", title: "Timeline" },
 ] as const;
 
-/** Moves through the incident with the keyboard, wherever the page has it. */
 function useKeys(watching: Watching): void {
   const latest = useRef(watching);
   useEffect(() => {
@@ -159,7 +155,6 @@ function useKeys(watching: Watching): void {
 
 interface PageProps {
   incident: IncidentDetail;
-  /** When it was last read, and why it could not be since. */
   read: number;
   error: string | null;
   replace: (incident: IncidentDetail) => void;
@@ -271,7 +266,6 @@ function Page({ incident, read, error, replace, onDeleted }: PageProps) {
   );
 }
 
-/** The incident called `id`, which follows along while there is more to come. */
 export default function Incident({ id, onDeleted }: { id: string; onDeleted: () => void }) {
   const load = useCallback(() => securityIncident(id), [id]);
   const [settled, setSettled] = useState(false);

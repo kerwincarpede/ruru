@@ -1,11 +1,3 @@
-//! Ruru in a browser, turned on in Settings › Remote access: its settings
-//! and the security agent's incidents. Ruru serves its own pages over HTTPS to
-//! a reverse proxy, such as Caddy, that the user runs and names; the proxy
-//! gives the browser a trusted certificate and address.
-//!
-//! Off until the user turns it on, on this computer. It takes a password of
-//! its own, which a browser needs again to change any of this.
-
 mod auth;
 mod browser;
 mod cert;
@@ -34,23 +26,16 @@ use clips::{Clips, Missing};
 use files::{File, Wanted};
 use server::{Access, Backend, Refused, SharedSessions};
 
-/// The server, or why it is not running.
 #[derive(Default)]
 struct Running {
     task: Option<JoinHandle<()>>,
     error: Option<String>,
-    /// The browsers signed in, kept while the server restarts.
     sessions: Option<SharedSessions>,
 }
 
-/// The server as the app manages it. Held while it restarts, so two saves
-/// never race for the port.
 #[derive(Default)]
 pub struct RemoteState(tokio::sync::Mutex<Running>);
 
-/// Remote access as Settings › Remote access shows it.
-///
-/// Mirrored by `RemoteAccess` in `src/app/api.ts`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteAccess {
@@ -59,22 +44,13 @@ pub struct RemoteAccess {
     port: u16,
     proxy: String,
     password_set: bool,
-    /// The server is listening.
     running: bool,
-    /// Why it is not, when it should be.
     error: Option<String>,
-    /// The certificate the proxy must trust, once there is one.
     certificate: Option<String>,
-    /// Where that certificate is on this computer.
     certificate_path: Option<String>,
-    /// The name the proxy must check it for.
     certificate_name: &'static str,
 }
 
-/// What Settings › Remote access saves. Without a password, or with an
-/// empty one, the saved one stays.
-///
-/// Mirrored by `RemoteAccessInput` in `src/app/api.ts`.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteAccessInput {
@@ -85,8 +61,6 @@ pub struct RemoteAccessInput {
     password: Option<String>,
 }
 
-/// An address as typed, made into the origin browsers send: `https`, a host
-/// and, when it is not 443, a port.
 fn clean_address(input: &str) -> Result<url::Url, String> {
     let invalid =
         || "Enter the address you will open, such as https://ruru.example.net.".to_string();
@@ -110,8 +84,6 @@ fn clean_proxy(input: &str) -> Result<IpAddr, String> {
 }
 
 impl RemoteAccessInput {
-    /// The settings to save over `saved`. Hashes a new password, which is
-    /// slow: run it off the main thread.
     fn apply_to(self, saved: &RemoteSettings) -> Result<RemoteSettings, String> {
         let address = if self.enabled || !self.address.trim().is_empty() {
             clean_address(&self.address)?.origin().ascii_serialization()
@@ -152,7 +124,6 @@ fn access(remote: &RemoteSettings) -> Result<Access, String> {
     })
 }
 
-/// Ruru itself, behind the server.
 struct Ruru {
     app: AppHandle,
     clips: Clips,
@@ -232,7 +203,6 @@ fn folder(app: &AppHandle) -> Result<PathBuf, String> {
         .map_err(|err| err.to_string())
 }
 
-/// Hands the state to the app and starts the server if remote access is on.
 pub fn manage(app: &tauri::App) {
     app.manage(RemoteState::default());
     app.manage(commands::Install::default());
@@ -244,12 +214,9 @@ pub fn manage(app: &tauri::App) {
     });
 }
 
-/// Stops the server, and starts it with the saved settings if remote access
-/// is on. A new password, or turning it off, signs every browser out.
 async fn restart(app: &AppHandle, running: &mut Running) {
     if let Some(task) = running.task.take() {
         task.abort();
-        // The port is free once the task is gone.
         let _ = task.await;
     }
     running.error = None;
@@ -273,8 +240,6 @@ async fn restart(app: &AppHandle, running: &mut Running) {
     }
 }
 
-/// The sessions a server with this password starts with: those of the last
-/// one, unless the password has changed since.
 fn sessions_for(
     before: Option<SharedSessions>,
     folder: &Path,
@@ -337,7 +302,6 @@ fn describe(app: &AppHandle, running: &Running) -> RemoteAccess {
     }
 }
 
-/// How remote access is set up, for Settings › Remote access.
 #[tauri::command]
 pub async fn remote_access(
     app: AppHandle,
@@ -347,7 +311,6 @@ pub async fn remote_access(
     Ok(describe(&app, &running))
 }
 
-/// Saves how remote access is set up and restarts its server.
 #[tauri::command]
 pub async fn save_remote_access(
     app: AppHandle,
@@ -371,8 +334,6 @@ async fn save(app: &AppHandle, input: RemoteAccessInput) -> Result<(), String> {
     Ok(())
 }
 
-/// As [`save_remote_access`], for a browser: the server restarts a moment
-/// later, so the answer gets there before its connection ends.
 async fn save_from_browser(
     app: &AppHandle,
     input: RemoteAccessInput,

@@ -15,43 +15,28 @@ interface WallProps {
   base: string;
   cameras: Camera[];
   layout: SavedLayout | undefined;
-  /** False while the window is hidden: every stream stops. */
   live: boolean;
   editing: boolean;
   lockRatio?: boolean;
-  /** Shrink the grid so the whole wall fits the window's height as well as its width. */
   fitToWindow?: boolean;
   mainWhenEnlarged?: boolean;
   streamInfo?: boolean;
-  /** What Frigate says is happening on each camera; undefined draws no activity. */
   activity?: Activity;
-  /** How a tile marks motion and alerts. */
   activityStyle?: ActivityStyle;
   refresh: number;
-  /** The camera filling the window, if any. */
   maximised?: string | null;
   onMaximise?: (camera: string | null) => void;
-  /** Bumped per camera to reconnect its tile. */
   reconnects?: Record<string, number>;
-  /** Told what Automatic plays on each camera's tile. */
   onAutomatic?: (camera: string, stream: StreamKind) => void;
-  /** Told whether each camera's tile has a problem and whether its video moves, while the window is shown. */
   onProblem?: (camera: string, problem: boolean, playing: boolean) => void;
-  /** Told each time a camera's tile starts playing video. */
   onPlaying?: (camera: string) => void;
-  /** Told whether each camera's tile is reconnecting or frozen right now. */
   onReconnecting?: (camera: string, reconnecting: boolean) => void;
-  /** The layout changed in Edit layout mode and should be saved. */
   onLayout: (layout: SavedLayout) => void;
-  /** What the Dynamic wall shows for now; the saved layout is left as it is. */
   dynamic?: DynamicView;
-  /** The Dynamic wall's custom hero slots; empty for the automatic layout. */
   heroSlots?: string[];
-  /** Told the wall area's size whenever it changes. */
   onSize?: (size: WallSize) => void;
 }
 
-/** The wall's size, followed as the window resizes. */
 function useSize() {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
@@ -65,12 +50,6 @@ function useSize() {
   return [box, size] as const;
 }
 
-/**
- * Every camera's tile on a grid. In Edit layout mode tiles drag, resize and
- * hide; otherwise a double-click maximises a tile. A maximised tile is the
- * same tile drawn over the window, so its picture keeps moving and the
- * other tiles keep playing behind it.
- */
 export default function Wall({
   base,
   cameras,
@@ -104,9 +83,6 @@ export default function Wall({
   const byName = useMemo(() => new Map(cameras.map((camera) => [camera.name, camera])), [cameras]);
   const hidden = layout?.hidden ?? [];
   const open = maximised && items.some((item) => item.i === maximised) ? maximised : null;
-  // Maximising a tile and Edit layout come before the Dynamic wall. Its
-  // views only move tiles or draw one over the rest, so every tile stays
-  // mounted and keeps playing.
   const view = !open && !editing ? dynamic : undefined;
   const heroes = view?.kind === "heroes" || view?.kind === "takeover" ? (view.heroes.length ? view.heroes : null) : null;
   const moved = useMemo(() => (heroes ? heroItems(items, heroSlots, heroes, size) : null), [heroes, items, heroSlots, size]);
@@ -168,10 +144,7 @@ export default function Wall({
           margin={[GAP, GAP * ROW_RATIO]}
           containerPadding={[GAP, GAP]}
           layout={shown}
-          // The Dynamic wall's placements are drawn exactly as computed; the
-          // saved layout keeps the grid's usual pull towards the top.
           compactType={moved ? null : "vertical"}
-          // Positioned without transforms, so a maximised tile can be fixed to the window.
           useCSSTransforms={false}
           isDraggable={editing && !open}
           isResizable={editing && !open}
@@ -184,10 +157,8 @@ export default function Wall({
           }}
           onResizeStop={save}
         >
-          {/* Children keep their order as tiles move, so no video element is moved in the page. */}
           {items.map((item) => {
             const camera = byName.get(item.i) as Camera;
-            // The cell carries the activity too: the Outline between tiles style draws in the gap around it.
             const seen = activity?.[camera.name];
             const hero = Boolean(moved && heroes?.includes(item.i));
             const enlarged = full ? item.i === full : hero;

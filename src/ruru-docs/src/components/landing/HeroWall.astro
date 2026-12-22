@@ -1,16 +1,4 @@
 ---
-// The camera wall in the landing page's hero: seven made-up cameras drawn as
-// night-time infrared scenes, playing one story on a loop. It shares the
-// hero's timeline (--loop, set by ControlRoom.astro), so the MQTT feed and the
-// Home Assistant card change in step with it:
-//    2%  a cat crosses the back yard (motion, Cat chip)
-//   10%  front door motion, 18% Person chip, 26% alert (red)
-//   34%  Home Assistant maximises the front door, 58% restores the wall
-//   64%  the person has gone, 70% motion ends
-//   72-94% Edit layout: drag Driveway, resize Porch and Street, Done
-//   97-100% the wall fades and starts again
-// `activity` picks how tiles are marked, as Settings → Home Assistant →
-// Activity style does: gap (Outline between tiles), thin, corners or top.
 
 interface Props {
 	activity?: 'gap' | 'thin' | 'corners' | 'top';
@@ -229,7 +217,6 @@ const { activity = 'gap' } = Astro.props;
 	@property --fx { syntax: '<color>'; inherits: true; initial-value: rgba(232, 183, 63, 0); }
 	@property --chip { syntax: '<color>'; inherits: true; initial-value: #e8b73f; }
 	@property --cap { syntax: '<color>'; inherits: true; initial-value: #ece9e3; }
-	/* ---------- The camera wall ---------- */
 
 	.rw { position: relative; width: 100%; height: 100%; overflow: hidden; background: #08090b; container-type: inline-size; color: #ece9e3; font-family: var(--ru-font-sans); }
 	.rw * { box-sizing: border-box; }
@@ -260,7 +247,6 @@ const { activity = 'gap' } = Astro.props;
 	.t-fd .chip { animation: cr-fd-chip var(--loop) linear infinite; }
 	.t-by .chip { animation: cr-by-chip var(--loop) linear infinite; }
 
-	/* Activity marks: one per style; the wall's as-* class picks which shows. */
 	.mk { position: absolute; z-index: 3; pointer-events: none; }
 	.mk-o { inset: 0; border: 0.3cqw solid var(--fx); border-radius: 1.05cqw; box-shadow: 0 0 2.2cqw 0 var(--fx); }
 	.mk-i { inset: 0; display: none; border: 0.15cqw solid var(--fx); border-radius: 0.55cqw; }
@@ -274,7 +260,6 @@ const { activity = 'gap' } = Astro.props;
 	.as-thin .mk-i, .as-corners .mk-c, .as-top .mk-t { display: block; }
 	.as-corners .chips, .as-top .chips { top: 1.1cqw; right: 1.1cqw; }
 
-	/* Edit layout */
 	.eo { position: absolute; inset: 0.55cqw; z-index: 4; border: 0.1cqw dashed rgba(255, 255, 255, 0.5); border-radius: 0.55cqw; opacity: 0; pointer-events: none; animation: cr-rw-edit var(--loop) linear infinite; }
 	.eo::after { content: ''; position: absolute; right: -0.4cqw; bottom: -0.4cqw; width: 0.8cqw; height: 0.8cqw; border-radius: 0.2cqw; background: #ece9e3; box-shadow: 0 0 0 0.12cqw #08090b; }
 	.rw-grid { position: absolute; inset: 0; z-index: 0; opacity: 0; pointer-events: none; animation: cr-rw-edit var(--loop) linear infinite; background-image: linear-gradient(to right, rgba(255, 255, 255, 0.07) 1px, transparent 1px), linear-gradient(to bottom, rgba(255, 255, 255, 0.07) 1px, transparent 1px); background-size: 12.5% 16.667%; }
@@ -287,7 +272,6 @@ const { activity = 'gap' } = Astro.props;
 	.rw-cur { position: absolute; left: 40%; top: 40%; z-index: 13; width: 2.1cqw; height: auto; opacity: 0; pointer-events: none; filter: drop-shadow(0 0.2cqw 0.4cqw rgba(0, 0, 0, 0.6)); animation: cr-rw-cur var(--loop) linear infinite; }
 	.rw-cur path { fill: #ffffff; stroke: #08090b; stroke-width: 1.4; stroke-linejoin: round; }
 
-	/* Scene shading: infrared greys */
 	.k0 { fill: #161c21; } .k1 { fill: #222a30; } .k2 { fill: #2f3940; } .k3 { fill: #414d55; }
 	.k4 { fill: #56646d; } .k5 { fill: #75848d; } .k6 { fill: #f1f6f8; } .kp { fill: #e3eaee; }
 	.kg { fill: #283137; }
@@ -301,8 +285,6 @@ const { activity = 'gap' } = Astro.props;
 	.carry { animation: cr-carry var(--loop) linear infinite; }
 	.parcel { opacity: 0; animation: cr-parcel var(--loop) linear infinite; }
 	.cat { opacity: 0; animation: cr-cat var(--loop) linear infinite; }
-
-	/* ---------- Wall timeline keyframes ---------- */
 
 	@keyframes cr-rw-fade { 0% { opacity: 0; } 2% { opacity: 1; } 97% { opacity: 1; } 99%, 100% { opacity: 0; } }
 

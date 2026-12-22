@@ -1,5 +1,3 @@
-//! Optional controls for a Ruru installation managed by Ubuntu's user systemd.
-
 #[cfg(target_os = "linux")]
 mod agent;
 #[cfg(any(target_os = "linux", all(test, unix)))]
@@ -15,7 +13,6 @@ mod setup;
 #[cfg(target_os = "linux")]
 mod system;
 
-/// Handles the Linux package's agent and managed launcher entry points.
 #[cfg(target_os = "linux")]
 pub fn dispatch() -> Option<Result<(), String>> {
     let mode = std::env::args().nth(1);
@@ -40,7 +37,6 @@ pub fn dispatch() -> Option<Result<(), String>> {
     }
 }
 
-/// Whether the independent agent owns Display discovery and commands.
 pub fn enabled() -> bool {
     #[cfg(target_os = "linux")]
     {
@@ -52,7 +48,6 @@ pub fn enabled() -> bool {
     }
 }
 
-/// Confirms successful app setup to the systemd unit waiting for readiness.
 pub fn app_ready() -> Result<(), String> {
     #[cfg(target_os = "linux")]
     if std::env::args().nth(1).as_deref() == Some("--managed-wall") {
@@ -61,11 +56,8 @@ pub fn app_ready() -> Result<(), String> {
     Ok(())
 }
 
-/// The account the agent signs in with. Mirrors `HostControlsCredentials`
-/// in src/app/api.ts.
 #[derive(serde::Deserialize)]
 pub struct HostControlsCredentials {
-    /// Use the wall's saved account; `username` and `password` are ignored.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     #[serde(default)]
     shared: bool,
@@ -75,7 +67,6 @@ pub struct HostControlsCredentials {
     password: String,
 }
 
-/// Mirrors `HostControlsStatus` in src/app/api.ts.
 #[derive(Default, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostControlsStatus {
@@ -90,7 +81,6 @@ pub struct HostControlsStatus {
     reboot_message: Option<String>,
 }
 
-/// Reports host control availability and the independent agent's status.
 #[tauri::command]
 pub async fn host_controls_status() -> Result<HostControlsStatus, String> {
     #[cfg(target_os = "linux")]
@@ -105,7 +95,6 @@ pub async fn host_controls_status() -> Result<HostControlsStatus, String> {
     }
 }
 
-/// Tests the independent agent credentials against the saved broker.
 #[tauri::command]
 pub async fn test_host_controls(
     store: tauri::State<'_, crate::settings::SharedSettings>,
@@ -123,7 +112,6 @@ pub async fn test_host_controls(
     }
 }
 
-/// Migrates the wall to the service and enables the agent after local consent.
 #[tauri::command]
 pub async fn enable_host_controls(
     app: tauri::AppHandle,
@@ -146,8 +134,6 @@ pub async fn enable_host_controls(
     }
 }
 
-/// As [`enable_host_controls`], for a browser: Ruru restarts a moment later,
-/// so the answer gets there first.
 pub async fn enable_from_browser(
     app: tauri::AppHandle,
     credentials: HostControlsCredentials,
@@ -163,7 +149,6 @@ pub async fn enable_from_browser(
             .clone();
         setup::enable(saved, credentials, consent).await?;
         tauri::async_runtime::spawn(async move {
-            // Nothing else may change until Ruru has gone.
             let _guard = guard;
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
             app.exit(0);
@@ -177,7 +162,6 @@ pub async fn enable_from_browser(
     }
 }
 
-/// Disables the agent, restores startup settings and clears retained entities.
 #[tauri::command]
 pub async fn disable_host_controls(app: tauri::AppHandle) -> Result<HostControlsStatus, String> {
     #[cfg(target_os = "linux")]
@@ -196,7 +180,6 @@ pub async fn disable_host_controls(app: tauri::AppHandle) -> Result<HostControls
     }
 }
 
-/// Changes the separate opt-in for reboot without restarting the wall.
 #[tauri::command]
 pub async fn set_host_reboot(enabled: bool) -> Result<HostControlsStatus, String> {
     #[cfg(target_os = "linux")]
@@ -235,7 +218,6 @@ pub async fn set_host_reboot(enabled: bool) -> Result<HostControlsStatus, String
     }
 }
 
-/// Offers local administrator approval for the normal logind reboot permission.
 #[tauri::command]
 pub async fn authorise_host_reboot() -> Result<HostControlsStatus, String> {
     #[cfg(target_os = "linux")]
@@ -258,8 +240,6 @@ pub async fn authorise_host_reboot() -> Result<HostControlsStatus, String> {
     }
 }
 
-/// Approves reboot from a browser, with the password of an administrator
-/// instead of a prompt on this computer. It is used once and never kept.
 pub async fn approve_host_reboot(
     administrator_password: String,
 ) -> Result<HostControlsStatus, String> {
@@ -291,7 +271,6 @@ pub(crate) use setup::{CHANGE, app_config_dir, check_wall_broker, installed, wri
 #[cfg(target_os = "linux")]
 pub(crate) use system::ctl;
 
-/// Restarts the wall through its user service when an update was installed there.
 pub fn restart_after_update(app: &tauri::AppHandle) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     if std::env::args().nth(1).as_deref() == Some("--managed-wall") {
@@ -306,7 +285,6 @@ pub fn restart_after_update(app: &tauri::AppHandle) -> Result<(), String> {
     app.restart()
 }
 
-/// Keeps a managed wall running through its package transaction.
 pub fn lock_update_install() -> Result<Option<std::fs::File>, String> {
     #[cfg(target_os = "linux")]
     if system::in_wall_service() {

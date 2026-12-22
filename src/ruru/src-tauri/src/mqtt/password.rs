@@ -1,34 +1,15 @@
-//! The MQTT broker's password: in the system keychain when there is one,
-//! otherwise in `settings.json`, and the settings say which.
-//!
-//! Keychains can be missing (a Raspberry Pi without a Secret Service) or
-//! refuse, so every write is read back before it counts. A keychain that
-//! would ask for its password counts as missing: Ruru often runs unattended
-//! on a wall, where a prompt only covers the cameras. Calls can still block
-//! on the keychain: run them off the main thread.
-
 use crate::settings::{MqttSettings, PasswordStorage};
 
-/// The keychain service Ruru's secrets are filed under, its bundle identifier.
 const SERVICE: &str = "com.kerwincarpede.ruru";
-/// The keychain account the broker password is filed under.
 const ACCOUNT: &str = "mqtt";
 
-/// Somewhere a secret can be kept by name. The system keychain in the app,
-/// a fake in tests.
 pub trait SecretStore {
     fn set(&self, account: &str, secret: &str) -> Result<(), String>;
-    /// `None` when nothing is filed under `account`.
     fn get(&self, account: &str) -> Result<Option<String>, String>;
-    /// Removing what is not there succeeds.
     fn delete(&self, account: &str) -> Result<(), String>;
-    /// Whether reaching `account` would make the store ask the user to
-    /// unlock it. Asking must not show that prompt.
     fn locked(&self, account: &str) -> bool;
 }
 
-/// The system keychain: the macOS Keychain, Windows Credential Manager or
-/// the Secret Service on Linux.
 pub struct Keychain;
 
 impl Keychain {
@@ -64,16 +45,12 @@ impl SecretStore for Keychain {
         secret_service::locked(SERVICE, account)
     }
 
-    /// The macOS Keychain and Windows Credential Manager open with the
-    /// user's session, so neither prompts at login.
     #[cfg(not(target_os = "linux"))]
     fn locked(&self, _account: &str) -> bool {
         false
     }
 }
 
-/// The Secret Service unlocks a locked keyring by showing a prompt, and the
-/// keyring crate always asks it to. This asks first, without the prompt.
 #[cfg(target_os = "linux")]
 mod secret_service {
     use std::collections::HashMap;
@@ -83,14 +60,8 @@ mod secret_service {
     const SERVICE_PATH: &str = "/org/freedesktop/secrets";
     const SERVICE: &str = "org.freedesktop.Secret.Service";
     const PROMPT: &str = "org.freedesktop.Secret.Prompt";
-    /// The object path that means "none": no collection, or no prompt needed.
     const NONE: &str = "/";
 
-    /// Whether the default keyring, or a locked item filed under `service`
-    /// and `account`, would only open after a prompt. What opens without
-    /// one, such as a keyring with an empty password, is unlocked. When the
-    /// Secret Service can't be asked it counts as unlocked, so the keyring
-    /// crate's own error is the one reported.
     pub fn locked(service: &str, account: &str) -> bool {
         needs_prompt(service, account).unwrap_or_else(|err| {
             eprintln!("Ruru: could not ask the Secret Service whether it is locked: {err}");
@@ -116,8 +87,6 @@ mod secret_service {
         if prompt.as_str() == NONE {
             return Ok(false);
         }
-        // A prompt is only shown once someone calls Prompt on it. Nobody
-        // will, so let the Secret Service drop it.
         let _ = bus.call_method(
             Some(DESTINATION),
             prompt.as_str(),
@@ -139,21 +108,14 @@ mod secret_service {
     }
 }
 
-/// What a save does to the password.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PasswordChange {
-    /// Leave the saved one as it is.
     Keep,
-    /// Forget it, wherever it is.
     Remove,
-    /// Replace it.
     Set(String),
 }
 
 impl PasswordChange {
-    /// What the page asked for. No username means no login, so no password;
-    /// no password, or an empty one, keeps the saved one, so clearing the
-    /// field never deletes it by accident.
     pub fn from_page(username: &str, password: Option<String>) -> Self {
         if username.trim().is_empty() {
             return Self::Remove;
@@ -166,9 +128,6 @@ impl PasswordChange {
     }
 }
 
-/// Applies `change` to `mqtt`: a new password goes in the keychain when it
-/// reads back the same, and otherwise in the settings file. A password moved
-/// out of the file is cleared from it.
 pub fn apply(
     store: &dyn SecretStore,
     mut mqtt: MqttSettings,
@@ -218,13 +177,9 @@ pub fn apply(
     mqtt
 }
 
-/// Why the saved password can't be used while the keychain is locked, and
-/// what to do about it.
 const LOCKED: &str = "The keychain is locked, so Ruru can't read the MQTT password. \
 Unlock it, or enter the password again in Settings → Home Assistant to keep it in settings.json.";
 
-/// The saved password, from wherever the settings say it is. A locked
-/// keychain is an error, never a prompt.
 pub fn load(store: &dyn SecretStore, mqtt: &MqttSettings) -> Result<Option<String>, String> {
     match mqtt.password_storage {
         PasswordStorage::None => Ok(None),
@@ -241,9 +196,6 @@ pub mod tests {
     use super::*;
     use std::{cell::RefCell, collections::BTreeMap};
 
-    /// A keychain in memory. `broken` refuses every write; `forgetful`
-    /// accepts writes and keeps nothing; `locked` would prompt, so any read
-    /// or write while it is set fails the test.
     #[derive(Default)]
     pub struct FakeStore {
         pub secrets: RefCell<BTreeMap<String, String>>,
@@ -314,7 +266,6 @@ pub mod tests {
         );
         store.locked = true;
         assert_eq!(load(&store, &mqtt).unwrap_err(), LOCKED);
-        // Entering it again moves it to the file.
         let mqtt = apply(&store, mqtt, PasswordChange::Set("again".into()));
         assert_eq!(mqtt.password_storage, PasswordStorage::File);
         assert_eq!(load(&store, &mqtt).unwrap().as_deref(), Some("again"));
@@ -413,7 +364,6 @@ pub mod tests {
             PasswordChange::from_page("ruru", Some(String::new())),
             PasswordChange::Keep
         );
-        // No username, no login.
         assert_eq!(
             PasswordChange::from_page(" ", Some("pw".into())),
             PasswordChange::Remove

@@ -3,14 +3,9 @@ import type { AvailableUpdate } from "./updates";
 
 interface Props {
   update: AvailableUpdate;
-  /** The prompt is done: Not now, or a fake update "installed". */
   onClose: () => void;
 }
 
-/**
- * Offers the update found at startup. Not now only closes the prompt; the
- * next launch checks, and asks, again.
- */
 export default function UpdatePrompt({ update, onClose }: Props) {
   const [installing, setInstalling] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -19,7 +14,6 @@ export default function UpdatePrompt({ update, onClose }: Props) {
     setInstalling(true);
     setFailed(false);
     try {
-      // A real update restarts Ruru before this resolves.
       await update.install();
       onClose();
     } catch {

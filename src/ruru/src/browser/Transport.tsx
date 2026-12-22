@@ -7,10 +7,8 @@ import { Threat } from "./Threat";
 import { exactClock, lasting } from "./times";
 import type { Watching } from "./watching";
 
-/** The most the lanes can be widened. */
 export const MOST_ZOOM = 16;
 
-/** The time of the moment, and what the viewer shows of it. */
 export function Readout({ incident, watching, now }: { incident: IncidentDetail; watching: Watching; now: number }) {
   const { look, picture, clip, latest } = watching;
   let text = "";
@@ -28,7 +26,6 @@ export function Readout({ incident, watching, now }: { incident: IncidentDetail;
   );
 }
 
-/** What the AI had said by the moment. */
 export function Then({ incident, at }: { incident: IncidentDetail; at: number }) {
   if (incident.assessments.length === 0) return null;
   const said = incident.assessments.findLast((assessment) => assessment.at <= at);
@@ -43,16 +40,13 @@ interface TransportProps {
   incident: IncidentDetail;
   watching: Watching;
   now: number;
-  /** A phone has the time and the words under its picture, and no room to zoom. */
   narrow: boolean;
   zoom: number;
   onZoom: (zoom: number) => void;
-  /** Whether quiet time is folded, or null when there is none to fold. */
   folded: boolean | null;
   onFold: () => void;
 }
 
-/** What moves the playhead: steps, clips, and how wide time is drawn. */
 export default function Transport({ incident, watching, now, narrow, zoom, onZoom, folded, onFold }: TransportProps) {
   const { playable, playing, clip, through, speed } = watching;
   const clips = incident.events.filter((event) => event.camera).length;

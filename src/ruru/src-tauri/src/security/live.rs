@@ -1,7 +1,3 @@
-//! What the agent is doing right now, in a small file of its own beside the
-//! incidents. The wall reads it for browsers that follow an incident, and to
-//! learn that something changed.
-
 use std::{
     collections::BTreeMap,
     hash::{DefaultHasher, Hash, Hasher},
@@ -11,25 +7,17 @@ use serde::{Deserialize, Serialize};
 
 use super::{Doing, What, config::Files, report::Draft};
 
-/// How long one step can take before it counts as left over from an agent
-/// that ended without a word, in seconds.
 const STALE: u64 = 10 * 60;
 
-/// The file's contents.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Live {
-    /// Different after every change to a saved incident or report.
     changes: u64,
-    /// By incident.
     doing: BTreeMap<String, Doing>,
-    /// The report being written, by its id.
     draft: Option<(String, Draft)>,
 }
 
 impl Live {
-    /// Nothing under way, for an agent that starts at `now`. It counts on from
-    /// the time, so it never repeats what the agent before it wrote.
     pub fn begin(now: u64) -> Self {
         Self {
             changes: now,
@@ -37,7 +25,6 @@ impl Live {
         }
     }
 
-    /// What is being done about incident `id` at `now`.
     pub fn doing(&self, id: &str, now: u64) -> Option<Doing> {
         self.doing
             .get(id)
@@ -45,15 +32,11 @@ impl Live {
             .cloned()
     }
 
-    /// The finished parts of report `id` while it is being written.
     pub fn draft(&self, id: &str) -> Option<&Draft> {
         let (of, draft) = self.draft.as_ref()?;
         (of == id).then_some(draft)
     }
 
-    /// Takes in what is going on at `now`: whether anything was `saved`, each
-    /// incident's step with its pictures, and the report being written.
-    /// Returns whether there is something to tell.
     pub fn update(
         &mut self,
         now: u64,
@@ -87,12 +70,9 @@ impl Live {
     }
 }
 
-/// A number that is another one after anything a browser shows of the
-/// incidents changed. Blocks.
 pub fn stamp(files: &Files) -> u64 {
     let mut hasher = DefaultHasher::new();
     std::fs::read(files.live()).ok().hash(&mut hasher);
-    // One deleted, and an answer the agent has yet to take in.
     for path in [files.incidents(), files.waiting()] {
         std::fs::metadata(path)
             .ok()

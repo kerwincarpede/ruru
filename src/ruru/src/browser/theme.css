@@ -1,13 +1,8 @@
-/* Ruru in a browser is always dark: the cool ink of the cameras' own night
-   pictures, and one warm light, the owl's eyes. `main.tsx` puts the class on
-   the page, and src-tauri/src/remote/server.rs already sends it so. The first
-   part changes the colours of App.css, which the settings pages share. */
 :root.is-browser {
   --bg: #0b0e13;
   --surface: #131820;
   --text: #eef1f5;
   --text-muted: #a3adba;
-  /* Amber means "here", "yours to answer" or the main action, and nothing else. */
   --accent: #ffbe3d;
   --accent-strong: #ffbe3d;
   --accent-soft: #222c3a;
@@ -20,7 +15,6 @@
   --chrome: rgb(28 35 45 / 90%);
   --motion: #ffbe3d;
   --alert: #ff5c55;
-  /* A threat is one hue that heats up, kept clear of amber. A meter goes with it. */
   --high: #ff5c55;
   --high-soft: #3a1c1f;
   --medium: #ff9a9c;
@@ -31,14 +25,12 @@
   --low: #d9b8c0;
   --unknown: #d3dae3;
   --raised: #1c232d;
-  /* The edges of controls stand 3:1 from the ground. */
   --edge: #6b7788;
   --stem: #4a5666;
   --faint: #7d8896;
   --amber-light: #ffd06e;
   --amber-deep: #e08a06;
   --on-amber: #171002;
-  /* The light behind the owl at sign-in. */
   --lift: #18202b;
   --clip: #2a3441;
   --clip-alert: #415062;
@@ -56,7 +48,6 @@
   height: auto;
 }
 
-/* Where nothing else moves its pupils, the owl looks where `gaze.ts` says. */
 .browser .owl:is(.is-awake, .is-puzzled) .owl-pupil {
   transform: translate(var(--look-x, 0), var(--look-y, 0));
   transition: transform 280ms ease-out;
@@ -66,12 +57,10 @@
   transition: opacity 180ms ease;
 }
 
-/* It does not peek at a password. */
 .browser .owl.is-closed .owl-r :is(.owl-eye, .owl-lash) {
   animation: none;
 }
 
-/* An eye of the owl on its own. */
 .eye {
   flex: none;
   width: 20px;

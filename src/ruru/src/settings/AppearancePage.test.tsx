@@ -57,7 +57,6 @@ describe("AppearancePage Dynamic wall", () => {
     expect(screen.getByText("Pick two different cameras, or leave both on Automatic.")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Second hero slot"), { target: { value: "drive" } });
     expect(save).toBeEnabled();
-    // The preview shows the chosen slots as the heroes.
     expect(tiles().filter((tile) => tile.classList.contains("is-hero")).map((tile) => tile.textContent)).toEqual(["Yard", "Drive"]);
     fireEvent.click(screen.getByRole("checkbox", { name: "Maingate" }));
     fireEvent.click(save);
@@ -98,12 +97,10 @@ describe("AppearancePage Dynamic wall", () => {
     const toggle = screen.getByRole("checkbox", { name: "Dynamic wall" });
     rerender(<AppearancePage {...props} wall={{ ...DEFAULT_WALL_OPTIONS, dynamicWall: true }} />);
     expect(toggle).toBeChecked();
-    // Nothing changed here, so there is nothing to save.
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     fireEvent.click(toggle);
     rerender(<AppearancePage {...props} wall={{ ...DEFAULT_WALL_OPTIONS, dynamicWall: false }} />);
     rerender(<AppearancePage {...props} wall={{ ...DEFAULT_WALL_OPTIONS, dynamicWall: true }} />);
-    // The choice made here stays, and Save keeps it.
     expect(toggle).not.toBeChecked();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(calls).toEqual([{ cmd: "save_dynamic_wall", payload: { options: DEFAULT_WALL_OPTIONS, server: SERVER, dynamic: DEFAULT_DYNAMIC_WALL } }]));

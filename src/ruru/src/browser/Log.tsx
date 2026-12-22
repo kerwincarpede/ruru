@@ -11,7 +11,6 @@ interface LogProps extends Omit<CitesProps, "cites"> {
   narrow: boolean;
 }
 
-/** An event, with the pictures of it and its clip. */
 function EventLine({ incident, watching, index }: Pick<LogProps, "incident" | "watching"> & { index: number }) {
   const { events, pictures } = incident;
   const event = events[index];
@@ -67,7 +66,6 @@ function AnswerLine({ index, ...props }: Omit<CitesProps, "cites"> & { index: nu
   );
 }
 
-/** Everything that happened, in order. The moment the page shows is marked. */
 export default function Log({ narrow, ...props }: LogProps) {
   const { incident, watching } = props;
   const { look } = watching;
@@ -76,7 +74,6 @@ export default function Log({ narrow, ...props }: LogProps) {
   const chosen = look.event ? entries.findIndex(({ kind, index }) => kind === "event" && index === watching.event) : -1;
   const current = chosen >= 0 ? chosen : entries.findLastIndex(({ at }) => at <= look.at + 0.5);
   useEffect(() => {
-    // On a phone this would move the page away from under a finger.
     if (!narrow) list.current?.children[current]?.scrollIntoView?.({ block: "nearest", behavior: calm() ? "instant" : "smooth" });
   }, [current, narrow]);
   const line = ({ kind, index }: Entry) => {

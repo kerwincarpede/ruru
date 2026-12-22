@@ -21,15 +21,9 @@ import WallMenu from "./wall/WallMenu";
 import type { WallSize } from "./wall/dynamic";
 import { useDynamicWall } from "./wall/useDynamicWall";
 
-/** How long the toolbar stays after the pointer stops moving. */
 export const TOOLBAR_HIDE_MS = 2500;
 
-/** The longest the wall stays covered while its tiles start their streams. */
 export const CONNECTING_MS = 20_000;
-/**
- * How long more than half the wall must be reconnecting before the whole
- * window says so, such as while Frigate restarts. A short blip stays on the tiles.
- */
 export const WALL_DOWN_AFTER_MS = 10_000;
 const NO_SETTINGS: Settings = { frigateUrl: null, fullScreen: false, wall: DEFAULT_WALL_OPTIONS, updateChannel: "stable", autoUpdate: false, mqtt: DEFAULT_MQTT_SETTINGS, layouts: {}, dynamicWalls: {} };
 
@@ -59,11 +53,7 @@ function App() {
   const [automatic, setAutomatic] = useState<Record<string, StreamKind>>({});
   const [menu, setMenu] = useState<{ x: number; y: number; camera?: string } | null>(null);
   const [live, setLive] = useState(() => document.visibilityState !== "hidden");
-  // Stopped from the wall menu or Home Assistant, such as overnight; Ruru starts with them on.
   const [streams, setStreamsOn] = useState(true);
-  // The cameras whose tiles have played since Ruru last started connecting
-  // them, and whether that first connection is over. It starts again for a
-  // new Frigate address and when the streams start after being off.
   const [connected, setConnected] = useState<string[]>([]);
   const [connectDone, setConnectDone] = useState(false);
   const restartConnecting = useCallback(() => {
@@ -71,7 +61,6 @@ function App() {
     setConnectDone(false);
   }, []);
   const streamsRef = useRef(true);
-  // Layout editing needs the tiles, which go while the streams are off.
   const setStreams = useCallback(
     (on: boolean) => {
       if (on === streamsRef.current) return;
@@ -83,13 +72,11 @@ function App() {
     [restartConnecting],
   );
   const [activity, setActivityNow] = useState<Activity>({});
-  // When the activity arrived, so the Dynamic wall can time its holds.
   const [activityAt, setActivityAt] = useState(() => Date.now());
   const setActivity = useCallback((next: Activity) => {
     setActivityNow(next);
     setActivityAt(Date.now());
   }, []);
-  // Counts Home Assistant connection losses, which forget the Dynamic wall's picks.
   const [activityLost, setActivityLost] = useState(0);
   useEffect(() => {
     let current = true;
@@ -117,14 +104,9 @@ function App() {
   useEffect(() => {
     appInfo()
       .then(setInfo)
-      // Without the backend's answer the footer stays empty; nothing else depends on it.
       .catch(() => {});
   }, []);
 
-  // One check per launch, once the settings are in. With Install updates
-  // automatically on, the backend checks and installs instead, so nothing asks.
-  // findUpdate never rejects: a failed check offers nothing. A channel switch,
-  // or turning automatic updates on, meanwhile makes its answer stale.
   const channelSwitches = useRef(0);
   const askToUpdate = settings ? !settings.autoUpdate : null;
   const checkedAtStartup = useRef(false);
@@ -138,13 +120,9 @@ function App() {
     });
   }, [askToUpdate]);
 
-  // The backend says how an update is going, whether the prompt, Home
-  // Assistant or automatic updates started it; Ruru restarts after.
   useEffect(() => {
     let current = true;
     let stop = () => {};
-    // The notice takes the prompt's place; the offer stays, so putting away
-    // a failed install brings back Install and restart.
     void onUpdateStatus((status) => {
       setUpdateStatus(status);
     }).then((unlisten) => {
@@ -163,10 +141,6 @@ function App() {
       .catch(() => setSettings(NO_SETTINGS));
   }, []);
 
-  // Cameras come from Frigate at startup, after Save, and whenever the window regains focus.
-  // A discovery still running for a server that is no longer saved is ignored.
-  // `failures` counts the failed discoveries in a row for the saved server;
-  // keyed by server, so another server starts again from none.
   const currentUrl = useRef<string | null>(null);
   const [failed, setFailed] = useState<{ server: string | null; count: number }>({ server: null, count: 0 });
   const failures = failed.server === url ? failed.count : 0;
@@ -199,9 +173,6 @@ function App() {
     return () => window.removeEventListener("focus", onFocus);
   }, [url, discover]);
 
-  // After a failure Ruru asks Frigate again on its own, waiting longer after
-  // each failure in a row, since a wall display may never regain focus.
-  // Each try counts so the owl wakes up for it.
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(
     (server: string) => {
@@ -217,7 +188,6 @@ function App() {
     return () => clearTimeout(timer);
   }, [failures, url, retry]);
 
-  // Streams stop while the window is hidden or minimised.
   useEffect(() => {
     const onVisibility = () => setLive(document.visibilityState !== "hidden");
     document.addEventListener("visibilitychange", onVisibility);
@@ -235,8 +205,6 @@ function App() {
   }, []);
   const toggleFullScreen = useCallback(() => changeFullScreen(!fullScreenRef.current), [changeFullScreen]);
 
-  // Home Assistant's Dynamic wall switch saves the setting as Settings ›
-  // Appearance does. Until the settings have loaded there is nothing to change.
   const wallRef = useRef<WallOptions | null>(null);
   useEffect(() => {
     wallRef.current = settings?.wall ?? null;
@@ -266,7 +234,6 @@ function App() {
       else unlisten();
     };
     void onOpenSettings(() => setSettingsOpen(true)).then(keep);
-    // Full screen also changes outside Ruru's toggle, such as the macOS green button.
     void onFullScreenChanged((fullScreen) => {
       fullScreenRef.current = fullScreen;
       setSettings((now) => ({ ...(now ?? NO_SETTINGS), fullScreen }));
@@ -278,9 +245,6 @@ function App() {
     };
   }, [toggleFullScreen]);
 
-  // Frigate's activity arrives over the Home Assistant connection. What the
-  // backend heard before the page started listening is asked for once; an
-  // event that arrives first is newer, so the answer is then ignored.
   useEffect(() => {
     let current = true;
     let heard = false;
@@ -295,7 +259,6 @@ function App() {
         .then((now) => {
           if (current && !heard) setActivity(now);
         })
-        // Without an answer the tiles wait for the next change.
         .catch(() => {});
     });
     return () => {
@@ -304,9 +267,6 @@ function App() {
     };
   }, [setActivity]);
 
-  // Settings a browser changed through remote access. The layout and full
-  // screen change here too, so the wall keeps its own and hears of a
-  // browser's on their own.
   const takeUrl = useCallback(
     (saved: Settings) => {
       if (saved.frigateUrl !== currentUrl.current) {
@@ -357,8 +317,6 @@ function App() {
     };
   }, []);
 
-  // Home Assistant's controls: the backend checks each command, naming only
-  // cameras on the wall, before it arrives here.
   useEffect(() => {
     let current = true;
     let stop: (() => void) | null = null;
@@ -391,7 +349,6 @@ function App() {
     };
   }, [changeFullScreen, setStreams, changeDynamicWall]);
 
-  // The toolbar shows while the pointer moves, then fades away.
   const wake = () => {
     setToolbar(true);
     if (toolbarTimer.current) clearTimeout(toolbarTimer.current);
@@ -411,7 +368,6 @@ function App() {
     void saveLayout(url, next).catch(() => {});
   };
 
-  // Lock to 16:9, Fit to window, stream info, activity and its style are saved as soon as they change.
   const wallOptions = settings?.wall ?? DEFAULT_WALL_OPTIONS;
   const changeWall = (change: Partial<WallOptions>) => {
     const next = { ...wallOptions, ...change };
@@ -419,20 +375,14 @@ function App() {
     void saveWallOptions(next).catch(() => {});
   };
 
-  // Home Assistant hears the wall's state and every tile's problems. The
-  // backend only publishes them while Settings › Home Assistant is on.
   const fullScreenNow = settings?.fullScreen ?? false;
   const dynamicWallOn = wallOptions.dynamicWall;
   const onWallNow = url && cameras ? wallPlacements(cameras.map((camera) => camera.name), layout).map((tile) => tile.camera) : null;
   const onWallKey = onWallNow ? JSON.stringify(onWallNow) : null;
-  // The same array while the cameras on the wall are the same.
   const onWall = useMemo(() => (onWallKey === null ? null : (JSON.parse(onWallKey) as string[])), [onWallKey]);
-  // The object labels Frigate tracks on the wall's cameras, for the Dynamic wall's choices.
   const wallObjects = [...new Set((cameras ?? []).filter((camera) => onWall?.includes(camera.name)).flatMap((camera) => camera.trackedObjects ?? []))].sort();
   const shownMaximised = maximised && onWall?.includes(maximised) ? maximised : null;
 
-  // The wall stays covered until every tile on it has played, or for
-  // CONNECTING_MS at most; a camera that can't connect shows its own trouble.
   const allConnected = onWall !== null && onWall.every((camera) => connected.includes(camera));
   if (allConnected && !connectDone) setConnectDone(true);
   const connectingCameras = onWall !== null && onWall.length > 0 && streams && !connectDone;
@@ -441,7 +391,6 @@ function App() {
     const timer = setTimeout(() => setConnectDone(true), CONNECTING_MS);
     return () => clearTimeout(timer);
   }, [connectingCameras]);
-  // The cameras whose tiles are reconnecting or frozen right now.
   const [reconnecting, setReconnecting] = useState<string[]>([]);
   const onReconnecting = useCallback((camera: string, now: boolean) => {
     setReconnecting((list) => (list.includes(camera) === now ? list : now ? [...list, camera] : list.filter((name) => name !== camera)));
@@ -461,8 +410,6 @@ function App() {
     void reportTileProblem(camera, problem, playing).catch(() => {});
   }, []);
 
-  // Dynamic wall: Frigate's activity rearranges the wall for a while, and a
-  // person at a priority camera fills it. The saved layout never changes.
   const dynamicWall = (url ? settings?.dynamicWalls[url] : undefined) ?? DEFAULT_DYNAMIC_WALL;
   const priorityKey = JSON.stringify(dynamicWall.priorityCameras);
   const priority = useMemo(() => JSON.parse(priorityKey) as string[], [priorityKey]);
@@ -500,7 +447,6 @@ function App() {
           ...(streams ? [{ label: editing ? "Done editing" : "Edit layout", onSelect: () => setEditing((now) => !now) }] : []),
           { label: streams ? "Stop streams" : "Start streams", onSelect: () => setStreams(!streams) },
           { label: "Fit to window", kind: "checkbox" as const, checked: wallOptions.fitToWindow, onSelect: () => changeWall({ fitToWindow: !wallOptions.fitToWindow }) },
-          // Activity comes from Frigate over the Home Assistant connection.
           ...(settings?.mqtt.enabled
             ? [{ label: "Show activity", kind: "checkbox" as const, checked: wallOptions.activity, onSelect: () => changeWall({ activity: !wallOptions.activity }) }]
             : []),
@@ -544,7 +490,6 @@ function App() {
       className={`window${url ? " has-wall" : " placeholder"}${editing ? " is-editing" : ""}`}
       onPointerMove={wake}
       onContextMenu={(event) => {
-        // Dialogs keep the webview's own menu, such as Paste in the URL field.
         if ((event.target as Element).closest('[role="dialog"]')) return;
         event.preventDefault();
         setMenu({ x: event.clientX, y: event.clientY, camera: (event.target as Element).closest<HTMLElement>("[data-camera]")?.dataset.camera });

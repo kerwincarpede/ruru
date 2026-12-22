@@ -4,12 +4,9 @@ import { analyseRecentEvents, deleteSecurityReport, exportSecurityReport, securi
 import { wholeNumber } from "./reportDraft";
 import { LEVELS, message, when } from "./securityText";
 
-/** How often the list is read again while a report is on its way. */
 const REFRESH_MS = 3000;
-/** How long a report that was asked for is looked out for before it is listed. */
 const EXPECT_MS = 15_000;
 
-/** A report as its own page. It cannot run scripts or load anything. */
 export function ReportFrame({ title, html }: { title: string; html: string }) {
   return <iframe className="report-frame" title={title} sandbox="" srcDoc={html} />;
 }
@@ -19,23 +16,19 @@ function level(report: ReportItem): string {
   return report.threat ? LEVELS[report.threat] : "Not assessed";
 }
 
-/** What **Cameras to analyse** calls a choice. Cameras go by their own names. */
 function targetLabel(target: string): string {
   return target === "All cameras" || target.startsWith("Group: ") ? target : cameraLabel(target);
 }
 
-/** Saves `html` as a file on the computer or phone the browser runs on. */
 function download(title: string, html: string) {
   const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
   const link = document.createElement("a");
   link.href = url;
   link.download = `Ruru ${title.replace(/[^\p{L}\p{N}]+/gu, " ").trim()}.html`;
   link.click();
-  // The browser reads it after the click.
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-/** The saved reports, and a report on recent events. */
 export default function SecurityReports({ agent, remote = false }: { agent: SecurityAgent; remote?: boolean }) {
   const Section = remote ? "h2" : "h4";
   const [reports, setReports] = useState<ReportItem[] | null>(null);
@@ -64,7 +57,6 @@ export default function SecurityReports({ agent, remote = false }: { agent: Secu
     };
   }, [refresh]);
 
-  // The list is read again only while something is on its way.
   const writing = expecting || (reports?.some((report) => !report.finished) ?? false);
   useEffect(() => {
     if (!writing) return;

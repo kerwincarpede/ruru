@@ -1,7 +1,3 @@
-//! The short messages Gotify gets while Ruru has an address a browser can
-//! open: two to four sentences with one picture. Everything else is in the
-//! incident they open.
-
 use super::{
     Confidence,
     assess::{level, local},
@@ -10,36 +6,24 @@ use super::{
 };
 use crate::mqtt::discovery::camera_label;
 
-/// The most characters in a message, apart from its title.
 pub const LIMIT: usize = 300;
-/// The most sentences.
 const SENTENCES: usize = 4;
-/// The most characters of the AI's doubt, so the summary keeps some room.
 const DOUBT: usize = 110;
-/// The most characters in a title.
 const TITLE: usize = 100;
-/// How many cameras a message names before it counts the rest.
 const NAMED: usize = 3;
-/// The least room worth filling with the AI's words.
 const ROOM: usize = 20;
 
-/// What the agent knows when messages are brief.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Brief {
-    /// How many cameras Frigate has.
     pub cameras: usize,
-    /// An AI looks at the pictures.
     pub ai: bool,
-    /// Reports go to Gotify, so the end waits for its report.
     pub report: bool,
 }
 
-/// One message, before it is written down.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Words {
     pub title: String,
     pub body: String,
-    /// The token of its picture.
     pub picture: Option<String>,
 }
 
@@ -51,7 +35,6 @@ fn words(title: String, body: String, picture: Option<&Still>) -> Words {
     }
 }
 
-/// `text` in at most `most` characters, cut between words.
 fn clip(text: &str, most: usize) -> String {
     if text.chars().count() <= most {
         return text.into();
@@ -61,7 +44,6 @@ fn clip(text: &str, most: usize) -> String {
     format!("{}…", cut[..end].trim_end_matches([' ', ',', ';', ':']))
 }
 
-/// The sentences of `text`, each with its full stop.
 fn sentences(text: &str) -> Vec<String> {
     let mut out = vec![String::new()];
     for word in text.split_whitespace() {
@@ -83,7 +65,6 @@ fn sentences(text: &str) -> Vec<String> {
     out
 }
 
-/// As many whole sentences of `text` as fit, or the start of the first.
 fn fit(text: &str, room: usize, most: usize) -> String {
     let mut out = String::new();
     for sentence in sentences(text).into_iter().take(most) {
@@ -102,8 +83,6 @@ fn fit(text: &str, room: usize, most: usize) -> String {
     out
 }
 
-/// A message of `lead`, then as much of `prose` as fits, then `tail`. The
-/// last two may be empty.
 fn body(lead: &str, prose: &str, tail: &[&str]) -> String {
     let fixed: Vec<&str> = [lead]
         .into_iter()
@@ -124,7 +103,6 @@ fn body(lead: &str, prose: &str, tail: &[&str]) -> String {
     clip(&all.join(" "), LIMIT)
 }
 
-/// `text` as it reads inside a sentence. A name in capitals stays.
 fn inside(text: &str) -> String {
     let mut chars = text.chars();
     match (chars.next(), chars.clone().next()) {
@@ -135,7 +113,6 @@ fn inside(text: &str) -> String {
     }
 }
 
-/// `text` as it starts a line.
 pub fn outside(text: &str) -> String {
     let mut chars = text.chars();
     chars
@@ -185,7 +162,6 @@ fn minutes(seconds: u64) -> String {
     }
 }
 
-/// What the facts alone say happened: "Person at the front gate".
 pub fn facts(incident: &Incident) -> String {
     if let Some(reason) = incident.reasons.first() {
         return outside(reason);
@@ -195,7 +171,6 @@ pub fn facts(incident: &Incident) -> String {
         .iter()
         .map(|object| inside(&camera_label(object)))
         .collect();
-    // People matter most.
     objects.sort_by_key(|object| object != "person");
     objects.truncate(NAMED);
     let who = if objects.is_empty() {
@@ -210,7 +185,6 @@ pub fn facts(incident: &Incident) -> String {
     }
 }
 
-/// The first alert. `alone` when Frigate reports nothing on other cameras.
 pub fn start(incident: &Incident, brief: Brief, alone: bool) -> Words {
     let seen = if incident.objects.is_empty() {
         "Started"
@@ -241,7 +215,6 @@ pub fn start(incident: &Incident, brief: Brief, alone: bool) -> Words {
     words(facts(incident), body(&lead, "", &[others, next]), picture)
 }
 
-/// The threat changed to what `new` says.
 pub fn assessed(incident: &Incident, new: &Assessed) -> Words {
     let result = &new.result;
     let newest = |stills: &[Still]| stills.iter().max_by_key(|still| still.shows).cloned();
@@ -271,7 +244,6 @@ pub fn assessed(incident: &Incident, new: &Assessed) -> Words {
     )
 }
 
-/// `new` cameras joined, the first of them at `since`.
 pub fn joined(incident: &Incident, new: &[String], since: u64, brief: Brief) -> Words {
     let after = incident
         .cameras
@@ -312,7 +284,6 @@ fn period(level: &str, from: u64, to: u64, cameras: &[String]) -> String {
     format!("{level}, {time}, on {}.", on(cameras))
 }
 
-/// The end without its report.
 pub fn ended(incident: &Incident, now: u64) -> Words {
     let last = incident.assessments.last().map(|last| &last.result);
     let known = incident.known_threat();
@@ -333,7 +304,6 @@ pub fn ended(incident: &Incident, now: u64) -> Words {
     )
 }
 
-/// What `report` says, after `lead`.
 fn findings(lead: &str, report: &Report, failed: &str) -> String {
     match (report.findings(), &report.written) {
         (Some(findings), _) => {
@@ -356,13 +326,11 @@ fn findings(lead: &str, report: &Report, failed: &str) -> String {
     }
 }
 
-/// The end and its report in one message.
 pub fn ended_with(incident: &Incident, report: &Report) -> Words {
     let known = incident.known_threat();
     let threat = report.findings().map(|found| found.threat).or(known);
     let to = incident.ended.unwrap_or(report.to);
     let lead = period(level(threat), incident.started, to, &incident.cameras);
-    // The threat is the live one then, which the report did not confirm.
     let failed = if known.is_some() {
         "The report was not assessed. "
     } else {
@@ -375,7 +343,6 @@ pub fn ended_with(incident: &Incident, report: &Report) -> Words {
     )
 }
 
-/// A report on its own, such as one on recent events.
 pub fn reported(report: &Report) -> Words {
     let lead = period(report.level(), report.from, report.to, &report.cameras);
     words(
@@ -393,7 +360,6 @@ mod tests {
         report::{Written, tests as reports},
     };
 
-    /// Whether a message keeps to what was agreed.
     pub fn check(words: &Words) {
         let count = sentences(&words.body).len();
         assert!((2..=SENTENCES).contains(&count), "{count}: {}", words.body);
@@ -407,7 +373,6 @@ mod tests {
         report: true,
     };
 
-    /// A person at the front gate, whose pictures are in.
     fn incident() -> Incident {
         let mut incident = reports::incident();
         incident.reasons.clear();

@@ -18,19 +18,15 @@ const ARROWS: Record<string, Direction> = { ArrowLeft: "left", ArrowRight: "righ
 
 interface EditorProps {
   server: string;
-  /** Every camera on that server, in Frigate's order. */
   cameras: string[];
   settings: Settings;
   onSettings: (settings: Settings) => void;
 }
 
-/** The wall as named boxes. Nothing changes on the wall until it is saved. */
 function Editor({ server, cameras, settings, onSettings }: EditorProps) {
   const lock = settings.wall.lockRatio;
   const [box, width] = useWidth(360);
   const hint = useId();
-  // The saved layout this one started from. Another one there when saving
-  // means the wall was changed meanwhile.
   const [before, setBefore] = useState(settings.layouts[server] ?? null);
   const [layout, setLayout] = useState(() => arranged(cameras, settings.layouts[server]));
   const [past, setPast] = useState<SavedLayout[]>([]);
@@ -40,10 +36,8 @@ function Editor({ server, cameras, settings, onSettings }: EditorProps) {
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [spoken, setSpoken] = useState("");
-  /** The settings with the wall's own new layout, while asking what to do about it. */
   const [clash, setClash] = useState<Settings | null>(null);
 
-  /** Opens the page they wanted, while asking whether to leave this one. */
   const [leaving, setLeaving] = useState<{ go: () => void } | null>(null);
   useGuard(
     past.length > 0,
@@ -54,7 +48,6 @@ function Editor({ server, cameras, settings, onSettings }: EditorProps) {
   const hidden = layout.hidden.filter((camera) => cameras.includes(camera));
   const picked = items.some((item) => item.i === chosen) ? chosen : null;
 
-  // The owl watches the chosen camera.
   useEffect(() => {
     lookAt(picked === null ? null : document.querySelector(".arrange-cell.is-chosen"));
   }, [picked, layout]);
@@ -85,7 +78,6 @@ function Editor({ server, cameras, settings, onSettings }: EditorProps) {
     if (saving || event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key === "Delete" || event.key === "Backspace") {
       event.preventDefault();
-      // The box goes, so the keyboard moves to the one beside it.
       const cell = event.currentTarget.parentElement;
       (cell?.nextElementSibling ?? cell?.previousElementSibling)?.querySelector("button")?.focus();
       return hide(camera);
@@ -144,7 +136,6 @@ function Editor({ server, cameras, settings, onSettings }: EditorProps) {
             compactType="vertical"
             isDraggable={!saving}
             isResizable={!saving}
-            // A touch that drags is not a click, so this chooses the box.
             onDragStart={(_items, tile) => setChosen(tile.i)}
             onDragStop={place}
             onResizeStart={(_items, tile) => setChosen(tile.i)}
@@ -229,7 +220,6 @@ function Editor({ server, cameras, settings, onSettings }: EditorProps) {
   );
 }
 
-/** The switches beside the editor. Each changes the wall straight away. */
 function Display({ settings, onSettings }: { settings: Settings; onSettings: (settings: Settings) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -239,7 +229,6 @@ function Display({ settings, onSettings }: { settings: Settings; onSettings: (se
     setBusy(true);
     setError(null);
     try {
-      // Read again, so a choice made elsewhere meanwhile is kept.
       onSettings(await apply(await getSettings()));
     } catch (failure) {
       setError(message(failure));
@@ -299,16 +288,13 @@ function Display({ settings, onSettings }: { settings: Settings; onSettings: (se
 
 interface WallPageProps {
   settings: Settings;
-  /** The cameras on the Frigate server: undefined while asking, null when it can't be reached. */
   cameras: string[] | null | undefined;
   onSettings: (settings: Settings) => void;
   onRetry: () => void;
 }
 
-/** Wall: where each camera goes, and how the wall is drawn. */
 export default function WallPage({ settings, cameras, onSettings, onRetry }: WallPageProps) {
   const server = settings.frigateUrl;
-  // The editor stays open over the cameras last read, with what was changed in it.
   const [last, setLast] = useState<{ server: string; cameras: string[] } | null>(null);
   if (server && cameras?.length && (last?.server !== server || last.cameras.join("\n") !== cameras.join("\n"))) setLast({ server, cameras });
   const kept = last?.server === server ? last.cameras : null;

@@ -1,15 +1,9 @@
 name: Docs
 
-# Builds the Starlight site in src/ruru-docs on pull requests that touch it
-# or the app's owl, and deploys it to GitHub Pages
-# (https://kerwincarpede.github.io/ruru/) when such a change reaches main.
-# Pages must use "GitHub Actions" as its source:
-#   gh api -X POST repos/kerwincarpede/ruru/pages -f build_type=workflow
 on:
   pull_request:
     paths:
       - src/ruru-docs/**
-      # The site draws the app's owl, and its build checks they match.
       - src/ruru/src/app/Owl.tsx
       - src/ruru/src/app/owl.css
       - package-lock.json
@@ -18,14 +12,12 @@ on:
     branches: [main]
     paths:
       - src/ruru-docs/**
-      # The site draws the app's owl, and its build checks they match.
       - src/ruru/src/app/Owl.tsx
       - src/ruru/src/app/owl.css
       - package-lock.json
       - .github/workflows/docs.yml
   workflow_dispatch:
 
-# A newer push supersedes an older build, but a deployment is never cut short.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -34,8 +26,6 @@ permissions:
   contents: read
 
 env:
-  # actions/checkout runs `git init`; naming the initial branch keeps git from
-  # printing its hint about the default branch name.
   GIT_CONFIG_COUNT: 1
   GIT_CONFIG_KEY_0: init.defaultBranch
   GIT_CONFIG_VALUE_0: main
@@ -48,14 +38,11 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          # Astro needs Node 22.23.4 or later, newer than some runner images
-          # carry, so always take the newest 22.
           node-version: 22
           check-latest: true
           cache: npm
           cache-dependency-path: package-lock.json
 
-      # Only the docs workspace's dependencies; the app's are not needed here.
       - name: Install dependencies
         run: npm ci --workspace ruru-docs
 
