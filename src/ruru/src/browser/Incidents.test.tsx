@@ -68,7 +68,7 @@ beforeEach(() => {
     const path = url.replace("/api/", "");
     const body = JSON.parse(init.body as string) as never;
     calls.push({ path, body });
-    const result = answers[path] ? answers[path](body) : new Failure(404, `No answer for ${path}`);
+    const result = answers[path] ? await answers[path](body) : new Failure(404, `No answer for ${path}`);
     return result instanceof Failure ? new Response(result.text, { status: result.status }) : new Response(JSON.stringify(result));
   });
 });
@@ -193,7 +193,7 @@ describe("an incident", () => {
     await open();
     press("Play clip");
     const video = await screen.findByLabelText("Clip from Front gate");
-    const address = `/files/1000-ab/clip-2-${started + 70}.mp4`;
+    const address = `/files/1000-ab/clip-${started + 5}-${started + 70}-front_gate.mp4`;
     expect(video).toHaveAttribute("src", address);
     expect(calls).toContainEqual({ path: address, headers: { Range: "bytes=0-0" } });
     fireEvent.error(video);
@@ -207,9 +207,20 @@ describe("an incident", () => {
     await open();
     press("Play clip");
     expect(await screen.findByRole("alert")).toHaveTextContent("Frigate no longer has this recording.");
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
     clip = () => new Response("Sign in first.", { status: 401 });
     press("Play clip of event 3");
     expect(await screen.findByLabelText("Remote access password")).toBeInTheDocument();
+  });
+
+  it("lets a recording not saved yet be tried again", async () => {
+    clip = () => new Response("Frigate has not saved this recording yet.", { status: 409 });
+    await open();
+    press("Play clip");
+    expect(await screen.findByRole("alert")).toHaveTextContent("not saved this recording yet");
+    clip = () => new Response("", { status: 206 });
+    press("Try again");
+    expect(await screen.findByLabelText("Clip from Front gate")).toBeInTheDocument();
   });
 
   it("follows an open one until its report is in", async () => {
@@ -253,6 +264,21 @@ describe("an incident", () => {
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(window.location.pathname).toBe("/incidents"));
     expect(calls).toContainEqual({ path: "command/delete_security_report", body: { id: "1000-ab" } });
+  });
+
+  it("leaves the page opened during a delete alone", async () => {
+    let finish = () => {};
+    answers["command/delete_security_report"] = () => new Promise((resolve) => (finish = () => resolve(null)));
+    await open();
+    press("Delete");
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
+    fireEvent.click(screen.getByRole("link", { name: "Settings" }));
+    await screen.findByRole("heading", { level: 1, name: "Settings" });
+    await act(async () => {
+      finish();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(window.location.pathname).toBe("/settings");
   });
 
   it("says when it is no longer there", async () => {

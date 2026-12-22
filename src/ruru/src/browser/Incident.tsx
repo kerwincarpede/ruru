@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { deleteSecurityReport, respondToIncident, securityIncident, type Cite, type IncidentDetail, type IncidentEvent, type Statement, type Verdict } from "../app/api";
-import { fileReady, SignedOut } from "../app/bridge";
+import { fileReady, Gone, SignedOut } from "../app/bridge";
 import Dialog from "../app/Dialog";
 import { cameraLabel } from "../app/frigate";
 import { message } from "../settings/securityText";
-import { INCIDENTS, openPath } from "./address";
-import { cameraNames, clipAddress, eventFor, extent, levelLabel, pictureAddress, playOf, position, reportAddress, timeline, VERDICTS, type Entry } from "./incidents";
+import { INCIDENTS, incidentAt, openPath } from "./address";
+import { cameraNames, clipAddress, eventFor, extent, levelLabel, pictureAddress, playOf, position, reportAddress, timeline, VERDICTS, type Entry } from "./incidentData";
 import { ThreatTag } from "./Incidents";
 import PageLink from "./PageLink";
 import { clock, exactClock, moment, span } from "./times";
@@ -15,29 +15,43 @@ import { LIVE_MS, useLive } from "./useLive";
 const SETTLED_MS = 15_000;
 
 /** What the viewer shows: a picture by its token, or an event's clip. */
-type Shown = { picture: string } | { event: number; play: number; clip: IncidentEvent };
+type Shown = { picture: string } | { clip: IncidentEvent; play: number };
 
 const CONFIDENCE = { low: "not very confident", medium: "fairly confident", high: "very confident" };
 const unfinished = (incident: IncidentDetail) => incident.ended === null || !incident.report?.finished;
 
 function Clip({ address, label }: { address: string; label: string }) {
   const [ready, setReady] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ text: string; gone?: boolean } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const asked = new AbortController();
     fileReady(address, asked.signal).then(
       () => setReady(true),
       (error: unknown) => {
-        if (!asked.signal.aborted && !(error instanceof SignedOut)) setFailure(message(error));
+        if (!asked.signal.aborted && !(error instanceof SignedOut)) setFailure({ text: message(error), gone: error instanceof Gone });
       },
     );
     return () => asked.abort();
-  }, [address]);
+  }, [address, attempt]);
   if (failure) {
     return (
-      <p className="incident-screen is-message" role="alert">
-        {failure}
-      </p>
+      <div className="incident-screen is-message">
+        <p role="alert">{failure.text}</p>
+        {!failure.gone && (
+          <button
+            type="button"
+            className="browser-button"
+            onClick={() => {
+              setReady(false);
+              setFailure(null);
+              setAttempt((now) => now + 1);
+            }}
+          >
+            Try again
+          </button>
+        )}
+      </div>
     );
   }
   if (!ready) {
@@ -47,7 +61,7 @@ function Clip({ address, label }: { address: string; label: string }) {
       </p>
     );
   }
-  return <video className="incident-screen" src={address} aria-label={label} controls autoPlay muted playsInline onError={() => setFailure("This browser can’t play the clip.")} />;
+  return <video className="incident-screen" src={address} aria-label={label} controls autoPlay muted playsInline onError={() => setFailure({ text: "This browser can’t play the clip." })} />;
 }
 
 /** The incident called `id`, which follows along while it is open. */
@@ -110,7 +124,7 @@ export default function Incident({ id }: { id: string }) {
     setMarked(index);
     document.getElementById(`event-${index}`)?.focus();
   };
-  const play = (index: number) => show({ event: index, play: playOf(events[index], incident.ended), clip: events[index] });
+  const play = (index: number) => show({ clip: events[index], play: playOf(events[index], incident.ended) });
 
   const act = async (work: () => Promise<void>) => {
     setBusy(true);
@@ -127,7 +141,8 @@ export default function Incident({ id }: { id: string }) {
     act(async () => {
       setDeleting(false);
       await deleteSecurityReport(id);
-      openPath(INCIDENTS);
+      // Another page may have opened since.
+      if (incidentAt(window.location.pathname) === id) openPath(INCIDENTS);
     });
 
   const cites = (all: Cite[]) =>
@@ -241,9 +256,9 @@ export default function Incident({ id }: { id: string }) {
       <div className="incident-columns">
         <section aria-label="Pictures and clips">
           <div ref={screen} className="incident-viewer">
-            {"event" in shown ? (
+            {"clip" in shown ? (
               <>
-                <Clip key={`${shown.event}-${shown.play}`} address={clipAddress(id, shown.event, shown.play)} label={`Clip from ${cameraLabel(shown.clip.camera)}`} />
+                <Clip key={clipAddress(id, shown.clip, shown.play)} address={clipAddress(id, shown.clip, shown.play)} label={`Clip from ${cameraLabel(shown.clip.camera)}`} />
                 <p className="incident-caption">
                   Clip: {cameraLabel(shown.clip.camera)}, {exactClock(shown.clip.at)}
                 </p>

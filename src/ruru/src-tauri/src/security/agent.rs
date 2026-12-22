@@ -739,18 +739,18 @@ impl Agent {
     fn respond(&mut self, id: &str, response: Response) {
         let in_hand = self.reporter.respond(id, &response);
         let result = if let Some(incident) = self.engine.get_mut(id) {
-            incident.responses.push(response);
+            response.keep(&mut incident.responses);
             Ok(())
         } else {
             match self.store.load(id) {
                 Ok(mut incident) => {
-                    incident.responses.push(response);
+                    response.keep(&mut incident.responses);
                     self.store.save(&incident)
                 }
                 Err(_) if in_hand => Ok(()),
                 // A report on recent events has no incident.
                 Err(_) => self.store.load_report(id).and_then(|mut report| {
-                    report.responses.push(response);
+                    response.keep(&mut report.responses);
                     self.store.save_report(&report)
                 }),
             }
@@ -2160,6 +2160,25 @@ mod tests {
                 .unwrap();
             stand.hear("report/attributes", "dismissed").await;
             assert_eq!(store.load(&id).unwrap().responses.len(), 1);
+            // One given earlier goes before it.
+            let earlier = Response {
+                response: Verdict::Confirmed,
+                at: now() - 60,
+            };
+            let left = crate::security::config::Given {
+                incident: id.clone(),
+                response: earlier,
+            };
+            stand.files.leave_response(left).unwrap();
+            within("the earlier answer", async {
+                while store.load(&id).unwrap().responses.len() < 2 {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+                Some(())
+            })
+            .await;
+            let kept = store.load(&id).unwrap().responses;
+            assert_eq!(kept[1].response, Verdict::Dismissed);
             agent.abort();
         });
     }

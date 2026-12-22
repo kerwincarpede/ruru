@@ -166,6 +166,15 @@ pub struct Response {
     pub at: u64,
 }
 
+impl Response {
+    /// Puts it among `given` by its time: one left for a stopped agent is
+    /// taken in after newer ones, and the last is the one that counts.
+    pub fn keep(self, given: &mut Vec<Self>) {
+        let place = given.partition_point(|other| other.at <= self.at);
+        given.insert(place, self);
+    }
+}
+
 /// A request that opened or joined an incident.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Asked {

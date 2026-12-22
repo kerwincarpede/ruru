@@ -26,6 +26,10 @@ const TIMEOUT: Duration = Duration::from_secs(180);
 /// How much is gathered before it is written, in bytes.
 const BLOCK: usize = 1024 * 1024;
 
+/// Numbers the files. Every server counts on from the last one: a fetch can
+/// outlast the server that began it, and deletes its own file, not a new one.
+static NEXT: AtomicU64 = AtomicU64::new(0);
+
 /// Why there is no clip.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Missing {
@@ -52,7 +56,6 @@ type Slot = Arc<tokio::sync::Mutex<Option<Arc<Clip>>>>;
 pub struct Clips {
     folder: PathBuf,
     client: reqwest::Client,
-    next: AtomicU64,
     /// By what is played, the last used at the end.
     kept: Mutex<Vec<(String, Slot)>>,
 }
@@ -66,7 +69,6 @@ impl Clips {
             client: crate::frigate::client_builder()
                 .build()
                 .map_err(|err| err.to_string())?,
-            next: AtomicU64::new(0),
             kept: Mutex::default(),
         })
     }
@@ -81,15 +83,16 @@ impl Clips {
         slot
     }
 
-    /// The clip kept as `played`, or else the one at `url`. Browsers ask for one many times over, and give up
-    /// and ask again, so it is fetched once and to the end.
+    /// The clip kept as `played`, or else the one at `url`. Browsers ask for
+    /// one many times over, and give up and ask again, so it is fetched once
+    /// and to the end.
     pub async fn get(&self, played: &str, url: url::Url) -> Result<Arc<Clip>, Missing> {
         let slot = self.slot(played);
         let mut held = slot.lock_owned().await;
         if let Some(clip) = &*held {
             return Ok(clip.clone());
         }
-        let number = self.next.fetch_add(1, Ordering::Relaxed);
+        let number = NEXT.fetch_add(1, Ordering::Relaxed);
         let path = self.folder.join(format!("{number}.mp4"));
         let client = self.client.clone();
         tokio::spawn(async move {
@@ -240,6 +243,19 @@ pub mod tests {
         assert_eq!(fs::read_dir(&dir.0).unwrap().count(), KEPT);
         drop(clips);
         assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_clip_from_before_a_restart_leaves_the_new_one_alone() {
+        let dir = TempDir::new();
+        let (base, _) = frigate("200 OK", b"0123456789").await;
+        let url = address(&base, "yard", 0, 20).unwrap();
+        let before = Clips::new(dir.0.clone()).unwrap();
+        let old = before.get("a", url.clone()).await.unwrap();
+        let after = Clips::new(dir.0.clone()).unwrap();
+        let new = after.get("a", url).await.unwrap();
+        drop((before, old));
+        assert_eq!(fs::read(&new.path).unwrap(), b"0123456789");
     }
 
     #[tokio::test]

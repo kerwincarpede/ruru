@@ -180,11 +180,12 @@ impl Backend for Ruru {
                 .map_err(Refused::Failed),
             Wanted::Clip {
                 incident,
-                event,
+                camera,
+                at,
                 play,
             } => {
-                let played = format!("{incident}/{event}/{play}");
-                let recording = security::incident_recording(incident, event)
+                let played = format!("{incident}/{camera}/{at}/{play}");
+                let recording = security::incident_recording(incident, camera, at)
                     .await
                     .map_err(Refused::Failed)?;
                 let base = settings::lock(&self.app.state::<SharedSettings>())
@@ -196,6 +197,7 @@ impl Backend for Ruru {
                     .map_err(Refused::Failed)?;
                 self.clips.get(&played, url).await.map(File::Clip).map_err(
                     |missing| match missing {
+                        Missing::Gone if recording.fresh => Refused::NotYet,
                         Missing::Gone => Refused::Gone,
                         Missing::Failed(why) => Refused::Failed(why),
                     },

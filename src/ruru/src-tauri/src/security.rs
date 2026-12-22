@@ -383,6 +383,8 @@ pub struct Recording {
     pub camera: String,
     pub from: u64,
     pub to: u64,
+    /// The event only just began, so Frigate may have yet to save it.
+    pub fresh: bool,
 }
 
 /// The agent's settings and how it is doing. The Gotify token and the AI's key
@@ -772,15 +774,15 @@ pub async fn incident_export(id: String) -> Result<(String, String), String> {
     }
 }
 
-/// The camera and time of an incident's event.
-pub async fn incident_recording(id: String, event: usize) -> Result<Recording, String> {
+/// What to ask Frigate for to play the event that began on `camera` at `at`.
+pub async fn incident_recording(id: String, camera: String, at: u64) -> Result<Recording, String> {
     #[cfg(target_os = "linux")]
     {
-        blocking(move |files| incidents::recording(&files, &id, event)).await
+        blocking(move |files| incidents::recording(&files, &id, &camera, at)).await
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = (id, event);
+        let _ = (id, camera, at);
         Err(UNSUPPORTED.into())
     }
 }

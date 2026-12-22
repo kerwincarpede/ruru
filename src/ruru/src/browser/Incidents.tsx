@@ -4,7 +4,7 @@ import { securityIncidents, type Assessment, type IncidentItem } from "../app/ap
 import { cameraLabel } from "../app/frigate";
 import { incidentAddress } from "./address";
 import Incident from "./Incident";
-import { cameraNames, camerasIn, levelLabel, matching, NO_FILTER, pictureAddress, THREATS, VERDICTS, type Filter } from "./incidents";
+import { cameraNames, camerasIn, levelLabel, matching, NO_FILTER, pictureAddress, THREATS, VERDICTS, type Filter } from "./incidentData";
 import PageLink from "./PageLink";
 import { moment } from "./times";
 import { LIVE_MS, useLive } from "./useLive";

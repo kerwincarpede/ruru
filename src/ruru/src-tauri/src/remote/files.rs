@@ -26,11 +26,14 @@ pub enum Wanted {
         incident: String,
         token: String,
     },
+    /// The clip of the event that began on `camera` at `at`. Its place in the
+    /// list would not do: the report can put the events in another order.
     /// `play` tells one playing from the next. All its parts come from the
     /// same recording, though an event that goes on has more by then.
     Clip {
         incident: String,
-        event: usize,
+        camera: String,
+        at: u64,
         play: u64,
     },
     Report {
@@ -39,8 +42,10 @@ pub enum Wanted {
 }
 
 impl Wanted {
-    /// Reads `<incident>/<token>.jpg`, `<incident>/clip-<event>-<play>.mp4` or
-    /// `<incident>/report.html`. Mirrored by `src/browser/incidents.ts`.
+    /// Reads `<incident>/<token>.jpg`, `<incident>/clip-<at>-<play>-<camera>.mp4`
+    /// or `<incident>/report.html`. Frigate allows only the letters, digits,
+    /// `-` and `_` taken here in a camera's name. Mirrored by
+    /// `src/browser/incidentData.ts`.
     pub fn parse(path: &str) -> Option<Self> {
         let (incident, file) = path.split_once('/')?;
         if !is_incident(incident) {
@@ -55,18 +60,18 @@ impl Wanted {
             let token = token.to_string();
             return known.then_some(Self::Picture { incident, token });
         }
-        let numbers = file.strip_prefix("clip-")?.strip_suffix(".mp4")?;
-        let (event, play) = numbers.split_once('-')?;
-        if !event
-            .bytes()
-            .chain(play.bytes())
-            .all(|b| b.is_ascii_digit())
-        {
+        let clip = file.strip_prefix("clip-")?.strip_suffix(".mp4")?;
+        let mut parts = clip.splitn(3, '-');
+        let (at, play, camera) = (parts.next()?, parts.next()?, parts.next()?);
+        let digits = |text: &str| text.bytes().all(|b| b.is_ascii_digit());
+        let named = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_');
+        if !digits(at) || !digits(play) || camera.is_empty() || !camera.bytes().all(named) {
             return None;
         }
         Some(Self::Clip {
             incident,
-            event: event.parse().ok()?,
+            camera: camera.into(),
+            at: at.parse().ok()?,
             play: play.parse().ok()?,
         })
     }
@@ -223,11 +228,12 @@ mod tests {
             })
         );
         assert_eq!(
-            Wanted::parse("1000-ab/clip-3-17.mp4"),
+            Wanted::parse("1000-ab/clip-1003-1017-front-gate_2.mp4"),
             Some(Wanted::Clip {
                 incident: incident.clone(),
-                event: 3,
-                play: 17,
+                camera: "front-gate_2".into(),
+                at: 1003,
+                play: 1017,
             })
         );
         assert_eq!(
@@ -242,9 +248,11 @@ mod tests {
             "1000-ab/incident.json",
             "1000-ab/x.jpg",
             "1000-ab/clip-1.mp4",
-            "1000-ab/clip--1.mp4",
-            "1000-ab/clip-1-.mp4",
-            "1000-ab/clip-+1-0.mp4",
+            "1000-ab/clip-1-2.mp4",
+            "1000-ab/clip-1-2-.mp4",
+            "1000-ab/clip--2-yard.mp4",
+            "1000-ab/clip-+1-2-yard.mp4",
+            "1000-ab/clip-1-2-a%2Fb.mp4",
         ] {
             assert_eq!(Wanted::parse(bad), None, "{bad}");
         }

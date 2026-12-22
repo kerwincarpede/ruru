@@ -60,9 +60,9 @@ export function pictureAddress(id: string, token: string): string {
   return `/files/${id}/${token}.jpg`;
 }
 
-/** The clip of the event at `index`. `play` tells one playing from the next, for an event that goes on. */
-export function clipAddress(id: string, index: number, play: number): string {
-  return `/files/${id}/clip-${index}-${play}.mp4`;
+/** The clip of `event`. `play` tells one playing from the next, for an event that goes on. */
+export function clipAddress(id: string, event: IncidentEvent, play: number): string {
+  return `/files/${id}/clip-${event.at}-${play}-${encodeURIComponent(event.camera)}.mp4`;
 }
 
 /**

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { IncidentDetail, IncidentItem } from "../app/api";
-import { camerasIn, eventFor, extent, matching, NO_FILTER, playOf, position, timeline } from "./incidents";
+import { camerasIn, clipAddress, eventFor, extent, matching, NO_FILTER, playOf, position, timeline } from "./incidentData";
 import { dateValue } from "./times";
 
 const at = (day: number, hour = 12) => new Date(2026, 0, day, hour).getTime() / 1000;
@@ -70,6 +70,7 @@ describe("an incident's time", () => {
   });
 
   it("asks for a new clip only while the event goes on", () => {
+    expect(clipAddress("1-a", yard, 130)).toBe("/files/1-a/clip-110-130-yard.mp4");
     expect(playOf(yard, null)).toBe(130);
     expect(playOf({ ...yard, until: null }, 200)).toBe(200);
     expect(playOf({ ...yard, until: null }, null)).toBeGreaterThan(1_700_000_000);

@@ -35,6 +35,9 @@ export class SignedOut extends Error {
   }
 }
 
+/** What was asked for is no longer there, so asking again does not help. */
+export class Gone extends Error {}
+
 async function post(path: string, body: unknown): Promise<Response> {
   let response: Response;
   try {
@@ -76,7 +79,8 @@ async function checked(response: Response): Promise<Response> {
     browser?.onSignedOut();
     throw new SignedOut();
   }
-  throw new Error(await response.text());
+  const text = await response.text();
+  throw response.status === 410 ? new Gone(text) : new Error(text);
 }
 
 /** Asks the server itself, not a command. Rejects with its message when it fails. */

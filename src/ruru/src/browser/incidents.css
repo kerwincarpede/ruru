@@ -202,7 +202,9 @@
 
 .incidents .incident-screen.is-message {
   display: grid;
-  place-items: center;
+  place-content: center;
+  justify-items: center;
+  gap: 0.75rem;
   padding: 1rem;
   color: var(--on-wall);
   text-align: center;

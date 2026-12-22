@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { connectBrowser, fileReady, inBrowser, invoke, resetBridge, signedInBrowsers, signIn, signOut, signOutBrowser, SignedOut, Unreachable } from "./bridge";
+import { connectBrowser, fileReady, Gone, inBrowser, invoke, resetBridge, signedInBrowsers, signIn, signOut, signOutBrowser, SignedOut, Unreachable } from "./bridge";
 import { mockCommands } from "../test/mockCommands";
 
 const answer = (body: string, status = 200) => new Response(body, { status });
@@ -36,12 +36,12 @@ describe("the bridge in a browser", () => {
 
   it("asks for a file's first byte to learn whether it is there", async () => {
     fetching.mockResolvedValueOnce(answer("x", 206));
-    await fileReady("/files/1-a/clip-0-0.mp4");
-    expect(fetching.mock.calls[0]).toMatchObject(["/files/1-a/clip-0-0.mp4", { headers: { Range: "bytes=0-0" } }]);
+    await fileReady("/files/1-a/clip-0-0-yard.mp4");
+    expect(fetching.mock.calls[0]).toMatchObject(["/files/1-a/clip-0-0-yard.mp4", { headers: { Range: "bytes=0-0" } }]);
     fetching.mockResolvedValueOnce(answer("It is gone.", 410));
-    await expect(fileReady("/files/1-a/clip-0-0.mp4")).rejects.toThrow("It is gone.");
+    await expect(fileReady("/files/1-a/clip-0-0-yard.mp4")).rejects.toThrow(new Gone("It is gone."));
     fetching.mockRejectedValueOnce(new TypeError("Failed to fetch"));
-    await expect(fileReady("/files/1-a/clip-0-0.mp4")).rejects.toThrow(Unreachable);
+    await expect(fileReady("/files/1-a/clip-0-0-yard.mp4")).rejects.toThrow(Unreachable);
   });
 
   it("rejects with the server's message", async () => {

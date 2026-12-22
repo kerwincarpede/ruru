@@ -26,6 +26,8 @@ use crate::mqtt::discovery::camera_label;
 const CLIP: u64 = 5 * 60;
 /// How much a clip shows around its event, in seconds.
 const AROUND: u64 = 5;
+/// How long Frigate may take to save what it records, in seconds.
+const SAVING: u64 = 60;
 
 const GONE: &str = "That incident is no longer here.";
 
@@ -125,14 +127,17 @@ impl Saved {
             (None, Some(report)) => &report.responses[..],
             (None, None) => &[],
         };
-        saved
+        let mut all: Vec<_> = saved
             .iter()
             .chain(&self.waiting)
             .map(|response| IncidentResponse {
                 response: response.response,
                 at: response.at,
             })
-            .collect()
+            .collect();
+        // One left for the agent can be older than one saved since.
+        all.sort_by_key(|response| response.at);
+        all
     }
 
     /// The report's events in its own order, which its statements cite, then
@@ -161,13 +166,19 @@ impl Saved {
                 .collect(),
             (None, None) => Vec::new(),
         };
-        if let Some(incident) = &self.incident
-            && events.iter().all(|event| event.camera.is_empty())
-        {
-            let mut heard: Vec<_> = incident
-                .reviews
-                .values()
-                .map(|review| {
+        if events.iter().all(|event| event.camera.is_empty()) {
+            events.extend(self.heard());
+        }
+        events
+    }
+
+    /// What Frigate said on the broker, oldest first.
+    fn heard(&self) -> Vec<IncidentEvent> {
+        let mut heard: Vec<_> = self
+            .incident
+            .iter()
+            .flat_map(|incident| {
+                incident.reviews.values().map(|review| {
                     let objects: Vec<_> = review.objects.iter().map(|o| camera_label(o)).collect();
                     IncidentEvent {
                         at: if review.started == 0 {
@@ -184,11 +195,10 @@ impl Saved {
                         },
                     }
                 })
-                .collect();
-            heard.sort_by_key(|event| event.at);
-            events.extend(heard);
-        }
-        events
+            })
+            .collect();
+        heard.sort_by_key(|event| event.at);
+        heard
     }
 
     fn report_view(&self) -> Option<IncidentReport> {
@@ -354,11 +364,11 @@ fn answer(
     } else {
         let result = match (saved.incident, saved.report) {
             (Some(mut incident), _) => {
-                incident.responses.push(response);
+                response.keep(&mut incident.responses);
                 store.save(&incident)
             }
             (None, Some(mut report)) => {
-                report.responses.push(response);
+                response.keep(&mut report.responses);
                 store.save_report(&report)
             }
             (None, None) => Ok(()),
@@ -387,26 +397,31 @@ pub fn export(files: &Files, id: &str) -> Result<(String, String), String> {
         (None, Some(incident)) => Report::of_incident(incident, now()),
         (None, None) => return Err(GONE.into()),
     };
-    report.responses.extend(saved.waiting);
+    for response in saved.waiting {
+        response.keep(&mut report.responses);
+    }
     let html = render::html(&report, |token| fs::read(store.still_path(id, token)).ok());
     Ok((render::file_name(&report), html))
 }
 
-/// What Frigate recorded of the event with that number. Blocks.
-pub fn recording(files: &Files, id: &str, event: usize) -> Result<Recording, String> {
+/// What Frigate recorded of the event that began on `camera` at `at`. Blocks.
+pub fn recording(files: &Files, id: &str, camera: &str, at: u64) -> Result<Recording, String> {
     let saved = load(files, &store(files)?, id, &[])?;
-    let events = saved.events();
-    let event = events
-        .get(event)
-        .filter(|event| !event.camera.is_empty())
+    // One shown while the incident was open may not be among the report's.
+    let event = saved
+        .events()
+        .into_iter()
+        .chain(saved.heard())
+        .find(|event| !camera.is_empty() && event.camera == camera && event.at == at)
         .ok_or("That event has no recording.")?;
     let ended = saved.item().ended.unwrap_or_else(now);
     let until = event.until.unwrap_or(ended).max(event.at) + AROUND;
     let from = event.at.saturating_sub(AROUND);
     Ok(Recording {
-        camera: event.camera.clone(),
+        camera: event.camera,
         from,
         to: until.min(from + CLIP),
+        fresh: now() < at + SAVING,
     })
 }
 
@@ -415,7 +430,7 @@ mod tests {
     use super::*;
     use crate::security::{
         Assessment, Threat,
-        frigate::{ReviewEvent, Severity, Stage},
+        frigate::{PastReview, ReviewEvent, Severity, Stage},
         incident::{Assessed, Engine},
         report::tests::{finished, incident, still},
         store::TestDir,
@@ -492,15 +507,19 @@ mod tests {
         assert!(shown.events[0].what.starts_with("Request"));
         assert_eq!(shown.events[1].what, "Alert: Person");
         assert_eq!(
-            recording(&files, &report.id, 1).unwrap(),
+            recording(&files, &report.id, "yard", 1002).unwrap(),
             Recording {
                 camera: "yard".into(),
                 from: 997,
-                to: 1027
+                to: 1027,
+                fresh: false
             }
         );
-        assert!(recording(&files, &report.id, 0).is_err(), "a request");
-        assert!(recording(&files, &report.id, 9).is_err());
+        assert!(
+            recording(&files, &report.id, "", shown.events[0].at).is_err(),
+            "a request"
+        );
+        assert!(recording(&files, &report.id, "yard", 9).is_err());
         for bad in ["../x", "9999-ab", ""] {
             assert!(open(&files, bad).is_err(), "{bad}");
         }
@@ -532,8 +551,29 @@ mod tests {
             (shown.events[0].at, shown.events[0].until),
             (at - 600, None)
         );
-        let clip = recording(&files, &incident.id, 0).unwrap();
+        let clip = recording(&files, &incident.id, "yard", at - 600).unwrap();
         assert_eq!(clip.to - clip.from, CLIP, "a long one is cut");
+        assert!(!clip.fresh);
+        // It keeps its clip when the report puts other events in the list.
+        let mut report = Report::of_incident(&incident, at);
+        report.add_events(Ok(vec![PastReview {
+            camera: "gate".into(),
+            started: at - 10,
+            ended: None,
+            severity: Severity::Alert,
+            objects: Vec::new(),
+        }]));
+        store.begin_report(&report).unwrap();
+        let events = open(&files, &incident.id).unwrap().events;
+        assert_eq!(events[0].camera, "gate");
+        let same = recording(&files, &incident.id, "yard", at - 600).unwrap();
+        assert_eq!((same.camera, same.from), (clip.camera, clip.from));
+        assert!(
+            recording(&files, &incident.id, "gate", at - 10)
+                .unwrap()
+                .fresh
+        );
+        std::fs::remove_file(files.incidents().join(&incident.id).join("report.json")).unwrap();
         let (_, html) = export(&files, &incident.id).unwrap();
         assert!(html.contains("still being written"));
     }
@@ -558,6 +598,25 @@ mod tests {
         answer(&files, &report.id, Verdict::Dismissed, false).unwrap();
         assert_eq!(store.load(&report.id).unwrap().responses.len(), 2);
         assert!(answer(&files, "9999-ab", Verdict::Confirmed, true).is_err());
+    }
+
+    #[test]
+    fn an_answer_a_stopped_agent_left_stays_before_newer_ones() {
+        let dir = TestDir::new();
+        let (files, _, report) = saved(&dir);
+        let given = |response, at| Given {
+            incident: report.id.clone(),
+            response: Response { response, at },
+        };
+        files
+            .leave_response(given(Verdict::Dismissed, now() - 60))
+            .unwrap();
+        let shown = answer(&files, &report.id, Verdict::Confirmed, false).unwrap();
+        assert_eq!(shown.item.response, Some(Verdict::Confirmed));
+        assert_eq!(shown.responses.len(), 3);
+        assert!(shown.responses.is_sorted_by_key(|response| response.at));
+        let html = export(&files, &report.id).unwrap().1;
+        assert!(html.find("Dismissed.") < html.rfind("Confirmed."));
     }
 
     #[test]

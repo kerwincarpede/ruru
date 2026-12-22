@@ -58,6 +58,8 @@ pub enum Refused {
     Unknown,
     /// Frigate no longer has the recording.
     Gone,
+    /// Frigate has yet to save the recording.
+    NotYet,
     /// It was tried and failed, with a message for the user.
     Failed(String),
 }
@@ -196,6 +198,10 @@ fn refused(refused: Refused, unknown: &str) -> Answer {
     match refused {
         Refused::Failed(text) => message(StatusCode::UNPROCESSABLE_ENTITY, &text),
         Refused::Gone => message(StatusCode::GONE, "Frigate no longer has this recording."),
+        Refused::NotYet => message(
+            StatusCode::CONFLICT,
+            "Frigate has not saved this recording yet. Try again in a moment.",
+        ),
         Refused::Unknown => message(StatusCode::NOT_FOUND, unknown),
     }
 }
@@ -527,7 +533,7 @@ mod tests {
     /// Longer than one block, so it is sent in parts.
     const CLIP: &[u8] = &[7; 200_000];
     const PICTURE: &str = "/files/1000-ab/0123456789abcdef0123456789abcdef.jpg";
-    const RECORDING: &str = "/files/1000-ab/clip-0-0.mp4";
+    const RECORDING: &str = "/files/1000-ab/clip-0-0-yard.mp4";
 
     struct Fake {
         clip: Arc<Clip>,
@@ -557,8 +563,9 @@ mod tests {
                     name: "ruru-report.html".into(),
                     html: "<p>Report</p>".into(),
                 }),
-                Wanted::Clip { event: 0, .. } => Ok(File::Clip(self.clip.clone())),
-                Wanted::Clip { event: 1, .. } => Err(Refused::Gone),
+                Wanted::Clip { at: 0, .. } => Ok(File::Clip(self.clip.clone())),
+                Wanted::Clip { at: 1, .. } => Err(Refused::Gone),
+                Wanted::Clip { at: 3, .. } => Err(Refused::NotYet),
                 Wanted::Clip { .. } => Err(Refused::Failed("Frigate is down.".into())),
             }
         }
@@ -936,12 +943,16 @@ mod tests {
         assert_eq!(beyond.status(), 416);
         assert_eq!(beyond.headers()["content-range"], "bytes */200000");
 
-        let gone = server.fetch(&cookie, "/files/1000-ab/clip-1-0.mp4", None);
+        let gone = server.fetch(&cookie, "/files/1000-ab/clip-1-0-yard.mp4", None);
         let gone = gone.await;
         assert_eq!(gone.status(), 410);
         assert!(gone.text().await.unwrap().contains("no longer has"));
-        let failed = server.fetch(&cookie, "/files/1000-ab/clip-2-0.mp4", None);
+        let failed = server.fetch(&cookie, "/files/1000-ab/clip-2-0-yard.mp4", None);
         assert_eq!(failed.await.status(), 422);
+        let early = server.fetch(&cookie, "/files/1000-ab/clip-3-0-yard.mp4", None);
+        let early = early.await;
+        assert_eq!(early.status(), 409);
+        assert!(early.text().await.unwrap().contains("not saved"));
     }
 
     #[tokio::test]

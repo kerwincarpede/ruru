@@ -670,7 +670,7 @@ export interface IncidentPicture {
   at: number;
 }
 
-/** Mirrors `IncidentEvent` in src-tauri/src/security.rs. Its place in the list numbers its clip. */
+/** Mirrors `IncidentEvent` in src-tauri/src/security.rs. Its camera and start name its clip. */
 export interface IncidentEvent {
   at: number;
   until: number | null;

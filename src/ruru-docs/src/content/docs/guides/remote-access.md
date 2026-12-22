@@ -59,7 +59,7 @@ After 5 wrong passwords, signing in pauses for a minute.
 
 With the [security agent](/ruru/guides/security-agent/) on, **Incidents** lists what it saved, newest first. Search it, or narrow it by threat, camera and date. An incident has its pictures, timeline, assessments and report. Choose the picture or event named after a statement to see what it is based on. An open incident updates by itself every few seconds.
 
-- **Play clip** plays Frigate's recording of an event, from 5 seconds before it to 5 seconds after, and at most 5 minutes. A long one takes a moment to start. Frigate deletes recordings after the days you set there, and Ruru then says that it is gone.
+- **Play clip** plays Frigate's recording of an event, from 5 seconds before it to 5 seconds after, and at most 5 minutes. A long one takes a moment to start. Frigate needs up to a minute to save what it records, so you may have to try a new one again. Frigate deletes recordings after the days you set there, and Ruru then says that it is gone.
 - **Confirm** and **Dismiss** save your answer with the incident, like a [response](/ruru/guides/security-agent/#responses) from Home Assistant.
 - **Export** downloads one HTML file with the report and its pictures.
 - **Delete** asks first, then removes the incident with its pictures and report from Ruru's computer. It does not take back messages already sent.
