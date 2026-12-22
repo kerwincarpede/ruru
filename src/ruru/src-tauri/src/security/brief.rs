@@ -331,13 +331,17 @@ pub fn ended_with(incident: &Incident, report: &Report) -> Words {
     let threat = report.findings().map(|found| found.threat).or(known);
     let to = incident.ended.unwrap_or(report.to);
     let lead = period(level(threat), incident.started, to, &incident.cameras);
+    let heading = match report.written.as_ref().map(|written| &written.title) {
+        Some(title) if !title.is_empty() => title.clone(),
+        _ => incident.subject(),
+    };
     let failed = if known.is_some() {
         "The report was not assessed. "
     } else {
         ""
     };
     words(
-        format!("Ended: {}", inside(&incident.subject())),
+        format!("Ended: {}", inside(&heading)),
         findings(&lead, report, failed),
         report.key_still().or(incident.stills.last()),
     )
@@ -346,7 +350,7 @@ pub fn ended_with(incident: &Incident, report: &Report) -> Words {
 pub fn reported(report: &Report) -> Words {
     let lead = period(report.level(), report.from, report.to, &report.cameras);
     words(
-        format!("Report: {}", inside(&report.title)),
+        format!("Report: {}", inside(report.heading())),
         findings(&lead, report, ""),
         report.key_still(),
     )

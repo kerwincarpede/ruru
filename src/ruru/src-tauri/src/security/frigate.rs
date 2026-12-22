@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, time::Duration};
 
 use serde::{Deserialize, Serialize};
 
-use super::incident::Shot;
+use super::incident::{Shot, Still};
 use crate::{
     frigate::{FrigateError, get},
     settings::valid_camera_name,
@@ -10,6 +10,11 @@ use crate::{
 
 pub const MAX_STILL: usize = 2 * 1024 * 1024;
 const HEIGHT: &str = "720";
+const CLOSE_HEIGHT: &str = "360";
+const TRACKS: usize = 6;
+const LESSER: usize = 2;
+const POINTS: usize = 6;
+const TRACK_REACH: u64 = 60;
 const LIVE_TIMEOUT: Duration = Duration::from_secs(4);
 const RECORDED_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -253,6 +258,153 @@ pub async fn history(
     parse_history(&get(client, base, &path).await?, cameras, from, to)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Point {
+    pub at: u64,
+    pub x: u8,
+    pub y: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Track {
+    pub id: String,
+    pub camera: String,
+    pub object: String,
+    pub started: u64,
+    pub ended: Option<u64>,
+    pub zones: Vec<String>,
+    pub path: Vec<Point>,
+    pub best: u64,
+    pub alert: bool,
+    #[serde(default)]
+    pub closeup: Option<Still>,
+}
+
+impl Track {
+    pub fn points(&self) -> Vec<Point> {
+        let last = self.path.len().saturating_sub(1);
+        let count = self.path.len().min(POINTS);
+        let mut points: Vec<Point> = (0..count)
+            .map(|step| self.path[step * last / (count - 1).max(1)])
+            .collect();
+        points.dedup();
+        points
+    }
+
+    pub fn moments(&self) -> Vec<u64> {
+        let last = self.path.len().saturating_sub(1);
+        let along = [last / 6, last - last / 6, last / 2];
+        let mut moments = vec![self.best];
+        for at in along
+            .iter()
+            .filter_map(|index| self.path.get(*index))
+            .map(|point| point.at)
+        {
+            if moments.iter().all(|other| other.abs_diff(at) >= 3) {
+                moments.push(at);
+            }
+        }
+        moments
+    }
+}
+
+#[derive(Deserialize)]
+struct TrackItem {
+    id: String,
+    camera: String,
+    label: String,
+    start_time: f64,
+    end_time: Option<f64>,
+    #[serde(default)]
+    zones: Vec<String>,
+    #[serde(default)]
+    data: TrackData,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct TrackData {
+    path_data: Option<Vec<((f32, f32), f64)>>,
+    snapshot_frame_time: Option<f64>,
+    max_severity: Option<Severity>,
+}
+
+fn percent(part: f32) -> u8 {
+    (part.clamp(0.0, 1.0) * 100.0).round() as u8
+}
+
+fn parse_tracks(
+    text: &str,
+    cameras: &[String],
+    from: u64,
+    to: u64,
+) -> Result<Vec<Track>, FrigateError> {
+    let items: Vec<serde_json::Value> =
+        serde_json::from_str(text).map_err(|err| FrigateError::Parse(err.to_string()))?;
+    let mut tracks: Vec<Track> = items
+        .into_iter()
+        .filter_map(|item| serde_json::from_value::<TrackItem>(item).ok())
+        .filter(|item| {
+            valid_review_id(&item.id)
+                && cameras.contains(&item.camera)
+                && !item.label.is_empty()
+                && item.label.len() <= 64
+        })
+        .map(|item| Track {
+            path: item
+                .data
+                .path_data
+                .unwrap_or_default()
+                .into_iter()
+                .map(|((x, y), at)| Point {
+                    at: at as u64,
+                    x: percent(x),
+                    y: percent(y),
+                })
+                .collect(),
+            best: item.data.snapshot_frame_time.unwrap_or(item.start_time) as u64,
+            alert: item.data.max_severity == Some(Severity::Alert),
+            id: item.id,
+            camera: item.camera,
+            object: item.label,
+            started: item.start_time as u64,
+            ended: item.end_time.map(|end| end as u64),
+            zones: item
+                .zones
+                .into_iter()
+                .filter(|zone| zone.len() <= 64)
+                .take(8)
+                .collect(),
+            closeup: None,
+        })
+        .filter(|track| track.started <= to && track.ended.is_none_or(|end| end >= from))
+        .collect();
+    tracks.sort_by_key(|track| (!track.alert, track.started));
+    let alerts = tracks.iter().filter(|track| track.alert).count();
+    let room = if alerts == 0 { TRACKS } else { alerts + LESSER };
+    tracks.truncate(room.min(TRACKS));
+    tracks.sort_by_key(|track| track.started);
+    Ok(tracks)
+}
+
+pub async fn tracks(
+    client: &reqwest::Client,
+    base: &str,
+    cameras: &[String],
+    from: u64,
+    to: u64,
+) -> Result<Vec<Track>, FrigateError> {
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("cameras", &cameras.join(","))
+        .append_pair("after", &from.saturating_sub(TRACK_REACH).to_string())
+        .append_pair("before", &(to + 1).to_string())
+        .append_pair("include_thumbnails", "0")
+        .append_pair("limit", "60")
+        .finish();
+    let path = format!("/api/events?{query}");
+    parse_tracks(&get(client, base, &path).await?, cameras, from, to)
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct StillError {
     pub unreachable: bool,
@@ -265,14 +417,25 @@ fn still_url(base: &str, shot: &Shot) -> Result<url::Url, String> {
         let mut path = url
             .path_segments_mut()
             .map_err(|()| "Frigate's address cannot be used.".to_string())?;
-        path.pop_if_empty().push("api").push(&shot.camera);
-        match shot.at {
-            None => path.push("latest.jpg"),
-            Some(at) => path
+        path.pop_if_empty().push("api");
+        match (&shot.closeup, shot.at) {
+            (Some(track), _) => path.push("events").push(track).push("snapshot.jpg"),
+            (None, None) => path.push(&shot.camera).push("latest.jpg"),
+            (None, Some(at)) => path
+                .push(&shot.camera)
                 .push("recordings")
                 .push(&at.to_string())
                 .push("snapshot.jpg"),
         };
+    }
+    if shot.closeup.is_some() {
+        url.query_pairs_mut()
+            .append_pair("crop", "1")
+            .append_pair("bbox", "0")
+            .append_pair("timestamp", "0")
+            .append_pair("height", CLOSE_HEIGHT)
+            .append_pair("h", CLOSE_HEIGHT);
+        return Ok(url);
     }
     url.query_pairs_mut()
         .append_pair("height", HEIGHT)
@@ -414,5 +577,47 @@ mod tests {
                 .as_str(),
             "http://f:5000/frigate/api/front%20door/recordings/1700/snapshot.jpg?height=720&h=720"
         );
+    }
+
+    #[test]
+    fn tracked_objects_give_their_path_and_best_moment() {
+        let item = |id: &str, camera: &str, start: f64, severity: Option<&str>| {
+            serde_json::json!({
+                "id": id, "camera": camera, "label": "person", "zones": ["drive"],
+                "start_time": start, "end_time": start + 20.0,
+                "data": {
+                    "max_severity": severity, "snapshot_frame_time": start + 5.5,
+                    "path_data": [[[0.1234, 1.2], start], [[0.5, 0.5], start + 12.0]],
+                },
+            })
+        };
+        let mut items = vec![
+            item("9.a", "yard", 1010.2, Some("alert")),
+            item("../x", "yard", 1010.0, Some("alert")),
+            item("7.a", "street", 1010.0, Some("alert")),
+            item("8.a", "yard", 900.0, Some("alert")),
+            serde_json::json!({ "id": "broken" }),
+        ];
+        items.extend((0..4).map(|at| item(&format!("1.{at}"), "yard", 1000.0, None)));
+        let text = serde_json::Value::from(items).to_string();
+        let tracks = parse_tracks(&text, &["yard".into()], 1000, 1100).unwrap();
+        assert_eq!(tracks.len(), 3, "one alert and two others");
+        let alert = &tracks[2];
+        assert_eq!((alert.id.as_str(), alert.best), ("9.a", 1015));
+        let at = |at, x, y| Point { at, x, y };
+        assert_eq!(alert.points(), [at(1010, 12, 100), at(1022, 50, 50)]);
+        assert_eq!(alert.moments(), [1015, 1010, 1022]);
+        assert!(parse_tracks("{}", &[], 0, 1).is_err());
+    }
+
+    #[test]
+    fn a_close_up_comes_from_the_tracked_object() {
+        let track = crate::security::report::tests::track("9.a-b", "yard", 1000, 1010);
+        let url = still_url("http://f:5000/base", &Shot::closeup(&track)).unwrap();
+        assert!(
+            url.as_str()
+                .starts_with("http://f:5000/base/api/events/9.a-b/snapshot.jpg?crop=1")
+        );
+        assert!(url.query().unwrap().contains("bbox=0"));
     }
 }

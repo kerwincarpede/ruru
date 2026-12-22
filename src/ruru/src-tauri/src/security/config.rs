@@ -11,7 +11,8 @@ use super::{
     incident::Response,
     live::Live,
     mail::Mail,
-    report,
+    report::{self, Writers},
+    review,
     store::private_dir,
 };
 use crate::{
@@ -102,6 +103,7 @@ pub struct Reports {
     pub email: bool,
     pub mail: Mail,
     pub keep_days: u16,
+    pub reviewer: Option<String>,
 }
 
 impl Default for Reports {
@@ -114,6 +116,7 @@ impl Default for Reports {
             email: false,
             mail: Mail::default(),
             keep_days: 30,
+            reviewer: None,
         }
     }
 }
@@ -182,6 +185,26 @@ impl Config {
 
     pub fn report_ai(&self) -> &Ai {
         self.reports.ai.as_ref().unwrap_or(&self.ai)
+    }
+
+    pub fn reviewer(&self) -> Option<Ai> {
+        let ai = self.report_ai();
+        let model = self
+            .reports
+            .reviewer
+            .as_deref()
+            .unwrap_or_else(|| review::default_model(ai.provider));
+        (ai.chosen() && !model.is_empty()).then(|| Ai {
+            model: model.into(),
+            ..ai.clone()
+        })
+    }
+
+    pub fn writers(&self) -> Writers {
+        Writers {
+            ai: self.report_ai().clone(),
+            reviewer: self.reviewer(),
+        }
     }
 }
 
@@ -371,7 +394,7 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     use super::*;
-    use crate::security::store::TestDir;
+    use crate::security::{Provider, store::TestDir};
 
     #[test]
     fn settings_are_saved_for_the_owner_only_and_default_to_alerts() {
@@ -405,5 +428,34 @@ mod tests {
         files.set_active(false).unwrap();
         files.set_active(false).unwrap();
         assert!(!files.active());
+    }
+
+    #[test]
+    fn claude_code_reports_are_reviewed_unless_turned_off() {
+        let mut config = Config::default();
+        assert!(config.reviewer().is_none());
+        config.ai = Ai {
+            provider: Provider::ClaudeCode,
+            model: "claude-sonnet-5-6".into(),
+            ..Ai::default()
+        };
+        let model = |config: &Config| config.reviewer().map(|ai| ai.model);
+        assert_eq!(model(&config).as_deref(), Some("claude-opus-5-6"));
+        config.reports.reviewer = Some(String::new());
+        assert_eq!(model(&config), None);
+        config.reports.reviewer = None;
+        config.reports.ai = Some(Ai {
+            provider: Provider::Ollama,
+            model: "eyes-1".into(),
+            url: "http://ollama".into(),
+            key: String::new(),
+        });
+        assert_eq!(model(&config), None);
+        config.reports.reviewer = Some("eyes-2".into());
+        let reviewer = config.reviewer().unwrap();
+        assert_eq!(
+            (reviewer.model.as_str(), reviewer.url.as_str()),
+            ("eyes-2", "http://ollama")
+        );
     }
 }

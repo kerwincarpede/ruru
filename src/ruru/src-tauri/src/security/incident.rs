@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 pub use super::Verdict;
 use super::brief::{self, Brief, Words};
-use super::frigate::{ReviewEvent, Severity, Stage};
+use super::frigate::{ReviewEvent, Severity, Stage, Track};
 pub use super::post::Delivery;
 use super::post::Post;
 use super::report::Report;
@@ -34,6 +34,8 @@ pub struct Shot {
     pub camera: String,
     pub at: Option<u64>,
     tries: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closeup: Option<String>,
 }
 
 impl Shot {
@@ -49,6 +51,14 @@ impl Shot {
             camera: camera.into(),
             at: None,
             tries: 0,
+            closeup: None,
+        }
+    }
+
+    pub fn closeup(track: &Track) -> Self {
+        Self {
+            closeup: Some(track.id.clone()),
+            ..Self::recorded(&track.camera, track.best)
         }
     }
 }
@@ -835,11 +845,10 @@ impl Engine {
             {
                 continue;
             }
-            incident.shots.extend((1..=back).map(|step| Shot {
-                camera: camera.clone(),
-                at: Some(now.saturating_sub(window * step / back)),
-                tries: 0,
-            }));
+            incident.shots.extend(
+                (1..=back)
+                    .map(|step| Shot::recorded(camera, now.saturating_sub(window * step / back))),
+            );
         }
     }
 
