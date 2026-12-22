@@ -1,6 +1,7 @@
 use serde::Serialize;
 use tauri::Manager;
 
+mod attempts;
 mod display;
 mod frigate;
 /// Entry points for the packaged host controls.

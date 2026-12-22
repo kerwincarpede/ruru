@@ -50,12 +50,12 @@ export function camerasOnWall({ wall }: RuruStatus): string {
 }
 
 function agentRow(agent: AgentHealth): Row {
-  const name = "Security agent";
-  if (!agent.enabled) return { name, value: "Off" };
-  if (agent.message) return { name, value: agent.message, problem: true };
-  if (!agent.running) return { name, value: "Not running", problem: true };
-  if (!agent.connected) return { name, value: "Not connected to the broker", problem: true };
-  return { name, value: agent.analysis ? "Watching" : "On, but not starting on alerts" };
+  const row = { name: "Security agent", to: settingsAddress("security-agent") };
+  if (!agent.enabled) return { ...row, value: "Off" };
+  if (agent.message) return { ...row, value: agent.message, problem: true };
+  if (!agent.running) return { ...row, value: "Not running", problem: true };
+  if (!agent.connected) return { ...row, value: "Not connected to the broker", problem: true };
+  return { ...row, value: agent.analysis ? "Watching" : "On, but not starting on alerts" };
 }
 
 /** How each part of Ruru is doing. `reachable` is whether Frigate answers. */

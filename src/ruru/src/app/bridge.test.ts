@@ -44,6 +44,39 @@ describe("the bridge in a browser", () => {
     await expect(fileReady("/files/1-a/clip-0-0-yard.mp4")).rejects.toThrow(Unreachable);
   });
 
+  it("sends the password with a command that needs it, and stays signed in when it is wrong", async () => {
+    fetching.mockResolvedValueOnce(answer("The password is not right.", 403));
+    await expect(invoke("set_host_reboot", { enabled: true }, "no")).rejects.toThrow("The password is not right.");
+    const [path, init] = fetching.mock.calls[0];
+    expect(path).toBe("/api/confirmed/set_host_reboot");
+    expect(init?.body).toBe('{"password":"no","args":{"enabled":true}}');
+    expect(onSignedOut).not.toHaveBeenCalled();
+  });
+
+  it("asks again for the answer to slow work", async () => {
+    fetching.mockResolvedValueOnce(answer('{"work":"a"}', 202)).mockResolvedValueOnce(answer('{"work":"b"}', 202)).mockResolvedValueOnce(answer('"done"'));
+    expect(await invoke("security_report", { id: "1" })).toBe("done");
+    expect(fetching.mock.calls.slice(1).map(([path, init]) => [path, init?.body])).toEqual([
+      ["/api/work", '{"id":"a"}'],
+      ["/api/work", '{"id":"b"}'],
+    ]);
+  });
+
+  it("asks for slow work again when the connection drops", async () => {
+    vi.useFakeTimers();
+    fetching.mockResolvedValueOnce(answer('{"work":"a"}', 202)).mockRejectedValueOnce(new TypeError("failed")).mockResolvedValueOnce(answer("", 502)).mockResolvedValueOnce(answer('"done"'));
+    const asked = invoke("security_report", { id: "1" });
+    await vi.runAllTimersAsync();
+    expect(await asked).toBe("done");
+    expect(fetching).toHaveBeenCalledTimes(4);
+
+    fetching.mockResolvedValueOnce(answer('{"work":"a"}', 202)).mockRejectedValue(new TypeError("failed"));
+    const lost = expect(invoke("security_report", { id: "1" })).rejects.toBeInstanceOf(Unreachable);
+    await vi.runAllTimersAsync();
+    await lost;
+    vi.useRealTimers();
+  });
+
   it("rejects with the server's message", async () => {
     fetching.mockResolvedValue(answer("It broke.", 422));
     await expect(invoke("get_settings")).rejects.toThrow("It broke.");

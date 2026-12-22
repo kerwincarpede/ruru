@@ -48,6 +48,10 @@ const LIMITS: [&str; 8] = [
 /// The longest incidents and reports can be kept, in days.
 const MAX_DAYS: u16 = 365;
 
+/// Said when a saved token would go to another server.
+const TOKEN_AGAIN: &str =
+    "Enter the Gotify application token again. It is needed when you change the Gotify URL.";
+
 /// Whether this is the Ubuntu `.deb`, which brings the service.
 pub fn supported() -> bool {
     host_controls::installed() && Path::new(PACKAGED).is_file()
@@ -217,7 +221,8 @@ fn apply(config: &mut Config, input: SecurityInput) -> Result<(), String> {
     }
     let url = normalise_gotify(&input.gotify_url)?;
     let token = checked_token(input.gotify_token)?;
-    if url != config.gotify_url {
+    let moved = url != config.gotify_url && !config.gotify_token.is_empty();
+    if moved {
         config.gotify_token.clear();
     }
     if let Some(token) = token {
@@ -226,7 +231,7 @@ fn apply(config: &mut Config, input: SecurityInput) -> Result<(), String> {
     if url.is_empty() {
         config.gotify_token.clear();
     } else if config.gotify_token.is_empty() {
-        return Err("Enter the Gotify application token.".into());
+        return Err(missing_token(moved));
     }
     config.ai.set(input.ai)?;
     set_texts(config, &input.instructions, &input.normal)?;
@@ -238,6 +243,14 @@ fn apply(config: &mut Config, input: SecurityInput) -> Result<(), String> {
     config.alerts = input.alerts;
     config.detections = input.detections;
     Ok(())
+}
+
+fn missing_token(moved: bool) -> String {
+    if moved {
+        TOKEN_AGAIN.into()
+    } else {
+        "Enter the Gotify application token.".into()
+    }
 }
 
 fn apply_reports(config: &mut Config, input: ReportInput) -> Result<(), String> {
@@ -303,6 +316,14 @@ fn connection(mqtt: &MqttSettings) -> Result<Option<Connection>, String> {
     }))
 }
 
+/// Changes `config` to what the page sent, from Ruru's window or a browser,
+/// and to where a browser opens Ruru now.
+fn set(config: &mut Config, settings: &Settings, input: SecurityInput) -> Result<(), String> {
+    apply(config, input)?;
+    config.remote_address = remote_address(settings.remote.as_ref());
+    Ok(())
+}
+
 /// Saves what the page sent and turns the service on or off. Blocks.
 pub fn save(files: &Files, settings: &Settings, input: SecurityInput) -> Result<(), String> {
     if !supported() {
@@ -312,8 +333,7 @@ pub fn save(files: &Files, settings: &Settings, input: SecurityInput) -> Result<
     {
         let _lock = files.lock()?;
         let mut config = files.config()?;
-        apply(&mut config, input)?;
-        config.remote_address = remote_address(settings.remote.as_ref());
+        set(&mut config, settings, input)?;
         if config.enabled {
             config.connection = connection(&settings.mqtt)?;
             if config.connection.is_none() {
@@ -607,7 +627,7 @@ fn gotify_job(config: &Config, url: &str, token: Option<String>) -> Result<Job, 
         .then(|| config.gotify_token.clone());
     let token = checked_token(token)?
         .or(saved)
-        .ok_or("Enter the Gotify application token.")?;
+        .ok_or_else(|| missing_token(!config.gotify_token.is_empty()))?;
     Ok(Job::Gotify { url, token })
 }
 
@@ -734,13 +754,15 @@ mod tests {
                 token: "token".into(),
             }
         );
-        assert!(gotify_job(&config, "https://other.local", None).is_err());
+        for other in ["https://other.local", "http://gotify.local"] {
+            assert_eq!(gotify_job(&config, other, None), Err(TOKEN_AGAIN.into()));
+        }
         let moved = SecurityInput {
             gotify_url: "https://other.local".into(),
             gotify_token: None,
             ..input()
         };
-        assert!(apply(&mut config, moved).is_err());
+        assert_eq!(apply(&mut config, moved), Err(TOKEN_AGAIN.into()));
     }
 
     #[test]
@@ -812,6 +834,55 @@ mod tests {
         own.report.keep_days = 30;
         own.report.mail.host = String::new();
         assert!(apply(&mut config, own).unwrap_err().contains("mail server"));
+    }
+
+    #[test]
+    fn saved_mail_and_ai_secrets_are_never_sent_somewhere_new() {
+        let dir = TestDir::new();
+        let files = Files::at(&dir.0);
+        let mut config = Config::default();
+        apply(&mut config, input()).unwrap();
+        files.save_config(&config).unwrap();
+        let same = MailInput {
+            password: None,
+            ..mail()
+        };
+        assert_eq!(
+            typed_mail(&files, same.clone()).unwrap().password,
+            "mail secret"
+        );
+        for moved in [
+            MailInput {
+                host: "other.local".into(),
+                ..same.clone()
+            },
+            MailInput {
+                port: 587,
+                ..same.clone()
+            },
+            MailInput {
+                security: MailSecurity::Starttls,
+                ..same.clone()
+            },
+            MailInput {
+                username: "you".into(),
+                ..same
+            },
+        ] {
+            let refused = typed_mail(&files, moved.clone()).err().unwrap();
+            assert!(refused.contains("password again"), "{refused}");
+            let mut changed = input();
+            changed.report.mail = moved;
+            assert!(apply(&mut config.clone(), changed).is_err());
+        }
+        let mut changed = input();
+        changed.ai = AiInput {
+            provider: Provider::OpenRouter,
+            key: None,
+            ..changed.ai
+        };
+        assert!(chosen_ai(&files, changed.ai.clone()).is_err());
+        assert!(apply(&mut config, changed).is_err());
     }
 
     #[test]
@@ -931,5 +1002,23 @@ mod tests {
         remote.enabled = false;
         follow_remote(&files, &remote).unwrap();
         assert_eq!(known(), "");
+    }
+
+    #[test]
+    fn turning_the_agent_on_gives_it_the_remote_address() {
+        let settings = Settings {
+            remote: Some(RemoteSettings {
+                enabled: true,
+                address: "https://ruru.example.net".into(),
+                ..RemoteSettings::default()
+            }),
+            ..Settings::default()
+        };
+        let mut config = Config::default();
+        set(&mut config, &settings, input()).unwrap();
+        assert!(config.enabled);
+        assert_eq!(config.remote_address, "https://ruru.example.net");
+        set(&mut config, &Settings::default(), input()).unwrap();
+        assert_eq!(config.remote_address, "");
     }
 }

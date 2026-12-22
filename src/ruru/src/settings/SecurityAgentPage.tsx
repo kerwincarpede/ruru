@@ -3,18 +3,23 @@ import { cameraLabel } from "../app/frigate";
 import { saveSecurityAgent, securityAgent, testSecurityGotify, type SecurityAgent } from "../app/api";
 import { aiGets, aiInput, reportAiGets, savedDraft } from "./aiDraft";
 import { reportInput, savedReportDraft } from "./reportDraft";
-import ReportSettings from "./ReportSettings";
+import ReportSettings, { type Test } from "./ReportSettings";
 import SecurityAi from "./SecurityAi";
 import SecurityReports from "./SecurityReports";
-import { message } from "./securityText";
+import { computer, message } from "./securityText";
 
 interface SecurityAgentPageProps {
   /** Every camera on the Frigate server, in Frigate's order. */
   cameras: string[];
-  onClose: () => void;
+  /** Closes Settings, in Ruru's window. */
+  onClose?: () => void;
+  /** The settings were saved, leaving the agent like this. */
+  onSaved?: (agent: SecurityAgent) => void;
+  /** How the agent is doing was read again. Keep it the same function. */
+  onStatus?: (agent: SecurityAgent) => void;
+  /** The page is open in a browser, in its design. */
+  remote?: boolean;
 }
-
-type Test = { kind: "idle" } | { kind: "testing" } | { kind: "ok" } | { kind: "failed"; message: string };
 
 /** How the service is doing, in a few words. */
 function state(agent: SecurityAgent): string {
@@ -24,7 +29,8 @@ function state(agent: SecurityAgent): string {
 }
 
 /** Settings › Security agent: the Ubuntu service that sends a picture and updates during an incident. */
-export default function SecurityAgentPage({ cameras, onClose }: SecurityAgentPageProps) {
+export default function SecurityAgentPage({ cameras, onClose, onSaved, onStatus, remote = false }: SecurityAgentPageProps) {
+  const Title = remote ? "h1" : "h3";
   // Refreshed for the state line only; the form keeps what the user typed.
   const [agent, setAgent] = useState<SecurityAgent | null>(null);
   const [saved, setSaved] = useState<SecurityAgent | null>(null);
@@ -37,6 +43,7 @@ export default function SecurityAgentPage({ cameras, onClose }: SecurityAgentPag
         const next = await securityAgent();
         if (!active) return;
         setAgent(next);
+        onStatus?.(next);
         setSaved((current) => current ?? next);
         setLoadError(null);
       } catch (error) {
@@ -49,12 +56,12 @@ export default function SecurityAgentPage({ cameras, onClose }: SecurityAgentPag
       active = false;
       window.clearInterval(interval);
     };
-  }, []);
+  }, [onStatus]);
 
   if (!agent || !saved) {
     return (
       <div className="settings-body">
-        <h3 className="settings-title">Security agent</h3>
+        <Title className="settings-title">Security agent</Title>
         <div className="settings-content">
           {loadError && (
             <p className="test-failed" role="alert">
@@ -65,10 +72,11 @@ export default function SecurityAgentPage({ cameras, onClose }: SecurityAgentPag
       </div>
     );
   }
-  return <SecurityAgentForm agent={agent} saved={saved} cameras={cameras} onClose={onClose} />;
+  return <SecurityAgentForm agent={agent} saved={saved} cameras={cameras} onClose={onClose} onSaved={onSaved} remote={remote} />;
 }
 
-function SecurityAgentForm({ agent, saved, cameras, onClose }: SecurityAgentPageProps & { agent: SecurityAgent; saved: SecurityAgent }) {
+function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = false }: SecurityAgentPageProps & { agent: SecurityAgent; saved: SecurityAgent }) {
+  const [Title, Section] = remote ? (["h1", "h2"] as const) : (["h3", "h4"] as const);
   const [enabled, setEnabled] = useState(saved.enabled);
   // Null until changed here, so a change made in Home Assistant shows and stays.
   const [analysis, setAnalysis] = useState<boolean | null>(null);
@@ -82,6 +90,7 @@ function SecurityAgentForm({ agent, saved, cameras, onClose }: SecurityAgentPage
   const [ai, setAi] = useState(() => savedDraft(saved));
   const [report, setReport] = useState(() => savedReportDraft(saved.report));
   const [test, setTest] = useState<Test>({ kind: "idle" });
+  const [mailTest, setMailTest] = useState<Test>({ kind: "idle" });
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -99,13 +108,20 @@ function SecurityAgentForm({ agent, saved, cameras, onClose }: SecurityAgentPage
     }
   };
 
+  // Saving can fail for the same reason as a test, which is then said once.
+  const testMail = (next: Test) => {
+    setMailTest(next);
+    if (next.kind === "testing") setSaveError(null);
+  };
+
   const save = async (event: FormEvent) => {
     event.preventDefault();
+    if (mailTest.kind === "failed") setMailTest({ kind: "idle" });
     if (!everyCamera && chosen.length === 0) return setSaveError("Choose at least one camera, or All cameras.");
     setSaving(true);
     setSaveError(null);
     try {
-      await saveSecurityAgent({
+      const next = await saveSecurityAgent({
         enabled,
         analysis,
         cameras: everyCamera ? [] : chosen,
@@ -119,7 +135,8 @@ function SecurityAgentForm({ agent, saved, cameras, onClose }: SecurityAgentPage
         normal: ai.normal,
         report: reportInput(report),
       });
-      onClose();
+      onSaved?.(next);
+      onClose?.();
     } catch (error) {
       setSaveError(message(error));
       setSaving(false);
@@ -128,7 +145,7 @@ function SecurityAgentForm({ agent, saved, cameras, onClose }: SecurityAgentPage
 
   return (
     <form className="settings-body" onSubmit={save}>
-      <h3 className="settings-title">Security agent</h3>
+      <Title className="settings-title">Security agent</Title>
       <div className="settings-content">
         <div className="field-check">
           <input
@@ -157,9 +174,9 @@ function SecurityAgentForm({ agent, saved, cameras, onClose }: SecurityAgentPage
             </p>
           )}
         </div>
-        <SecurityReports agent={agent} />
+        <SecurityReports agent={agent} remote={remote} />
         <section className="settings-section" aria-labelledby="security-incidents-title">
-          <h4 id="security-incidents-title">Incidents</h4>
+          <Section id="security-incidents-title">Incidents</Section>
           <div className="field-check">
             <input
               id="security-analysis"
@@ -206,7 +223,7 @@ function SecurityAgentForm({ agent, saved, cameras, onClose }: SecurityAgentPage
           </fieldset>
         </section>
         <section className="settings-section" aria-labelledby="security-gotify-title">
-          <h4 id="security-gotify-title">Gotify</h4>
+          <Section id="security-gotify-title">Gotify</Section>
           <div className="field-row">
             <div className="field field-grow">
               <label className="field-label" htmlFor="security-gotify-url">
@@ -236,6 +253,7 @@ function SecurityAgentForm({ agent, saved, cameras, onClose }: SecurityAgentPage
                 value={gotifyToken}
                 placeholder={tokenSaved ? "Saved" : ""}
                 autoComplete="off"
+                aria-describedby="security-gotify-token-hint"
                 onChange={(event) => {
                   setGotifyToken(event.target.value);
                   setTest({ kind: "idle" });
@@ -243,7 +261,10 @@ function SecurityAgentForm({ agent, saved, cameras, onClose }: SecurityAgentPage
               />
             </div>
           </div>
-          <span className="field-hint">Ruru keeps the token in a file only your desktop account can read. Leave the URL empty to send nothing to Gotify.</span>
+          <span id="security-gotify-token-hint" className="field-hint">
+            {saved.gotifyTokenSaved && !tokenSaved && gotifyUrl.trim() !== "" && "Enter the token again: Ruru never sends the saved one to another URL. "}
+            Ruru keeps the token in a file only your desktop account can read. Leave the URL empty to send nothing to Gotify.
+          </span>
           <div className="settings-test" aria-live="polite">
             <button type="button" onClick={() => void runTest()} disabled={!gotifyUrl.trim() || (!gotifyToken && !tokenSaved) || test.kind === "testing"}>
               {test.kind === "testing" ? "Testing…" : "Test"}
@@ -271,15 +292,15 @@ function SecurityAgentForm({ agent, saved, cameras, onClose }: SecurityAgentPage
               onChange={(event) => setLinkAddress(event.target.value)}
             />
             <span id="security-link-address-hint" className="field-hint">
-              Where your phone reaches this computer, with a free port. Gotify cannot store pictures, so Ruru serves them there, unencrypted, at links that cannot be
+              Where your phone reaches {computer(remote)}, with a free port. Gotify cannot store pictures, so Ruru serves them there, unencrypted, at links that cannot be
               guessed and stop working after 7 days. Leave it empty to send Gotify messages without pictures.
             </span>
           </div>
         </section>
-        <SecurityAi agent={agent} saved={saved} draft={ai} onChange={setAi} />
-        <ReportSettings saved={saved} live={ai} draft={report} onChange={setReport} />
+        <SecurityAi agent={agent} saved={saved} draft={ai} onChange={setAi} remote={remote} />
+        <ReportSettings saved={saved} live={ai} draft={report} onChange={setReport} mailTest={mailTest} onMailTest={testMail} remote={remote} />
         <section className="settings-section" aria-labelledby="security-sent-title">
-          <h4 id="security-sent-title">What is sent where</h4>
+          <Section id="security-sent-title">What is sent where</Section>
           <dl className="security-sent">
             <dt>Home Assistant</dt>
             <dd>The newest picture, the incident’s cameras, objects and reasons, the AI’s assessment, any fault{report.homeAssistant && ", and the last report with one picture"}, through your MQTT broker.</dd>
@@ -291,7 +312,7 @@ function SecurityAgentForm({ agent, saved, cameras, onClose }: SecurityAgentPage
             <dd>{aiGets(ai.provider)}</dd>
             <dt>AI for reports</dt>
             <dd>{reportAiGets((report.ai ?? ai).provider)}</dd>
-            <dt>This computer</dt>
+            <dt>{remote ? "Ruru’s computer" : "This computer"}</dt>
             <dd>Every incident with its pictures, assessments and report, for the days you keep them, in files only your desktop account can read.</dd>
           </dl>
         </section>
@@ -302,9 +323,11 @@ function SecurityAgentForm({ agent, saved, cameras, onClose }: SecurityAgentPage
         )}
       </div>
       <footer className="dialog-foot">
-        <button type="button" onClick={onClose}>
-          Cancel
-        </button>
+        {!remote && (
+          <button type="button" onClick={onClose}>
+            Cancel
+          </button>
+        )}
         <button type="submit" className="primary" disabled={saving}>
           Save
         </button>

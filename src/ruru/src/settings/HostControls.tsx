@@ -1,5 +1,6 @@
-import { useEffect, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useState, type KeyboardEvent } from "react";
 import {
+  approveHostReboot,
   authoriseHostReboot,
   disableHostControls,
   enableHostControls,
@@ -8,12 +9,39 @@ import {
   testHostControls,
   type HostControlsStatus,
 } from "../app/api";
+import PasswordDialog from "./PasswordDialog";
+import { message } from "./securityText";
 
 type Action = "test" | "enable" | "disable" | "toggle-reboot" | "authorise-reboot";
 
+/** What a browser asks the password for. */
+const CONFIRM: Record<Exclude<Action, "toggle-reboot">, { title: string; action: string; about?: string }> = {
+  test: { title: "Test host controls", action: "Test" },
+  enable: { title: "Turn on host controls", action: "Turn on and restart", about: "The wall closes and opens again, so the cameras are away for a moment. Without Keep me signed in, you sign in again." },
+  disable: { title: "Turn off host controls", action: "Turn off", about: "Home Assistant loses the display, restart and reboot controls." },
+  "authorise-reboot": { title: "Approve reboot", action: "Approve", about: "Lets Ruru’s account restart the computer whenever Home Assistant asks, from now on." },
+};
+
+interface HostControlsProps {
+  mqttEnabled: boolean;
+  /** It is a page of its own in a browser, which asks for the password before each change. */
+  remote?: boolean;
+  /** How they are doing was read again, or changed. Keep it the same function. */
+  onStatus?: (status: HostControlsStatus) => void;
+}
+
 /** Sets up the independent Ubuntu service, signed in with Ruru’s Home Assistant account or its own. */
-export default function HostControls({ mqttEnabled }: { mqttEnabled: boolean }) {
-  const [status, setStatus] = useState<HostControlsStatus>();
+export default function HostControls({ mqttEnabled, remote = false, onStatus }: HostControlsProps) {
+  const [confirming, setConfirming] = useState<Action>();
+  const [restarting, setRestarting] = useState(false);
+  const [status, showStatus] = useState<HostControlsStatus>();
+  const setStatus = useCallback(
+    (next: HostControlsStatus) => {
+      showStatus(next);
+      onStatus?.(next);
+    },
+    [onStatus],
+  );
   const [setup, setSetup] = useState(false);
   const [shared, setShared] = useState(true);
   const [username, setUsername] = useState("");
@@ -41,13 +69,25 @@ export default function HostControls({ mqttEnabled }: { mqttEnabled: boolean }) 
       active = false;
       window.clearInterval(interval);
     };
-  }, [busy]);
+  }, [busy, setStatus]);
 
-  if (!status || !(status.supported || status.enabled || status.cleanupPending)) return null;
+  const available = status && (status.supported || status.enabled || status.cleanupPending);
+  if (!status || !available) {
+    if (!remote) return null;
+    return (
+      <section className="settings-body" aria-labelledby="host-controls-title">
+        <h1 id="host-controls-title" className="settings-title">
+          Host controls
+        </h1>
+        <div className="settings-content">{status && <p className="field-hint">Host controls need Ruru’s Ubuntu .deb and a GNOME Wayland desktop.</p>}</div>
+      </section>
+    );
+  }
 
   const ready = busy === undefined && (shared || (username.trim() !== "" && password !== ""));
 
-  const perform = async (action: Action) => {
+  /** Does `action`. A browser sends the passwords typed for it. */
+  const run = async (action: Action, confirmed?: string, administratorPassword = "") => {
     setBusy(action);
     setError(undefined);
     setTested(false);
@@ -55,32 +95,40 @@ export default function HostControls({ mqttEnabled }: { mqttEnabled: boolean }) 
     try {
       switch (action) {
         case "test":
-          await testHostControls(credentials);
+          await testHostControls(credentials, confirmed);
           setTested(true);
           break;
         case "enable":
-          await enableHostControls(credentials, consent);
+          await enableHostControls(credentials, consent, confirmed);
           setPassword("");
+          setRestarting(true);
           break;
         case "toggle-reboot":
-          setStatus(await setHostReboot(!status.rebootEnabled));
+          setStatus(await setHostReboot(!status.rebootEnabled, confirmed));
           break;
         case "authorise-reboot":
-          setStatus(await authoriseHostReboot());
+          setStatus(await (confirmed === undefined ? authoriseHostReboot() : approveHostReboot(administratorPassword, confirmed)));
           break;
         case "disable": {
-          const next = await disableHostControls();
+          const next = await disableHostControls(confirmed);
           setStatus(next);
           setError(next.message ?? undefined);
           setSetup(false);
           setConsent(false);
+          setRestarting(false);
           break;
         }
       }
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
     } finally {
       setBusy(undefined);
+    }
+  };
+  const perform = async (action: Action) => {
+    if (remote) return setConfirming(action);
+    try {
+      await run(action);
+    } catch (failure) {
+      setError(message(failure));
     }
   };
 
@@ -92,9 +140,13 @@ export default function HostControls({ mqttEnabled }: { mqttEnabled: boolean }) 
     if (ready) void perform("test");
   };
 
-  return (
-    <section className="settings-section" aria-labelledby="host-controls-title">
-      <h4 id="host-controls-title">Host controls</h4>
+  const controls = (
+    <>
+      {remote && restarting && !status.connected && (
+        <p className="security-state" role="status">
+          Ruru is restarting. This can take a minute.
+        </p>
+      )}
       {status.enabled ? (
         <>
           <div className="settings-test">
@@ -125,7 +177,7 @@ export default function HostControls({ mqttEnabled }: { mqttEnabled: boolean }) 
             <div className="settings-test">
               {status.rebootCanAuthorise && (
                 <button type="button" disabled={busy !== undefined} onClick={() => void perform("authorise-reboot")}>
-                  {busy === "authorise-reboot" ? "Waiting for approval…" : "Authorise host reboot"}
+                  {remote ? "Approve reboot" : busy === "authorise-reboot" ? "Waiting for approval…" : "Authorise host reboot"}
                 </button>
               )}
               <p role="status">{status.rebootAvailable ? "Host reboot enabled" : "Host reboot unavailable"}</p>
@@ -171,7 +223,7 @@ export default function HostControls({ mqttEnabled }: { mqttEnabled: boolean }) 
             </label>
             <span id="host-controls-shared-hint" className="field-hint">
               {shared
-                ? "The host agent signs in with the saved account above. Ruru copies its password to a file readable only by your desktop account, so the agent can connect while the wall is closed."
+                ? `The host agent signs in with the saved account${remote ? "" : " above"}. Ruru copies its password to a file readable only by your desktop account, so the agent can connect while the wall is closed.`
                 : "Enter another MQTT account on the saved broker. Ruru stores it in a file readable only by your desktop account."}
             </span>
           </div>
@@ -247,6 +299,35 @@ export default function HostControls({ mqttEnabled }: { mqttEnabled: boolean }) 
         <p className="test-failed" role="alert">
           {error ?? status.message}
         </p>
+      )}
+    </>
+  );
+  if (!remote) {
+    return (
+      <section className="settings-section" aria-labelledby="host-controls-title">
+        <h4 id="host-controls-title">Host controls</h4>
+        {controls}
+      </section>
+    );
+  }
+  const turn = status.rebootEnabled ? "Turn off" : "Turn on";
+  const asked = confirming === "toggle-reboot" ? { title: `${turn} host reboot`, action: turn, about: undefined } : confirming && CONFIRM[confirming];
+  return (
+    <section className="settings-body" aria-labelledby="host-controls-title">
+      <h1 id="host-controls-title" className="settings-title">
+        Host controls
+      </h1>
+      <div className="settings-content">{controls}</div>
+      {confirming && asked && (
+        <PasswordDialog
+          title={asked.title}
+          action={asked.action}
+          administrator={confirming === "authorise-reboot"}
+          onConfirm={(confirmed, administratorPassword) => run(confirming, confirmed, administratorPassword)}
+          onClose={() => setConfirming(undefined)}
+        >
+          {asked.about && <p>{asked.about}</p>}
+        </PasswordDialog>
       )}
     </section>
   );

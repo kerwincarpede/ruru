@@ -1,6 +1,5 @@
-//! What a browser may ask for. Only these: host controls, reboot approval,
-//! the security agent's settings and remote access itself stay on Ruru's
-//! computer.
+//! What a browser may ask for, and nothing else. Host controls, reboot
+//! approval and remote access itself need the remote access password again.
 
 use std::sync::{Mutex, PoisonError};
 
@@ -8,11 +7,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager};
 
-use super::status;
+use super::{RemoteAccessInput, status};
 use crate::{
     frigate,
+    host_controls::{self, HostControlsCredentials},
     mqtt::{self, MqttInput},
-    security::{self, Verdict},
+    security::{self, AiInput, MailInput, SecurityInput, Verdict},
     settings::{self, DynamicWall, SavedLayout, SharedSettings, UpdateChannel, WallOptions},
     update,
 };
@@ -37,7 +37,12 @@ struct LayoutChange {
 /// One request, by the name and arguments the page would use in Ruru's own
 /// window. Mirrored by the calls `src/app/bridge.ts` makes.
 #[derive(Deserialize)]
-#[serde(tag = "name", content = "args", rename_all = "snake_case")]
+#[serde(
+    tag = "name",
+    content = "args",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
 pub enum Request {
     AppInfo,
     GetSettings,
@@ -95,8 +100,68 @@ pub enum Request {
         id: String,
         response: Verdict,
     },
+    SecurityAgent,
+    SaveSecurityAgent {
+        // Much larger than the other requests.
+        input: Box<SecurityInput>,
+    },
+    TestSecurityGotify {
+        url: String,
+        token: Option<String>,
+    },
+    TestSecurityAi {
+        ai: AiInput,
+        reports: bool,
+    },
+    TestSecurityMail {
+        mail: MailInput,
+    },
+    SecurityPastIncidents,
+    TrySecurityIncident {
+        id: String,
+        ai: AiInput,
+        instructions: String,
+        normal: String,
+    },
+    SecurityOnThisComputer {
+        url: String,
+    },
+    SecurityReports,
+    SecurityReport {
+        id: String,
+    },
     DeleteSecurityReport {
         id: String,
+    },
+    AnalyseRecentEvents {
+        target: String,
+        minutes: u8,
+    },
+    TrySecurityReport {
+        id: String,
+        ai: AiInput,
+        report_ai: Option<AiInput>,
+        instructions: String,
+        normal: String,
+    },
+    HostControlsStatus,
+    TestHostControls {
+        credentials: HostControlsCredentials,
+    },
+    EnableHostControls {
+        credentials: HostControlsCredentials,
+        consent: bool,
+    },
+    DisableHostControls,
+    SetHostReboot {
+        enabled: bool,
+    },
+    ApproveHostReboot {
+        administrator_password: String,
+    },
+    RemoteAccess,
+    SaveRemoteAccess {
+        input: RemoteAccessInput,
     },
 }
 
@@ -109,6 +174,20 @@ impl Request {
             request["args"] = args;
         }
         serde_json::from_value(request).ok()
+    }
+
+    /// The remote access password has to come with it again, so a browser
+    /// left signed in is not enough.
+    pub fn needs_password(&self) -> bool {
+        matches!(
+            self,
+            Self::TestHostControls { .. }
+                | Self::EnableHostControls { .. }
+                | Self::DisableHostControls
+                | Self::SetHostReboot { .. }
+                | Self::ApproveHostReboot { .. }
+                | Self::SaveRemoteAccess { .. }
+        )
     }
 
     /// The wall needs to hear about the settings afterwards.
@@ -251,7 +330,59 @@ async fn answer(app: &AppHandle, request: Request) -> Result<Value, String> {
         Request::RespondToIncident { id, response } => {
             json(security::respond_to_incident(id, response).await?)
         }
+        Request::SecurityAgent => json(security::security_agent().await?),
+        // These refuse to send a saved token, password or key to an address
+        // it was not saved for.
+        Request::SaveSecurityAgent { input } => {
+            json(security::save_security_agent(app.state(), *input).await?)
+        }
+        Request::TestSecurityGotify { url, token } => {
+            json(security::test_security_gotify(url, token).await?)
+        }
+        Request::TestSecurityAi { ai, reports } => {
+            json(security::test_security_ai(ai, reports).await?)
+        }
+        Request::TestSecurityMail { mail } => json(security::test_security_mail(mail).await?),
+        Request::SecurityPastIncidents => json(security::security_past_incidents().await?),
+        Request::TrySecurityIncident {
+            id,
+            ai,
+            instructions,
+            normal,
+        } => json(security::try_security_incident(id, ai, instructions, normal).await?),
+        Request::SecurityOnThisComputer { url } => {
+            json(security::security_on_this_computer(url).await)
+        }
+        Request::SecurityReports => json(security::security_reports().await?),
+        Request::SecurityReport { id } => json(security::security_report(id).await?),
         Request::DeleteSecurityReport { id } => json(security::delete_security_report(id).await?),
+        Request::AnalyseRecentEvents { target, minutes } => {
+            json(security::analyse_recent_events(target, minutes).await?)
+        }
+        Request::TrySecurityReport {
+            id,
+            ai,
+            report_ai,
+            instructions,
+            normal,
+        } => json(security::try_security_report(id, ai, report_ai, instructions, normal).await?),
+        Request::HostControlsStatus => json(host_controls::host_controls_status().await?),
+        Request::TestHostControls { credentials } => {
+            json(host_controls::test_host_controls(app.state(), credentials).await?)
+        }
+        Request::EnableHostControls {
+            credentials,
+            consent,
+        } => json(host_controls::enable_from_browser(app.clone(), credentials, consent).await?),
+        Request::DisableHostControls => {
+            json(host_controls::disable_host_controls(app.clone()).await?)
+        }
+        Request::SetHostReboot { enabled } => json(host_controls::set_host_reboot(enabled).await?),
+        Request::ApproveHostReboot {
+            administrator_password,
+        } => json(host_controls::approve_host_reboot(administrator_password).await?),
+        Request::RemoteAccess => json(super::remote_access(app.clone(), app.state()).await?),
+        Request::SaveRemoteAccess { input } => json(super::save_from_browser(app, input).await?),
     }
 }
 
@@ -341,20 +472,67 @@ mod tests {
     #[test]
     fn what_belongs_on_this_computer_is_refused() {
         for name in [
-            "enable_host_controls",
-            "disable_host_controls",
-            "set_host_reboot",
+            // Its prompt and its file would be on that computer.
             "authorise_host_reboot",
-            "save_security_agent",
             "export_security_report",
-            "remote_access",
-            "save_remote_access",
             "save_layout",
             "report_wall_state",
             "nonsense",
         ] {
             assert!(Request::parse(name, json!({})).is_none(), "{name}");
         }
+    }
+
+    #[test]
+    fn host_controls_reboot_and_remote_access_need_the_password_again() {
+        let account = json!({ "shared": true, "username": "", "password": "" });
+        let remote = json!({ "enabled": true, "address": "https://r", "port": 8791, "proxy": "127.0.0.1", "password": null });
+        for (name, args) in [
+            ("test_host_controls", json!({ "credentials": account })),
+            (
+                "enable_host_controls",
+                json!({ "credentials": account, "consent": true }),
+            ),
+            ("disable_host_controls", json!({})),
+            ("set_host_reboot", json!({ "enabled": true })),
+            (
+                "approve_host_reboot",
+                json!({ "administratorPassword": "p" }),
+            ),
+            ("save_remote_access", json!({ "input": remote })),
+        ] {
+            let request = Request::parse(name, args).expect(name);
+            assert!(request.needs_password(), "{name}");
+        }
+        for name in ["host_controls_status", "remote_access", "security_agent"] {
+            let request = Request::parse(name, json!({})).expect(name);
+            assert!(!request.needs_password(), "{name}");
+        }
+        let layout = json!({ "tiles": [], "hidden": [] });
+        for (name, args) in [
+            (
+                "replace_layout",
+                json!({ "server": "http://f", "before": null, "layout": layout }),
+            ),
+            ("set_full_screen", json!({ "fullScreen": true })),
+            ("security_incident", json!({ "id": "1000-ab" })),
+        ] {
+            let request = Request::parse(name, args).expect(name);
+            assert!(!request.needs_password(), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_security_agent_s_arguments_are_read_as_the_page_sends_them() {
+        let ai = json!({ "provider": "openai", "model": "m", "url": "", "key": null });
+        let args = json!({ "id": "1", "ai": ai, "reportAi": ai, "instructions": "", "normal": "" });
+        assert!(matches!(
+            Request::parse("try_security_report", args),
+            Some(Request::TrySecurityReport {
+                report_ai: Some(_),
+                ..
+            })
+        ));
     }
 
     #[test]

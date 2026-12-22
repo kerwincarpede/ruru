@@ -24,8 +24,20 @@ function targetLabel(target: string): string {
   return target === "All cameras" || target.startsWith("Group: ") ? target : cameraLabel(target);
 }
 
+/** Saves `html` as a file on the computer or phone the browser runs on. */
+function download(title: string, html: string) {
+  const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `Ruru ${title.replace(/[^\p{L}\p{N}]+/gu, " ").trim()}.html`;
+  link.click();
+  // The browser reads it after the click.
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 /** The saved reports, and a report on recent events. */
-export default function SecurityReports({ agent }: { agent: SecurityAgent }) {
+export default function SecurityReports({ agent, remote = false }: { agent: SecurityAgent; remote?: boolean }) {
+  const Section = remote ? "h2" : "h4";
   const [reports, setReports] = useState<ReportItem[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -88,8 +100,9 @@ export default function SecurityReports({ agent }: { agent: SecurityAgent }) {
       setDeleting(null);
       setOpened({ report, html });
     });
-  const save = (id: string) =>
+  const save = ({ id, title }: ReportItem) =>
     attempt(async () => {
+      if (remote) return download(title, await securityReport(id));
       setNotice(`Saved as ${await exportSecurityReport(id)}`);
     });
   const remove = (id: string) =>
@@ -101,6 +114,7 @@ export default function SecurityReports({ agent }: { agent: SecurityAgent }) {
       await refresh();
     });
 
+  const exporting = remote ? "Download" : "Export as HTML";
   const actions = (report: ReportItem) => {
     const name = `${report.title}, ${when(report.created)}`;
     return deleting === report.id ? (
@@ -120,8 +134,8 @@ export default function SecurityReports({ agent }: { agent: SecurityAgent }) {
             Open
           </button>
         )}
-        <button type="button" aria-label={`Export as HTML: ${name}`} disabled={!report.finished} onClick={() => void save(report.id)}>
-          Export as HTML
+        <button type="button" aria-label={`${exporting}: ${name}`} disabled={!report.finished} onClick={() => void save(report)}>
+          {exporting}
         </button>
         <button type="button" aria-label={`Delete: ${name}`} onClick={() => setDeleting(report.id)}>
           Delete
@@ -132,7 +146,7 @@ export default function SecurityReports({ agent }: { agent: SecurityAgent }) {
 
   return (
     <section className="settings-section" aria-labelledby="security-reports-title">
-      <h4 id="security-reports-title">Reports</h4>
+      <Section id="security-reports-title">Reports</Section>
       {opened ? (
         <>
           <div className="report-actions">

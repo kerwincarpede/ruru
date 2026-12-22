@@ -10,12 +10,14 @@ export const SETTINGS = "/settings";
 export const INCIDENTS = "/incidents";
 
 /** A page under Settings, by the last part of its address. */
-export type SettingsPage = "frigate" | "home-assistant" | "appearance" | "remote-access" | "updates";
+export type SettingsPage = "frigate" | "home-assistant" | "host-controls" | "security-agent" | "appearance" | "remote-access" | "updates";
 
 /** The pages under Settings, in the order they are listed. */
 export const SETTINGS_PAGES: { page: SettingsPage; title: string }[] = [
   { page: "frigate", title: "Frigate" },
   { page: "home-assistant", title: "Home Assistant" },
+  { page: "host-controls", title: "Host controls" },
+  { page: "security-agent", title: "Security agent" },
   { page: "appearance", title: "Appearance" },
   { page: "remote-access", title: "Remote access" },
   { page: "updates", title: "Updates" },

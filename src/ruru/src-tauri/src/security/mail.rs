@@ -95,7 +95,11 @@ impl Mail {
         };
         if !username.is_empty() {
             if password.is_empty() {
-                return Err("Enter the mail account’s password.".into());
+                return Err(if self.password.is_empty() {
+                    "Enter the mail account’s password.".into()
+                } else {
+                    "Enter the mail password again. It is needed when you change the mail server, its port, encryption or username.".into()
+                });
             }
             if input.security == MailSecurity::None {
                 return Err("Choose TLS or STARTTLS to sign in to the mail server, so the password is not sent in the clear.".into());

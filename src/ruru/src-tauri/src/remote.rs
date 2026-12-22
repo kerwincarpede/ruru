@@ -1,9 +1,10 @@
 //! Ruru in a browser, turned on in Settings › Remote access: its settings
-//! and the security agent's incidents. Ruru serves its own pages over HTTPS to a reverse proxy, such as Caddy, that the user runs and names; the
-//! proxy gives the browser a trusted certificate and address.
+//! and the security agent's incidents. Ruru serves its own pages over HTTPS to
+//! a reverse proxy, such as Caddy, that the user runs and names; the proxy
+//! gives the browser a trusted certificate and address.
 //!
-//! Off until the user turns it on. It takes a password of its own, and can
-//! only be set up on this computer.
+//! Off until the user turns it on, on this computer. It takes a password of
+//! its own, which a browser needs again to change any of this.
 
 mod auth;
 mod browser;
@@ -11,13 +12,14 @@ mod cert;
 mod clips;
 mod commands;
 mod files;
-mod server;
+pub(crate) mod server;
 mod status;
 
 use std::{
     net::IpAddr,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
 use serde::{Deserialize, Serialize};
@@ -162,8 +164,11 @@ impl Backend for Ruru {
         Some((asset.bytes, asset.mime_type))
     }
 
-    async fn run(&self, name: &str, args: Value) -> Result<Value, Refused> {
+    async fn run(&self, name: &str, args: Value, confirmed: bool) -> Result<Value, Refused> {
         let request = commands::Request::parse(name, args).ok_or(Refused::Unknown)?;
+        if request.needs_password() && !confirmed {
+            return Err(Refused::Unconfirmed);
+        }
         commands::run(&self.app, request)
             .await
             .map_err(Refused::Failed)
@@ -346,15 +351,39 @@ pub async fn save_remote_access(
     input: RemoteAccessInput,
 ) -> Result<RemoteAccess, String> {
     let mut running = state.0.lock().await;
-    let before = saved(&app);
+    save(&app, input).await?;
+    restart(&app, &mut running).await;
+    Ok(describe(&app, &running))
+}
+
+async fn save(app: &AppHandle, input: RemoteAccessInput) -> Result<(), String> {
+    let before = saved(app);
     let next = tauri::async_runtime::spawn_blocking(move || input.apply_to(&before))
         .await
         .map_err(|err| err.to_string())??;
     settings::lock(&app.state::<SharedSettings>())
         .set_remote(next)
         .map_err(|err| err.to_string())?;
-    restart(&app, &mut running).await;
-    Ok(describe(&app, &running))
+    Ok(())
+}
+
+/// As [`save_remote_access`], for a browser: the server restarts a moment
+/// later, so the answer gets there before its connection ends.
+async fn save_from_browser(
+    app: &AppHandle,
+    input: RemoteAccessInput,
+) -> Result<RemoteAccess, String> {
+    let state = app.state::<RemoteState>();
+    let running = state.0.lock().await;
+    save(app, input).await?;
+    let answer = describe(app, &running);
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let state = app.state::<RemoteState>();
+        restart(&app, &mut *state.0.lock().await).await;
+    });
+    Ok(answer)
 }
 
 #[cfg(test)]
