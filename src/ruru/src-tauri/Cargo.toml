@@ -46,6 +46,14 @@ gethostname = "1"
 # Secret Service on Linux. The Secret Service is reached over pure-Rust D-Bus,
 # so no system library is needed to build.
 keyring = { version = "3.6", features = ["apple-native", "windows-native", "async-secret-service", "async-io", "crypto-rust"] }
+# Remote access: the settings page's HTTPS server, on the HTTP and TLS stack
+# reqwest already brings, with its own certificate and a hashed password.
+http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+ring = "0.17"
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 
 [dev-dependencies]
 # The buffers a stand-in MQTT broker reads and writes in tests.

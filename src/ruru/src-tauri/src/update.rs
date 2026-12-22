@@ -585,7 +585,7 @@ pub async fn set_auto_update(
 ) -> Result<Settings, String> {
     let saved = settings::lock(&state)
         .set_auto_update(enabled)
-        .cloned()
+        .map(Settings::for_page)
         .map_err(|err| err.to_string())?;
     if enabled {
         updater.wake();

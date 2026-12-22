@@ -1,0 +1,551 @@
+//! The HTTPS server behind the user's reverse proxy. It drops connections
+//! from anywhere but the proxy, answers only for the saved address, and
+//! hands signed-in requests to its [`Backend`].
+
+use std::{
+    convert::Infallible,
+    future::Future,
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    time::{Duration, Instant},
+};
+
+use http_body_util::{BodyExt, Full, Limited};
+use hyper::{
+    Method, Request, Response, StatusCode,
+    body::{Bytes, Incoming},
+    header::{self, HeaderMap, HeaderValue},
+    service::service_fn,
+};
+use hyper_util::rt::{TokioIo, TokioTimer};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use tokio::{
+    net::{TcpListener, TcpStream},
+    sync::Semaphore,
+    task::JoinSet,
+};
+use tokio_rustls::TlsAcceptor;
+
+use super::auth::{self, Sessions};
+
+/// The session cookie. The prefix makes browsers insist on HTTPS and this
+/// exact host.
+const COOKIE: &str = "__Host-ruru";
+/// The largest request body.
+const MAX_BODY: usize = 64 * 1024;
+/// Connections answered at once.
+const CONNECTIONS: usize = 64;
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a connection may wait for its next request: longer than the two
+/// minutes Caddy keeps one, so Caddy never sends on one just closed.
+const IDLE_TIMEOUT: Duration = Duration::from_secs(180);
+const CONTENT_POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self' data:; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+/// Why a request to the backend failed.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// A browser may not ask for this.
+    Unknown,
+    /// It was tried and failed, with a message for the user.
+    Failed(String),
+}
+
+/// What the server serves: Ruru in the app, a fake in tests.
+pub trait Backend: Send + Sync + 'static {
+    /// A page file and its media type.
+    fn asset(&self, path: &str) -> Option<(Vec<u8>, String)>;
+    /// Carries out a signed-in browser's request.
+    fn run(&self, name: &str, args: Value) -> impl Future<Output = Result<Value, Refused>> + Send;
+}
+
+/// Who may connect, and as what.
+#[derive(Debug, Clone)]
+pub struct Access {
+    /// The only address connections are taken from.
+    pub proxy: IpAddr,
+    /// The page's origin, such as `https://ruru.example.net`.
+    pub origin: String,
+    /// The host in that origin, as browsers send it.
+    pub host: String,
+    pub password_hash: String,
+}
+
+struct Shared<B> {
+    access: Access,
+    backend: B,
+    sessions: Mutex<Sessions>,
+    /// One password is checked at a time, so guesses can't pile up.
+    signing_in: tokio::sync::Mutex<()>,
+}
+
+impl<B> Shared<B> {
+    fn sessions(&self) -> MutexGuard<'_, Sessions> {
+        self.sessions.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// Listens on `port` where `proxy` can reach it: this computer alone when
+/// the proxy runs on it.
+pub async fn bind(proxy: IpAddr, port: u16) -> std::io::Result<TcpListener> {
+    let ip: IpAddr = match proxy {
+        IpAddr::V4(ip) if ip.is_loopback() => ip.into(),
+        IpAddr::V6(ip) if ip.is_loopback() => ip.into(),
+        IpAddr::V4(_) => Ipv4Addr::UNSPECIFIED.into(),
+        IpAddr::V6(_) => Ipv6Addr::UNSPECIFIED.into(),
+    };
+    TcpListener::bind(SocketAddr::new(ip, port)).await
+}
+
+/// Answers the proxy until it is dropped, which also ends every connection.
+pub async fn serve<B: Backend>(
+    listener: TcpListener,
+    tls: Arc<rustls::ServerConfig>,
+    access: Access,
+    backend: B,
+) {
+    let acceptor = TlsAcceptor::from(tls);
+    let slots = Arc::new(Semaphore::new(CONNECTIONS));
+    let shared = Arc::new(Shared {
+        access,
+        backend,
+        sessions: Mutex::default(),
+        signing_in: tokio::sync::Mutex::default(),
+    });
+    let mut connections = JoinSet::new();
+    loop {
+        while connections.try_join_next().is_some() {}
+        let (stream, peer) = match listener.accept().await {
+            Ok(accepted) => accepted,
+            // Such as too many open files; give it time to pass.
+            Err(_) => {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                continue;
+            }
+        };
+        if peer.ip().to_canonical() != shared.access.proxy {
+            continue;
+        }
+        let Ok(slot) = slots.clone().try_acquire_owned() else {
+            continue;
+        };
+        let (acceptor, shared) = (acceptor.clone(), shared.clone());
+        connections.spawn(async move {
+            let _slot = slot;
+            connection(stream, acceptor, shared).await;
+        });
+    }
+}
+
+async fn connection<B: Backend>(stream: TcpStream, acceptor: TlsAcceptor, shared: Arc<Shared<B>>) {
+    let handshake = tokio::time::timeout(HANDSHAKE_TIMEOUT, acceptor.accept(stream));
+    let Ok(Ok(stream)) = handshake.await else {
+        return;
+    };
+    let service = service_fn(move |request| {
+        let shared = shared.clone();
+        async move { Ok::<_, Infallible>(respond(&shared, request).await) }
+    });
+    // A dropped connection is the proxy's business.
+    let _ = hyper::server::conn::http1::Builder::new()
+        .timer(TokioTimer::new())
+        .header_read_timeout(IDLE_TIMEOUT)
+        .serve_connection(TokioIo::new(stream), service)
+        .await;
+}
+
+type Answer = Response<Full<Bytes>>;
+
+fn answer(status: StatusCode, media: &str, body: impl Into<Bytes>) -> Answer {
+    let mut answer = Response::new(Full::new(body.into()));
+    *answer.status_mut() = status;
+    if let Ok(media) = HeaderValue::from_str(media) {
+        answer.headers_mut().insert(header::CONTENT_TYPE, media);
+    }
+    answer
+}
+
+fn message(status: StatusCode, text: &str) -> Answer {
+    answer(status, "text/plain; charset=utf-8", text.to_string())
+}
+
+fn ok(value: &Value) -> Answer {
+    answer(StatusCode::OK, "application/json", value.to_string())
+}
+
+fn cookie(token: &str, seconds: u64) -> Option<HeaderValue> {
+    HeaderValue::from_str(&format!(
+        "{COOKIE}={token}; Path=/; Max-Age={seconds}; Secure; HttpOnly; SameSite=Strict"
+    ))
+    .ok()
+}
+
+/// The session token in a request's cookies.
+fn token(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(';'))
+        .find_map(|pair| pair.trim().strip_prefix(COOKIE)?.strip_prefix('='))
+}
+
+/// The host a request was made to, without its port. Caddy's `{host}`
+/// leaves the port out, so it can't be compared.
+fn asked_host(headers: &HeaderMap) -> Option<&str> {
+    let host = headers.get(header::HOST)?.to_str().ok()?;
+    match host.rsplit_once(':') {
+        Some((name, port)) if port.bytes().all(|b| b.is_ascii_digit()) => Some(name),
+        _ => Some(host),
+    }
+}
+
+async fn respond<B: Backend>(shared: &Shared<B>, request: Request<Incoming>) -> Answer {
+    let mut answer = route(shared, request).await;
+    let headers = answer.headers_mut();
+    for (name, value) in [
+        (header::CONTENT_SECURITY_POLICY, CONTENT_POLICY),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (header::REFERRER_POLICY, "same-origin"),
+    ] {
+        headers.insert(name, HeaderValue::from_static(value));
+    }
+    headers
+        .entry(header::CACHE_CONTROL)
+        .or_insert(HeaderValue::from_static("no-store"));
+    answer
+}
+
+async fn route<B: Backend>(shared: &Shared<B>, request: Request<Incoming>) -> Answer {
+    let host = asked_host(request.headers());
+    if !host.is_some_and(|host| host.eq_ignore_ascii_case(&shared.access.host)) {
+        return message(
+            StatusCode::MISDIRECTED_REQUEST,
+            "This is not the address saved in Settings → Remote access.",
+        );
+    }
+    let path = request.uri().path().to_string();
+    let Some(action) = path.strip_prefix("/api/") else {
+        return page(shared, request.method(), &path);
+    };
+    if request.method() != Method::POST {
+        return message(StatusCode::METHOD_NOT_ALLOWED, "Not allowed.");
+    }
+    // Browsers name the page a request came from, so another website can't
+    // use this one's session.
+    let origin = request.headers().get(header::ORIGIN);
+    if !origin.is_some_and(|origin| origin == shared.access.origin.as_str()) {
+        return message(
+            StatusCode::FORBIDDEN,
+            "This request came from another address.",
+        );
+    }
+    let token = token(request.headers()).map(str::to_string);
+    let signed_in = token
+        .as_deref()
+        .is_some_and(|token| shared.sessions().valid(token, Instant::now()));
+    if action != "sign-in" && !signed_in {
+        return message(StatusCode::UNAUTHORIZED, "Sign in first.");
+    }
+    let Ok(body) = Limited::new(request.into_body(), MAX_BODY).collect().await else {
+        return message(StatusCode::PAYLOAD_TOO_LARGE, "The request is too large.");
+    };
+    let body = body.to_bytes();
+    match action.strip_prefix("command/") {
+        Some(name) => {
+            let Ok(args) = serde_json::from_slice(&body) else {
+                return message(StatusCode::BAD_REQUEST, "The request is not valid.");
+            };
+            match shared.backend.run(name, args).await {
+                Ok(value) => ok(&value),
+                Err(Refused::Failed(text)) => message(StatusCode::UNPROCESSABLE_ENTITY, &text),
+                Err(Refused::Unknown) => message(
+                    StatusCode::NOT_FOUND,
+                    "This can only be done on Ruru’s computer.",
+                ),
+            }
+        }
+        None if action == "sign-in" => sign_in(shared, &body).await,
+        None if action == "sign-out" => {
+            if let Some(token) = token {
+                shared.sessions().close(&token);
+            }
+            let mut answer = ok(&Value::Null);
+            if let Some(cookie) = cookie("", 0) {
+                answer.headers_mut().insert(header::SET_COOKIE, cookie);
+            }
+            answer
+        }
+        None => message(StatusCode::NOT_FOUND, "Not found."),
+    }
+}
+
+/// The page and its files. They hold nothing private, so they need no
+/// sign-in.
+fn page<B: Backend>(shared: &Shared<B>, method: &Method, path: &str) -> Answer {
+    if !matches!(*method, Method::GET | Method::HEAD) {
+        return message(StatusCode::METHOD_NOT_ALLOWED, "Not allowed.");
+    }
+    let bundled = path.starts_with("/assets/") && !path.contains("..");
+    let file = match path {
+        "/" => "/index.html",
+        "/icon.png" => path,
+        _ if bundled => path,
+        _ => return message(StatusCode::NOT_FOUND, "Not found."),
+    };
+    let Some((bytes, media)) = shared.backend.asset(file) else {
+        return message(StatusCode::NOT_FOUND, "Not found.");
+    };
+    // Tauri answers an unknown file with the page itself.
+    if bundled && media.starts_with("text/html") {
+        return message(StatusCode::NOT_FOUND, "Not found.");
+    }
+    let mut answer = answer(StatusCode::OK, &media, bytes);
+    if bundled {
+        // Their names change with their contents.
+        answer.headers_mut().insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("public, max-age=31536000, immutable"),
+        );
+    }
+    answer
+}
+
+#[derive(Deserialize)]
+struct SignIn {
+    password: String,
+}
+
+async fn sign_in<B: Backend>(shared: &Shared<B>, body: &[u8]) -> Answer {
+    let Ok(SignIn { password }) = serde_json::from_slice(body) else {
+        return message(StatusCode::BAD_REQUEST, "The request is not valid.");
+    };
+    let _turn = shared.signing_in.lock().await;
+    if shared.sessions().paused(Instant::now()) {
+        return message(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many wrong passwords. Try again in a minute.",
+        );
+    }
+    let hash = shared.access.password_hash.clone();
+    let right = tokio::task::spawn_blocking(move || auth::matches(&hash, &password))
+        .await
+        .unwrap_or(false);
+    if !right {
+        shared.sessions().failed(Instant::now());
+        return message(StatusCode::UNAUTHORIZED, "The password is not right.");
+    }
+    let opened = shared.sessions().open(Instant::now());
+    let cookie = opened.and_then(|token| {
+        cookie(&token, auth::SESSION_LIFE.as_secs()).ok_or("The cookie is not valid.".into())
+    });
+    match cookie {
+        Ok(cookie) => {
+            let mut answer = ok(&json!(null));
+            answer.headers_mut().insert(header::SET_COOKIE, cookie);
+            answer
+        }
+        Err(err) => message(StatusCode::INTERNAL_SERVER_ERROR, &err),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::cert::{self, tests::TempDir};
+    use super::*;
+
+    const ORIGIN: &str = "https://ruru.example.net";
+    const PASSWORD: &str = "correct horse battery";
+
+    struct Fake;
+
+    impl Backend for Fake {
+        fn asset(&self, path: &str) -> Option<(Vec<u8>, String)> {
+            match path {
+                "/assets/app.js" => Some((b"js".to_vec(), "text/javascript".into())),
+                // As Tauri does for what it does not have.
+                _ => Some((b"page".to_vec(), "text/html".into())),
+            }
+        }
+
+        async fn run(&self, name: &str, args: Value) -> Result<Value, Refused> {
+            match name {
+                "echo" => Ok(args),
+                "fail" => Err(Refused::Failed("It broke.".into())),
+                _ => Err(Refused::Unknown),
+            }
+        }
+    }
+
+    struct Running {
+        port: u16,
+        client: reqwest::Client,
+        _task: JoinSet<()>,
+        _dir: TempDir,
+    }
+
+    async fn start(proxy: &str) -> Running {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let dir = TempDir::new();
+        let identity = cert::load_or_create(&dir.0).unwrap();
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let at = listener.local_addr().unwrap();
+        let access = Access {
+            proxy: proxy.parse().unwrap(),
+            origin: ORIGIN.into(),
+            host: "ruru.example.net".into(),
+            password_hash: auth::hash(PASSWORD).unwrap(),
+        };
+        let mut task = JoinSet::new();
+        task.spawn(serve(listener, cert::tls(&identity).unwrap(), access, Fake));
+        // As a proxy does: trust that one certificate, and check its name.
+        let root = reqwest::Certificate::from_pem(identity.certificate.as_bytes()).unwrap();
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .tls_certs_only([root])
+            .resolve(cert::NAME, at)
+            .build()
+            .unwrap();
+        Running {
+            port: at.port(),
+            client,
+            _task: task,
+            _dir: dir,
+        }
+    }
+
+    impl Running {
+        fn url(&self, path: &str) -> String {
+            format!("https://{}:{}{path}", cert::NAME, self.port)
+        }
+
+        async fn get(&self, path: &str) -> reqwest::Response {
+            let request = self.client.get(self.url(path));
+            let request = request.header("Host", "ruru.example.net");
+            request.send().await.unwrap()
+        }
+
+        fn post(&self, path: &str, body: &Value) -> reqwest::RequestBuilder {
+            self.client
+                .post(self.url(path))
+                .header("Host", "ruru.example.net")
+                .header("Origin", ORIGIN)
+                .body(body.to_string())
+        }
+
+        async fn sign_in(&self, password: &str) -> reqwest::Response {
+            let body = json!({ "password": password });
+            self.post("/api/sign-in", &body).send().await.unwrap()
+        }
+
+        /// Signs in and returns the cookie to send back.
+        async fn cookie(&self) -> String {
+            let answer = self.sign_in(PASSWORD).await;
+            assert_eq!(answer.status(), 200);
+            let cookie = answer.headers()["set-cookie"].to_str().unwrap().to_string();
+            for part in ["Secure", "HttpOnly", "SameSite=Strict", "Path=/"] {
+                assert!(cookie.contains(part), "{cookie}");
+            }
+            cookie.split(';').next().unwrap().to_string()
+        }
+    }
+
+    #[tokio::test]
+    async fn the_page_is_served_with_a_strict_policy() {
+        let server = start("127.0.0.1").await;
+        let page = server.get("/").await;
+        assert_eq!(page.status(), 200);
+        assert_eq!(page.headers()["cache-control"], "no-store");
+        assert_eq!(page.headers()["content-security-policy"], CONTENT_POLICY);
+        assert_eq!(page.text().await.unwrap(), "page");
+        let script = server.get("/assets/app.js").await;
+        assert!(
+            script.headers()["cache-control"]
+                .to_str()
+                .unwrap()
+                .contains("immutable")
+        );
+        for missing in ["/assets/none.js", "/settings.json", "/assets/../x"] {
+            assert_eq!(server.get(missing).await.status(), 404, "{missing}");
+        }
+    }
+
+    #[tokio::test]
+    async fn commands_need_a_sign_in_and_stop_after_signing_out() {
+        let server = start("127.0.0.1").await;
+        let body = json!({ "a": 1 });
+        let echo = server.post("/api/command/echo", &body);
+        assert_eq!(echo.send().await.unwrap().status(), 401);
+        assert_eq!(server.sign_in("wrong password").await.status(), 401);
+
+        let cookie = server.cookie().await;
+        let ask = async |path: &str| {
+            let request = server.post(path, &body).header("Cookie", &cookie);
+            request.send().await.unwrap()
+        };
+        let echo = ask("/api/command/echo").await;
+        assert_eq!(echo.status(), 200);
+        assert_eq!(echo.text().await.unwrap(), body.to_string());
+        let failed = ask("/api/command/fail").await;
+        assert_eq!(failed.status(), 422);
+        assert_eq!(failed.text().await.unwrap(), "It broke.");
+        assert_eq!(ask("/api/command/other").await.status(), 404);
+
+        assert_eq!(ask("/api/sign-out").await.status(), 200);
+        assert_eq!(ask("/api/command/echo").await.status(), 401);
+    }
+
+    #[tokio::test]
+    async fn other_addresses_and_other_websites_are_refused() {
+        let server = start("127.0.0.1").await;
+        let cookie = server.cookie().await;
+        // Without the Host header set, it is the certificate's name.
+        let misdirected = server.client.get(server.url("/")).send().await.unwrap();
+        assert_eq!(misdirected.status(), 421);
+        for origin in [None, Some("https://evil.example"), Some("null")] {
+            let mut request = server
+                .client
+                .post(server.url("/api/command/echo"))
+                .header("Host", "ruru.example.net")
+                .header("Cookie", &cookie)
+                .body("{}");
+            if let Some(origin) = origin {
+                request = request.header("Origin", origin);
+            }
+            assert_eq!(request.send().await.unwrap().status(), 403, "{origin:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn only_the_proxy_may_connect() {
+        let server = start("10.0.3.7").await;
+        let request = server.client.get(server.url("/"));
+        assert!(request.send().await.is_err());
+    }
+
+    #[tokio::test]
+    async fn guessing_pauses_sign_in_and_large_requests_are_refused() {
+        let server = start("127.0.0.1").await;
+        let cookie = server.cookie().await;
+        let large = json!({ "a": "a".repeat(MAX_BODY) });
+        let request = server.post("/api/command/echo", &large);
+        let answer = request.header("Cookie", &cookie).send().await.unwrap();
+        assert_eq!(answer.status(), 413);
+        for _ in 0..5 {
+            assert_eq!(server.sign_in("wrong password").await.status(), 401);
+        }
+        assert_eq!(server.sign_in(PASSWORD).await.status(), 429);
+        // Whoever is signed in stays signed in.
+        let request = server.post("/api/command/echo", &json!({}));
+        let answer = request.header("Cookie", &cookie).send().await.unwrap();
+        assert_eq!(answer.status(), 200);
+    }
+
+    #[tokio::test]
+    async fn a_proxy_on_this_computer_keeps_the_port_off_the_network() {
+        let local = bind("127.0.0.1".parse().unwrap(), 0).await.unwrap();
+        assert!(local.local_addr().unwrap().ip().is_loopback());
+        let network = bind("10.0.3.7".parse().unwrap(), 0).await.unwrap();
+        assert!(network.local_addr().unwrap().ip().is_unspecified());
+    }
+}

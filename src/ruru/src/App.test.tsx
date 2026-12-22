@@ -221,6 +221,34 @@ describe("App", () => {
     expect(screen.getByRole("dialog", { name: "Settings" })).toBeInTheDocument();
   });
 
+  it("follows settings changed from a browser, keeping the wall's own layout and full screen", async () => {
+    const mine: SavedLayout = { tiles: [], hidden: ["garage"] };
+    const calls = wall({ get_settings: () => ({ ...connected, fullScreen: true, layouts: { [URL_SAVED]: mine } }) });
+    render(<App />);
+    expect(await screen.findByRole("figure", { name: "Maingate" })).toBeInTheDocument();
+    await act(() => emit("settings-changed", { ...connected, wall: { ...DEFAULT_WALL_OPTIONS, dynamicWall: true } }));
+    await waitFor(() => expect(calls[calls.length - 1]).toMatchObject({ cmd: "report_wall_state", payload: { report: { dynamicWall: true, fullScreen: true, cameras: ["maingate"] } } }));
+    expect(screen.queryByRole("figure", { name: "Garage" })).not.toBeInTheDocument();
+  });
+
+  it("shows another Frigate server's cameras when a browser changed the address", async () => {
+    wall({ frigate_cameras: ({ url }) => (url === URL_SAVED ? cameras : [camera("barn")]) });
+    render(<App />);
+    expect(await screen.findByRole("figure", { name: "Maingate" })).toBeInTheDocument();
+    await act(() => emit("settings-changed", { ...connected, frigateUrl: "http://other:5000" }));
+    expect(await screen.findByRole("figure", { name: "Barn" })).toBeInTheDocument();
+    expect(screen.queryByRole("figure", { name: "Maingate" })).not.toBeInTheDocument();
+  });
+
+  it("puts away an update offer when a browser changed the channel", async () => {
+    backend();
+    findUpdateMock.mockResolvedValue({ version: "0.2.0", install: vi.fn() });
+    render(<App />);
+    expect(await screen.findByRole("dialog", { name: "Ruru 0.2.0 is ready. Install and restart?" })).toBeInTheDocument();
+    await act(() => emit("settings-changed", { ...empty, updateChannel: "edge" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
   it("hides the toolbar when the pointer rests and shows it when it moves", async () => {
     vi.useFakeTimers();
     try {

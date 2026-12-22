@@ -7,6 +7,8 @@ interface HomeAssistantPageProps {
   /** The connection was saved; the window uses the new settings. */
   onSaved: (settings: Settings) => void;
   onClose: () => void;
+  /** The page is open in a browser, where host controls can't be set up. */
+  remote?: boolean;
 }
 
 /** MQTT's usual ports, without and with TLS. */
@@ -28,7 +30,7 @@ function parsePort(text: string): number | null {
 }
 
 /** Settings › Home Assistant: the MQTT broker in Home Assistant that Ruru connects to. */
-export default function HomeAssistantPage({ mqtt, onSaved, onClose }: HomeAssistantPageProps) {
+export default function HomeAssistantPage({ mqtt, onSaved, onClose, remote = false }: HomeAssistantPageProps) {
   const [enabled, setEnabled] = useState(mqtt.enabled);
   const [host, setHost] = useState(mqtt.host);
   const [port, setPort] = useState(String(mqtt.port));
@@ -42,6 +44,7 @@ export default function HomeAssistantPage({ mqtt, onSaved, onClose }: HomeAssist
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
+  const keychain = remote ? "the keychain on Ruru’s computer" : "this computer’s keychain";
   const saved = mqtt.passwordStorage !== "none" && !password;
 
   // The page scrolls, so a result below the fold is brought into view.
@@ -189,9 +192,9 @@ export default function HomeAssistantPage({ mqtt, onSaved, onClose }: HomeAssist
             </div>
           </div>
           <span id="mqtt-password-hint" className="field-hint">
-            {mqtt.passwordStorage === "file" && "This computer has no keychain Ruru can use, so the password is kept in Ruru’s settings file."}
-            {mqtt.passwordStorage === "keychain" && "The password is kept in this computer’s keychain."}
-            {mqtt.passwordStorage === "none" && "Ruru keeps the password in this computer’s keychain if it has one, or else in Ruru’s settings file."}
+            {mqtt.passwordStorage === "file" && `${remote ? "Ruru’s" : "This"} computer has no keychain Ruru can use, so the password is kept in Ruru’s settings file.`}
+            {mqtt.passwordStorage === "keychain" && `The password is kept in ${keychain}.`}
+            {mqtt.passwordStorage === "none" && `Ruru keeps the password in ${keychain} if it has one, or else in Ruru’s settings file.`}
           </span>
         </section>
         <section className="settings-section" aria-labelledby="mqtt-topics-title">
@@ -249,7 +252,7 @@ export default function HomeAssistantPage({ mqtt, onSaved, onClose }: HomeAssist
             </p>
           )}
         </div>
-        <HostControls mqttEnabled={mqtt.enabled} />
+        {!remote && <HostControls mqttEnabled={mqtt.enabled} />}
       </div>
       <footer className="dialog-foot">
         <button type="button" onClick={onClose}>

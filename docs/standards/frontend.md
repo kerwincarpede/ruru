@@ -10,7 +10,7 @@ These apply to `src/ruru/src/`: React, TypeScript (strict) and Vite.
 
 ## Talking to Rust
 
-- Only an `api.ts` calls `invoke`. Components call the typed functions it exports.
+- Only an `api.ts` (or `app/updates.ts`) calls `invoke`, and takes it from `app/bridge.ts`, which reaches Rust through Tauri in Ruru's window and over HTTPS in a browser. Components call the typed functions it exports.
 - An interface that mirrors a Rust struct says so: `/** Mirrors \`AppInfo\` in src-tauri/src/lib.rs. */`. Change both sides in the same PR.
 - Command names are the Rust function names (`app_info`). Argument keys are camelCase, as Tauri expects.
 

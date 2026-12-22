@@ -255,6 +255,37 @@ pub fn new_device_id() -> String {
     format!("{:012x}", hasher.finish() & 0xffff_ffff_ffff)
 }
 
+/// The port remote access listens on when none is saved.
+pub const DEFAULT_REMOTE_PORT: u16 = 8791;
+
+/// Changing settings from a browser, set in Settings › Remote access. Off
+/// until the user turns it on. The page only sees it through
+/// `RemoteAccess` in `remote.rs`, which leaves the password out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RemoteSettings {
+    pub enabled: bool,
+    /// The `https://` address the browser opens, without a trailing slash.
+    pub address: String,
+    pub port: u16,
+    /// The IP address of the reverse proxy, the only one that may connect.
+    pub proxy: String,
+    /// The password, hashed by `remote::auth`. Empty until one is set.
+    pub password_hash: String,
+}
+
+impl Default for RemoteSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            address: String::new(),
+            port: DEFAULT_REMOTE_PORT,
+            proxy: "127.0.0.1".into(),
+            password_hash: String::new(),
+        }
+    }
+}
+
 /// Everything Ruru remembers between launches.
 ///
 /// Mirrored by `Settings` in `src/app/api.ts`.
@@ -280,14 +311,18 @@ pub struct Settings {
     pub layouts: BTreeMap<String, SavedLayout>,
     /// Dynamic wall hero slots and priority cameras by normalised Frigate URL.
     pub dynamic_walls: BTreeMap<String, DynamicWall>,
+    /// Remote access. Left out for the page: see [`Settings::for_page`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remote: Option<RemoteSettings>,
 }
 
 impl Settings {
     /// The settings as the page may see them: without a password kept in
-    /// the file.
+    /// the file, or anything about remote access.
     pub fn for_page(&self) -> Settings {
         let mut settings = self.clone();
         settings.mqtt.password = None;
+        settings.remote = None;
         settings
     }
 }
@@ -532,6 +567,11 @@ impl SettingsStore {
             saved => saved.to_string(),
         };
         self.update(|settings| settings.mqtt = mqtt)
+    }
+
+    /// Saves how remote access is set up.
+    pub fn set_remote(&mut self, remote: RemoteSettings) -> Result<&Settings, SettingsError> {
+        self.update(|settings| settings.remote = Some(remote))
     }
 
     /// Saves whether updates install by themselves.
@@ -976,6 +1016,8 @@ mod tests {
             auto_update: true,
             layouts: BTreeMap::new(),
             dynamic_walls: BTreeMap::new(),
+            // Also something the page never sees.
+            remote: Some(RemoteSettings::default()),
         };
         settings.layouts.insert(
             "http://a".into(),
