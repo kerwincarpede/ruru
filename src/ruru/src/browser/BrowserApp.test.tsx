@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import BrowserApp from "./BrowserApp";
+import BrowserApp, { CAMERAS_RETRY_MS } from "./BrowserApp";
 import { DEFAULT_MQTT_SETTINGS, DEFAULT_WALL_OPTIONS, type Settings } from "../app/api";
 import { resetBridge, type SignedInBrowser } from "../app/bridge";
 import { INSTALL_POLL_MS } from "../app/updates";
@@ -37,7 +37,7 @@ beforeEach(() => {
     const path = url.replace("/api/", "");
     const body = JSON.parse(init.body as string) as never;
     calls.push({ path, body });
-    const result = answers[path] ? answers[path](body) : new Failure(404, `No answer for ${path}`);
+    const result = answers[path] ? await answers[path](body) : new Failure(404, `No answer for ${path}`);
     return result instanceof Failure ? new Response(result.text, { status: result.status }) : new Response(JSON.stringify(result));
   });
 });
@@ -162,6 +162,59 @@ describe("the pages", () => {
     go(/^Updates/);
     await title("Updates");
     expect(read()).toBe(before + 1);
+  });
+
+  it("leaves the next page alone when a save finishes after moving on", async () => {
+    let finish: (settings: Settings) => void = () => {};
+    answers["command/save_frigate_url"] = () => new Promise<Settings>((resolve) => (finish = resolve));
+    render(<BrowserApp />);
+    fireEvent.change(await screen.findByLabelText("Frigate URL"), { target: { value: "http://new" } });
+    press("Save");
+    await waitFor(() => expect(calls[calls.length - 1].path).toBe("command/save_frigate_url"));
+    go(/^Home Assistant/);
+    fireEvent.change(await screen.findByLabelText("Broker"), { target: { value: "typed" } });
+    await act(async () => finish({ ...settings, frigateUrl: null }));
+    // The list has what was saved.
+    expect(await screen.findByText("Not set up")).toBeInTheDocument();
+    expect(screen.getByLabelText("Broker")).toHaveValue("typed");
+    expect(screen.queryByText(/^Saved/)).not.toBeInTheDocument();
+  });
+
+  it("keeps a save that finishes while the next page loads", async () => {
+    let finish: (settings: Settings) => void = () => {};
+    let load = () => {};
+    answers["command/save_frigate_url"] = () => new Promise<Settings>((resolve) => (finish = resolve));
+    render(<BrowserApp />);
+    fireEvent.change(await screen.findByLabelText("Frigate URL"), { target: { value: "http://new" } });
+    press("Save");
+    await waitFor(() => expect(calls[calls.length - 1].path).toBe("command/save_frigate_url"));
+    answers["command/get_settings"] = () => new Promise((resolve) => (load = () => resolve(settings)));
+    go(/^Updates/);
+    await act(async () => finish({ ...settings, frigateUrl: null }));
+    expect(screen.queryByText(/^Saved/)).not.toBeInTheDocument();
+    await act(async () => load());
+    await title("Updates");
+    expect(screen.getByText("Not set up")).toBeInTheDocument();
+  });
+
+  it("offers the Dynamic wall's choices once Frigate is back", async () => {
+    const cameras = answers["command/frigate_cameras"];
+    answers["command/frigate_cameras"] = () => new Failure(422, "No route.");
+    at("/settings/appearance");
+    vi.useFakeTimers();
+    render(<BrowserApp />);
+    await act(() => vi.advanceTimersByTimeAsync(CAMERAS_RETRY_MS));
+    expect(screen.getByText("Can’t connect")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Garage")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("Show stream info"));
+    answers["command/frigate_cameras"] = cameras;
+    await act(() => vi.advanceTimersByTimeAsync(CAMERAS_RETRY_MS));
+    expect(screen.getByText("Connected, 2 cameras")).toBeInTheDocument();
+    expect(screen.getByLabelText("Garage")).toBeInTheDocument();
+    expect(screen.getByLabelText("Show stream info")).toBeChecked();
+    const asked = calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(CAMERAS_RETRY_MS * 3));
+    expect(calls).toHaveLength(asked);
   });
 
   it("clears a saved MQTT password from its field", async () => {

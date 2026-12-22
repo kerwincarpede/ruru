@@ -1,7 +1,7 @@
 import "../App.css";
 import "../settings/settings.css";
 import "./browser.css";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { appInfo, DEFAULT_DYNAMIC_WALL, frigateCameras, getSettings, type AppInfo, type Settings } from "../app/api";
 import { connectBrowser, signedInBrowsers, signOut, SignedOut, type SignedInBrowser } from "../app/bridge";
 import type { Camera } from "../app/frigate";
@@ -20,9 +20,14 @@ import SignIn from "./SignIn";
 /** The wall's size for the Dynamic wall preview; the browser can't know the real one. */
 const PREVIEW_SIZE = { width: 1920, height: 1080 };
 
+/** How often the cameras are asked for again while Frigate can't be reached. */
+export const CAMERAS_RETRY_MS = 10_000;
+
 /** What the server said when the page at `path` was opened. */
 interface Loaded {
   path: string;
+  /** Which opening of a page this is, so a save that outlasts its page leaves the next one alone. */
+  visit: number;
   /** Goes up with each save, so the page starts again from what was saved. */
   revision: number;
   settings: Settings;
@@ -95,6 +100,9 @@ export default function BrowserApp({ reload = () => window.location.reload() }: 
   const [failure, setFailure] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [cameras, setCameras] = useState<Cameras | null>(null);
+  const visits = useRef(0);
+  // Changes saved while a page loads, whose settings may be from before them.
+  const missed = useRef<((settings: Settings) => Settings)[]>([]);
   const url = loaded?.settings.frigateUrl ?? null;
 
   const leave = useCallback(() => {
@@ -110,10 +118,12 @@ export default function BrowserApp({ reload = () => window.location.reload() }: 
   useEffect(() => {
     if (signedOut) return;
     let current = true;
+    const visit = ++visits.current;
+    missed.current = [];
     Promise.all([getSettings(), appInfo(), signedInBrowsers()]).then(
       ([settings, info, browsers]) => {
         if (!current) return;
-        setLoaded({ path, revision: 0, settings, info, browsers, saved: false });
+        setLoaded({ path, visit, revision: 0, settings: missed.current.reduce((now, change) => change(now), settings), info, browsers, saved: false });
         setFailure(null);
       },
       (error: unknown) => {
@@ -128,15 +138,20 @@ export default function BrowserApp({ reload = () => window.location.reload() }: 
   useEffect(() => {
     if (!url) return;
     let current = true;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     const answer = (found: Camera[] | null) => {
-      if (current) setCameras({ url, found });
+      if (!current) return;
+      setCameras({ url, found });
+      if (!found) retry = setTimeout(ask, CAMERAS_RETRY_MS);
     };
     // Without them the Dynamic wall's choices stay hidden.
-    frigateCameras(url).then(answer, () => answer(null));
+    const ask = () => void frigateCameras(url).then(answer, () => answer(null));
+    ask();
     return () => {
       current = false;
+      clearTimeout(retry);
     };
-  }, [url]);
+  }, [url, path]);
 
   const page = settingsPageAt(path);
   const title = SETTINGS_PAGES.find((item) => item.page === page)?.title ?? "Settings";
@@ -173,8 +188,14 @@ export default function BrowserApp({ reload = () => window.location.reload() }: 
     );
   }
 
-  const update = (settings: Settings) => setLoaded((now) => now && { ...now, settings });
-  const saved = (settings: Settings) => setLoaded((now) => now && { ...now, settings, revision: now.revision + 1, saved: true });
+  const change = (next: (settings: Settings) => Settings, done?: Partial<Loaded>) => {
+    missed.current.push(next);
+    setLoaded((now) => now && { ...now, settings: next(now.settings), ...(now.visit === loaded.visit ? done : undefined) });
+  };
+  const update = (settings: Settings) => change(() => settings);
+  // The page starts again from what was saved, unless another has opened since.
+  const savedAs = (next: (settings: Settings) => Settings) => change(next, { revision: loaded.revision + 1, saved: true });
+  const saved = (settings: Settings) => savedAs(() => settings);
   const signOutHere = async () => {
     try {
       await signOut();
@@ -208,7 +229,7 @@ export default function BrowserApp({ reload = () => window.location.reload() }: 
             objects={objects}
             layout={layout}
             wallSize={PREVIEW_SIZE}
-            onSaved={(wall) => saved({ ...settings, wall })}
+            onSaved={(wall) => savedAs((now) => ({ ...now, wall }))}
             onDynamicSaved={saved}
           />
         );
@@ -243,9 +264,9 @@ export default function BrowserApp({ reload = () => window.location.reload() }: 
             <span aria-hidden="true">‹ </span>Settings
           </PageLink>
           {failed}
-          {!failed && loaded.path === path && <div key={`${path} ${loaded.revision}`}>{form()}</div>}
+          {!failed && loaded.path === path && <div key={`${loaded.visit} ${loaded.revision}`}>{form()}</div>}
           <p className="browser-saved" role="status">
-            {loaded.saved && "Saved. Ruru is using the new settings."}
+            {loaded.path === path && loaded.saved && "Saved. Ruru is using the new settings."}
           </p>
         </div>
       </div>

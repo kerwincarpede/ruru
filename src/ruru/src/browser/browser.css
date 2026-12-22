@@ -70,7 +70,6 @@
 
 .browser :is(.browser-button, .settings-test button, .dialog-foot button) {
   min-height: 44px;
-  margin: 0;
   padding: 0 16px;
   border: 1px solid var(--border);
   border-radius: 999px;

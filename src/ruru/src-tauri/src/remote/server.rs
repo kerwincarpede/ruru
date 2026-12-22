@@ -15,6 +15,7 @@ use hyper::{
     Method, Request, Response, StatusCode,
     body::{Bytes, Incoming},
     header::{self, HeaderMap, HeaderValue},
+    http::request::Parts,
     service::service_fn,
 };
 use hyper_util::rt::{TokioIo, TokioTimer};
@@ -43,6 +44,8 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a connection may wait for its next request: longer than the two
 /// minutes Caddy keeps one, so Caddy never sends on one just closed.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(180);
+/// How long a request's body may take to arrive.
+const BODY_TIMEOUT: Duration = Duration::from_secs(30);
 const CONTENT_POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self' data:; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 /// Why a request to the backend failed.
@@ -213,7 +216,19 @@ fn asked_host(headers: &HeaderMap) -> Option<&str> {
 }
 
 async fn respond<B: Backend>(shared: &Shared<B>, request: Request<Incoming>) -> Answer {
-    let mut answer = route(shared, request).await;
+    // The body is read before anything is refused. Hyper closes a connection
+    // whose request was not read to its end, and a proxy that sends its next
+    // request on it would answer the browser with a 502.
+    let (request, body) = request.into_parts();
+    let mut answer = match read(body).await {
+        Ok(body) => route(shared, &request, &body).await,
+        Err((status, text)) => {
+            let mut refused = message(status, text);
+            let close = HeaderValue::from_static("close");
+            refused.headers_mut().insert(header::CONNECTION, close);
+            refused
+        }
+    };
     let headers = answer.headers_mut();
     for (name, value) in [
         (header::CONTENT_SECURITY_POLICY, CONTENT_POLICY),
@@ -228,47 +243,53 @@ async fn respond<B: Backend>(shared: &Shared<B>, request: Request<Incoming>) -> 
     answer
 }
 
-async fn route<B: Backend>(shared: &Shared<B>, request: Request<Incoming>) -> Answer {
-    let host = asked_host(request.headers());
+/// The whole body, or why it is refused.
+async fn read(body: Incoming) -> Result<Bytes, (StatusCode, &'static str)> {
+    let body = Limited::new(body, MAX_BODY).collect();
+    match tokio::time::timeout(BODY_TIMEOUT, body).await {
+        Ok(Ok(body)) => Ok(body.to_bytes()),
+        Ok(Err(_)) => Err((StatusCode::PAYLOAD_TOO_LARGE, "The request is too large.")),
+        Err(_) => Err((StatusCode::REQUEST_TIMEOUT, "The request took too long.")),
+    }
+}
+
+async fn route<B: Backend>(shared: &Shared<B>, request: &Parts, body: &[u8]) -> Answer {
+    let host = asked_host(&request.headers);
     if !host.is_some_and(|host| host.eq_ignore_ascii_case(&shared.access.host)) {
         return message(
             StatusCode::MISDIRECTED_REQUEST,
             "This is not the address saved in Settings → Remote access.",
         );
     }
-    let path = request.uri().path().to_string();
+    let path = request.uri.path();
     let Some(action) = path.strip_prefix("/api/") else {
-        return page(shared, request.method(), &path);
+        return page(shared, &request.method, path);
     };
-    if request.method() != Method::POST {
+    if request.method != Method::POST {
         return message(StatusCode::METHOD_NOT_ALLOWED, "Not allowed.");
     }
     // Browsers name the page a request came from, so another website can't
     // use this one's session.
-    let origin = request.headers().get(header::ORIGIN);
+    let origin = request.headers.get(header::ORIGIN);
     if !origin.is_some_and(|origin| origin == shared.access.origin.as_str()) {
         return message(
             StatusCode::FORBIDDEN,
             "This request came from another address.",
         );
     }
-    let token = token(request.headers()).unwrap_or_default().to_string();
-    let signed_in = shared.sessions().touch(&token, auth::now());
+    let token = token(&request.headers).unwrap_or_default();
+    let signed_in = shared.sessions().touch(token, auth::now());
     if action != "sign-in" && !signed_in {
         return message(StatusCode::UNAUTHORIZED, "Sign in first.");
     }
     let browser = request
-        .headers()
+        .headers
         .get(header::USER_AGENT)
         .and_then(|agent| agent.to_str().ok())
         .map_or_else(|| browser::name(""), browser::name);
-    let Ok(body) = Limited::new(request.into_body(), MAX_BODY).collect().await else {
-        return message(StatusCode::PAYLOAD_TOO_LARGE, "The request is too large.");
-    };
-    let body = body.to_bytes();
     match action.strip_prefix("command/") {
         Some(name) => {
-            let Ok(args) = serde_json::from_slice(&body) else {
+            let Ok(args) = serde_json::from_slice(body) else {
                 return message(StatusCode::BAD_REQUEST, "The request is not valid.");
             };
             match shared.backend.run(name, args).await {
@@ -280,20 +301,20 @@ async fn route<B: Backend>(shared: &Shared<B>, request: Request<Incoming>) -> An
                 ),
             }
         }
-        None if action == "sign-in" => sign_in(shared, &body, browser, &token).await,
-        None if action == "browsers" => browsers(shared, &token),
+        None if action == "sign-in" => sign_in(shared, body, browser, token).await,
+        None if action == "browsers" => browsers(shared, token),
         None if action == "sign-out-browser" => {
-            let Ok(SignOutBrowser { id }) = serde_json::from_slice(&body) else {
+            let Ok(SignOutBrowser { id }) = serde_json::from_slice(body) else {
                 return message(StatusCode::BAD_REQUEST, "The request is not valid.");
             };
             let closed = shared.sessions().close_id(&id, auth::now());
             match closed {
-                Ok(()) => browsers(shared, &token),
+                Ok(()) => browsers(shared, token),
                 Err(err) => message(StatusCode::INTERNAL_SERVER_ERROR, &err),
             }
         }
         None if action == "sign-out" => {
-            let closed = shared.sessions().close(&token, auth::now());
+            let closed = shared.sessions().close(token, auth::now());
             let mut answer = match closed {
                 Ok(()) => ok(&Value::Null),
                 Err(err) => message(StatusCode::INTERNAL_SERVER_ERROR, &err),
@@ -419,6 +440,8 @@ async fn sign_in<B: Backend>(
 mod tests {
     use super::super::cert::{self, tests::TempDir};
     use super::*;
+    use rustls::pki_types::{CertificateDer, pem::PemObject};
+    use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
     const ORIGIN: &str = "https://ruru.example.net";
     const PASSWORD: &str = "correct horse battery";
@@ -580,6 +603,90 @@ mod tests {
         let changed = auth::hash("another long password").unwrap();
         let server = start_in(server.dir, "127.0.0.1", &changed).await;
         assert_eq!(server.ask(&kept, echo, &json!({})).await.status(), 401);
+    }
+
+    /// Reads one whole answer, returning its head in lower case.
+    async fn read_answer(stream: &mut (impl AsyncRead + Unpin)) -> std::io::Result<String> {
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            head.push(stream.read_u8().await?);
+        }
+        let head = String::from_utf8(head).unwrap().to_lowercase();
+        let length = head
+            .lines()
+            .find_map(|line| line.strip_prefix("content-length: "))
+            .map_or(0, |length| length.parse().unwrap());
+        stream.read_exact(&mut vec![0; length]).await?;
+        Ok(head)
+    }
+
+    /// A connection as a proxy keeps it, to send several requests on.
+    async fn connect(server: &Running) -> impl AsyncRead + AsyncWrite + Unpin + use<> {
+        let pem = std::fs::read(server.dir.0.join(cert::CERTIFICATE)).unwrap();
+        let mut roots = rustls::RootCertStore::empty();
+        roots
+            .add(CertificateDer::from_pem_slice(&pem).unwrap())
+            .unwrap();
+        let config = rustls::ClientConfig::builder()
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        let stream = TcpStream::connect(("127.0.0.1", server.port))
+            .await
+            .unwrap();
+        tokio_rustls::TlsConnector::from(Arc::new(config))
+            .connect(cert::NAME.try_into().unwrap(), stream)
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_refused_request_leaves_the_proxys_connection_open() {
+        let server = start("127.0.0.1").await;
+        let mut stream = connect(&server).await;
+        let head = |line: &str, host: &str, origin: &str| {
+            format!(
+                "{line} HTTP/1.1\r\nHost: {host}\r\nOrigin: {origin}\r\nContent-Length: 2\r\n\r\n"
+            )
+        };
+        let (host, echo) = ("ruru.example.net", "POST /api/command/echo");
+        for (head, status) in [
+            (head(echo, host, ORIGIN), "401"),
+            (head(echo, host, "https://evil.example"), "403"),
+            (head(echo, "other.example", ORIGIN), "421"),
+            (head("GET /api/command/echo", host, ORIGIN), "405"),
+            (head("POST /", host, ORIGIN), "405"),
+            (head("POST /api/sign-in", host, ORIGIN), "400"),
+            (head("GET /", host, ORIGIN), "200"),
+        ] {
+            stream.write_all(head.as_bytes()).await.unwrap();
+            stream.flush().await.unwrap();
+            // The body follows a moment later, as it may through a proxy.
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            stream.write_all(b"{}").await.unwrap();
+            stream.flush().await.unwrap();
+            let answer = read_answer(&mut stream).await.unwrap();
+            assert!(
+                answer.starts_with(&format!("http/1.1 {status}")),
+                "{answer}"
+            );
+            assert!(!answer.contains("connection: close"), "{answer}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_connection_whose_request_was_not_read_says_it_closes() {
+        let server = start("127.0.0.1").await;
+        let mut stream = connect(&server).await;
+        let length = MAX_BODY + 1;
+        let head = format!(
+            "POST /api/sign-in HTTP/1.1\r\nHost: ruru.example.net\r\nOrigin: {ORIGIN}\r\nContent-Length: {length}\r\n\r\n"
+        );
+        stream.write_all(head.as_bytes()).await.unwrap();
+        stream.write_all(&vec![b'a'; length]).await.unwrap();
+        stream.flush().await.unwrap();
+        let answer = read_answer(&mut stream).await.unwrap();
+        assert!(answer.starts_with("http/1.1 413"), "{answer}");
+        assert!(answer.contains("connection: close"), "{answer}");
     }
 
     #[tokio::test]
