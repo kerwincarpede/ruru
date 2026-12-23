@@ -53,6 +53,8 @@ mod setup;
 #[cfg(target_os = "linux")]
 mod shrink;
 #[cfg(target_os = "linux")]
+mod spent;
+#[cfg(target_os = "linux")]
 mod store;
 #[cfg(all(test, target_os = "linux"))]
 mod testing;
@@ -437,6 +439,16 @@ pub struct IncidentDetail {
     pub assessments: Vec<IncidentAssessment>,
     pub responses: Vec<IncidentResponse>,
     pub report: Option<IncidentReport>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IncidentCost {
+    pub recorded: bool,
+    pub cost: Option<f64>,
+    pub tokens: u64,
+    pub at_least: bool,
+    pub questions: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -845,6 +857,18 @@ pub async fn security_incident(id: String) -> Result<IncidentDetail, String> {
     #[cfg(target_os = "linux")]
     {
         blocking(move |files| incidents::open(&files, &id)).await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = id;
+        Err(UNSUPPORTED.into())
+    }
+}
+
+pub async fn incident_cost(id: String) -> Result<IncidentCost, String> {
+    #[cfg(target_os = "linux")]
+    {
+        blocking(move |files| spent::cost(&files, &id)).await
     }
     #[cfg(not(target_os = "linux"))]
     {

@@ -1,5 +1,7 @@
 import { useEffect, useRef } from "react";
 import { cameraLabel } from "../app/frigate";
+import { useAccess } from "./access";
+import AiCost from "./AiCost";
 import Cites, { type CitesProps } from "./Cites";
 import { calm } from "./gaze";
 import { CONFIDENCE, eventNumbers, eventText, pictureAddress, timeline, VERDICTS, type Entry } from "./incidentData";
@@ -70,6 +72,7 @@ function AnswerLine({ index, ...props }: Omit<CitesProps, "cites"> & { index: nu
 export default function Log({ narrow, ...props }: LogProps) {
   const { incident, watching } = props;
   const { look } = watching;
+  const admin = useAccess() === "admin";
   const list = useRef<HTMLOListElement>(null);
   const entries = timeline(incident);
   const chosen = look.event ? entries.findIndex(({ kind, index }) => kind === "event" && index === watching.event) : -1;
@@ -92,15 +95,18 @@ export default function Log({ narrow, ...props }: LogProps) {
     );
   };
   return (
-    <ol className="log" ref={list} aria-label="Timeline">
-      {entries.map((entry, place) => (
-        <li key={`${entry.kind}-${entry.at}-${entry.index}`} className={`is-${entry.kind}${place === current ? " is-current" : ""}`} aria-current={place === current ? "true" : undefined}>
-          <button type="button" className="log-time" aria-label={`Go to ${exactClock(entry.at)}`} onClick={() => (entry.kind === "event" ? watching.showEvent(entry.index) : watching.go(entry.at, "step"))}>
-            {exactClock(entry.at)}
-          </button>
-          <div>{line(entry)}</div>
-        </li>
-      ))}
-    </ol>
+    <>
+      <ol className="log" ref={list} aria-label="Timeline">
+        {entries.map((entry, place) => (
+          <li key={`${entry.kind}-${entry.at}-${entry.index}`} className={`is-${entry.kind}${place === current ? " is-current" : ""}`} aria-current={place === current ? "true" : undefined}>
+            <button type="button" className="log-time" aria-label={`Go to ${exactClock(entry.at)}`} onClick={() => (entry.kind === "event" ? watching.showEvent(entry.index) : watching.go(entry.at, "step"))}>
+              {exactClock(entry.at)}
+            </button>
+            <div>{line(entry)}</div>
+          </li>
+        ))}
+      </ol>
+      {admin && <AiCost incident={incident} />}
+    </>
   );
 }

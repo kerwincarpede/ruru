@@ -10,6 +10,7 @@ use super::{
     config::Files,
     diagram::{self, Diagram, Drawn},
     report::{self, Claim, Findings, Report},
+    spent::Bill,
 };
 
 const MODEL: &str = "claude-opus-5-6";
@@ -215,6 +216,7 @@ pub async fn check(
     report: &Report,
     draft: &Findings,
     pictures: Vec<Picture>,
+    bill: Option<Bill>,
 ) -> Result<Checked, String> {
     let more = format!("The draft to check:\n{}\n\n", described(draft));
     let question = Question {
@@ -223,6 +225,7 @@ pub async fn check(
         pictures,
         schema: schema(),
         effort: Some("low"),
+        bill,
     };
     let reply = ai
         .ask_within(TIMEOUT, &question, &files.claude(), None)

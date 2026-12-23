@@ -13,6 +13,7 @@ use super::{
     config::Files,
     incident::{Assessed, Incident, Still},
     now, shrink,
+    spent::{Bill, Purpose},
     store::{Store, private_dir},
 };
 use crate::{host_controls::write_private, mqtt::discovery::camera_label};
@@ -446,6 +447,7 @@ async fn answer(
     evidence: &str,
     pictures: Vec<Picture>,
     cameras: &[String],
+    bill: Option<Bill>,
 ) -> Result<Assessment, String> {
     let question = Question {
         rules: RULES.into(),
@@ -453,6 +455,7 @@ async fn answer(
         pictures,
         schema: schema(cameras),
         effort: Some("low"),
+        bill,
     };
     let reply = ai.ask(&question, &files.claude()).await?;
     let answer =
@@ -473,7 +476,7 @@ async fn answer(
     })
 }
 
-pub async fn assess(
+pub async fn try_again(
     turn: Turn,
     ai: Ai,
     files: Files,
@@ -482,7 +485,7 @@ pub async fn assess(
     evidence: String,
     stills: Vec<Still>,
 ) -> Assessed {
-    let assessed = look(ai, files, texts, &incident, evidence, stills).await;
+    let assessed = ask_about(ai, files, texts, &incident, evidence, stills, None).await;
     drop(turn);
     assessed
 }
@@ -494,6 +497,19 @@ pub async fn look(
     incident: &str,
     evidence: String,
     stills: Vec<Still>,
+) -> Assessed {
+    let bill = Bill::to(&files, incident, Purpose::Look);
+    ask_about(ai, files, texts, incident, evidence, stills, Some(bill)).await
+}
+
+async fn ask_about(
+    ai: Ai,
+    files: Files,
+    texts: Texts,
+    incident: &str,
+    evidence: String,
+    stills: Vec<Still>,
+    bill: Option<Bill>,
 ) -> Assessed {
     let mut cameras: Vec<String> = Vec::new();
     for still in &stills {
@@ -523,7 +539,7 @@ pub async fn look(
             .collect::<io::Result<Vec<_>>>()
     });
     let result = match pictures {
-        Ok(pictures) => answer(&ai, &files, &texts, &evidence, pictures, &cameras).await,
+        Ok(pictures) => answer(&ai, &files, &texts, &evidence, pictures, &cameras, bill).await,
         Err(err) => Err(format!("The saved pictures could not be read: {err}")),
     };
     Assessed {
@@ -546,7 +562,7 @@ pub async fn test(ai: &Ai, files: &Files) -> Result<Assessment, String> {
         normal: NORMAL.into(),
     };
     let evidence = json!({ "requested_because": ["A test with a drawn picture"] }).to_string();
-    answer(ai, files, &texts, &evidence, vec![picture], &[]).await
+    answer(ai, files, &texts, &evidence, vec![picture], &[], None).await
 }
 
 impl Refused {
@@ -748,7 +764,7 @@ mod tests {
             provider: Provider::Ollama,
             ..Ai::default()
         };
-        let assessed = tauri::async_runtime::block_on(assess(
+        let assessed = tauri::async_runtime::block_on(try_again(
             turn,
             ai,
             files,

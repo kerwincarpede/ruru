@@ -1382,6 +1382,7 @@ mod tests {
             ask("/api/command/delete_security_report", &about).await,
             403
         );
+        assert_eq!(ask("/api/command/incident_cost", &about).await, 403);
         let confirmed = json!({ "password": PASSWORD, "args": {} });
         assert_eq!(ask("/api/confirmed/get_settings", &confirmed).await, 403);
 
@@ -1441,6 +1442,7 @@ mod tests {
             ("/api/command/get_settings", json!({}), 403),
             ("/api/command/app_info", json!({}), 403),
             ("/api/command/delete_security_report", about("1000-ab"), 403),
+            ("/api/command/incident_cost", about("1000-ab"), 403),
             ("/api/confirmed/people", json!({}), 401),
             ("/api/sign-out", json!({}), 401),
         ] {

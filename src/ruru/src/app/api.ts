@@ -761,6 +761,18 @@ export function securityIncident(id: string): Promise<IncidentDetail> {
   return invoke<IncidentDetail>("security_incident", { id });
 }
 
+export interface IncidentCost {
+  recorded: boolean;
+  cost: number | null;
+  tokens: number;
+  atLeast: boolean;
+  questions: number;
+}
+
+export function incidentCost(id: string): Promise<IncidentCost> {
+  return invoke<IncidentCost>("incident_cost", { id });
+}
+
 export function respondToIncident(id: string, response: Verdict): Promise<IncidentDetail> {
   return invoke<IncidentDetail>("respond_to_incident", { id, response });
 }
