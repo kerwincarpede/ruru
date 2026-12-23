@@ -4,11 +4,12 @@ import { SignedOut } from "../app/bridge";
 import Dialog from "../app/Dialog";
 import { message } from "../settings/securityText";
 import { useAccess } from "./access";
-import { INCIDENTS, incidentAddress, incidentAt, openPath } from "./address";
+import { INCIDENTS, incidentAddress, incidentIn } from "./address";
 import { announce } from "./announce";
 import { APART_MS } from "./answers";
 import { goNext } from "./arrival";
 import { gesture } from "./gaze";
+import { openPath } from "./history";
 import Icon from "./Icon";
 import { nextWaiting, reportAddress, VERDICTS } from "./incidentData";
 import { useSaved } from "./saved";
@@ -142,7 +143,7 @@ export default function Answer({ incident, replace, onDeleted, bar }: AnswerProp
     act(async () => {
       setDeleting(false);
       await deleteSecurityReport(id);
-      if (incidentAt(window.location.pathname) !== id) return;
+      if (incidentIn(window.location.pathname) !== id) return;
       onDeleted();
       openPath(INCIDENTS);
     });

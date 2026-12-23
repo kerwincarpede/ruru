@@ -136,7 +136,8 @@ describe("arranging the wall", () => {
 
   it("follows the page as it scrolls under a carried camera", async () => {
     await open();
-    const scrolled = vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const scrolled = vi.fn();
+    Element.prototype.scrollBy = scrolled as never;
     const board = document.querySelector(".arrange-board") as HTMLElement;
     const edge = vi.spyOn(board, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, bottom: 2000 } as DOMRect);
     const front = box("Front");
@@ -319,36 +320,44 @@ describe("leaving with unsaved changes", () => {
   it("asks first, and keeps them on staying", async () => {
     await open();
     swap();
-    fireEvent.click(link("Settings"));
+    fireEvent.click(link("Home"));
     await asked();
     fireEvent.click(button("Stay"));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(window.location.pathname).toBe("/wall");
     expect(places()[0]).toBe("Front 12,0 12x12");
-    fireEvent.click(link("Settings"));
+    fireEvent.click(link("Home"));
     await asked();
     fireEvent.click(button("Leave"));
-    expect(await screen.findByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
-    expect(window.location.pathname).toBe("/settings");
+    await waitFor(() => expect(window.location.pathname).toBe("/"));
     fireEvent.click(link("Wall"));
     await screen.findByRole("group", { name: "Cameras on the wall" });
     expect(places()[0]).toBe("Front 0,0 12x12");
   });
 
+  it("keeps them while Settings is open over the wall", async () => {
+    await open();
+    swap();
+    fireEvent.click(link("Settings"));
+    await screen.findByRole("dialog", { name: "Settings" });
+    await screen.findByText("Connected, 3 cameras");
+    act(() => window.history.back());
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(places()[0]).toBe("Front 12,0 12x12");
+  });
+
   it("asks before Back too, and then goes there", async () => {
-    window.history.replaceState(null, "", "/settings");
+    window.history.replaceState(null, "", "/");
     render(<BrowserApp />);
-    await screen.findByRole("heading", { level: 1, name: "Settings" });
-    fireEvent.click(link("Wall"));
+    fireEvent.click(await screen.findByRole("link", { name: "Wall" }));
     await screen.findByRole("group", { name: "Cameras on the wall" });
     swap();
     act(() => window.history.back());
     await asked();
-    expect(window.location.pathname).toBe("/wall");
+    await waitFor(() => expect(window.location.pathname).toBe("/wall"));
     expect(places()[0]).toBe("Front 12,0 12x12");
     fireEvent.click(button("Leave"));
-    await waitFor(() => expect(window.location.pathname).toBe("/settings"));
-    expect(await screen.findByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
+    await waitFor(() => expect(window.location.pathname).toBe("/"));
   });
 
   it("has the browser ask before the tab closes, only while there are any", async () => {
@@ -360,8 +369,8 @@ describe("leaving with unsaved changes", () => {
     fireEvent.click(button("Save to wall"));
     await screen.findByText(/^Saved/);
     await waitFor(() => expect(closes()).toBe(true));
-    fireEvent.click(link("Settings"));
-    expect(await screen.findByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
+    fireEvent.click(link("Home"));
+    await waitFor(() => expect(window.location.pathname).toBe("/"));
   });
 });
 

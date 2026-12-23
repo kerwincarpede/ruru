@@ -105,7 +105,7 @@ function useOpenPart(remote: boolean) {
     const head = was && heads.current.get(was.part);
     held.current = null;
     if (!was || !head) return;
-    const scroller = (remote ? null : head.closest(".settings-content")) ?? document.scrollingElement ?? document.documentElement;
+    const scroller = head.closest(remote ? ".settings-scroll" : ".settings-content") ?? document.documentElement;
     scroller.scrollTop += head.getBoundingClientRect().top - was.top;
   }, [open, remote]);
   useEffect(() => {

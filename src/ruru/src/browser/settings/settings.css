@@ -1,0 +1,270 @@
+.settings-box {
+  display: grid;
+  grid-template-columns: 256px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  width: min(1000px, calc(100vw - 48px));
+  height: min(720px, calc(var(--page-height) - 60px));
+  overflow: hidden;
+  border-radius: var(--radius-dialog);
+  outline: none;
+  background: var(--panel);
+  box-shadow: var(--shadow-dialog);
+  animation: appear 0.32s var(--ease);
+}
+
+.settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 22px 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--bg);
+}
+
+.settings-list > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px 14px;
+}
+
+.settings-list h2,
+.settings-page h2 {
+  font-size: var(--size-xl);
+}
+
+.settings-list nav {
+  display: grid;
+  gap: 3px;
+}
+
+.settings-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 46px;
+  padding: 4px 12px;
+  border-radius: var(--radius-control);
+  color: var(--soft);
+  font-weight: 550;
+  line-height: 1.25;
+  text-decoration: none;
+}
+
+.settings-link:hover {
+  background: var(--panel);
+  color: var(--text);
+}
+
+.settings-link:is([aria-current], .is-beside) {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.settings-link:is([aria-current], .is-beside) .icon:first-child {
+  color: var(--accent);
+}
+
+.settings-link span {
+  flex: 1;
+  min-width: 0;
+}
+
+.settings-link small {
+  display: block;
+  color: var(--faint);
+  font-size: var(--size-xs);
+  font-weight: 450;
+}
+
+.settings-link .icon:last-child,
+.settings-shut-list,
+.settings-back {
+  display: none;
+}
+
+.settings-out {
+  align-self: flex-start;
+  margin-top: auto;
+}
+
+.settings-page {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.settings-page > header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  height: 68px;
+  padding: 0 16px 0 30px;
+}
+
+.settings-page > header h2 {
+  flex: 1;
+}
+
+.settings-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 2px 30px 34px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: none;
+  font-size: 1rem;
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.settings-scroll .settings-title {
+  display: none;
+}
+
+@media (min-width: 1700px) {
+  :root[data-layout="desk"] .settings-box {
+    width: 1120px;
+    height: min(800px, calc(var(--page-height) - 80px));
+  }
+}
+
+:root[data-layout]:not([data-layout="desk"]) .settings-scrim {
+  background: var(--bg);
+}
+
+:root[data-layout]:not([data-layout="desk"]) .settings-box {
+  grid-template-columns: min(34%, 290px) minmax(0, 1fr);
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  box-shadow: none;
+  animation: none;
+}
+
+:root[data-layout]:not([data-layout="desk"]) .settings-list {
+  padding: 18px 12px calc(18px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
+}
+
+:root[data-layout]:not([data-layout="desk"]) .settings-link {
+  min-height: 52px;
+}
+
+:root[data-layout]:not([data-layout="desk"]) .settings-page > header {
+  height: 64px;
+  padding: 0 10px 0 24px;
+}
+
+:root[data-layout]:not([data-layout="desk"]) .settings-scroll {
+  padding: 2px 24px 40px;
+}
+
+:root[data-layout="low"][data-rail] .settings-page > header {
+  height: 54px;
+}
+
+:root[data-layout="low"][data-rail] .settings-link {
+  min-height: 46px;
+}
+
+:root[data-layout="low"][data-rail] .settings-list > header {
+  padding-bottom: 8px;
+}
+
+:root[data-layout="phone"][data-rail] .settings-box {
+  display: block;
+  position: relative;
+  background: var(--bg);
+}
+
+:root[data-layout="phone"][data-rail] .settings-list {
+  height: 100%;
+  padding: 18px 14px calc(18px + env(safe-area-inset-bottom));
+}
+
+:root[data-layout="phone"][data-rail] .settings-list > header {
+  padding: 2px 0 14px 6px;
+}
+
+:root[data-layout="phone"][data-rail] .settings-list h2 {
+  font-size: 1.625rem;
+}
+
+:root[data-layout="phone"][data-rail] .settings-list nav {
+  flex: none;
+  gap: 1px;
+  overflow: hidden;
+  border-radius: var(--radius);
+}
+
+:root[data-layout="phone"][data-rail] .settings-link {
+  min-height: 58px;
+  padding: 4px 16px;
+  border-radius: 0;
+  background: var(--panel);
+  color: var(--text);
+}
+
+:root[data-layout="phone"][data-rail] .settings-link .icon:first-child {
+  color: var(--accent);
+}
+
+:root[data-layout="phone"][data-rail] .settings-link .icon:last-child {
+  display: block;
+  color: var(--faint);
+}
+
+:root[data-layout="phone"][data-rail] .settings-shut-list {
+  display: inline-flex;
+}
+
+:root[data-layout="phone"][data-rail] .settings-page {
+  position: absolute;
+  visibility: hidden;
+  inset: 0;
+  background: var(--bg);
+  transform: translateX(100%);
+  transition:
+    transform 0.3s var(--ease),
+    visibility 0s 0.3s;
+}
+
+:root[data-layout="phone"][data-rail] .is-open > .settings-page {
+  visibility: visible;
+  transform: none;
+  transition: transform 0.3s var(--ease);
+}
+
+:root[data-layout="phone"][data-rail] .settings-page > header {
+  gap: 4px;
+  height: 60px;
+  padding: 0 16px 0 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+:root[data-layout="phone"][data-rail] .settings-page > header h2 {
+  font-size: var(--size-lg);
+}
+
+:root[data-layout="phone"][data-rail] .settings-back {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  margin-left: -6px;
+  padding: 0 10px 0 4px;
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+:root[data-layout="phone"][data-rail] .settings-page .settings-shut {
+  display: none;
+}
+
+:root[data-layout="phone"][data-rail] .settings-scroll {
+  padding: 18px 16px calc(40px + env(safe-area-inset-bottom));
+}

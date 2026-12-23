@@ -4,6 +4,7 @@ import { gridHeight, gridRows, type GridItem } from "../wall/layout";
 import { boxOf, carried, placeOf, samePlaces, spanOf, step, stretched, type Plan, type Point } from "./arrange";
 import { useWidth } from "./hooks";
 import Icon from "./Icon";
+import { scroller } from "./scroller";
 
 export const HOLD_MS = 350;
 const SLOP = { mouse: 4, touch: 10 };
@@ -138,18 +139,18 @@ export default function Board({ items, picked, lock, busy, hint, onPick, onPlace
       if (now && edge) {
         const up = EDGE - now.last.y;
         const down = now.last.y - (window.innerHeight - EDGE);
-        if (up > 0 && edge.top < EDGE) window.scrollBy(0, -up / 6);
-        else if (down > 0 && edge.bottom > window.innerHeight - EDGE) window.scrollBy(0, down / 6);
+        if (up > 0 && edge.top < EDGE) scroller().scrollBy(0, -up / 6);
+        else if (down > 0 && edge.bottom > window.innerHeight - EDGE) scroller().scrollBy(0, down / 6);
       }
       frame = window.requestAnimationFrame(scroll);
     };
     frame = window.requestAnimationFrame(scroll);
     window.addEventListener("keydown", onEscape);
-    window.addEventListener("scroll", onScroll);
+    window.addEventListener("scroll", onScroll, { capture: true });
     return () => {
       window.cancelAnimationFrame(frame);
       window.removeEventListener("keydown", onEscape);
-      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("scroll", onScroll, { capture: true });
     };
   }, [lifted, box]);
 

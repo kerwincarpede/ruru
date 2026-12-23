@@ -519,7 +519,7 @@ describe("an incident", () => {
     answers["command/security_incident"] = ({ id }: { id: string }) => (id === other.id ? { ...detail, ...other } : detail);
     answers["command/respond_to_incident"] = ({ response }: { response: "dismissed" }) => ({ ...detail, response, responses: [{ response, at: started + 400, by: null }] });
     await open();
-    await screen.findByText("without an answer");
+    await screen.findByText(/to check$/);
     await pressFine();
     const next = await screen.findByRole("link", { name: "Next: Car at the gate 2 left" });
     expect(next).toHaveFocus();
@@ -659,9 +659,9 @@ describe("an incident", () => {
     it("starts the walk from the first screen of a phone, also from the timeline", async () => {
       vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.startsWith("(max-width"), addEventListener() {}, removeEventListener() {} }));
       const moved = vi.fn();
-      document.documentElement.scrollBy = moved as never;
+      Element.prototype.scrollBy = moved as never;
       const box = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-        return new DOMRect(0, this.closest(".diagram") ? 2000 : 700, 300, 50);
+        return new DOMRect(0, this.matches(".today") ? 0 : this.closest(".diagram") ? 2000 : 700, 300, 50);
       });
       await open();
       fireEvent.click(screen.getByRole("tab", { name: "Timeline" }));
@@ -715,7 +715,7 @@ describe("an incident", () => {
     press("Delete");
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
     fireEvent.click(screen.getByRole("link", { name: "Settings" }));
-    await screen.findByRole("heading", { level: 1, name: "Settings" });
+    await screen.findByRole("dialog", { name: "Settings" });
     await act(async () => {
       finish();
       await new Promise((resolve) => setTimeout(resolve, 20));

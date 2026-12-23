@@ -93,7 +93,7 @@ describe("the list of incidents", () => {
     expect(first.querySelector("img")).toHaveAttribute("src", `/files/1000-ab/${tokens[1]}.jpg`);
     expect(second).toHaveTextContent("No threatAll fine");
     expect(document.title).toBe("Incidents · Ruru");
-    expect(screen.getByRole("link", { name: "Incidents 1 without an answer" })).toHaveAttribute("aria-current", "true");
+    expect(screen.getByRole("link", { name: /^Incidents\b.*1 to check$/ })).toHaveAttribute("aria-current", "page");
   });
 
   it("says in one line what set off the alarm", async () => {
@@ -186,8 +186,9 @@ describe("the list of incidents", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     render(<BrowserApp />);
     await listed();
-    vi.stubGlobal("scrollY", 600);
-    fireEvent.scroll(window);
+    const page = document.querySelector(".today") as Element;
+    page.scrollTop = 600;
+    fireEvent.scroll(page);
     answers["command/security_incidents"] = () => [{ ...gate, id: "2000-ab", title: "Van outside", ended: null }, gate, cat];
     await act(() => vi.advanceTimersByTimeAsync(LIVE_MS + 100));
     expect(await listed()).toHaveLength(2);
@@ -224,7 +225,7 @@ describe("answering from the list", () => {
     fireEvent.click(fine);
     const undo = row("Cat on the wall").getByRole("button", { name: "Undo All fine: Cat on the wall" });
     expect(undo).toHaveFocus();
-    expect(screen.getByRole("link", { name: "Incidents 2 without an answer" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /^Incidents\b.*1 to check$/ })).toBeInTheDocument();
     fireEvent.click(undo);
     expect(row("Cat on the wall").getByRole("button", { name: "All fine" })).toHaveFocus();
     await act(() => vi.advanceTimersByTimeAsync(UNDO_MS));

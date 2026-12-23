@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { scroller } from "./scroller";
 
 export const TOUCH_MS = 2500;
 export const MOUSE_MS = 10_000;
@@ -26,13 +27,13 @@ export function useNear(): boolean {
     window.addEventListener("pointerdown", onPointer);
     window.addEventListener("pointermove", onPointer);
     window.addEventListener("keydown", onKey);
-    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("scroll", onScroll, { capture: true, passive: true });
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener("pointerdown", onPointer);
       window.removeEventListener("pointermove", onPointer);
       window.removeEventListener("keydown", onKey);
-      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("scroll", onScroll, { capture: true });
     };
   }, []);
   return near;
@@ -41,10 +42,10 @@ export function useNear(): boolean {
 export function useScrolled(): boolean {
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => {
-    const look = () => setScrolled(window.scrollY > SCROLLED);
+    const look = () => setScrolled(scroller().scrollTop > SCROLLED);
     look();
-    window.addEventListener("scroll", look, { passive: true });
-    return () => window.removeEventListener("scroll", look);
+    window.addEventListener("scroll", look, { capture: true, passive: true });
+    return () => window.removeEventListener("scroll", look, { capture: true });
   }, []);
   return scrolled;
 }

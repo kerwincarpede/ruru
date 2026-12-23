@@ -57,7 +57,7 @@ describe("a hand near the page", () => {
   it("knows when the page has scrolled", () => {
     const { result } = renderHook(() => useScrolled());
     expect(result.current).toBe(false);
-    vi.stubGlobal("scrollY", 500);
+    document.documentElement.scrollTop = 500;
     fireEvent.scroll(window);
     expect(result.current).toBe(true);
   });

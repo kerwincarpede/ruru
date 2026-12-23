@@ -1,0 +1,80 @@
+.scene {
+  display: grid;
+  grid-template-columns: 372px minmax(0, 1fr) 384px;
+  height: 100%;
+}
+
+.scene-timeline,
+.scene-stage {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.scene-timeline {
+  overflow-y: auto;
+  border-right: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.scene-timeline header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--head-height);
+  padding: 0 12px 0 20px;
+}
+
+.scene-timeline h2 {
+  flex: 1;
+}
+
+.scene-timeline ul {
+  margin: 0;
+  padding: 0 12px;
+  list-style: none;
+}
+
+.scene-timeline li button {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+}
+
+.scene-timeline li button[aria-current] {
+  background: var(--raised);
+}
+
+.scene-stage {
+  position: relative;
+  gap: 12px;
+  padding: 16px;
+}
+
+.scene-picture {
+  aspect-ratio: 16 / 9;
+}
+
+.scene-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+:root:not([data-layout="desk"]) .scene {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+:root:not([data-layout="desk"]) .scene > * {
+  flex: none;
+  overflow: visible;
+}
+
+:root:not([data-layout="desk"]) .scene-timeline {
+  order: 1;
+}

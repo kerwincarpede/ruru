@@ -1,0 +1,39 @@
+.live-bar {
+  display: flex;
+  position: absolute;
+  z-index: 9;
+  top: 0;
+  right: 0;
+  left: 0;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 8px 0 18px;
+  background: var(--red);
+  color: var(--on-red);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.live-bar:focus-visible {
+  outline-color: var(--on-red);
+  outline-offset: -4px;
+}
+
+.live-bar-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-bar em {
+  display: flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--radius-small);
+  background: rgb(0 0 0 / 24%);
+  font-style: normal;
+}

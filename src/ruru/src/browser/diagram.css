@@ -56,7 +56,7 @@
 }
 
 .diagram {
-  --over: 56px;
+  --over: 0px;
 }
 
 .diagram-head.is-walking,

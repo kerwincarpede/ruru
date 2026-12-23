@@ -2,14 +2,16 @@ import { useEffect, useState } from "react";
 import { signInWithCode } from "../app/bridge";
 import Owl from "../app/Owl";
 import { message } from "../settings/securityText";
-import { HOME, replacePath, takeCode } from "./address";
+import { HOME } from "./address";
+import { replacePath, takeCode } from "./history";
+import { useTitle } from "./title";
 
 export default function NewDevice({ onSignedIn }: { onSignedIn: () => void }) {
   const [{ code, forget }, setLink] = useState(takeCode);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(code ? null : "This link has no code in it. Ask for a new one.");
+  useTitle("Add this device");
   useEffect(() => {
-    document.title = "Add this device · Ruru";
     const onHash = () => {
       if (window.location.hash.length <= 1) return;
       setLink(takeCode());

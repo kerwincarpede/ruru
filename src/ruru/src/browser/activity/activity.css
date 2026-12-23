@@ -1,0 +1,38 @@
+.activity {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+
+.activity header {
+  display: flex;
+  position: relative;
+  flex: none;
+  align-items: center;
+  min-height: 64px;
+  padding: 12px 16px 6px 24px;
+  touch-action: none;
+}
+
+.activity h1 {
+  flex: 1;
+  font-size: var(--size-xl);
+}
+
+.activity ul {
+  flex: 1;
+  margin: 0;
+  padding: 0 12px 24px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.activity li button {
+  display: flex;
+  gap: 16px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+}

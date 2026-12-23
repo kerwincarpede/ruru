@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
+import { scroller } from "./scroller";
 
 const PARTS = ".claim, .step, .doubts li, .trust, h2";
 const STILL = 8;
@@ -10,13 +11,13 @@ export function useSteady(content: unknown, on: boolean): RefObject<HTMLDivEleme
   useLayoutEffect(() => {
     const view = box.current;
     if (!on || !view) return;
-    const scroller = document.documentElement;
+    const page = scroller();
     const last = kept.current;
     if (last?.part.isConnected) {
       const moved = last.part.getBoundingClientRect().top - last.top;
-      if (scroller.scrollTop > STILL && Math.abs(moved) > 0.5) {
+      if (page.scrollTop > STILL && Math.abs(moved) > 0.5) {
         own.current = true;
-        scroller.scrollBy({ top: moved, behavior: "instant" });
+        page.scrollBy({ top: moved, behavior: "instant" });
       }
       last.top = last.part.getBoundingClientRect().top;
     }
@@ -27,7 +28,7 @@ export function useSteady(content: unknown, on: boolean): RefObject<HTMLDivEleme
       }
       const from = document.querySelector(".incident-stage:not(.is-aside)")?.getBoundingClientRect().bottom ?? 0;
       const until = document.querySelector(".incident-answer")?.getBoundingClientRect().top ?? window.innerHeight;
-      const read = scroller.scrollTop / Math.max(1, scroller.scrollHeight - scroller.clientHeight);
+      const read = page.scrollTop / Math.max(1, page.scrollHeight - page.clientHeight);
       const line = from + (until - from) * read;
       const parts = [...view.querySelectorAll(PARTS)];
       const part = parts.findLast((item) => item.getBoundingClientRect().top <= line) ?? parts[0];

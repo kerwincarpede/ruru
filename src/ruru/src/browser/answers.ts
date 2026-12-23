@@ -15,6 +15,8 @@ export interface Given {
   group: number;
   together: boolean;
   until: number;
+  told: boolean;
+  settled: boolean;
 }
 
 type All = ReadonlyMap<string, Given>;
@@ -106,13 +108,13 @@ export function createAnswers() {
       return () => void listeners.delete(listener);
     },
     given: () => given,
-    give: (items: IncidentItem[], verdict: Verdict, together = false): boolean => {
+    give: (items: IncidentItem[], verdict: Verdict, together = false, told = false): boolean => {
       const now = Date.now();
       if (now - last < APART_MS || items.length === 0) return false;
       last = now;
       groups += 1;
       const next = new Map(given);
-      for (const { id, title } of items) next.set(id, { verdict, title, state: "held", group: groups, together, until: now + UNDO_MS });
+      for (const { id, title } of items) next.set(id, { verdict, title, state: "held", group: groups, together, until: now + UNDO_MS, told, settled: false });
       change(next);
       wait(groups, UNDO_MS);
       announce(`${VERDICTS[verdict]}: ${items.length === 1 ? items[0].title : `${items.length} incidents`}. You can undo this for 10 seconds.`);
@@ -147,13 +149,17 @@ export function createAnswers() {
     saw: (items: IncidentItem[]) => {
       const first = known === null;
       known = items;
-      if (!first) return;
+      if (!first) {
+        const settled = items.filter(({ id, response }) => given.get(id)?.state === "saved" && !given.get(id)?.settled && response === given.get(id)?.verdict);
+        if (settled.length > 0) put(settled.map(({ id }) => id), { settled: true });
+        return;
+      }
       const open = new Set(items.filter(waits).map((item) => item.id));
       const next = new Map(given);
       for (const [id, { verdict, title, until }] of Object.entries(readKept())) {
         if (!open.has(id) || next.has(id)) continue;
         groups += 1;
-        next.set(id, { verdict, title, until, state: "held", group: groups, together: true });
+        next.set(id, { verdict, title, until, state: "held", group: groups, together: true, told: false, settled: false });
         wait(groups, Math.min(UNDO_MS, Math.max(0, until - Date.now())));
       }
       change(next);
@@ -171,10 +177,10 @@ export async function leave(): Promise<void> {
   mounted?.clear();
 }
 
-export function answered(items: IncidentItem[], given: All): IncidentItem[] {
+export function answered<T extends IncidentItem>(items: T[], given: All): T[] {
   return items.map((item) => {
-    const mine = item.response === null ? given.get(item.id) : undefined;
-    return mine && mine.state !== "failed" ? { ...item, response: mine.verdict } : item;
+    const mine = given.get(item.id);
+    return mine && mine.state !== "failed" && !mine.settled ? { ...item, response: mine.verdict } : item;
   });
 }
 

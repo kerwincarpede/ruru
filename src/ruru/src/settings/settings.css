@@ -1010,7 +1010,7 @@ p.field-hint {
   background: var(--bg);
 }
 
-.browser .browser-detail > .browser-saved:not(:empty) {
+.settings-scroll > .browser-saved:not(:empty) {
   position: sticky;
   z-index: 10;
   bottom: 0;
@@ -1020,13 +1020,6 @@ p.field-hint {
 
 .browser .settings-body :is(input, select, textarea, button) {
   scroll-margin-block: 72px 160px;
-}
-
-@media (max-width: 767px), (max-width: 899px) and (max-height: 520px) {
-  .browser .settings-body > .save-bar.is-needed,
-  .browser .browser-detail > .browser-saved:not(:empty) {
-    bottom: calc(60px + env(safe-area-inset-bottom));
-  }
 }
 
 @media (min-width: 700px) and (max-width: 767px), (min-width: 1200px) {

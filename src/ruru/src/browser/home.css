@@ -171,24 +171,24 @@
   gap: 4px 18px;
 }
 
-.answers.is-main {
+.answer-set.is-main {
   gap: 10px;
 }
 
-.answers.is-main .browser-button {
+.answer-set.is-main .browser-button {
   flex: 1 1 7.25rem;
   min-height: 48px;
 }
 
-.answers.is-main .answer-look {
+.answer-set.is-main .answer-look {
   flex-basis: 100%;
 }
 
-.answers.is-main .answer-sure {
+.answer-set.is-main .answer-sure {
   text-align: left;
 }
 
-.browser .answers.is-main .answer-real {
+.browser .answer-set.is-main .answer-real {
   border-color: var(--edge);
   color: var(--text);
 }
@@ -591,7 +591,7 @@
       grid-column: 1 / -1;
     }
 
-    .has-queue .answers {
+    .has-queue .answer-set {
       align-self: end;
     }
   }

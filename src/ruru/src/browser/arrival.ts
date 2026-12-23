@@ -1,4 +1,4 @@
-import { openPath } from "./address";
+import { openPath } from "./history";
 
 let next = false;
 

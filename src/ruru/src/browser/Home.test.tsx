@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_MQTT_SETTINGS, DEFAULT_WALL_OPTIONS, type IncidentItem, type RuruStatus } from "../app/api";
 import { resetBridge } from "../app/bridge";
 import { RELEASE_MS, STATUS_MS } from "./Home";
-import { CAMERAS_RETRY_MS } from "./AdminApp";
+import { CAMERAS_RETRY_MS } from "./useAdmin";
 import { APART_MS, UNDO_MS } from "./answers";
 import BrowserApp from "./BrowserApp";
 import { LIVE_MS } from "./useLive";
@@ -62,7 +62,7 @@ describe("Home", () => {
     expect(await status().findByText("Up to date")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Unanswered incident" })).not.toBeInTheDocument();
     expect(document.title).toBe("Home · Ruru");
-    expect(within(screen.getByRole("navigation", { name: "Ruru" })).getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "true");
+    expect(within(screen.getByRole("navigation", { name: "Ruru" })).getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
   });
 
   it("leads with the most serious one, then what else waits, then the rest", async () => {
@@ -168,7 +168,7 @@ describe("Home", () => {
     render(<BrowserApp />);
     const now = await screen.findByRole("region", { name: "Unanswered incident" });
     for (const part of ["Van outside", "Not assessed yet", "Happening now", "Getting pictures", "Getting the first picture…"]) expect(now).toHaveTextContent(part);
-    expect(screen.getByRole("link", { name: /^Incidents/ })).toHaveTextContent("2 without an answer");
+    expect(screen.getByRole("link", { name: /^Incidents/ })).toHaveTextContent("2 to check");
   });
 
   it("shows the last 24 hours, and has nothing to show without incidents", async () => {
@@ -266,7 +266,7 @@ describe("Home", () => {
     const nav = within(screen.getByRole("navigation", { name: "Ruru" }));
     expect(nav.getAllByRole("link").map((link) => link.textContent)).toEqual(["Home", "Wall", "Settings"]);
     fireEvent.click(nav.getByRole("link", { name: "Settings" }));
-    await heading("Settings");
+    await screen.findByRole("dialog", { name: "Settings" });
     fireEvent.click(screen.getByRole("link", { name: "Home" }));
     expect(await screen.findByText("Up to date")).toBeInTheDocument();
     expect(calls.filter((path) => path === "command/check_update")).toHaveLength(1);

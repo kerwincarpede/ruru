@@ -1,4 +1,5 @@
 import { calm } from "./gaze";
+import { scroller } from "./scroller";
 
 export interface Reach {
   top: number;
@@ -28,11 +29,11 @@ export function reveal(needed: (Element | null | undefined)[], wanted: (Element 
     const element = document.querySelector(selector);
     return element && getComputedStyle(element).position === "sticky" ? element.getBoundingClientRect().height : 0;
   };
-  const top = Math.max(over(".browser-nav"), over(".incident-stage")) + above;
+  const top = (document.querySelector(".today")?.getBoundingClientRect().top ?? 0) + over(".incident-stage") + above;
   const bottom = document.querySelector(".incident-answer")?.getBoundingClientRect().top ?? window.innerHeight;
   const boxes = present(needed);
   const by = boxes.length > 0 ? scrollFor(boxes, present(wanted), { top, bottom }) : 0;
   if (by === null) return false;
-  if (Math.abs(by) > 1) document.documentElement.scrollBy?.({ top: by, behavior: calm() ? "instant" : "smooth" });
+  if (Math.abs(by) > 1) scroller().scrollBy?.({ top: by, behavior: calm() ? "instant" : "smooth" });
   return true;
 }

@@ -1,5 +1,5 @@
 import "./incidents.css";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import type { IncidentItem } from "../app/api";
 import { cameraLabel } from "../app/frigate";
 import Owl from "../app/Owl";
@@ -13,10 +13,12 @@ import { camerasIn, matching, NO_FILTER, THREATS, waits, type Filter } from "./i
 import IncidentRow, { Picture } from "./IncidentRow";
 import { useLit } from "./lit";
 import { useSaved } from "./saved";
+import { scroller } from "./scroller";
 import { useNear, useScrolled, useSteady } from "./settled";
 import { Meter } from "./Threat";
 import { clock, dayName, dayOf } from "../app/times";
 import { counted, runs, tally } from "./triage";
+import { useTitle } from "./title";
 import WeekChart from "./WeekChart";
 
 const NONE: IncidentItem[] = [];
@@ -45,14 +47,14 @@ function Filters({ items, filter, onChange, children }: { items: IncidentItem[];
   return (
     <div className="filters" role="group" aria-label="Filters">
       <div className="filters-first">
-        <button type="button" className="browser-button chip" aria-pressed={plain} onClick={() => onChange({ ...NO_FILTER, text: filter.text })}>
+        <button type="button" className="browser-button filter-chip" aria-pressed={plain} onClick={() => onChange({ ...NO_FILTER, text: filter.text })}>
           All
         </button>
-        <button type="button" className="browser-button chip is-need" aria-pressed={filter.waiting} onClick={() => onChange({ ...filter, waiting: !filter.waiting })}>
+        <button type="button" className="browser-button filter-chip is-need" aria-pressed={filter.waiting} onClick={() => onChange({ ...filter, waiting: !filter.waiting })}>
           No answer yet{" "}
           {waiting > 0 && <b>{waiting}</b>}
         </button>
-        <button type="button" className="browser-button chip filters-open" aria-expanded={open} aria-controls="filters-more" onClick={() => setOpen((now) => !now)}>
+        <button type="button" className="browser-button filter-chip filters-open" aria-expanded={open} aria-controls="filters-more" onClick={() => setOpen((now) => !now)}>
           Filters {chosen.length > 0 && <b>{chosen.length}</b>}
         </button>
       </div>
@@ -60,13 +62,13 @@ function Filters({ items, filter, onChange, children }: { items: IncidentItem[];
       <div id="filters-more" className={`filters-more${open ? " is-open" : ""}`}>
         <div className="filters-threats" role="group" aria-label="Threat">
           {THREATS.map(({ threat, label }) => (
-            <button key={threat} type="button" className={`browser-button chip is-${threat}`} aria-pressed={filter.threat === threat} onClick={() => onChange({ ...filter, threat: filter.threat === threat ? null : threat })}>
+            <button key={threat} type="button" className={`browser-button filter-chip is-${threat}`} aria-pressed={filter.threat === threat} onClick={() => onChange({ ...filter, threat: filter.threat === threat ? null : threat })}>
               <Meter threat={threat === "unknown" ? null : threat} />
               {label}
             </button>
           ))}
         </div>
-        <select className={`browser-button chip${filter.camera ? " is-chosen" : ""}`} aria-label="Camera" value={filter.camera} onChange={(event) => onChange({ ...filter, camera: event.target.value })}>
+        <select className={`browser-button filter-chip${filter.camera ? " is-chosen" : ""}`} aria-label="Camera" value={filter.camera} onChange={(event) => onChange({ ...filter, camera: event.target.value })}>
           <option value="">Every camera</option>
           {cameras.map((camera) => (
             <option key={camera} value={camera}>
@@ -74,7 +76,7 @@ function Filters({ items, filter, onChange, children }: { items: IncidentItem[];
             </option>
           ))}
         </select>
-        <label className={`browser-button chip${filter.date ? " is-chosen" : ""}`}>
+        <label className={`browser-button filter-chip${filter.date ? " is-chosen" : ""}`}>
           Date
           <input type="date" value={filter.date} onChange={(event) => onChange({ ...filter, date: event.target.value })} />
         </label>
@@ -83,7 +85,7 @@ function Filters({ items, filter, onChange, children }: { items: IncidentItem[];
         <ul className={`filters-chosen${open ? " is-open" : ""}`} aria-label="Chosen filters">
           {chosen.map(({ name, without }) => (
             <li key={name}>
-              <button type="button" className="browser-button chip is-chosen" aria-label={`Remove filter ${name}`} onClick={() => onChange({ ...filter, ...without })}>
+              <button type="button" className="browser-button filter-chip is-chosen" aria-label={`Remove filter ${name}`} onClick={() => onChange({ ...filter, ...without })}>
                 {name} <span aria-hidden="true">×</span>
               </button>
             </li>
@@ -166,9 +168,7 @@ function List({ supported, filter, onFilter, notice }: ListProps) {
   const { steady, news, settle } = useSteady(saved ?? NONE, near || scrolled);
   const items = saved && steady;
   const title = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    document.title = "Incidents · Ruru";
-  }, []);
+  useTitle("Incidents");
   const shown = useMemo(() => {
     const found = new Set(matching(steady, filter));
     const kept = filter.waiting ? matching(steady, { ...filter, waiting: false }).filter((item) => given.has(item.id)) : [];
@@ -187,7 +187,7 @@ function List({ supported, filter, onFilter, notice }: ListProps) {
         <h1 ref={title} tabIndex={-1}>
           Incidents
         </h1>
-        {any && <input className="search" type="search" enterKeyHint="search" aria-label="Search incidents" placeholder="Search" value={filter.text} onChange={(event) => narrow({ ...filter, text: event.target.value })} />}
+        {any && <input className="incidents-search" type="search" enterKeyHint="search" aria-label="Search incidents" placeholder="Search" value={filter.text} onChange={(event) => narrow({ ...filter, text: event.target.value })} />}
       </header>
       <p className="browser-saved" role="status">
         {notice}
@@ -204,7 +204,7 @@ function List({ supported, filter, onFilter, notice }: ListProps) {
           className="browser-button news"
           onClick={() => {
             settle();
-            document.documentElement.scrollTop = 0;
+            scroller().scrollTop = 0;
             title.current?.focus({ preventScroll: true });
           }}
         >

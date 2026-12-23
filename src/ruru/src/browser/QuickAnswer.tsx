@@ -97,7 +97,7 @@ export default function Answer({ item, asking, onAsking, main = false, together 
   return (
     <div
       ref={box}
-      className={`answers${main ? " is-main" : ""} is-${state}${mine || !open ? ` has-${mine?.verdict ?? item.response}` : ""}`}
+      className={`answer-set${main ? " is-main" : ""} is-${state}${mine || !open ? ` has-${mine?.verdict ?? item.response}` : ""}`}
       role="group"
       aria-label={sure ? `${SURE} ${item.title}` : open ? `Was this all fine? ${item.title}` : `Your answer: ${item.title}`}
       onFocus={() => {

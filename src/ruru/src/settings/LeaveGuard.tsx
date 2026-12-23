@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { useGuard } from "../browser/address";
+import { useGuard } from "../browser/history";
 import LeaveDialog from "./LeaveDialog";
 
 export default function LeaveGuard({ unsaved, children }: { unsaved: boolean; children?: string }) {

@@ -1,12 +1,13 @@
 import "./incident.css";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
-import { securityIncident, type IncidentDetail } from "../app/api";
+import type { IncidentDetail } from "../app/api";
 import { lasting, moment, span } from "../app/times";
 import { useAccess } from "./access";
 import { INCIDENTS } from "./address";
 import { announce } from "./announce";
 import Answer from "./Answer";
 import { arrivedByNext } from "./arrival";
+import { SETTLED_MS, useDetails } from "./details";
 import { news, unfinished } from "./following";
 import { NARROW, PHONE, useHeight, useMedia, useNow } from "./hooks";
 import Icon from "./Icon";
@@ -19,13 +20,12 @@ import Progress from "./Progress";
 import Report from "./Report";
 import { useSteady } from "./steady";
 import { ItemThreat } from "./Threat";
+import { useTitle } from "./title";
 import Transport, { Strip } from "./Transport";
 import { LIVE_MS, useLive } from "./useLive";
 import Viewer from "./Viewer";
 import { useWalk } from "./walk";
 import { useWatching, type Watching } from "./watching";
-
-const SETTLED_MS = 15_000;
 
 function Back() {
   if (useAccess() === "incident") return null;
@@ -205,16 +205,17 @@ function Page({ incident, read, error, replace, onDeleted }: PageProps) {
 }
 
 export default function Incident({ id, onDeleted }: { id: string; onDeleted: () => void }) {
-  const load = useCallback(() => securityIncident(id), [id]);
+  const details = useDetails();
+  const load = useCallback(() => details.load(id), [details, id]);
   const [settled, setSettled] = useState(false);
   const { value: incident, at, error, replace } = useLive(load, settled ? SETTLED_MS : LIVE_MS, true);
-  const title = incident?.title;
   const over = incident !== null && !unfinished(incident);
   if (over !== settled) setSettled(over);
-  useEffect(() => {
-    document.title = `${title ?? "Incident"} · Ruru`;
-  }, [title]);
-  if (incident) return <Page incident={incident} read={at} error={error} replace={replace} onDeleted={onDeleted} />;
+  useTitle(incident?.title ?? "Incident");
+  if (incident) return <Page incident={incident} read={at} error={error} replace={(next) => {
+        details.replace(next);
+        replace(next);
+      }} onDeleted={onDeleted} />;
   return (
     <div className="page">
       <Back />

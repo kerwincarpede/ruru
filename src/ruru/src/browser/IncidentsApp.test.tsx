@@ -58,7 +58,7 @@ describe("someone with incidents only", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Incidents" })).toBeInTheDocument();
     expect(window.location.pathname).toBe("/incidents");
     const links = within(screen.getByRole("navigation", { name: "Ruru" })).getAllByRole("link");
-    expect(links.map((link) => link.getAttribute("href"))).toEqual(["/incidents"]);
+    expect(links.map((link) => link.getAttribute("href"))).toEqual(["/incidents", "/activity/day"]);
     fireEvent.click(await screen.findByRole("link", { name: /Person at the gate/ }));
     expect(await screen.findByRole("button", { name: "Real concern" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "More" }));
@@ -70,12 +70,15 @@ describe("someone with incidents only", () => {
   it("can sign out", async () => {
     at("/incidents");
     render(<BrowserApp />);
-    expect(await screen.findByText("Signed in as Sam")).toBeInTheDocument();
+    const signOut = async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Signed in as Sam" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
+    };
     answers["sign-out"] = () => new Failure(502, "");
-    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Ruru can’t be reached.");
+    await signOut();
+    expect(await screen.findAllByText(/^Ruru can’t be reached/)).not.toHaveLength(0);
     answers["sign-out"] = () => null;
-    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await signOut();
     expect(await screen.findByLabelText("Remote access password")).toBeInTheDocument();
     expect(screen.queryByText(/expired/)).not.toBeInTheDocument();
   });
@@ -85,7 +88,8 @@ describe("someone with incidents only", () => {
     at("/incidents");
     render(<BrowserApp />);
     fireEvent.click(await screen.findByRole("button", { name: /All fine/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    fireEvent.click(screen.getByRole("button", { name: "Signed in as Sam" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Remote access password")).toBeInTheDocument();
     const paths = calls.map(({ path }) => path);
     expect(paths).toContain("command/respond_to_incident");

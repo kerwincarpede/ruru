@@ -1,20 +1,20 @@
-.browser :is(.threat, .mark, .chip, .answer, .item, .home-focus) {
+.browser :is(.threat, .mark, .filter-chip, .answer, .item, .home-focus) {
   --c: var(--unknown);
 }
 
-.browser :is(.threat, .mark, .chip, .answer, .item, .home-focus).is-none {
+.browser :is(.threat, .mark, .filter-chip, .answer, .item, .home-focus).is-none {
   --c: var(--calm);
 }
 
-.browser :is(.threat, .mark, .chip, .answer, .item, .home-focus).is-low {
+.browser :is(.threat, .mark, .filter-chip, .answer, .item, .home-focus).is-low {
   --c: var(--low);
 }
 
-.browser :is(.threat, .mark, .chip, .answer, .item, .home-focus).is-medium {
+.browser :is(.threat, .mark, .filter-chip, .answer, .item, .home-focus).is-medium {
   --c: var(--medium);
 }
 
-.browser :is(.threat, .mark, .chip, .answer, .item, .home-focus).is-high {
+.browser :is(.threat, .mark, .filter-chip, .answer, .item, .home-focus).is-high {
   --c: var(--high);
 }
 
@@ -55,7 +55,7 @@
 
 .meter text {
   fill: currentColor;
-  font: 700 10px "Instrument Sans Variable", sans-serif;
+  font: 700 10px var(--font);
 }
 
 .now,
@@ -318,7 +318,7 @@
   font-weight: 500;
 }
 
-.answers {
+.answer-set {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -339,18 +339,18 @@
   white-space: normal;
 }
 
-.browser .item .answers .browser-button {
+.browser .item .answer-set .browser-button {
   min-height: 40px;
   padding: 6px 14px;
   font-size: 0.9375rem;
 }
 
-.browser .answers .answer-real {
+.browser .answer-set .answer-real {
   border-color: transparent;
   color: var(--text-muted);
 }
 
-.browser .answers .answer-real:hover:enabled {
+.browser .answer-set .answer-real:hover:enabled {
   color: var(--text);
 }
 
@@ -358,12 +358,12 @@
   color: var(--accent);
 }
 
-.browser :is(.item, .home-focus).is-high .answers .answer-real {
+.browser :is(.item, .home-focus).is-high .answer-set .answer-real {
   border-color: var(--text);
   color: var(--text);
 }
 
-.browser :is(.item, .home-focus).is-high .answers .answer-fine .icon {
+.browser :is(.item, .home-focus).is-high .answer-set .answer-fine .icon {
   color: var(--text-muted);
 }
 
@@ -374,7 +374,7 @@
   text-align: right;
 }
 
-.item .answers.is-asking {
+.item .answer-set.is-asking {
   max-width: 16.5rem;
 }
 
@@ -526,29 +526,29 @@
     gap: 0;
   }
 
-  .item .answers {
+  .item .answer-set {
     justify-content: space-between;
     margin: -4px 0 8px 116px;
   }
 
-  .browser .item .answers .answer-real {
+  .browser .item .answer-set .answer-real {
     margin-left: -14px;
   }
 
-  .item .answers.has-dismissed .browser-button {
+  .item .answer-set.has-dismissed .browser-button {
     margin-left: 0;
   }
 
-  .item.is-high .answers:is(.is-open, .is-asking) {
+  .item.is-high .answer-set:is(.is-open, .is-asking) {
     margin: 2px 0 10px;
   }
 
-  .browser .item.is-high .answers .browser-button {
+  .browser .item.is-high .answer-set .browser-button {
     flex: 1;
     margin-left: 0;
   }
 
-  .item .answers.is-asking {
+  .item .answer-set.is-asking {
     max-width: none;
   }
 
@@ -573,11 +573,11 @@
     height: 48px;
   }
 
-  .item .answers {
+  .item .answer-set {
     margin-left: 0;
   }
 
-  .browser .item .answers .answer-real {
+  .browser .item .answer-set .answer-real {
     margin-left: 0;
   }
 }
@@ -617,12 +617,12 @@
     -webkit-line-clamp: 4;
   }
 
-  .item .answers,
-  .item.is-high .answers:is(.is-open, .is-asking) {
+  .item .answer-set,
+  .item.is-high .answer-set:is(.is-open, .is-asking) {
     margin: 8px 0 14px;
   }
 
-  .browser .item .answers .browser-button {
+  .browser .item .answer-set .browser-button {
     flex: 1;
   }
 }
@@ -788,7 +788,7 @@
   align-items: center;
   gap: 14px;
   padding: 8px 12px;
-  border-radius: var(--radius);
+  border-radius: var(--radius-control);
   cursor: pointer;
 }
 
@@ -924,19 +924,19 @@
   display: block;
 }
 
-.search {
+.incidents-search {
   flex: 0 1 320px;
   min-width: 0;
   min-height: 44px;
   padding: 8px 16px;
   border: 1px solid var(--edge);
-  border-radius: var(--radius);
+  border-radius: var(--radius-control);
   background: var(--surface);
   color: inherit;
   font: inherit;
 }
 
-.search::placeholder {
+.incidents-search::placeholder {
   color: var(--text-muted);
   opacity: 1;
 }
@@ -953,7 +953,7 @@
 .day-head {
   position: sticky;
   z-index: 5;
-  top: 56px;
+  top: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -1018,7 +1018,7 @@
 
 .filters {
   position: sticky;
-  top: 80px;
+  top: 24px;
   grid-area: side;
   align-self: start;
 }
@@ -1030,52 +1030,52 @@
   gap: 8px;
 }
 
-.browser .chip {
+.browser .filter-chip {
   padding: 6px 14px;
   font-size: 0.9375rem;
 }
 
-.chip .meter {
+.filter-chip .meter {
   color: var(--c);
 }
 
-.browser .chip:is([aria-pressed="true"], .is-chosen) {
+.browser .filter-chip:is([aria-pressed="true"], .is-chosen) {
   border-color: var(--text);
   background-color: var(--text);
   color: var(--bg);
 }
 
-.chip[aria-pressed="true"] .meter {
+.filter-chip[aria-pressed="true"] .meter {
   color: inherit;
 }
 
-.chip.is-need b {
+.filter-chip.is-need b {
   color: var(--accent);
 }
 
-.browser .chip.is-need[aria-pressed="true"] {
+.browser .filter-chip.is-need[aria-pressed="true"] {
   border-color: var(--accent);
   background: var(--accent);
   color: var(--on-amber);
 }
 
-.chip.is-need[aria-pressed="true"] b {
+.filter-chip.is-need[aria-pressed="true"] b {
   color: inherit;
 }
 
-.browser select.chip {
+.browser select.filter-chip {
   width: 100%;
   padding-right: 34px;
   font-size: 1rem;
   text-align: left;
 }
 
-.filters label.chip {
+.filters label.filter-chip {
   flex-wrap: wrap;
   justify-content: space-between;
 }
 
-.chip input {
+.filter-chip input {
   width: 9.2em;
   min-width: 0;
   border: 0;
@@ -1085,7 +1085,7 @@
   font-size: 1rem;
 }
 
-.chip.is-chosen input {
+.filter-chip.is-chosen input {
   color-scheme: light;
 }
 
@@ -1361,7 +1361,7 @@
     gap: 0 28px;
   }
 
-  .incidents .search {
+  .incidents .incidents-search {
     max-width: 340px;
   }
 
@@ -1384,13 +1384,13 @@
 }
 
 @media (max-width: 767px), (max-width: 899px) and (max-height: 520px) {
-  .browser .item .answers .browser-button {
+  .browser .item .answer-set .browser-button {
     min-height: 44px;
   }
 
   .undo-bar {
     min-height: 62px;
-    bottom: calc(68px + env(safe-area-inset-bottom));
+    bottom: calc(8px + var(--nav-space));
   }
 
   .browser .browser-button.news {
@@ -1412,7 +1412,7 @@
     margin-bottom: 12px;
   }
 
-  .search {
+  .incidents-search {
     flex: 1 1 11.5rem;
   }
 
@@ -1456,7 +1456,7 @@
 }
 
 @media (max-width: 379px) {
-  .browser .chip {
+  .browser .filter-chip {
     padding-inline: 11px;
   }
 }
