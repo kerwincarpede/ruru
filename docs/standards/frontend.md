@@ -17,10 +17,24 @@ These apply to `src/ruru/src/`: React, TypeScript (strict) and Vite.
 
 ## Styling
 
-- Colours come from the tokens in `App.css` (`--bg`, `--text`, `--accent` and so on). Those tokens are redefined for dark mode. Never hard-code a colour that has a token, and check new UI in both light and dark.
-- In a browser Ruru is always dark. `browser/theme.css` redefines the tokens under `:root.is-browser`, so check a settings page there too. Amber means "here", "yours to answer" or the main action, and nothing else.
-- Any other stylesheet builds on the shared tokens. It does not redefine them.
+- Ruru is always dark: graphite, with orange for what is chosen, the main action and the playhead. Red is only for an alarm, something happening now, a high threat, a problem or deleting.
+- Every colour, text size, radius, shadow and size of the frame is a token in `app/tokens.css`. Use the token; add one there only when several places need it. Nothing else redefines them. `app/aliases.css` and `browser/theme.css` map the old names for pages that still use them; new code does not.
+- The stylesheets are global. A component has one root class of its own, and every class inside it starts with that name (`.live-bar`, `.live-bar-text`). States are `is-` classes on the element they describe.
+- Use the parts in `ui/` before you write a button, switch, chip, menu, sheet or question. Camera and sensor names go through `ui/Name.tsx`, so two names never shorten to the same text.
+- Layout follows space: `browser/layout.ts` picks it and writes `data-layout` and `data-rail` on `<html>`. Style from those, not from a new width query. `useLayout()` is for when the elements themselves differ.
+- Size of what is pressed follows the pointer: at least 44 px where `pointer` is `coarse`, through `--control`.
+- Keep clear of safe areas with the frame's tokens (`--nav-space`, `--page-height`, `--rail-width`).
+- The server's content policy blocks `style` attributes in markup and anything from another server. React's `style` prop works; use it only for values worked out while running.
 - Under `prefers-reduced-motion`, use `transition: none`.
+- Never change the owl (`app/Owl.tsx`, `owl.css`).
+
+## Pages in a browser
+
+- `browser/address.ts` knows every address, and `is_page` in `src-tauri/src/remote/server.rs` serves the same ones. Change both together.
+- Move with `browser/history.ts`: `openPath` for a new entry, `followPath` while someone moves along a page, `closeOver` for what lies over a page. Never call `window.history` yourself.
+- Settings and Activity lie over the page, which stays as it was. A moment, a filter or a scroll position that Back must bring back goes in `useKept`.
+- The chosen incident, moment, camera and playback live in `browser/incidents/place.ts`. Read them with `usePlace`, change them with `usePlaceActions`, and keep no copy.
+- Moving along the timeline asks Ruru for no session and no settings.
 
 ## Tests
 
