@@ -79,6 +79,31 @@ impl Home {
         all
     }
 
+    pub fn keep(&self, changes: &mut Vec<Change>) {
+        let followed = self.followed();
+        changes.retain(|change| followed.contains(&change.id));
+        for change in changes {
+            if is_person(&change.id) {
+                change.what = self.person(&change.id);
+            }
+        }
+    }
+
+    pub fn told(&self, changes: &[Change]) -> Vec<Value> {
+        let mut changes = changes.to_vec();
+        self.keep(&mut changes);
+        told(&changes)
+    }
+
+    fn person(&self, id: &str) -> String {
+        let place = self
+            .entities
+            .iter()
+            .filter(|id| is_person(id))
+            .position(|other| other == id);
+        format!("Person or phone {}", place.unwrap_or_default() + 1)
+    }
+
     pub fn same_connection(&self, other: &Self) -> bool {
         (&self.url, &self.token, self.followed()) == (&other.url, &other.token, other.followed())
     }
@@ -159,10 +184,12 @@ pub struct Memory {
     pub own: bool,
     pub confirmed: Option<u64>,
     pub ai_down: bool,
+    pub armed_since: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Change {
+    pub id: String,
     pub at: u64,
     pub what: String,
     pub state: String,
@@ -462,6 +489,7 @@ pub struct Activity {
     pub connected: bool,
     known: BTreeMap<String, Known>,
     changes: VecDeque<Change>,
+    down_until: u64,
 }
 
 fn is_person(id: &str) -> bool {
@@ -471,12 +499,7 @@ fn is_person(id: &str) -> bool {
 impl Activity {
     fn label(&self, home: &Home, id: &str, known: &Known) -> String {
         if is_person(id) {
-            let place = home
-                .entities
-                .iter()
-                .filter(|id| is_person(id))
-                .position(|other| other == id);
-            return format!("Person or phone {}", place.unwrap_or_default() + 1);
+            return home.person(id);
         }
         if known.name.is_empty() {
             crate::mqtt::discovery::camera_label(id.split('.').nth(1).unwrap_or(id))
@@ -510,6 +533,7 @@ impl Activity {
             if moved {
                 let what = self.label(home, id, &known);
                 self.changes.push_back(Change {
+                    id: id.clone(),
                     at,
                     what,
                     state: said,
@@ -526,6 +550,25 @@ impl Activity {
             }
         }
         alarm
+    }
+
+    pub fn is_up(&mut self, up: bool, now: u64) {
+        if up && !self.connected {
+            self.down_until = now;
+        }
+        self.connected = up;
+    }
+
+    pub fn missed(&self, from: u64) -> bool {
+        !self.connected || self.down_until >= from
+    }
+
+    pub fn keep(&mut self, home: &Home) {
+        let followed = home.followed();
+        self.known.retain(|id, _| followed.contains(id));
+        let mut changes = Vec::from(std::mem::take(&mut self.changes));
+        home.keep(&mut changes);
+        self.changes = changes.into();
     }
 
     pub fn since(&self, from: u64) -> Vec<Change> {
@@ -560,7 +603,7 @@ impl Activity {
             } else {
                 "Not connected. Changes may be missing, and the sensors' states now are not known."
             },
-            "changes": told(changes),
+            "changes": home.told(changes),
             "states_now": states,
         })
     }
@@ -759,6 +802,46 @@ mod tests {
         let evidence = activity.evidence(&home, &[]).to_string();
         assert!(!evidence.contains("Kim") && !evidence.contains("Other"));
         assert!(evidence.contains("\"state\":\"open\""));
+    }
+
+    #[test]
+    fn only_entities_still_chosen_are_told() {
+        let mut home = home("http://ha");
+        home.entities = vec!["person.kim".into(), "person.sam".into(), "lock.shed".into()];
+        let mut activity = Activity::default();
+        activity.apply(
+            &home,
+            &json!({ "a": {
+                "person.kim": { "s": "home" }, "person.sam": { "s": "home" },
+                "lock.shed": { "s": "locked" },
+            } }),
+            1000,
+        );
+        activity.apply(
+            &home,
+            &json!({ "c": {
+                "person.kim": { "+": { "s": "away" } }, "person.sam": { "+": { "s": "away" } },
+                "lock.shed": { "+": { "s": "unlocked" } },
+            } }),
+            1010,
+        );
+        let before = activity.since(0);
+        assert_eq!(before.len(), 3);
+        home.entities = vec!["person.sam".into()];
+        assert_eq!(home.told(&before).len(), 1);
+        activity.keep(&home);
+        let kept = activity.since(0);
+        assert_eq!(
+            (kept.len(), kept[0].what.as_str()),
+            (1, "Person or phone 1")
+        );
+        activity.connected = true;
+        let evidence = activity.evidence(&home, &before).to_string();
+        assert!(!evidence.contains("Shed") && !evidence.contains("phone 2"));
+        activity.is_up(false, 1020);
+        assert!(activity.missed(1500));
+        activity.is_up(true, 1030);
+        assert!(activity.missed(1030) && !activity.missed(1031));
     }
 
     #[test]

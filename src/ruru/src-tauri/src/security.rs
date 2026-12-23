@@ -206,6 +206,8 @@ pub struct Assessment {
     pub model: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sighting: Option<Sighting>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub camera: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

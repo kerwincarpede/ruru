@@ -1,8 +1,11 @@
+use serde_json::{Value, json};
+
 use super::{
     Assessment, PastIncident,
     ai::Ai,
     assess::{self, Texts},
     config::Files,
+    home::Home,
     incident::{Assessed, Incident},
     now,
     store::Store,
@@ -15,6 +18,19 @@ fn saved(incident: &Incident) -> Option<&Assessed> {
     newest()
         .find(|assessed| assessed.result.threat.is_some())
         .or_else(|| newest().find(|assessed| !assessed.stills.is_empty()))
+}
+
+fn without_unchosen(evidence: &str, incident: &Incident, at: u64, home: &Home) -> String {
+    let Ok(mut details) = serde_json::from_str::<Value>(evidence) else {
+        return evidence.into();
+    };
+    if !details["home_sensors"].is_object() {
+        return evidence.into();
+    }
+    let mut changes = incident.activity.clone();
+    changes.retain(|change| change.at <= at);
+    details["home_sensors"] = json!({ "changes": home.told(&changes) });
+    details.to_string()
 }
 
 fn usable(incident: &Incident) -> bool {
@@ -47,7 +63,11 @@ pub async fn again(files: Files, id: &str, ai: Ai, texts: Texts) -> Result<Asses
         return Err("That incident cannot be tried.".into());
     }
     let (evidence, stills) = match saved(&incident).filter(|saved| !saved.stills.is_empty()) {
-        Some(saved) => (saved.evidence.clone(), saved.stills.clone()),
+        Some(saved) => {
+            let home = files.config()?.home;
+            let evidence = without_unchosen(&saved.evidence, &incident, saved.result.at, &home);
+            (evidence, saved.stills.clone())
+        }
         None => (
             assess::evidence(&incident, incident.ended.unwrap_or(incident.started)),
             assess::choose(&incident),
@@ -63,11 +83,10 @@ pub async fn again(files: Files, id: &str, ai: Ai, texts: Texts) -> Result<Asses
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
     use crate::security::{
         Provider, Threat,
+        home::Change,
         incident::{Engine, Still},
         store::TestDir,
         testing::{request, server},
@@ -138,5 +157,33 @@ mod tests {
             assert_eq!(store.load("1000-ab").unwrap(), incident);
             assert_eq!(assess::count(&files, now()), 1);
         });
+    }
+
+    #[test]
+    fn a_sensor_no_longer_chosen_is_left_out_when_asking_again() {
+        let mut engine = Engine::default();
+        engine.request(&["yard".into()], &request("Gate beam"), 1000, || "a".into());
+        let mut incident = engine.take_changed().remove(0);
+        let change = |id: &str, what: &str, at| Change {
+            id: id.into(),
+            at,
+            what: what.into(),
+            state: "open".into(),
+        };
+        incident.activity = vec![
+            change("cover.gate", "Gate", 990),
+            change("lock.shed", "Shed", 995),
+            change("cover.gate", "Later", 1100),
+        ];
+        let home = Home {
+            entities: vec!["cover.gate".into()],
+            ..Home::default()
+        };
+        let saved = json!({ "time_now": "noon", "home_sensors": {
+            "changes": [], "states_now": [{ "sensor": "Shed", "state": "open" }],
+        } });
+        let told = without_unchosen(&saved.to_string(), &incident, 1010, &home);
+        assert!(told.contains("noon") && told.contains("Gate"));
+        assert!(!told.contains("Shed") && !told.contains("Later"));
     }
 }

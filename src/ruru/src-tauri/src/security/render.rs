@@ -271,19 +271,32 @@ fn markdown(report: &Report) -> String {
     out
 }
 
-pub fn gotify(report: &Report, links: Option<&str>, ai: bool) -> Value {
-    let unanswered = ai && report.findings().is_none();
-    let mut title = headline(report);
-    let mut text = markdown(report);
-    if unanswered {
-        title = report.heading().into();
-        text = text
-            .replace(
-                "Not assessed does not mean safe",
-                "That does not mean it is safe",
-            )
-            .replace("Not assessed", "No answer from the AI");
+fn unanswered(report: &Report, ai: bool) -> bool {
+    ai && report.findings().is_none()
+}
+
+pub fn title(report: &Report, ai: bool) -> String {
+    if unanswered(report, ai) {
+        report.heading().into()
+    } else {
+        headline(report)
     }
+}
+
+pub fn worded(report: &Report, ai: bool, text: String) -> String {
+    if !unanswered(report, ai) {
+        return text;
+    }
+    text.replace(
+        "Not assessed does not mean safe",
+        "That does not mean it is safe",
+    )
+    .replace("Not assessed", "No answer from the AI")
+}
+
+pub fn gotify(report: &Report, links: Option<&str>, ai: bool) -> Value {
+    let title = title(report, ai);
+    let mut text = worded(report, ai, markdown(report));
     let mut extras = json!({ "client::display": { "contentType": "text/markdown" } });
     if let Some(base) = links {
         for (index, still) in report.stills.iter().enumerate() {
@@ -348,8 +361,8 @@ fn summary(report: &Report) -> String {
     }
 }
 
-pub fn text(report: &Report) -> String {
-    let mut out = format!("{}\n\n{}\n", headline(report), facts(report).join("\n"));
+pub fn text(report: &Report, ai: bool) -> String {
+    let mut out = format!("{}\n\n{}\n", title(report, ai), facts(report).join("\n"));
     for part in parts(report) {
         out.push_str(&format!("\n{}\n", part.heading));
         for line in part.lines {
@@ -364,7 +377,7 @@ pub fn text(report: &Report) -> String {
         "\n{}\nThe attached file has the pictures.\n",
         footer(report)
     ));
-    out
+    worded(report, ai, out)
 }
 
 fn caption(index: usize, still: &Still) -> String {
@@ -515,7 +528,7 @@ mod tests {
     #[test]
     fn a_failed_report_gives_the_facts_and_never_reads_as_safe() {
         let report = failed();
-        for text in [text(&report), html(&report, |_| None)] {
+        for text in [text(&report, false), html(&report, |_| None)] {
             assert!(text.contains("Not assessed"));
             assert!(text.contains("OpenAI refused the key."));
             assert!(text.contains("does not mean safe"));
@@ -563,7 +576,7 @@ mod tests {
         written.diagram = Some(crate::security::diagram::tests::diagram());
         let page = html(&report, |_| None);
         assert!(page.contains("<h1>Person forced the gate</h1>") && page.contains("<svg"));
-        let text = text(&report);
+        let text = text(&report, true);
         assert!(text.starts_with("High threat: Person forced the gate"));
         assert!(text.contains("Front gate – Person in a coat: Walks in"));
         assert!(text.contains("Opens (worked out, not seen)"));

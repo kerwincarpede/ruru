@@ -33,6 +33,7 @@ pub struct Taker {
     pub http: reqwest::Client,
     pub base: Option<String>,
     pub files: Files,
+    pub since: Option<u64>,
 }
 
 struct Taken {
@@ -127,6 +128,9 @@ impl Taker {
     }
 
     async fn earlier(&self, camera: &str, at: u64) -> Option<(u64, Vec<u8>)> {
+        if self.since.is_some_and(|since| at < since) {
+            return None;
+        }
         timeout(EARLIER_WAIT, self.frame(camera, Some(at)))
             .await
             .ok()

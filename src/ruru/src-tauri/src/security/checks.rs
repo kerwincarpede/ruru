@@ -4,6 +4,8 @@ use super::incident::{Incident, Still};
 
 pub const AGAIN: u64 = 5;
 const AGAIN_CONFIRMED: u64 = 45;
+pub const CONFIRMED_FOR: u64 = 60;
+const SPARE: u64 = 10;
 const AGAIN_QUIETLY: u64 = 60;
 const LONGEST_RETRY: u64 = 60;
 const GIVE_UP: u64 = 10 * 60;
@@ -27,6 +29,7 @@ pub struct Check {
     pub subject: Subject,
     pub alarm: bool,
     pub first: bool,
+    pub period: u64,
     pub package: Option<Arc<Package>>,
 }
 
@@ -34,7 +37,7 @@ pub struct Check {
 enum Stage {
     Waiting,
     Asking,
-    Answered { at: u64, confirmed: bool },
+    Answered { at: u64, confirmed: Option<u64> },
     Failed { at: u64, since: u64, times: u32 },
 }
 
@@ -42,6 +45,7 @@ enum Stage {
 struct Watch {
     stage: Stage,
     begun: u64,
+    asked: u64,
     failing: Option<(u64, u32)>,
     package: Option<Arc<Package>>,
 }
@@ -49,6 +53,7 @@ struct Watch {
 #[derive(Debug, Default)]
 pub struct Checks {
     incident: String,
+    period: u64,
     watches: BTreeMap<Subject, Watch>,
 }
 
@@ -129,6 +134,7 @@ impl Checks {
             subject: subject.clone(),
             alarm,
             first: watch.is_none_or(|watch| watch.begun == 0),
+            period: self.period,
             package: watch.and_then(|watch| watch.package.clone()),
         }
     }
@@ -139,20 +145,40 @@ impl Checks {
             .entry(check.subject.clone())
             .or_insert_with(Watch::new);
         watch.stage = Stage::Asking;
+        watch.asked = now;
         if check.package.is_none() {
             watch.begun = now;
         }
     }
 
     pub fn answered(&mut self, check: &Check, confirmed: bool, now: u64) {
+        let counts = confirmed && self.is_current(check);
         if let Some(watch) = self.watch(check) {
-            watch.stage = Stage::Answered { at: now, confirmed };
+            watch.stage = Stage::Answered {
+                at: now,
+                confirmed: counts.then(|| now.saturating_sub(watch.asked)),
+            };
             watch.failing = None;
             watch.package = None;
         }
     }
 
+    pub fn is_current(&self, check: &Check) -> bool {
+        check.period == self.period
+    }
+
+    pub fn start_afresh(&mut self) {
+        self.period += 1;
+        for watch in self.watches.values_mut() {
+            watch.package = None;
+            if let Stage::Answered { confirmed, .. } = &mut watch.stage {
+                *confirmed = None;
+            }
+        }
+    }
+
     pub fn failed(&mut self, check: &Check, package: Option<Arc<Package>>, now: u64) {
+        let package = package.filter(|_| self.is_current(check));
         if let Some(watch) = self.watch(check) {
             let (since, times) = watch.failing.unwrap_or((now, 0));
             let times = times.saturating_add(1);
@@ -195,6 +221,7 @@ impl Watch {
         Self {
             stage: Stage::Waiting,
             begun: 0,
+            asked: 0,
             failing: None,
             package: None,
         }
@@ -206,8 +233,10 @@ impl Watch {
             Stage::Asking => false,
             Stage::Answered { at, confirmed } => {
                 let gap = match (alarm, confirmed) {
-                    (true, false) => AGAIN,
-                    (true, true) => AGAIN_CONFIRMED,
+                    (true, None) => AGAIN,
+                    (true, Some(took)) => (CONFIRMED_FOR - SPARE)
+                        .saturating_sub(took)
+                        .clamp(AGAIN, AGAIN_CONFIRMED),
                     (false, _) => AGAIN_QUIETLY,
                 };
                 wanted && now >= at + gap
@@ -302,11 +331,52 @@ mod tests {
         assert!(!again.first, "with new pictures");
         checks.begun(&again, 1013);
         checks.answered(&again, true, 1020);
-        assert_eq!(one(&checks, 1064), None);
-        assert!(one(&checks, 1065).is_some(), "still there");
+        assert_eq!(one(&checks, 1062), None);
+        assert!(one(&checks, 1063).is_some(), "still there");
         let over = incident(Heard::End);
         assert!(checks.due(&over, 1200, |_| true).is_empty());
         assert!(!checks.busy(1200));
+    }
+
+    #[test]
+    fn a_slow_ai_is_asked_again_before_a_confirmation_runs_out() {
+        let seen = incident(Heard::Update);
+        for (took, gap) in [(1, 45), (5, 45), (14, 36), (30, 20), (90, 5)] {
+            let mut checks = following(&seen);
+            let check = checks.due(&seen, 1000, |_| true).remove(0);
+            checks.begun(&check, 1000);
+            let at = 1000 + took;
+            checks.answered(&check, true, at);
+            assert!(checks.due(&seen, at + gap - 1, |_| true).is_empty());
+            assert_eq!(checks.due(&seen, at + gap, |_| true).len(), 1);
+            assert!(took > 50 || gap + took < CONFIRMED_FOR);
+        }
+    }
+
+    #[test]
+    fn what_was_taken_before_starting_afresh_does_not_count() {
+        let seen = incident(Heard::Update);
+        let mut checks = following(&seen);
+        let package = Arc::new(Package {
+            stills: Vec::new(),
+            evidence: "old".into(),
+        });
+        let check = checks.due(&seen, 1000, |_| true).remove(0);
+        checks.begun(&check, 1000);
+        checks.failed(&check, Some(package.clone()), 1001);
+        checks.start_afresh();
+        let again = checks.due(&seen, 1006, |_| true).remove(0);
+        assert!(again.package.is_none() && checks.is_current(&again));
+        checks.begun(&again, 1006);
+        checks.start_afresh();
+        assert!(!checks.is_current(&again));
+        checks.failed(&again, Some(package), 1010);
+        let last = checks.due(&seen, 1020, |_| true).remove(0);
+        assert!(last.package.is_none(), "it failed under way");
+        checks.begun(&last, 1020);
+        checks.start_afresh();
+        checks.answered(&last, true, 1030);
+        assert_eq!(checks.due(&seen, 1035, |_| true).len(), 1, "soon again");
     }
 
     #[test]

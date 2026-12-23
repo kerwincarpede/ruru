@@ -15,7 +15,7 @@ use tokio::{
 use super::{
     Assessment, What, assess,
     brief::{self, Brief},
-    checks::{Check, Checks, Package, Subject, matters},
+    checks::{CONFIRMED_FOR, Check, Checks, Package, Subject, matters},
     config::{Config, Connection, Controls, Files},
     frigate::{self, Layout, MAX_STILL, PastReview, Severity, StillError, Track},
     gotify,
@@ -48,7 +48,6 @@ const RECENT_LIFE: u64 = 60;
 const STOP_WAIT: Duration = Duration::from_secs(11);
 const RESTART: i32 = 75;
 
-const CONFIRMED_FOR: u64 = 60;
 const ALARM_CHECKS: usize = 3;
 
 pub enum Event {
@@ -289,7 +288,8 @@ impl Agent {
             .map(|(saved, mut reports)| {
                 let index = links::Index::default();
                 for incident in &saved {
-                    for still in &incident.stills {
+                    let asked = incident.assessments.iter().flat_map(|a| &a.stills);
+                    for still in incident.stills.iter().chain(asked) {
                         let path = store.still_path(&incident.id, &still.token);
                         index.add(still.token.clone(), path, still.saved);
                     }
@@ -616,14 +616,31 @@ impl Agent {
         let (old, new) = (&self.config.home, &config.home);
         if !new.same_connection(old) {
             self.home = None;
-            self.activity.connected = false;
+            self.activity.is_up(false, now());
+            let kept = if new.url == old.url {
+                new.clone()
+            } else {
+                home::Home::default()
+            };
+            let followed = kept.followed();
+            let dropped = !old.followed().iter().all(|id| followed.contains(id));
+            self.activity.keep(&kept);
+            self.engine.keep_activity(&kept);
+            if dropped {
+                self.stop_asking();
+                self.checks.start_afresh();
+                self.free_the_ai();
+                self.stop_writing();
+            }
         }
+        let (old, new) = (&self.config.home, &config.home);
         if !new.has_alarm() || new.alarm != old.alarm || new.url != old.url {
             let known = Memory {
                 ai_down: self.memory.ai_down,
                 ..Memory::default()
             };
             self.threatened = None;
+            self.checks.start_afresh();
             self.remember(known);
         }
     }
@@ -660,11 +677,11 @@ impl Agent {
         let now = now();
         match heard {
             Heard::Up => {
-                self.activity.connected = true;
+                self.activity.is_up(true, now);
                 self.fault("home", None);
             }
             Heard::Down(why) => {
-                self.activity.connected = false;
+                self.activity.is_up(false, now);
                 self.fault("home", Some(why));
             }
             Heard::States(event) => {
@@ -693,6 +710,11 @@ impl Agent {
             memory.confirmed = None;
             memory.ai_down = false;
             self.threatened = None;
+        }
+        let was_armed = before.as_deref().is_some_and(home::is_armed);
+        if home::is_armed(&state) != was_armed {
+            memory.armed_since = (!was_armed).then_some(now);
+            self.checks.start_afresh();
         }
         memory.alarm = Some(state);
         self.remember(memory);
@@ -934,7 +956,7 @@ impl Agent {
                 self.fault("pictures", None);
                 let confirmed = assessed.result.confirmed();
                 self.checks.answered(check, confirmed, now);
-                if confirmed && check.alarm && self.armed() {
+                if confirmed && check.alarm && self.armed() && self.checks.is_current(check) {
                     self.threaten(check, &assessed, now);
                 }
                 self.engine.assessed(id, assessed, now);
@@ -969,9 +991,9 @@ impl Agent {
     }
 
     fn threaten(&mut self, check: &Check, assessed: &Assessed, now: u64) {
-        let cameras = match &check.subject {
-            Subject::Camera(camera) => vec![camera.clone()],
-            Subject::Scan { cameras, .. } => cameras.clone(),
+        let cameras = match (&assessed.result.camera, &check.subject) {
+            (Some(camera), _) | (None, Subject::Camera(camera)) => vec![camera.clone()],
+            (None, Subject::Scan { cameras, .. }) => cameras.clone(),
         };
         let person = assessed
             .result
@@ -1116,7 +1138,9 @@ impl Agent {
         })?;
         let id = Store::new_id(now);
         let mut report = Report::on_recent(id, label, cameras, minutes, &incidents, now);
-        report.activity = self.activity.since(from.saturating_sub(home::BEFORE));
+        let since = from.saturating_sub(home::BEFORE);
+        report.activity = self.activity.since(since);
+        report.missed = self.config.home.chosen() && self.activity.missed(since);
         if self.reporter.busy_with(&report.title) {
             return Ok(());
         }
@@ -1241,7 +1265,8 @@ impl Agent {
             self.checks.follow(self.engine.open());
             if let Some(started) = self.engine.open().map(|open| open.started) {
                 let from = started.saturating_sub(home::BEFORE);
-                self.engine.note_activity(self.activity.since(from));
+                let missed = self.config.home.chosen() && self.activity.missed(from);
+                self.engine.note_activity(self.activity.since(from), missed);
             }
             self.engine.tick(now, &ids);
             self.save();
@@ -1434,9 +1459,10 @@ impl Agent {
             return;
         }
         let (events, files) = (self.events.clone(), self.files.clone());
+        let ai = self.config.writers().ai.chosen();
         let mail = self.config.reports.mail.clone();
         async_runtime::spawn(async move {
-            let result = match super::library::letter(&files, &report) {
+            let result = match super::library::letter(&files, &report, ai) {
                 Ok(letter) => mail.send(letter).await,
                 Err(err) => Err(err),
             };
@@ -1449,7 +1475,7 @@ impl Agent {
         if self.writing.is_some() {
             return;
         }
-        let Some(report) = self.reporter.wants_words().cloned() else {
+        let Some(mut report) = self.reporter.wants_words().cloned() else {
             return;
         };
         let writers = self.config.writers();
@@ -1480,6 +1506,7 @@ impl Agent {
         let pictures = report.stills.len();
         let (files, events) = (self.files.clone(), self.events.clone());
         let texts = self.config.report_texts();
+        self.config.home.keep(&mut report.activity);
         let task = async_runtime::spawn(async move {
             let tell = |progress| {
                 let _ = events.send(Event::Drafted(sequence, progress));
@@ -1700,10 +1727,12 @@ impl Agent {
         self.checks.begun(&check, now);
         self.generation += 1;
         let sequence = self.generation;
+        let armed_since = self.memory.armed_since.filter(|_| self.armed());
         let taker = Taker {
             http: self.http.clone(),
             base: self.config.frigate_url.clone(),
             files: self.files.clone(),
+            since: armed_since,
         };
         let (events, ai, texts) = (
             self.events.clone(),
@@ -1717,7 +1746,10 @@ impl Agent {
             Subject::Camera(camera) => (seen_on(&incident, camera), Vec::new()),
             Subject::Scan { cameras, .. } => {
                 let mut earlier = assess::choose(&incident);
-                earlier.retain(|still| cameras.contains(&still.camera));
+                earlier.retain(|still| {
+                    cameras.contains(&still.camera)
+                        && armed_since.is_none_or(|at| still.shows >= at)
+                });
                 (Seen::default(), earlier)
             }
         };
@@ -3303,6 +3335,117 @@ mod tests {
     }
 
     #[test]
+    fn only_pictures_from_the_current_armed_period_detect_a_threat() {
+        use super::super::Seen::Yes;
+        let dir = TestDir::new();
+        let (mut agent, _events) = guarding(&dir);
+        agent.heard_home(alarm("disarmed"));
+        agent.input(alert("1.a", "gate", "person"));
+        let mut at = now();
+        let failed = || Checked {
+            result: Err(Failure::Ai("It timed out.".into())),
+            package: Some(Arc::new(Package {
+                stills: Vec::new(),
+                evidence: "the owner leaves".into(),
+            })),
+        };
+        for state in ["armed_away", "armed_home"] {
+            let check = next_check(&mut agent, at);
+            agent.checked(&check, failed(), at);
+            at += 60;
+            assert!(next_check(&mut agent, at).package.is_some());
+            agent.checked(&check, failed(), at);
+            agent.heard_home(alarm("disarmed"));
+            agent.heard_home(alarm(state));
+            at += 60;
+            let check = next_check(&mut agent, at);
+            assert!(check.alarm && check.package.is_none(), "{state}");
+            agent.heard_home(alarm("disarmed"));
+            agent.heard_home(alarm(state));
+            agent.checked(&check, answered(Yes), at);
+            assert!(!detected(&agent, at), "asked before {state}");
+            at += 60;
+        }
+        let check = next_check(&mut agent, at);
+        agent.checked(&check, answered(Yes), at);
+        assert!(detected(&agent, at));
+        assert!(agent.memory.armed_since.is_some());
+    }
+
+    #[test]
+    fn a_report_is_only_for_what_was_confirmed() {
+        use super::super::Seen::{Unclear, Yes};
+        for (person, reported) in [(Unclear, false), (Yes, true)] {
+            let dir = TestDir::new();
+            let (mut agent, _events) = guarding(&dir);
+            agent.engine.ai = true;
+            agent.input(alert("1.a", "gate", "person"));
+            let id = agent.engine.open().unwrap().id.clone();
+            assert!(agent.save());
+            let check = next_check(&mut agent, now());
+            agent.checked(&check, answered(person), now());
+            agent.engine.drop_reviews(now(), |_| false);
+            while let Some((id, shot)) = agent.engine.next_shot() {
+                agent.engine.shot_failed(&id, &shot, false);
+            }
+            agent.engine.tick(now() + 3600, &[]);
+            assert!(agent.engine.open().is_none());
+            assert!(agent.save());
+            assert!(agent.store.load(&id).unwrap().ended.is_some());
+            assert_eq!(agent.store.load_report(&id).is_ok(), reported);
+        }
+    }
+
+    #[test]
+    fn a_sensor_no_longer_chosen_is_forgotten() {
+        let dir = TestDir::new();
+        let (mut agent, _events) = guarding(&dir);
+        let mut config = home_config();
+        config.home.entities = vec!["lock.shed".into(), "cover.gate".into()];
+        agent.change_home(&config);
+        agent.config = config.clone();
+        agent.input(alert("1.a", "gate", "person"));
+        for state in ["closed", "open"] {
+            agent.heard_home(Heard::States(json!({ "a": {
+                "lock.shed": { "s": state }, "cover.gate": { "s": state },
+            } })));
+        }
+        agent.engine.note_activity(agent.activity.since(0), false);
+        assert_eq!(agent.engine.open().unwrap().activity.len(), 2);
+        let check = next_check(&mut agent, now());
+        config.home.entities.remove(0);
+        agent.change_home(&config);
+        assert_eq!(agent.activity.since(0).len(), 1);
+        assert_eq!(agent.engine.open().unwrap().activity[0].what, "Gate");
+        assert!(!agent.checks.is_current(&check));
+    }
+
+    #[test]
+    fn a_message_s_close_up_still_loads_after_a_restart() {
+        let dir = TestDir::new();
+        let (mut agent, _events) = guarding(&dir);
+        agent.input(alert("1.a", "gate", "person"));
+        let id = agent.engine.open().unwrap().id.clone();
+        agent.save();
+        let token = agent.store.save_still(&id, JPEG).unwrap();
+        let check = next_check(&mut agent, now());
+        let mut checked = answered(super::super::Seen::Yes);
+        if let Ok(assessed) = &mut checked.result {
+            assessed.stills.push(Still {
+                token: token.clone(),
+                camera: "gate".into(),
+                shows: now(),
+                saved: now(),
+                close: true,
+            });
+        }
+        agent.checked(&check, checked, now());
+        agent.save();
+        let (agent, _events) = still_agent(&dir);
+        assert!(agent.index.has(&token));
+    }
+
+    #[test]
     fn only_an_alarm_of_another_sensor_starts_an_analysis() {
         let dir = TestDir::new();
         let (mut agent, _events) = guarding(&dir);
@@ -3328,8 +3471,17 @@ mod tests {
             cameras,
             alarm: true,
         };
-        assert_eq!((check.subject, check.alarm), (subject, true));
+        assert_eq!((&check.subject, check.alarm), (&subject, true));
         assert_eq!(agent.engine.open().unwrap().messages.len(), 1);
+        for (camera, named) in [(None, "Gate, Yard"), (Some("yard"), "Yard")] {
+            let mut checked = answered(super::super::Seen::Yes);
+            if let Ok(assessed) = &mut checked.result {
+                assessed.result.camera = camera.map(Into::into);
+            }
+            agent.checked(&check, checked, now());
+            let attributes = &agent.threatened.as_ref().unwrap().attributes;
+            assert_eq!(attributes["where"], named);
+        }
     }
 
     #[test]

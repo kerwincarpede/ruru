@@ -66,11 +66,11 @@ pub fn edited(name: &str, text: &str, default: &str) -> Result<Option<String>, S
     Ok((text != default).then_some(text))
 }
 
-fn schema() -> Value {
+fn schema(cameras: &[String]) -> Value {
     let choice = |words: &[&str], about: &str| json!({ "type": "string", "enum": words, "description": about });
     let text = |about: &str| json!({ "type": "string", "description": about });
     let answers = ["yes", "no", "unclear"];
-    json!({
+    let mut schema = json!({
         "type": "object",
         "properties": {
             "person": choice(&answers, "Whether a real person is there."),
@@ -86,7 +86,20 @@ fn schema() -> Value {
         },
         "required": ["person", "person_where", "vehicle", "vehicle_where", "vehicle_moving", "threat", "confidence", "title", "happened", "uncertain"],
         "additionalProperties": false,
-    })
+    });
+    if cameras.len() > 1 {
+        let mut names: Vec<String> = cameras.iter().map(|name| camera_label(name)).collect();
+        names.push("none".into());
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        schema["properties"]["camera"] = choice(
+            &names,
+            "The camera that shows the person or vehicle best, or none.",
+        );
+        if let Some(required) = schema["required"].as_array_mut() {
+            required.push("camera".into());
+        }
+    }
+    schema
 }
 
 #[derive(Deserialize)]
@@ -103,6 +116,8 @@ struct Answer {
     uncertain: String,
     threat: Threat,
     confidence: Confidence,
+    #[serde(default)]
+    camera: Option<String>,
 }
 
 impl Answer {
@@ -221,6 +236,7 @@ impl Assessment {
             why,
             model,
             sighting: None,
+            camera: None,
         }
     }
 
@@ -417,18 +433,25 @@ fn count_in(path: &Path, now: u64, most: usize, what: &str) -> Result<(), String
     write_private(path, &bytes).map_err(failed)
 }
 
+fn only(cameras: &[String], label: &str) -> Option<String> {
+    let mut found = cameras.iter().filter(|name| camera_label(name) == label);
+    let one = found.next()?;
+    found.next().is_none().then(|| one.clone())
+}
+
 async fn answer(
     ai: &Ai,
     files: &Files,
     texts: &Texts,
     evidence: &str,
     pictures: Vec<Picture>,
+    cameras: &[String],
 ) -> Result<Assessment, String> {
     let question = Question {
         rules: RULES.into(),
         text: format!("{PROMPT}\n\n{}", text(texts, evidence)),
         pictures,
-        schema: schema(),
+        schema: schema(cameras),
         effort: Some("low"),
     };
     let reply = ai.ask(&question, &files.claude()).await?;
@@ -446,6 +469,7 @@ async fn answer(
             .into(),
         model: ai.label(),
         sighting: Some(sighting),
+        camera: answer.camera.and_then(|label| only(cameras, &label)),
     })
 }
 
@@ -471,6 +495,12 @@ pub async fn look(
     evidence: String,
     stills: Vec<Still>,
 ) -> Assessed {
+    let mut cameras: Vec<String> = Vec::new();
+    for still in &stills {
+        if !cameras.contains(&still.camera) {
+            cameras.push(still.camera.clone());
+        }
+    }
     let pictures = Store::open(files.incidents()).and_then(|store| {
         stills
             .iter()
@@ -493,7 +523,7 @@ pub async fn look(
             .collect::<io::Result<Vec<_>>>()
     });
     let result = match pictures {
-        Ok(pictures) => answer(&ai, &files, &texts, &evidence, pictures).await,
+        Ok(pictures) => answer(&ai, &files, &texts, &evidence, pictures, &cameras).await,
         Err(err) => Err(format!("The saved pictures could not be read: {err}")),
     };
     Assessed {
@@ -516,7 +546,7 @@ pub async fn test(ai: &Ai, files: &Files) -> Result<Assessment, String> {
         normal: NORMAL.into(),
     };
     let evidence = json!({ "requested_because": ["A test with a drawn picture"] }).to_string();
-    answer(ai, files, &texts, &evidence, vec![picture]).await
+    answer(ai, files, &texts, &evidence, vec![picture], &[]).await
 }
 
 impl Refused {
@@ -607,6 +637,16 @@ mod tests {
         assert!(car(Place::OnProperty, Seen::Yes).confirmed());
         assert!(!car(Place::OnProperty, Seen::No).confirmed(), "parked");
         assert!(!car(Place::Outside, Seen::Yes).confirmed(), "passing");
+    }
+
+    #[test]
+    fn with_more_cameras_the_answer_names_the_one_that_shows_it() {
+        let cameras = ["front_gate".to_string(), "yard".into()];
+        assert!(schema(&cameras[..1])["properties"]["camera"].is_null());
+        let names = &schema(&cameras)["properties"]["camera"]["enum"];
+        assert_eq!(*names, json!(["Front gate", "Yard", "none"]));
+        assert_eq!(only(&cameras, "Yard").as_deref(), Some("yard"));
+        assert_eq!(only(&cameras, "none"), None);
     }
 
     #[test]

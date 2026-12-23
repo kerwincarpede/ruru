@@ -11,7 +11,7 @@ use super::report::Report;
 use super::wire::Request;
 use super::{
     Assessment, Threat,
-    home::{Change, remember},
+    home::{Change, Home, remember},
 };
 use crate::mqtt::discovery::camera_label;
 
@@ -233,6 +233,8 @@ pub struct Incident {
     told: Option<Threat>,
     #[serde(default)]
     pub activity: Vec<Change>,
+    #[serde(default)]
+    pub missed: bool,
     #[serde(skip)]
     checking: bool,
 }
@@ -281,6 +283,7 @@ impl Incident {
             confirmed: false,
             told: None,
             activity: Vec::new(),
+            missed: false,
             checking: false,
         }
     }
@@ -737,14 +740,23 @@ impl Engine {
         }
     }
 
-    pub fn note_activity(&mut self, changes: Vec<Change>) {
-        if changes.is_empty() {
-            return;
+    pub fn note_activity(&mut self, changes: Vec<Change>, missed: bool) {
+        if let Some(incident) = self.incidents.iter_mut().find(|i| i.is_open()) {
+            let newly = missed && !incident.missed;
+            incident.missed |= missed;
+            if incident.remember(changes) || newly {
+                self.changed.insert(incident.id.clone());
+            }
         }
-        if let Some(incident) = self.incidents.iter_mut().find(|i| i.is_open())
-            && incident.remember(changes)
-        {
-            self.changed.insert(incident.id.clone());
+    }
+
+    pub fn keep_activity(&mut self, home: &Home) {
+        for incident in &mut self.incidents {
+            let before = incident.activity.clone();
+            home.keep(&mut incident.activity);
+            if incident.activity != before {
+                self.changed.insert(incident.id.clone());
+            }
         }
     }
 

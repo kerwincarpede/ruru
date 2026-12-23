@@ -267,7 +267,7 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
               )}
             </fieldset>
           </Fold>
-          <Fold {...fold("home")} now={homeNow(draft.home)}>
+          <Fold {...fold("home")} now={homeNow(draft.home, ai.provider === "none")}>
             <SecurityHome
               agent={agent}
               saved={saved.home}

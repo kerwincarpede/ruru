@@ -27,9 +27,10 @@ export function tokenKept(home: HomeDraft, saved: HomeSettings): boolean {
   return saved.tokenSaved && bare(home.url) === saved.url;
 }
 
-export function homeNow({ url, entities, alarm }: HomeDraft): string {
+export function homeNow({ url, entities, alarm }: HomeDraft, noAi: boolean): string {
   if (!url.trim()) return "Not connected. Nothing is checked for the alarm";
   const followed = entities.length === 0 ? "No sensors" : entities.length === 1 ? "1 sensor" : `${entities.length} sensors`;
+  if (alarm && noAi) return `${followed}. Nothing is checked for the alarm without an AI`;
   return alarm ? `${followed}. Checks the cameras while the alarm is on` : `${followed}. No alarm chosen`;
 }
 
