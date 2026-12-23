@@ -16,7 +16,10 @@ it("says which sensor set off the alarm, and never guesses", () => {
     alarmLine(item("a", { alarms: alarms.map((names) => ({ at: at(5), mode: null, sensors: names && names.map((name) => ({ name, at: at(5) })) })) }));
   expect(line(["Main gate beam"])).toBe("Alarm: Main gate beam");
   expect(line(["Main gate beam", "Shed"])).toBe("Alarm: Main gate beam, Shed");
-  expect(line(["Main gate beam"], [], ["Shed", "Main gate beam"])).toBe("Alarm: Main gate beam, Shed");
+  expect(line(["Main gate beam"], ["Main gate beam", "Shed"])).toBe("Alarm: Main gate beam, then Shed");
+  expect(line(["Main gate beam"], [], [], ["Shed"])).toBe("Alarm: Main gate beam, then sensor not known, then Shed");
+  expect(line([], ["Shed"])).toBe("Alarm: Sensor not known, then Shed");
+  expect(line(null, ["Shed"])).toBe("Alarm: Shed");
   expect(line([])).toBe("Alarm: Sensor not known");
   expect(line(null)).toBe("Alarm");
   expect(line()).toBeNull();

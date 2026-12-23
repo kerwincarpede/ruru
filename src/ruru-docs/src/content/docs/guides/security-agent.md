@@ -166,7 +166,7 @@ An AI can miss someone, and needs your network and often the internet. Keep the 
 
 The message and the incident name the sensor: **Alarm: Main gate beam**. Ruru learns it from Home Assistant in two ways:
 
-- **An automation set off the alarm.** Ruru names the sensor that started the automation, if you ticked it under **Sensors**. So tick every sensor that can set off your alarm.
+- **An automation set off the alarm.** Ruru names the sensor that started the automation, if you ticked it under **Sensors**. So tick every sensor that can set off your alarm. Choose the real sensors, not helpers: Ruru can name a helper that an automation sets at a fixed time by mistake.
 - **Alarmo's own sensor set it off.** Ruru names it, also when you did not tick it. It then has no name from Home Assistant, so Ruru makes one from its entity ID. It does the same when the name in Home Assistant is itself an entity ID.
 
 Ruru never guesses from what moved at about the same time. The incident says **Alarm: Sensor not known**, and the message that the alarm went off and the sensor is not known, when:
@@ -180,7 +180,7 @@ Ruru never guesses from what moved at about the same time. The incident says **A
 - Ruru was not connected to Home Assistant at that moment, or Home Assistant restarted, and it can no longer tell;
 - the incident is from an older Ruru.
 
-When the alarm goes off again during the same incident, the incident names the sensors of all of them. It keeps the first and the last 31.
+When the alarm goes off again during the same incident, the incident names the sensors of all of them. It keeps the first and the last 31. When one of them is not known, it says so: **Alarm: Main gate beam, then sensor not known**.
 
 An alarm that reaches Ruru only as a [request](#requests) shows the reason in the request, and no sensor.
 
