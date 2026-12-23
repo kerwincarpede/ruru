@@ -18,7 +18,7 @@ Only these places:
 4. **Each person's Gotify server**, only if you turn on the [security agent](/ruru/guides/security-agent/) and enter its address in **Settings → People**.
 5. **The AI you choose**, only if you choose one for the security agent: your Ollama server, OpenRouter, OpenAI, or Anthropic through Claude Code. See [What each AI gets](/ruru/guides/security-agent/#what-each-ai-gets).
 6. **Your mail server**, only if you turn on emailed reports for the security agent.
-7. **Your Home Assistant**, only if you enter its address and a token for the security agent and choose entities. Ruru only reads the ones you choose. See [Let it see your sensors](/ruru/guides/security-agent/#let-it-see-your-sensors).
+7. **Your Home Assistant**, only if you enter its address and a token for the security agent and choose entities. Ruru only reads the ones you choose, and what kind of panel your alarm is. See [Let it see your sensors](/ruru/guides/security-agent/#let-it-see-your-sensors).
 
 Ruru also takes connections only if you turn on [remote access](/ruru/guides/remote-access/), and then only from the reverse proxy you name, or if you give the security agent a link address.
 

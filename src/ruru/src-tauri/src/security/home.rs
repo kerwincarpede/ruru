@@ -189,48 +189,14 @@ pub struct Cause {
     since: u64,
     context: String,
     open: Vec<String>,
+    tripped: BTreeMap<String, u64>,
+    until: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Panel {
     pub state: String,
-    found: Cause,
-    gap: bool,
-    unprompted: bool,
-}
-
-impl Panel {
-    pub fn cause(&self, memory: &Memory) -> Cause {
-        let pending = memory.pending.as_ref();
-        let before = pending.filter(|pending| self.follows(pending));
-        let mut cause = self.found.clone();
-        if let Some(before) = before
-            && cause.sensors.is_empty()
-        {
-            cause.sensors.clone_from(&before.sensors);
-        }
-        cause.mode = match (before, pending) {
-            (Some(before), _) => before.mode.clone(),
-            (None, _) if self.gap => None,
-            (None, Some(pending)) => pending.mode.clone(),
-            (None, None) => memory.alarm.clone().filter(|state| is_mode(state)),
-        };
-        cause
-    }
-
-    fn follows(&self, pending: &Cause) -> bool {
-        let now = &self.found;
-        if !now.context.is_empty() && now.context == pending.context {
-            return true;
-        }
-        if self.state == "pending" {
-            return now.since == pending.since;
-        }
-        let same_sensors = !now.open.is_empty()
-            && now.open == pending.open
-            && now.since.saturating_sub(pending.since) <= BEFORE * SECOND;
-        self.unprompted && (!self.gap || same_sensors)
-    }
+    pub cause: Cause,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -255,6 +221,7 @@ pub struct Change {
 #[derive(Debug)]
 pub enum Heard {
     Up,
+    OneArea,
     States(Value),
     Down(String),
 }
@@ -379,6 +346,11 @@ async fn start(home: &Home) -> Result<Session, Lost> {
         .unwrap_or_else(|_| Err(other("it took too long.")))
 }
 
+fn is_one_area(entry: &Value) -> bool {
+    let id = entry["unique_id"].as_str().unwrap_or_default();
+    entry["platform"] == "alarmo" && id.starts_with("alarmo_area_")
+}
+
 async fn follow_once(
     home: &Home,
     hear: &(impl Fn(Heard) + Send + Sync),
@@ -388,6 +360,11 @@ async fn follow_once(
     let subscription = session
         .begin(json!({ "type": "subscribe_entities", "entity_ids": home.followed() }))
         .await?;
+    let mut registry = None;
+    if !home.alarm.is_empty() {
+        let ask = json!({ "type": "config/entity_registry/get", "entity_id": home.alarm });
+        registry = Some(session.begin(ask).await?);
+    }
     let mut ping_at = Instant::now() + PING;
     let mut waiting = false;
     loop {
@@ -404,6 +381,9 @@ async fn follow_once(
         waiting = false;
         ping_at = Instant::now() + PING;
         if message["id"] != subscription {
+            if registry.is_some_and(|id| message["id"] == id) && is_one_area(&message["result"]) {
+                hear(Heard::OneArea);
+            }
             continue;
         }
         if message["type"] == "event" {
@@ -490,6 +470,15 @@ struct Context {
 }
 
 impl Context {
+    fn is(&self, delay: &Cause) -> bool {
+        !self.id.is_empty() && self.id == delay.context
+    }
+
+    fn ends(&self, delay: &Cause) -> bool {
+        let unprompted = !self.id.is_empty() && self.parent.is_empty() && self.user.is_empty();
+        unprompted || self.is(delay)
+    }
+
     fn take(&mut self, given: &Value) {
         if let Some(id) = given.as_str() {
             self.id = clean(id, MAX_STATE);
@@ -506,11 +495,12 @@ impl Context {
     }
 }
 
-fn open_sensors(given: &Value) -> Vec<String> {
-    let ids = given.as_object().into_iter().flatten().map(|(id, _)| id);
+type Tripped = BTreeMap<String, u64>;
+
+fn entities<'a>(ids: impl Iterator<Item = &'a str>) -> Vec<String> {
     ids.filter(|id| valid_entity(id))
         .take(MAX_ENTITIES)
-        .cloned()
+        .map(Into::into)
         .collect()
 }
 
@@ -526,21 +516,51 @@ struct Known {
     unit: String,
     context: Context,
     open: Vec<String>,
+    members: Vec<String>,
+    delay: Option<u64>,
+    since: u64,
+    written: u64,
 }
 
 impl Known {
-    fn follow(&mut self, state: &Value, removed: &Value, whole: bool) {
-        let gone = removed["a"].as_array();
+    fn follow(&mut self, state: &Value, removed: &Value, whole: bool, now: u64) {
+        let gone = |name: &str| {
+            let mut names = removed["a"].as_array().into_iter().flatten();
+            whole || names.any(|gone| gone == name)
+        };
         if whole {
             self.context = Context::default();
         }
-        if whole || gone.is_some_and(|names| names.iter().any(|name| name == "open_sensors")) {
+        if gone("friendly_name") {
+            self.name.clear();
+        }
+        if gone("open_sensors") {
             self.open.clear();
         }
-        self.context.take(&state["c"]);
-        if let Some(open) = state["a"].get("open_sensors") {
-            self.open = open_sensors(open);
+        if gone("entity_id") {
+            self.members.clear();
         }
+        if gone("delay") {
+            self.delay = None;
+        }
+        self.context.take(&state["c"]);
+        if let Some(delay) = state["a"].get("delay") {
+            self.delay = delay.as_u64();
+        }
+        if let Some(open) = state["a"].get("open_sensors") {
+            let ids = open.as_object().into_iter().flatten();
+            self.open = entities(ids.map(|(id, _)| id.as_str()));
+        }
+        if let Some(members) = state["a"].get("entity_id") {
+            let ids = members.as_array().into_iter().flatten();
+            self.members = entities(ids.filter_map(Value::as_str));
+        }
+        let changed = micros(&state["lc"]);
+        if state["s"].is_string() {
+            self.since = changed.unwrap_or(now * SECOND);
+        }
+        self.written = micros(&state["lu"]).or(changed).unwrap_or(now * SECOND);
+        self.take(&state["a"]);
     }
 
     fn take(&mut self, attributes: &Value) {
@@ -587,6 +607,7 @@ struct Write {
 #[derive(Debug, Default)]
 pub struct Activity {
     pub connected: bool,
+    pub one_area: bool,
     known: BTreeMap<String, Known>,
     changes: VecDeque<Change>,
     writes: VecDeque<Write>,
@@ -597,13 +618,17 @@ fn is_person(id: &str) -> bool {
     id.starts_with("person.") || id.starts_with("device_tracker.")
 }
 
+fn made_up(id: &str) -> String {
+    crate::mqtt::discovery::camera_label(id.split('.').nth(1).unwrap_or(id))
+}
+
 impl Activity {
     fn label(&self, home: &Home, id: &str, known: &Known) -> String {
         if is_person(id) {
             return home.person(id);
         }
-        if known.name.is_empty() {
-            crate::mqtt::discovery::camera_label(id.split('.').nth(1).unwrap_or(id))
+        if known.name.is_empty() || valid_entity(&known.name.trim().to_lowercase()) {
+            made_up(id)
         } else {
             known.name.clone()
         }
@@ -623,46 +648,119 @@ impl Activity {
     }
 
     fn started(&self, context: &str, since: u64) -> Option<&Write> {
-        self.writes
-            .iter()
-            .filter(|write| write.context == context)
-            .filter(|write| since.saturating_sub(write.at) <= BEFORE * SECOND)
-            .min_by_key(|write| write.at)
+        let writes = self.writes.iter();
+        let found: Vec<&Write> = writes
+            .filter(|write| write.context == context && write.at <= since)
+            .filter(|write| since - write.at <= BEFORE * SECOND)
+            .collect();
+        let copies = |write: &Write| {
+            let members = self.known.get(&write.id).map(|known| &known.members);
+            let mut members = members.into_iter().flatten();
+            members.any(|id| *id != write.id && found.iter().any(|other| other.id == *id))
+        };
+        let mut causes = found.iter().filter(|write| !copies(write));
+        let first = causes.next()?;
+        causes.next().is_none().then_some(*first)
     }
 
-    fn panel(&self, home: &Home, before: &Known, whole: bool, since: u64, now: u64) -> Panel {
+    fn tripped(&self, before: &Known, now: &Known, gap: bool, delay: Option<&Cause>) -> Tripped {
+        let earlier = |id: &String| delay.and_then(|delay| delay.tripped.get(id)).copied();
+        let known = |id: &String| delay.is_some_and(|delay| delay.open.contains(id));
+        let new = |id: &String| !before.open.contains(id);
+        let at = |id: &String, counts: bool| {
+            let at = earlier(id).or(counts.then_some(now.written))?;
+            Some((id.clone(), at))
+        };
+        let ids = now.open.iter();
+        if now.state == "pending" {
+            let seen = !gap || delay.is_some();
+            return ids.filter_map(|id| at(id, seen && !known(id))).collect();
+        }
+        if self.one_area && !gap && ids.clone().any(new) {
+            return ids.filter_map(|id| at(id, new(id))).collect();
+        }
+        let ran_out = delay.is_some_and(|delay| {
+            let ended = delay
+                .until
+                .is_some_and(|at| now.since.abs_diff(at) <= SECOND);
+            ended && now.context.ends(delay)
+        });
+        if ran_out && ids.clone().all(|id| earlier(id).is_some()) {
+            return ids.filter_map(|id| at(id, false)).collect();
+        }
+        Tripped::new()
+    }
+
+    fn panel(&self, home: &Home, memory: &Memory, before: &Known, whole: bool, now: u64) -> Panel {
         let panel = &self.known[&home.alarm];
         let context = &panel.context;
         let gap = whole || !is_known(&before.state);
-        let unprompted =
-            !context.id.is_empty() && context.parent.is_empty() && context.user.is_empty();
-        let sensors = if !context.parent.is_empty() && context.id != before.context.id {
-            let write = self.started(&context.parent, since);
-            let sensor = write.map(|write| self.sensor(home, &write.id, write.at, now));
-            sensor.into_iter().collect()
-        } else if unprompted && !gap {
-            let new = panel.open.iter().filter(|id| !before.open.contains(id));
-            new.take(MAX_SENSORS)
-                .map(|id| self.sensor(home, id, since, now))
-                .collect()
-        } else {
-            Vec::new()
+        let waiting = panel.state == "pending";
+        let delay = memory.pending.as_ref().filter(|delay| {
+            if waiting {
+                panel.since == delay.since
+            } else {
+                panel.state == "triggered" && (!gap || context.is(delay))
+            }
+        });
+        let mut cause = Cause {
+            mode: match delay {
+                Some(delay) => delay.mode.clone(),
+                None if gap => None,
+                None => memory.alarm.clone().filter(|state| is_mode(state)),
+            },
+            since: panel.since,
+            context: context.id.clone(),
+            open: panel.open.clone(),
+            ..Cause::default()
         };
+        if waiting {
+            let ends = panel.delay.map(|delay| {
+                let delay = delay.saturating_mul(SECOND);
+                panel.written.saturating_add(delay)
+            });
+            let known = delay.and_then(|delay| delay.until);
+            cause.until = known.into_iter().chain(ends).min();
+        }
+        if waiting || panel.state == "triggered" {
+            cause.tripped = self.tripped(before, panel, gap, delay);
+            let automated = panel.open.is_empty()
+                && panel.written == panel.since
+                && !context.parent.is_empty()
+                && context.id != before.context.id
+                && (gap || before.state != "pending");
+            let started = automated.then(|| self.started(&context.parent, panel.since));
+            if let Some(write) = started.flatten() {
+                cause.sensors = vec![self.sensor(home, &write.id, write.at, now)];
+            } else if let Some(delay) = delay
+                && panel.open.is_empty()
+                && delay.open.is_empty()
+                && (waiting || context.ends(delay))
+            {
+                cause.sensors.clone_from(&delay.sensors);
+            }
+            if !cause.tripped.is_empty() {
+                let mut tripped: Vec<_> = cause.tripped.iter().collect();
+                tripped.sort_by_key(|(_, at)| **at);
+                let first = tripped.into_iter().take(MAX_SENSORS);
+                cause.sensors = first
+                    .map(|(id, at)| self.sensor(home, id, *at, now))
+                    .collect();
+            }
+        }
         Panel {
             state: panel.state.clone(),
-            found: Cause {
-                sensors,
-                mode: None,
-                since,
-                context: context.id.clone(),
-                open: panel.open.clone(),
-            },
-            gap,
-            unprompted,
+            cause,
         }
     }
 
-    pub fn apply(&mut self, home: &Home, event: &Value, now: u64) -> Option<Panel> {
+    pub fn apply(
+        &mut self,
+        home: &Home,
+        memory: &Memory,
+        event: &Value,
+        now: u64,
+    ) -> Option<Panel> {
         let followed = home.followed();
         let mut alarm = None;
         let nothing = Value::Null;
@@ -677,17 +775,17 @@ impl Activity {
             }
             let before = self.known.get(id).cloned();
             let mut known = before.clone().unwrap_or_default();
-            known.take(&state["a"]);
-            known.follow(state, removed, whole);
-            let written = micros(&state["lu"]).or(micros(&state["lc"]));
+            known.follow(state, removed, whole, now);
+            let moved_itself = known.context.parent.is_empty() && known.context.user.is_empty();
             if *id != home.alarm
                 && !known.context.id.is_empty()
+                && moved_itself
                 && before.as_ref().map(|before| &before.context.id) != Some(&known.context.id)
             {
                 self.writes.push_back(Write {
                     context: known.context.id.clone(),
                     id: id.clone(),
-                    at: written.unwrap_or(now * SECOND),
+                    at: known.written,
                 });
                 if self.writes.len() > MAX_CHANGES {
                     self.writes.pop_front();
@@ -695,10 +793,12 @@ impl Activity {
             }
             if let Some(value) = state["s"].as_str() {
                 known.state = clean(value, MAX_STATE);
-                if *id == home.alarm && is_known(&known.state) {
-                    let since = micros(&state["lc"]).unwrap_or(now * SECOND);
-                    alarm = Some((before.clone().unwrap_or_default(), whole, since));
-                }
+            }
+            let old = before.clone().unwrap_or_default();
+            let new_sensors = known.state == "pending" && known.open != old.open;
+            let told = state["s"].is_string() || new_sensors;
+            if *id == home.alarm && is_known(&known.state) && told {
+                alarm = Some((old, whole));
             }
             let at = state["lc"].as_f64().map_or(now, |at| (at as u64).min(now));
             let said = known.says(id, &known.state);
@@ -722,13 +822,14 @@ impl Activity {
                 known.state = "unavailable".into();
             }
         }
-        alarm.map(|(before, whole, since)| self.panel(home, &before, whole, since, now))
+        alarm.map(|(before, whole)| self.panel(home, memory, &before, whole, now))
     }
 
     pub fn is_up(&mut self, up: bool, now: u64) {
         if up && !self.connected {
             self.down_until = now;
         }
+        self.one_area &= up;
         self.connected = up;
     }
 
@@ -820,7 +921,7 @@ pub fn remember(kept: &mut Vec<Change>, new: Vec<Change>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use tokio::sync::mpsc::unbounded_channel;
+    use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
     use super::*;
     use crate::security::testing::{By, House, after, by, home_assistant};
@@ -902,11 +1003,53 @@ mod tests {
                 asked.push(message);
             }
             let kinds: Vec<_> = asked.iter().map(|m| m["type"].as_str().unwrap()).collect();
-            assert_eq!(kinds, ["auth", "subscribe_entities"]);
+            assert_eq!(
+                kinds,
+                ["auth", "subscribe_entities", "config/entity_registry/get"]
+            );
+            assert_eq!(asked[2]["entity_id"], PANEL);
             assert_eq!(asked[1]["entity_ids"], json!(home("").followed()));
             let listed = list(&home(&stand.url)).await.unwrap();
             let names: Vec<_> = listed.iter().map(|entity| entity.name.as_str()).collect();
             assert_eq!(names, ["binary_sensor.gate", "Shed"]);
+        });
+    }
+
+    #[test]
+    fn an_alarm_is_heard_whatever_the_registry_answers() {
+        let run = async |answer: Value| {
+            let mut house = House::default();
+            house.write(PANEL, "armed_away", json!({}), by("p0"), 900.0);
+            let stand = home_assistant(house.all()).await;
+            *stand.registry.lock().unwrap() = answer.clone();
+            let (sender, mut events) = unbounded_channel();
+            let task = tokio::spawn(follow(home(&stand.url), move |heard| {
+                let _ = sender.send(heard);
+            }));
+            let event = house.write(PANEL, "triggered", json!({}), by("p1"), 1000.0);
+            stand.send.send(event.clone()).unwrap();
+            let hears = async |events: &mut UnboundedReceiver<Heard>, wanted: Value| {
+                let found = async {
+                    while !matches!(events.recv().await, Some(Heard::States(heard)) if heard == wanted)
+                    {
+                    }
+                };
+                let heard = timeout(Duration::from_secs(5), found).await;
+                assert!(heard.is_ok(), "{answer}");
+            };
+            hears(&mut events, event).await;
+            let area = json!({ "platform": "alarmo", "unique_id": "alarmo_area_1" });
+            stand.send.send(json!({ "registry": area })).unwrap();
+            let last = timeout(Duration::from_secs(5), events.recv()).await;
+            assert!(matches!(last, Ok(Some(Heard::OneArea))), "late, but used");
+            task.abort();
+        };
+        tauri::async_runtime::block_on(async {
+            tokio::join!(
+                run(Value::Null),
+                run(json!({ "success": false, "error": { "code": "unknown_command" } })),
+                run(json!({ "success": true, "result": null })),
+            );
         });
     }
 
@@ -929,9 +1072,10 @@ mod tests {
     #[test]
     fn changes_are_told_without_anyone_s_name() {
         let home = home("http://ha");
-        let mut activity = Activity::default();
+        let (mut activity, none) = (Activity::default(), Memory::default());
         let alarm = activity.apply(
             &home,
+            &none,
             &json!({ "a": {
                 "binary_sensor.gate": { "s": "off", "lc": 900.5, "a": {
                     "friendly_name": "Gate", "device_class": "door" } },
@@ -945,11 +1089,21 @@ mod tests {
         assert_eq!(alarm.unwrap().state, "armed_away");
         assert!(activity.since(0).is_empty(), "nothing changed yet");
         let change = |id: &str, state: &str, at: u64| json!({ "c": { id: { "+": { "s": state, "lc": at } } } });
-        activity.apply(&home, &change("binary_sensor.gate", "on", 1010), 1011);
-        activity.apply(&home, &change("person.kim", "Kim's work", 1012), 1012);
-        activity.apply(&home, &change("lock.other", "unlocked", 1012), 1012);
+        activity.apply(
+            &home,
+            &none,
+            &change("binary_sensor.gate", "on", 1010),
+            1011,
+        );
+        activity.apply(
+            &home,
+            &none,
+            &change("person.kim", "Kim's work", 1012),
+            1012,
+        );
+        activity.apply(&home, &none, &change("lock.other", "unlocked", 1012), 1012);
         let unknown = change("alarm_control_panel.home", "unavailable", 1013);
-        assert_eq!(activity.apply(&home, &unknown, 1013), None);
+        assert_eq!(activity.apply(&home, &none, &unknown, 1013), None);
         let told: Vec<_> = activity
             .since(1010)
             .into_iter()
@@ -976,9 +1130,10 @@ mod tests {
     fn only_entities_still_chosen_are_told() {
         let mut home = home("http://ha");
         home.entities = vec!["person.kim".into(), "person.sam".into(), "lock.shed".into()];
-        let mut activity = Activity::default();
+        let (mut activity, none) = (Activity::default(), Memory::default());
         activity.apply(
             &home,
+            &none,
             &json!({ "a": {
                 "person.kim": { "s": "home" }, "person.sam": { "s": "home" },
                 "lock.shed": { "s": "locked" },
@@ -987,6 +1142,7 @@ mod tests {
         );
         activity.apply(
             &home,
+            &none,
             &json!({ "c": {
                 "person.kim": { "+": { "s": "away" } }, "person.sam": { "+": { "s": "away" } },
                 "lock.shed": { "+": { "s": "unlocked" } },
@@ -1016,11 +1172,19 @@ mod tests {
     const BEAM: &str = "binary_sensor.gate";
     const DOOR: &str = "binary_sensor.driveway_person_occupancy";
 
+    fn area() -> Activity {
+        Activity {
+            one_area: true,
+            ..Activity::default()
+        }
+    }
+
     struct Alarm {
         home: Home,
         house: House,
         activity: Activity,
         memory: Memory,
+        delay: u64,
     }
 
     impl Alarm {
@@ -1028,8 +1192,9 @@ mod tests {
             let mut alarm = Self {
                 home: home("http://ha"),
                 house: House::default(),
-                activity: Activity::default(),
+                activity: area(),
                 memory: Memory::default(),
+                delay: 30,
             };
             alarm.house.write(
                 BEAM,
@@ -1062,10 +1227,10 @@ mod tests {
         }
 
         fn hear(&mut self, event: &Value) -> Option<Cause> {
-            let panel = self.activity.apply(&self.home, event, 2000)?;
-            let cause = panel.cause(&self.memory);
-            self.memory.pending = (panel.state == "pending").then(|| cause.clone());
-            self.memory.alarm = Some(panel.state);
+            let Panel { state, cause, .. } =
+                self.activity.apply(&self.home, &self.memory, event, 2000)?;
+            self.memory.pending = (state == "pending").then(|| cause.clone());
+            self.memory.alarm = Some(state);
             Some(cause)
         }
 
@@ -1084,16 +1249,29 @@ mod tests {
         }
 
         fn panel(&mut self, state: &str, open: Value, by: By, at: f64) -> Cause {
-            let event = self
-                .house
-                .write(PANEL, state, json!({ "open_sensors": open }), by, at);
+            let event = self.lists(state, open, by, at);
             self.hear(&event).unwrap()
+        }
+
+        fn lists(&mut self, state: &str, open: Value, by: By, at: f64) -> Value {
+            let delay = (state == "pending").then_some(self.delay);
+            let attributes = json!({ "open_sensors": open, "delay": delay });
+            self.house.write(PANEL, state, attributes, by, at)
+        }
+
+        fn missed(&mut self, state: &str, open: Value, by: By, at: f64) {
+            self.lists(state, open, by, at);
+        }
+
+        fn master(mut self) -> Self {
+            self.activity.one_area = false;
+            self
         }
 
         fn restart(&mut self) {
             let saved = serde_json::to_string(&self.memory).unwrap();
             self.memory = serde_json::from_str(&saved).unwrap();
-            self.activity = Activity::default();
+            self.activity = area();
         }
     }
 
@@ -1221,33 +1399,15 @@ mod tests {
 
     #[test]
     fn an_entry_delay_keeps_the_sensor_also_through_a_restart() {
-        for restart in [None, Some("pending"), Some("triggered")] {
+        for restart in [false, true] {
             let mut alarm = Alarm::armed(json!(null));
             alarm.panel("pending", open(&[DOOR]), by("p1"), 1000.0);
-            if restart.is_some() {
+            if restart {
                 alarm.restart();
-            }
-            if restart == Some("pending") {
                 alarm.connect();
             }
-            let event = alarm.house.write(
-                PANEL,
-                "triggered",
-                json!({ "open_sensors": open(&[DOOR]) }),
-                by("p2"),
-                1030.0,
-            );
-            let cause = if restart == Some("triggered") {
-                alarm.connect()
-            } else {
-                alarm.hear(&event)
-            };
-            let cause = cause.unwrap();
-            assert_eq!(
-                told_of(&cause),
-                [("Driveway person occupancy", 1000)],
-                "{restart:?}"
-            );
+            let cause = alarm.panel("triggered", open(&[DOOR]), by("p2"), 1030.0);
+            assert_eq!(told_of(&cause), [("Driveway person occupancy", 1000)]);
             assert_eq!(cause.mode.as_deref(), Some("armed_away"));
         }
         let mut alarm = Alarm::armed(json!(null));
@@ -1264,21 +1424,16 @@ mod tests {
         let missed = |then: Value, at: f64, back: &str| {
             let mut alarm = Alarm::armed(json!(null));
             alarm.panel("pending", open(&[DOOR]), by("p1"), 1000.0);
-            let mut quietly = |state, open: Value, by, at| {
-                alarm
-                    .house
-                    .write(PANEL, state, json!({ "open_sensors": open }), by, at);
-            };
-            quietly("disarmed", json!(null), by("p2"), 1010.0);
-            quietly("armed_home", json!(null), by("p3"), 1020.0);
-            quietly(back, then, by("p4"), at);
+            alarm.missed("disarmed", json!(null), by("p2"), 1010.0);
+            alarm.missed("armed_home", json!(null), by("p3"), 1020.0);
+            alarm.missed(back, then, by("p4"), at);
             let cause = alarm.connect().unwrap();
             assert_eq!(cause.mode, None, "it was not seen being armed");
             cause.sensors.len()
         };
         assert_eq!(missed(open(&[BEAM]), 1100.0, "triggered"), 0);
         assert_eq!(missed(json!(null), 1100.0, "triggered"), 0);
-        assert_eq!(missed(open(&[DOOR]), 1900.0, "triggered"), 0);
+        assert_eq!(missed(open(&[DOOR]), 1100.0, "triggered"), 0);
         assert_eq!(missed(open(&[BEAM]), 1100.0, "pending"), 0);
     }
 
@@ -1302,11 +1457,13 @@ mod tests {
             .home
             .entities
             .insert(0, "binary_sensor.all_beams".into());
-        alarm
-            .house
-            .write("binary_sensor.all_beams", "off", json!({}), by("g0"), 900.0);
-        alarm.connect();
-        alarm.write("binary_sensor.all_beams", "on", by("b1"), 1000.2);
+        let members = json!({ "entity_id": [BEAM] });
+        for (state, whose, at) in [("off", by("g0"), 900.0), ("on", by("b1"), 1000.1)] {
+            alarm
+                .house
+                .write("binary_sensor.all_beams", state, members.clone(), whose, at);
+            alarm.connect();
+        }
         alarm.write(BEAM, "on", by("b1"), 1000.1);
         let cause = alarm.panel("triggered", json!(null), after("p1", "b1"), 1000.5);
         assert_eq!(told_of(&cause), [("Main gate beam", 1000)]);
@@ -1324,15 +1481,9 @@ mod tests {
                 after("p1", "x1"),
                 json!(null),
             ),
-            ("by hand or Node-RED", by_hand.clone(), json!(null)),
-            ("by hand, with a sensor open", by_hand, open(&[DOOR])),
+            ("by hand or Node-RED", by_hand, json!(null)),
             ("on a timer", by("p1"), json!(null)),
             ("a second automation", after("p1", "a1"), json!(null)),
-            (
-                "a sensor open while an automation runs",
-                after("p1", "x1"),
-                open(&[DOOR]),
-            ),
         ] {
             let mut alarm = Alarm::armed(json!(null));
             alarm.write("lock.other", "unlocked", by("x1"), 1000.0);
@@ -1352,8 +1503,221 @@ mod tests {
         alarm.write(BEAM, "on", by("b1"), 1000.0);
         alarm.panel("armed_home", json!(null), after("p1", "b1"), 1000.5);
         let cause = alarm.panel("triggered", open(&[DOOR]), after("p1", "b1"), 1002.0);
-        assert!(cause.sensors.is_empty(), "the old context is still on it");
+        assert_eq!(
+            told_of(&cause),
+            [("Driveway person occupancy", 1002)],
+            "the old context is still on it"
+        );
         assert_eq!(cause.mode.as_deref(), Some("armed_home"));
+    }
+
+    #[test]
+    fn a_sensor_alarmo_reports_wins_over_an_automation_it_ignored() {
+        for (before, then, named) in [
+            (
+                json!(null),
+                open(&[DOOR]),
+                vec![("Driveway person occupancy", 1002)],
+            ),
+            (open(&[DOOR]), open(&[DOOR]), vec![]),
+            (json!(null), json!(null), vec![("Main gate beam", 1000)]),
+        ] {
+            let mut alarm = Alarm::armed(before);
+            alarm.write(BEAM, "on", by("b1"), 1000.0);
+            let cause = alarm.panel("triggered", then.clone(), after("p1", "b1"), 1002.0);
+            assert_eq!(told_of(&cause), named, "{then}");
+        }
+        let mut alarm = Alarm::armed(json!(null));
+        alarm.panel("pending", open(&[DOOR]), by("p1"), 1000.0);
+        alarm.write(BEAM, "on", by("b1"), 1009.0);
+        let cause = alarm.panel("triggered", open(&[DOOR]), after("p2", "b1"), 1010.0);
+        assert!(cause.sensors.is_empty(), "either can have ended the delay");
+    }
+
+    #[test]
+    fn a_sensor_with_a_shorter_entry_delay_takes_over() {
+        for how in ["heard", "then a restart", "missed", "missed in a restart"] {
+            let mut alarm = Alarm::armed(json!(null));
+            alarm.panel("pending", open(&[DOOR]), by("p1"), 1000.0);
+            alarm.delay = 10;
+            if how.starts_with("missed") {
+                alarm.missed("pending", open(&[BEAM]), by("p2"), 1005.0);
+            } else {
+                let cause = alarm.panel("pending", open(&[BEAM]), by("p2"), 1005.0);
+                assert_eq!(told_of(&cause), [("Main gate beam", 1005)], "{how}");
+            }
+            if how.ends_with("restart") {
+                alarm.restart();
+            }
+            if how != "heard" {
+                alarm.connect();
+            }
+            let cause = alarm.panel("triggered", open(&[BEAM]), by("p3"), 1015.0);
+            assert_eq!(told_of(&cause), [("Main gate beam", 1005)], "{how}");
+            assert_eq!(cause.mode.as_deref(), Some("armed_away"));
+        }
+        let mut alarm = Alarm::armed(json!(null));
+        alarm.panel("pending", open(&[DOOR]), by("p1"), 1000.0);
+        let cause = alarm.panel("triggered", open(&[DOOR, BEAM]), by("p2"), 1005.0);
+        assert_eq!(
+            told_of(&cause),
+            [
+                ("Driveway person occupancy", 1000),
+                ("Main gate beam", 1005)
+            ],
+            "a group of sensors that has to agree"
+        );
+    }
+
+    #[test]
+    fn only_alarmo_says_which_panel_is_one_area() {
+        let is = |platform: &str, id: &str| {
+            is_one_area(&json!({ "platform": platform, "unique_id": id }))
+        };
+        assert!(is("alarmo", "alarmo_area_1755"));
+        assert!(!is("alarmo", "alarmo_master"));
+        assert!(!is("alarmo", PANEL), "before 1.10.20");
+        assert!(!is("manual", "alarmo_area_1755") && !is_one_area(&Value::Null));
+    }
+
+    #[test]
+    fn a_panel_for_several_areas_names_only_what_began_an_entry_delay() {
+        const SHED: &str = "binary_sensor.shed";
+        let beam = || vec![("Main gate beam", 1000)];
+        for (before, then) in [
+            (json!(null), open(&[DOOR])),
+            (open(&[BEAM]), open(&[DOOR])),
+            (open(&[BEAM]), open(&[DOOR, BEAM])),
+        ] {
+            let mut alarm = Alarm::armed(before).master();
+            let cause = alarm.panel("triggered", then.clone(), by("p1"), 1000.0);
+            assert!(cause.sensors.is_empty(), "{then} may be left from arming");
+        }
+        let door = || vec![("Driveway person occupancy", 1003)];
+        for (delay, at, then, named) in [
+            (30, 1030.2, open(&[BEAM]), beam()),
+            (10, 1013.0, open(&[DOOR]), door()),
+            (10, 1030.0, open(&[BEAM]), vec![]),
+            (30, 1010.0, open(&[BEAM]), vec![]),
+            (30, 1040.0, open(&[DOOR]), vec![]),
+            (30, 1030.0, open(&[SHED]), vec![]),
+            (30, 1030.0, open(&[BEAM, SHED]), vec![]),
+            (30, 1030.0, json!(null), vec![]),
+        ] {
+            let mut alarm = Alarm::armed(open(&[SHED])).master();
+            alarm.panel("pending", open(&[BEAM]), by("p1"), 1000.0);
+            alarm.delay = delay;
+            alarm.panel("pending", open(&[BEAM, DOOR]), by("p2"), 1003.0);
+            let cause = alarm.panel("triggered", then.clone(), by("p3"), at);
+            assert_eq!(told_of(&cause), named, "{then} at {at}");
+        }
+        let mut alarm = Alarm::armed(json!(null)).master();
+        alarm.write(BEAM, "on", by("b1"), 1000.0);
+        let cause = alarm.panel("triggered", json!(null), after("p1", "b1"), 1000.5);
+        assert_eq!(told_of(&cause), beam(), "an automation still counts");
+    }
+
+    #[test]
+    fn an_area_set_off_by_hand_through_the_panel_for_all_does_not_name_the_door() {
+        let mut alarm = Alarm::armed(json!(null));
+        alarm.panel("pending", open(&[DOOR]), by("p1"), 1000.0);
+        let cause = alarm.panel("triggered", open(&[DOOR]), by("p2"), 1010.0);
+        assert!(cause.sensors.is_empty(), "20 seconds early");
+    }
+
+    #[test]
+    fn what_an_action_changed_is_not_taken_for_the_cause() {
+        let by_hand = By {
+            user: Some("me"),
+            ..by("b1")
+        };
+        for whose in [after("b1", "x1"), by_hand] {
+            let mut alarm = Alarm::armed(json!(null));
+            alarm.write(BEAM, "on", whose, 1000.0);
+            let cause = alarm.panel("triggered", json!(null), after("p1", "b1"), 1000.5);
+            assert!(
+                cause.sensors.is_empty(),
+                "the action can have changed something else too"
+            );
+        }
+    }
+
+    #[test]
+    fn two_that_changed_together_are_not_told_apart() {
+        const ALL: &str = "binary_sensor.all_beams";
+        const HELPER: &str = "input_boolean.helper";
+        let named = |second: &str, attributes: Value| {
+            let mut alarm = Alarm::armed(json!(null));
+            alarm.home.entities.push(second.into());
+            alarm.connect();
+            alarm.write(BEAM, "on", by("b1"), 1000.0);
+            let event = alarm
+                .house
+                .write(second, "on", attributes, by("b1"), 1000.1);
+            alarm.hear(&event);
+            let cause = alarm.panel("triggered", json!(null), after("p1", "b1"), 1000.5);
+            cause.sensors.into_iter().map(|s| s.name).next()
+        };
+        assert_eq!(named(HELPER, json!({})), None);
+        assert_eq!(named(ALL, json!({ "entity_id": ["lock.shed"] })), None);
+        assert_eq!(
+            named(ALL, json!({ "entity_id": [BEAM, "lock.shed"] })).as_deref(),
+            Some("Main gate beam")
+        );
+    }
+
+    #[test]
+    fn what_moved_after_the_alarm_did_not_set_it_off() {
+        let mut alarm = Alarm::armed(json!(null));
+        let beam = json!({ "friendly_name": "Main gate beam" });
+        alarm.house.write(
+            PANEL,
+            "triggered",
+            json!({ "open_sensors": null }),
+            after("p1", "b1"),
+            1000.0,
+        );
+        alarm.house.write(BEAM, "on", beam, by("b1"), 1002.0);
+        assert!(alarm.connect().unwrap().sensors.is_empty());
+    }
+
+    #[test]
+    fn a_name_that_is_an_entity_id_is_not_passed_on() {
+        for (first, then) in [
+            (
+                "binary_sensor.main_gate_beam",
+                Some("binary_sensor.main_gate_beam"),
+            ),
+            (
+                "Main gate beam",
+                Some(" Binary_Sensor.binary_sensor_main_gate "),
+            ),
+            ("Main gate beam", None),
+        ] {
+            let mut alarm = Alarm::armed(json!(null));
+            let mut name = |state: &str, name: Option<&str>, context, at| {
+                let named = name.map_or(json!({}), |name| json!({ "friendly_name": name }));
+                let event = alarm.house.write(BEAM, state, named, by(context), at);
+                alarm.hear(&event);
+            };
+            name("off", Some(first), "b1", 990.0);
+            name("on", then, "b2", 1000.0);
+            let cause = alarm.panel("triggered", json!(null), after("p1", "b2"), 1000.5);
+            assert_eq!(told_of(&cause), [("Gate", 1000)], "{then:?}");
+        }
+        let mut alarm = Alarm::armed(json!(null));
+        alarm.house.write(BEAM, "on", json!({}), by("b1"), 1000.0);
+        alarm.connect();
+        let cause = alarm.panel("triggered", json!(null), after("p1", "b1"), 1000.5);
+        assert_eq!(told_of(&cause), [("Gate", 1000)], "gone after a gap");
+        let named = json!({ "friendly_name": BEAM });
+        let event = alarm.house.write(BEAM, "off", named, by("b2"), 1010.0);
+        alarm.hear(&event);
+        alarm.activity.connected = true;
+        let changes = alarm.activity.since(0);
+        assert_eq!(changes.last().unwrap().what, "Gate");
+        let evidence = alarm.activity.evidence(&alarm.home, &changes);
+        assert!(!evidence.to_string().contains("binary_sensor"));
     }
 
     #[test]

@@ -148,6 +148,7 @@ impl House {
 pub struct HomeStand {
     pub url: String,
     pub first: Arc<Mutex<Value>>,
+    pub registry: Arc<Mutex<Value>>,
     pub send: UnboundedSender<Value>,
     pub heard: UnboundedReceiver<Value>,
 }
@@ -159,12 +160,17 @@ pub async fn home_assistant(first: Value) -> HomeStand {
     let (send, mut events) = unbounded_channel::<Value>();
     let first = Arc::new(Mutex::new(first));
     let now = first.clone();
+    let registry = Arc::new(Mutex::new(json!({ "success": true, "result": {
+        "platform": "alarmo", "unique_id": "alarmo_area_1755",
+    } })));
+    let entry = registry.clone();
     tokio::spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
             let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
             let hello = json!({ "type": "auth_required" }).to_string();
             socket.send(Message::text(hello)).await.unwrap();
             let mut following = None;
+            let mut registry = Value::Null;
             loop {
                 let answers = tokio::select! {
                     message = socket.next() => {
@@ -189,6 +195,17 @@ pub async fn home_assistant(first: Value) -> HomeStand {
                                     "id": asked["id"], "type": "event", "event": event,
                                 })]
                             }
+                            "config/entity_registry/get" => {
+                                registry = asked["id"].clone();
+                                let mut answer = entry.lock().unwrap().clone();
+                                if answer.is_null() {
+                                    vec![]
+                                } else {
+                                    answer["id"] = registry.clone();
+                                    answer["type"] = "result".into();
+                                    vec![answer]
+                                }
+                            }
                             "get_states" => vec![json!({
                                 "id": asked["id"], "type": "result", "success": true, "result": [
                                     { "entity_id": "lock.shed", "attributes": { "friendly_name": "Shed" } },
@@ -203,7 +220,13 @@ pub async fn home_assistant(first: Value) -> HomeStand {
                         if event.is_null() {
                             break;
                         }
-                        vec![json!({ "id": following, "type": "event", "event": event })]
+                        if let Some(entry) = event.get("registry") {
+                            vec![json!({
+                                "id": registry, "type": "result", "success": true, "result": entry,
+                            })]
+                        } else {
+                            vec![json!({ "id": following, "type": "event", "event": event })]
+                        }
                     }
                 };
                 for answer in answers {
@@ -221,6 +244,7 @@ pub async fn home_assistant(first: Value) -> HomeStand {
     HomeStand {
         url,
         first,
+        registry,
         send,
         heard,
     }

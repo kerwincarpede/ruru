@@ -167,12 +167,16 @@ An AI can miss someone, and needs your network and often the internet. Keep the 
 The message and the incident name the sensor: **Alarm: Main gate beam**. Ruru learns it from Home Assistant in two ways:
 
 - **An automation set off the alarm.** Ruru names the sensor that started the automation, if you ticked it under **Sensors**. So tick every sensor that can set off your alarm.
-- **Alarmo's own sensor set it off.** Ruru names it, also when you did not tick it. It then has no name from Home Assistant, so Ruru makes one from its entity ID.
+- **Alarmo's own sensor set it off.** Ruru names it, also when you did not tick it. It then has no name from Home Assistant, so Ruru makes one from its entity ID. It does the same when the name in Home Assistant is itself an entity ID.
 
 Ruru never guesses from what moved at about the same time. The incident says **Alarm: Sensor not known**, and the message only that the alarm went off, when:
 
 - the sensor that started the automation is not ticked;
 - it was set off by hand, by Node-RED, at a set time, or through a second automation;
+- an automation, a script or someone in Home Assistant changed the ticked entity, such as a helper, because the same action can have changed what really started it;
+- two of the ticked entities changed together, and either can have started it. A group that lists the other one does not count;
+- someone set it off by hand during an entry delay;
+- your alarm is Alarmo's panel for several areas, and a sensor set it off without an entry delay. That panel can also list a sensor that was open when an area failed to arm. Alarmo before 1.10.20 does not say whether a panel is for one area, so there it is the same with one;
 - Ruru was not connected to Home Assistant at that moment, or Home Assistant restarted, and it can no longer tell;
 - the incident is from an older Ruru.
 

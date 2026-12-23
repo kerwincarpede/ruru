@@ -676,6 +676,7 @@ impl Agent {
     fn heard_home(&mut self, heard: Heard) {
         let now = now();
         match heard {
+            Heard::OneArea => self.activity.one_area = true,
             Heard::Up => {
                 self.activity.is_up(true, now);
                 self.fault("home", None);
@@ -685,7 +686,8 @@ impl Agent {
                 self.fault("home", Some(why));
             }
             Heard::States(event) => {
-                if let Some(panel) = self.activity.apply(&self.config.home, &event, now) {
+                let home = &self.config.home;
+                if let Some(panel) = self.activity.apply(home, &self.memory, &event, now) {
                     self.alarm_is(panel, now);
                 }
             }
@@ -693,8 +695,7 @@ impl Agent {
     }
 
     fn alarm_is(&mut self, panel: Panel, now: u64) {
-        let cause = panel.cause(&self.memory);
-        let state = panel.state;
+        let Panel { state, cause } = panel;
         let before = self.memory.alarm.clone();
         let mut memory = self.memory.clone();
         memory.pending = (state == "pending").then(|| cause.clone());
@@ -702,13 +703,13 @@ impl Agent {
             return self.remember(memory);
         }
         let detected = memory.confirmed.is_some_and(|at| now < at + CONFIRMED_FOR);
-        let went_off = state == "triggered" && before.is_some();
         let own = match state.as_str() {
             "pending" => detected,
             "triggered" => detected || (memory.own && before.as_deref() == Some("pending")),
             _ => false,
         };
         memory.own = own;
+        let went_off = state == "triggered" && before.is_some();
         if !home::is_armed(&state) {
             memory.confirmed = None;
             memory.ai_down = false;
@@ -3640,7 +3641,7 @@ mod tests {
             let mut agent = tokio::spawn(serve(stand.files.clone()));
             remembers("the alarm's state", |memory| memory.alarm.is_some()).await;
             if delayed {
-                let open = json!({ "open_sensors": { DOOR: "open" } });
+                let open = json!({ "open_sensors": { DOOR: "open" }, "delay": 30 });
                 let event = house.write(PANEL, "pending", open.clone(), by("p1"), at + 10.0);
                 ha.send.send(event).unwrap();
                 remembers("the entry delay", |memory| memory.pending.is_some()).await;
