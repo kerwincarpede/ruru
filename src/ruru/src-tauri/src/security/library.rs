@@ -38,7 +38,7 @@ pub fn list(files: &Files) -> Result<Vec<ReportItem>, String> {
             threat: report.findings().map(|findings| findings.threat),
             finished: report.written.is_some(),
             created: report.created,
-            title: report.heading().into(),
+            title: report.heading(),
             id: report.id,
         })
         .collect())
@@ -142,6 +142,7 @@ mod tests {
     use crate::security::{
         Assessment, Provider, Threat,
         ai::Ai,
+        brief, incidents,
         report::tests::{ANSWER, finished, incident},
         store::TestDir,
         testing::server,
@@ -166,7 +167,7 @@ mod tests {
         let dir = TestDir::new();
         let (files, store, report) = saved(&dir);
         let listed = list(&files).unwrap();
-        assert_eq!(listed[0].title, "Gate *beam*");
+        assert_eq!(listed[0].title, "Someone forced the *gate*");
         assert_eq!(listed[0].threat, Some(Threat::High));
         assert!(
             open(&files, &report.id, None)
@@ -256,10 +257,104 @@ mod tests {
         let dir = TestDir::new();
         let (files, _, report) = saved(&dir);
         let letter = letter(&files, &report, true).unwrap();
-        assert_eq!(letter.subject, "Report: High threat: Gate *beam*");
+        assert_eq!(
+            letter.subject,
+            "Report: High threat: Someone forced the *gate*"
+        );
         let (name, html) = letter.html.unwrap();
         assert!(name.starts_with("report-") && html.contains("data:image/jpeg"));
         assert!(letter.text.contains("It looks like a break-in."));
+    }
+
+    #[test]
+    fn every_place_names_an_incident_the_same_way() {
+        let dir = TestDir::new();
+        let (files, store, mut report) = saved(&dir);
+        let mut incident = incident();
+        incident
+            .assessments
+            .push(crate::security::incident::Assessed {
+                result: Assessment {
+                    threat: Some(Threat::Low),
+                    title: "Cat on the wall".into(),
+                    ..Assessment::failed(1010, "A cat.".into(), "AI".into())
+                },
+                evidence: String::new(),
+                stills: Vec::new(),
+            });
+        store.save(&incident).unwrap();
+        report.title = Report::of_incident(&incident, 1200).title;
+        let written = report.written.clone().unwrap();
+        for (title, written) in [
+            ("Someone forced the *gate*", written.clone()),
+            (
+                "Someone forced <the> gate",
+                Written {
+                    title: String::new(),
+                    unchecked: "It timed out.".into(),
+                    ..written
+                },
+            ),
+            (
+                "Cat on the wall",
+                Written::failed("It timed out.".into(), "AI".into()),
+            ),
+        ] {
+            report.written = Some(written);
+            store.save_report(&report).unwrap();
+            assert_eq!(incidents::list(&files).unwrap()[0].title, title);
+            let page = incidents::open(&files, &report.id).unwrap();
+            assert_eq!(page.item.title, title);
+            assert_eq!(list(&files).unwrap()[0].title, title);
+            assert_eq!(render::attributes(&report)["title"], title);
+            assert!(render::headline(&report).ends_with(title));
+            let gotify = render::gotify(&report, None, true);
+            assert!(gotify["title"].as_str().unwrap().ends_with(title));
+            assert!(
+                letter(&files, &report, true)
+                    .unwrap()
+                    .subject
+                    .ends_with(title)
+            );
+            let end = brief::ended_with(&incident, &report).title;
+            assert_eq!(
+                end.to_lowercase(),
+                format!("ended: {}", title.to_lowercase())
+            );
+        }
+    }
+
+    #[test]
+    fn a_failed_report_from_before_has_the_incident_s_title_everywhere() {
+        let dir = TestDir::new();
+        let (files, store, mut report) = saved(&dir);
+        let mut incident = incident();
+        incident
+            .assessments
+            .push(crate::security::incident::Assessed {
+                result: Assessment {
+                    threat: Some(Threat::Low),
+                    title: "cat on the wall".into(),
+                    ..Assessment::failed(1010, "A cat.".into(), "AI".into())
+                },
+                evidence: String::new(),
+                stills: Vec::new(),
+            });
+        store.save(&incident).unwrap();
+        report.title = "Alert at Yard".into();
+        report.written = Some(Written::failed("It timed out.".into(), "AI".into()));
+        store.save_report(&report).unwrap();
+        let title = "Cat on the wall";
+        assert_eq!(incidents::list(&files).unwrap()[0].title, title);
+        let page = incidents::open(&files, &report.id).unwrap();
+        assert_eq!(page.item.title, title);
+        assert_eq!(list(&files).unwrap()[0].title, title);
+        let heading = format!("<h1>{title}</h1>");
+        assert!(open(&files, &report.id, None).unwrap().contains(&heading));
+        let (_, page) = incidents::export(&files, &report.id).unwrap();
+        assert!(page.contains(&heading));
+        let path = export(&files, &report.id, &dir.0.join("Downloads")).unwrap();
+        assert!(fs::read_to_string(path).unwrap().contains(&heading));
     }
 
     #[test]

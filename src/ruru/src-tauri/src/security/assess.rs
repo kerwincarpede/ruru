@@ -22,7 +22,7 @@ pub const ALARM_AN_HOUR: usize = 60;
 const MAX_PICTURES: usize = 6;
 const MAX_TEXT: usize = 4000;
 const MAX_ANSWER: usize = 600;
-const MAX_TITLE: usize = 70;
+pub const MAX_TITLE: usize = 70;
 const HEIGHT: u32 = 480;
 
 const PROMPT: &str = "Here is everything recorded around this detection. Work out what happened.";
