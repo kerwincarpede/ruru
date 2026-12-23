@@ -20,7 +20,7 @@ use super::{
     frigate::{self, Layout, MAX_STILL, PastReview, Severity, StillError, Track},
     gotify,
     home::{self, Activity, Heard, Memory, Panel},
-    incident::{Alarm, Assessed, Delivery, Engine, Response, Shot, Still},
+    incident::{Alarm, Assessed, Delivery, Engine, Kind, Response, Shot, Still},
     links,
     live::Live,
     now,
@@ -1319,7 +1319,7 @@ impl Agent {
         let Some((id, index, message)) = self.engine.start_send(person, now) else {
             return;
         };
-        if !self.save() {
+        if !self.save() && message.kind != Kind::Alarm {
             self.engine.sent(person, &id, index, false, now);
             return;
         }
@@ -3744,6 +3744,38 @@ mod tests {
             );
             assert!(next_check(&mut agent, now()).alarm, "{title}");
         }
+    }
+
+    #[test]
+    fn a_full_disk_does_not_hold_back_the_alarm() {
+        async_runtime::block_on(async {
+            let dir = TestDir::new();
+            let (url, mut messages) = server(|_| b"{}".to_vec()).await;
+            save_people(&dir, &[person("kim", "Kim", &url)]);
+            let (mut agent, _events) = guarding(&dir);
+            let gotify = agent.receivers().remove(0).1;
+            let saved = agent.files.incidents();
+            fs::remove_dir_all(&saved).unwrap();
+            fs::write(&saved, "in the way").unwrap();
+            let request = crate::security::testing::request("Gate beam");
+            let yard = ["yard".to_string()];
+            agent
+                .engine
+                .request(&yard, &request, 1000, || "1000-ab".into());
+            let people = ["kim".to_string()];
+            agent.engine.tick(1010, &people);
+            agent.send_message("kim", &gotify, 1010);
+            assert!(agent.sending.is_empty(), "others wait until it is saved");
+            agent.alarm_went_off(Alarm {
+                at: 1010,
+                ..Alarm::default()
+            });
+            agent.engine.tick(1010, &people);
+            agent.send_message("kim", &gotify, 1010);
+            let message = within("the alarm", messages.recv()).await;
+            assert!(message.contains("The alarm went off"));
+            assert!(agent.faults.contains_key("storage"));
+        });
     }
 
     #[test]

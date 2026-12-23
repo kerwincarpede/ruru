@@ -1148,11 +1148,20 @@ impl Engine {
             .iter()
             .enumerate()
             .filter_map(|(incident, value)| {
-                let index = value.messages.iter().position(|m| m.waits_for(person))?;
-                let message = &value.messages[index];
-                let ready = message.to.as_ref()?.get(person)?.is_ready(now)
-                    && message.held_until.is_none_or(|until| now >= until);
-                ready.then_some((message.priority != LOUD, incident, index))
+                let ready = |message: &Outgoing| {
+                    let send = message.to.as_ref().and_then(|to| to.get(person));
+                    send.is_some_and(|send| send.is_ready(now))
+                        && message.held_until.is_none_or(|until| now >= until)
+                };
+                let messages = &value.messages;
+                let first = messages.iter().position(|m| m.waits_for(person))?;
+                let index = if ready(&messages[first]) {
+                    first
+                } else {
+                    let alarm = |m: &Outgoing| m.kind == Kind::Alarm && ready(m);
+                    messages.iter().position(alarm)?
+                };
+                Some((messages[index].priority != LOUD, incident, index))
             })
             .min()
             .map(|(_, incident, index)| (incident, index))?;

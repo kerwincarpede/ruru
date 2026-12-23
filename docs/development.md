@@ -131,6 +131,7 @@ Naming a sensor may never make an alarm silent, late or unanalysed. `alarm_is` i
 
 - An entry delay is the same one when Ruru saw it turn into `triggered`, or when `last_changed` or the context is the same after a gap. An alarm stays Ruru's own only through the same delay with the same `open_sensors`, and a delay that did not begin as Ruru's own never becomes it.
 - After a gap, a confirmation counts only if it came before the panel changed. `alarm.json` keeps both to the microsecond. An older file has whole seconds, and when that leaves the order open, the alarm sounds.
+- An alarm's message goes even when the incident cannot be saved, as on a full disk, or when an earlier message waits to be tried again. After a crash it can then go twice.
 - `alarm.json` keeps the `last_changed` of the last alarm, so another one is not taken for the same.
 
 Home Assistant sends only the parts of a context that changed. Anything else is not known, never guessed.
