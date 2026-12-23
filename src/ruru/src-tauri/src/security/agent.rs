@@ -3609,25 +3609,65 @@ mod tests {
         let (event, all) = write("triggered", 1010.5);
         agent.heard_home(Heard::States(event));
         let count = |agent: &Agent| agent.engine.open().unwrap().messages.len();
+        let first = next_check(&mut agent, now());
+        agent.checked(&first, answered(super::super::Seen::No), now());
         for _ in 0..2 {
             agent.heard_home(Heard::Down("gone".into()));
             agent.heard_home(Heard::States(all.clone()));
         }
-        assert_eq!(count(&agent), 1, "it is still the same alarm");
+        assert_eq!(count(&agent), 2, "it is still the same alarm");
+        assert!(agent.due(now()).is_empty(), "and it was looked at");
         write("disarmed", 1020.0);
         write("armed_home", 1030.0);
         let (_, all) = write("triggered", 1040.5);
         agent.heard_home(Heard::Down("gone".into()));
         agent.heard_home(Heard::States(all.clone()));
-        assert_eq!(count(&agent), 2);
-        assert!(next_check(&mut agent, now()).alarm);
+        assert_eq!(count(&agent), 3);
+        let second = next_check(&mut agent, now());
+        assert!(second.alarm && second.package.is_none());
         agent.heard_home(Heard::States(all.clone()));
-        assert_eq!(count(&agent), 2, "once");
+        assert_eq!(count(&agent), 3, "once");
         let mut old = serde_json::to_value(&agent.memory).unwrap();
         old.as_object_mut().unwrap().remove("sounded");
         agent.memory = serde_json::from_value(old).unwrap();
         agent.heard_home(Heard::States(all));
-        assert_eq!(count(&agent), 3, "an older Ruru did not note which");
+        assert_eq!(count(&agent), 4, "an older Ruru did not note which");
+    }
+
+    #[test]
+    fn a_second_alarm_is_looked_at_though_the_first_look_is_not_over() {
+        use crate::security::testing::{House, by};
+        const PANEL: &str = "alarm_control_panel.home";
+        for gap in [false, true] {
+            let dir = TestDir::new();
+            let (mut agent, _events) = guarding(&dir);
+            let mut house = House::default();
+            let mut write = |state: &str, at: f64| {
+                let event = house.write(PANEL, state, json!({}), by("p"), at);
+                (event, house.all())
+            };
+            agent.heard_home(Heard::States(write("armed_away", 1000.0).1));
+            agent.heard_home(Heard::States(write("triggered", 1010.0).0));
+            let first = next_check(&mut agent, now());
+            let again = write("armed_away", 1020.0).0;
+            let (event, all) = write("triggered", 1030.0);
+            if gap {
+                agent.heard_home(Heard::Down("gone".into()));
+                agent.heard_home(Heard::States(all));
+            } else {
+                agent.heard_home(Heard::States(again));
+                agent.heard_home(Heard::States(event));
+            }
+            assert!(agent.due(now()).is_empty(), "one at a time");
+            agent.checked(&first, answered(super::super::Seen::No), now());
+            let second = next_check(&mut agent, now());
+            assert!(
+                second.alarm && second.package.is_none(),
+                "after a gap: {gap}"
+            );
+            agent.checked(&second, answered(super::super::Seen::No), now());
+            assert!(agent.due(now()).is_empty());
+        }
     }
 
     #[test]

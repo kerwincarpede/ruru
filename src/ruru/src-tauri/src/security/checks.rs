@@ -48,6 +48,7 @@ struct Watch {
     asked: u64,
     failing: Option<(u64, u32)>,
     package: Option<Arc<Package>>,
+    again: bool,
 }
 
 #[derive(Debug, Default)]
@@ -80,12 +81,11 @@ impl Checks {
                 cameras: cameras.to_vec(),
                 alarm,
             };
-            if self
-                .watches
-                .get(&subject)
-                .is_none_or(|watch| watch.stage != Stage::Asking)
-            {
-                self.watches.insert(subject, Watch::new());
+            match self.watches.get_mut(&subject) {
+                Some(watch) if watch.stage == Stage::Asking => watch.again |= alarm,
+                _ => {
+                    self.watches.insert(subject, Watch::new());
+                }
             }
         }
     }
@@ -160,6 +160,7 @@ impl Checks {
             };
             watch.failing = None;
             watch.package = None;
+            watch.look_again();
         }
     }
 
@@ -189,6 +190,7 @@ impl Checks {
                 times,
             };
             watch.package = package;
+            watch.look_again();
         }
     }
 
@@ -203,6 +205,7 @@ impl Checks {
         for watch in self.watches.values_mut() {
             if watch.stage == Stage::Asking {
                 watch.stage = Stage::Waiting;
+                watch.look_again();
             }
         }
     }
@@ -224,6 +227,13 @@ impl Watch {
             asked: 0,
             failing: None,
             package: None,
+            again: false,
+        }
+    }
+
+    fn look_again(&mut self) {
+        if self.again {
+            *self = Self::new();
         }
     }
 
@@ -377,6 +387,56 @@ mod tests {
         checks.start_afresh();
         checks.answered(&last, true, 1030);
         assert_eq!(checks.due(&seen, 1035, |_| true).len(), 1, "soon again");
+    }
+
+    #[test]
+    fn a_second_alarm_during_a_scan_gets_one_look_of_its_own() {
+        let seen = incident(Heard::End);
+        let cameras = ["yard".to_string()];
+        for end in ["answered", "failed", "dropped"] {
+            let mut checks = following(&seen);
+            let scans = |checks: &Checks, at| -> Vec<Check> {
+                let mut due = checks.due(&seen, at, |_| true);
+                due.retain(|check| matches!(check.subject, Subject::Scan { .. }));
+                due
+            };
+            checks.scan(&cameras, true);
+            let first = scans(&checks, 1000).remove(0);
+            checks.begun(&first, 1000);
+            for at in 1001..1004 {
+                checks.scan(&cameras, true);
+                assert!(scans(&checks, at).is_empty(), "one at a time");
+            }
+            let package = Some(Arc::new(Package {
+                stills: Vec::new(),
+                evidence: "the first alarm".into(),
+            }));
+            match end {
+                "answered" => checks.answered(&first, true, 1010),
+                "failed" => checks.failed(&first, package, 1010),
+                _ => checks.dropped(),
+            }
+            assert!(checks.busy(1010));
+            let second = scans(&checks, 1010);
+            assert_eq!(second.len(), 1, "{end}");
+            assert!(second[0].alarm && second[0].package.is_none(), "{end}");
+            checks.begun(&second[0], 1010);
+            checks.answered(&second[0], false, 1020);
+            assert!(scans(&checks, 2000).is_empty(), "three alarms, two looks");
+        }
+        let mut checks = following(&seen);
+        checks.scan(&cameras, false);
+        let asked = checks.check(
+            &Subject::Scan {
+                cameras: cameras.to_vec(),
+                alarm: false,
+            },
+            false,
+        );
+        checks.begun(&asked, 1000);
+        checks.scan(&cameras, false);
+        checks.answered(&asked, false, 1010);
+        assert_eq!(checks.due(&seen, 1010, |_| true).len(), 1, "only an alarm");
     }
 
     #[test]
