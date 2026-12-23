@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{collections::BTreeMap, time::Duration};
 
 use bytes::BytesMut;
 use rumqttc::{QoS, mqttbytes::v4};
@@ -10,7 +10,7 @@ use tokio::{
 };
 
 use futures_util::{SinkExt, StreamExt};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use tokio_tungstenite::tungstenite::Message;
 
 use super::wire::Request;
@@ -21,6 +21,124 @@ pub fn answer(person: &str, threat: &str) -> Value {
         "vehicle_where": "nowhere", "vehicle_moving": "no", "title": "Person at the gate",
         "happened": "A person waits.", "uncertain": "", "threat": threat, "confidence": "high",
     })
+}
+
+#[derive(Clone, Default)]
+pub struct By {
+    pub id: &'static str,
+    pub parent: Option<&'static str>,
+    pub user: Option<&'static str>,
+}
+
+pub fn by(id: &'static str) -> By {
+    By {
+        id,
+        ..By::default()
+    }
+}
+
+pub fn after(id: &'static str, parent: &'static str) -> By {
+    By {
+        parent: Some(parent),
+        ..by(id)
+    }
+}
+
+struct Entity {
+    state: String,
+    attributes: Map<String, Value>,
+    by: By,
+    changed: f64,
+    updated: f64,
+}
+
+#[derive(Default)]
+pub struct House(BTreeMap<String, Entity>);
+
+impl House {
+    fn whole(entity: &Entity) -> Value {
+        let By { id, parent, user } = &entity.by;
+        let context = if parent.is_none() && user.is_none() {
+            json!(id)
+        } else {
+            json!({ "id": id, "parent_id": parent, "user_id": user })
+        };
+        let mut whole = json!({
+            "s": entity.state, "a": entity.attributes, "c": context, "lc": entity.changed,
+        });
+        if entity.updated != entity.changed {
+            whole["lu"] = json!(entity.updated);
+        }
+        whole
+    }
+
+    pub fn all(&self) -> Value {
+        let all: Map<_, _> = self
+            .0
+            .iter()
+            .map(|(id, entity)| (id.clone(), Self::whole(entity)))
+            .collect();
+        json!({ "a": all })
+    }
+
+    pub fn write(&mut self, id: &str, state: &str, attributes: Value, by: By, at: f64) -> Value {
+        let mut new = Entity {
+            state: state.into(),
+            attributes: attributes.as_object().unwrap().clone(),
+            by,
+            changed: at,
+            updated: at,
+        };
+        let Some(old) = self.0.remove(id) else {
+            let whole = Self::whole(&new);
+            self.0.insert(id.into(), new);
+            return json!({ "a": { id: whole } });
+        };
+        let mut added = json!({});
+        if old.state == new.state {
+            new.changed = old.changed;
+            added["lu"] = json!(new.updated);
+        } else {
+            added["s"] = json!(new.state);
+            added["lc"] = json!(new.changed);
+        }
+        let mut context = Map::new();
+        if old.by.parent != new.by.parent {
+            context.insert("parent_id".into(), json!(new.by.parent));
+        }
+        if old.by.user != new.by.user {
+            context.insert("user_id".into(), json!(new.by.user));
+        }
+        if !context.is_empty() {
+            if old.by.id != new.by.id {
+                context.insert("id".into(), json!(new.by.id));
+            }
+            added["c"] = context.into();
+        } else if old.by.id != new.by.id {
+            added["c"] = json!(new.by.id);
+        }
+        let mut changes = json!({});
+        let more: Map<_, _> = new
+            .attributes
+            .iter()
+            .filter(|(name, value)| old.attributes.get(*name) != Some(value))
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect();
+        if !more.is_empty() {
+            added["a"] = more.into();
+        }
+        let gone: Vec<_> = old
+            .attributes
+            .keys()
+            .filter(|name| !new.attributes.contains_key(*name))
+            .collect();
+        if !gone.is_empty() {
+            changes["-"] = json!({ "a": gone });
+        }
+        changes["+"] = added;
+        self.0.insert(id.into(), new);
+        json!({ "c": { id: changes } })
+    }
 }
 
 pub struct HomeStand {

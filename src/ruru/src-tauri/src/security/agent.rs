@@ -19,8 +19,8 @@ use super::{
     config::{Config, Connection, Controls, Files},
     frigate::{self, Layout, MAX_STILL, PastReview, Severity, StillError, Track},
     gotify,
-    home::{self, Activity, Heard, Memory},
-    incident::{Assessed, Delivery, Engine, Response, Shot, Still},
+    home::{self, Activity, Heard, Memory, Panel},
+    incident::{Alarm, Assessed, Delivery, Engine, Response, Shot, Still},
     links,
     live::Live,
     now,
@@ -685,19 +685,22 @@ impl Agent {
                 self.fault("home", Some(why));
             }
             Heard::States(event) => {
-                if let Some(state) = self.activity.apply(&self.config.home, &event, now) {
-                    self.alarm_is(state, now);
+                if let Some(panel) = self.activity.apply(&self.config.home, &event, now) {
+                    self.alarm_is(panel, now);
                 }
             }
         }
     }
 
-    fn alarm_is(&mut self, state: String, now: u64) {
+    fn alarm_is(&mut self, panel: Panel, now: u64) {
+        let cause = panel.cause(&self.memory);
+        let state = panel.state;
         let before = self.memory.alarm.clone();
-        if before.as_ref() == Some(&state) {
-            return;
-        }
         let mut memory = self.memory.clone();
+        memory.pending = (state == "pending").then(|| cause.clone());
+        if before.as_ref() == Some(&state) {
+            return self.remember(memory);
+        }
         let detected = memory.confirmed.is_some_and(|at| now < at + CONFIRMED_FOR);
         let went_off = state == "triggered" && before.is_some();
         let own = match state.as_str() {
@@ -722,7 +725,11 @@ impl Agent {
             self.drop_unwatched(now);
         }
         if went_off && !own {
-            self.alarm_went_off(now);
+            self.alarm_went_off(Alarm {
+                at: now,
+                mode: cause.mode,
+                sensors: cause.sensors,
+            });
         }
     }
 
@@ -737,7 +744,8 @@ impl Agent {
         });
     }
 
-    fn alarm_went_off(&mut self, now: u64) {
+    fn alarm_went_off(&mut self, alarm: Alarm) {
+        let now = alarm.at;
         let known = self.layout.as_ref().map(|layout| layout.cameras.clone());
         let mut cameras = match (&self.config.home.cameras, known) {
             (chosen, Some(known)) if chosen.is_empty() => known,
@@ -750,7 +758,7 @@ impl Agent {
         };
         cameras.truncate(crate::settings::MAX_TILES);
         self.engine.ai = self.config.ai.chosen();
-        self.engine.alarm(&cameras, now, || Store::new_id(now));
+        self.engine.alarm(&cameras, alarm, || Store::new_id(now));
         self.checks.follow(self.engine.open());
         self.checks.scan(&cameras, true);
     }

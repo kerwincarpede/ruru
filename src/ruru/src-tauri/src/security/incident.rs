@@ -10,12 +10,13 @@ use super::post::Post;
 use super::report::Report;
 use super::wire::Request;
 use super::{
-    Assessment, Threat,
+    AlarmSensor, Assessment, Threat,
     home::{Change, Home, remember},
 };
 use crate::mqtt::discovery::camera_label;
 
-const ALARM: &str = "The alarm went off";
+pub const ALARM: &str = "The alarm went off";
+const MAX_ALARMS: usize = 32;
 pub const QUIET: u64 = 120;
 const UPDATE_GAP: u64 = 60;
 const LOOK_GAP: u64 = 60;
@@ -203,6 +204,14 @@ impl Asked {
     }
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Alarm {
+    pub at: u64,
+    pub mode: Option<String>,
+    pub sensors: Vec<AlarmSensor>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Incident {
     pub id: String,
@@ -213,6 +222,8 @@ pub struct Incident {
     pub reasons: Vec<String>,
     #[serde(default)]
     pub requests: Vec<Asked>,
+    #[serde(default)]
+    pub alarms: Vec<Alarm>,
     pub cameras: Vec<String>,
     #[serde(default)]
     pub(super) joined: BTreeMap<String, u64>,
@@ -269,6 +280,7 @@ impl Incident {
             last_look: now,
             reasons: Vec::new(),
             requests: Vec::new(),
+            alarms: Vec::new(),
             cameras: Vec::new(),
             joined: BTreeMap::new(),
             announced: 0,
@@ -556,26 +568,27 @@ impl Incident {
         self.write(Kind::Assessment, title, body, pictures, now);
     }
 
-    fn write_alarm(&mut self, now: u64, brief: Option<Brief>, ai: bool) {
+    fn write_alarm(&mut self, alarm: &Alarm, brief: Option<Brief>, ai: bool) {
+        let now = alarm.at;
         let pictures = self.pictures(&self.cameras);
         if brief.is_some() {
             let picture = self.stills.iter().max_by_key(|still| still.shows);
-            let words = brief::alarm(now, ai, picture);
+            let words = brief::alarm(alarm, ai, picture);
             self.write_brief(Kind::Alarm, words, now);
             return;
         }
+        let (title, lead) = brief::went_off(alarm);
         let next = if ai {
             "Ruru is checking the cameras."
         } else {
             "Look at the cameras."
         };
         let body = format!(
-            "Another sensor set the alarm off at {}. {next}\n\n{}Cameras: {}.",
-            brief::at(now),
+            "{lead} {next}\n\n{}Cameras: {}.",
             self.seen(),
             plain(&names(&self.cameras))
         );
-        self.write(Kind::Alarm, ALARM.into(), body, pictures, now);
+        self.write(Kind::Alarm, title, body, pictures, now);
     }
 
     fn tick(&mut self, now: u64, brief: Option<Brief>, alone: bool, ai: bool) -> bool {
@@ -788,17 +801,20 @@ impl Engine {
         }
     }
 
-    pub fn alarm(&mut self, cameras: &[String], now: u64, id: impl FnOnce() -> String) {
+    pub fn alarm(&mut self, cameras: &[String], alarm: Alarm, id: impl FnOnce() -> String) {
         let request = Request {
             cameras: cameras.to_vec(),
             group: None,
             minutes: 0,
             reason: ALARM.into(),
         };
-        self.request(cameras, &request, now, id);
+        self.request(cameras, &request, alarm.at, id);
         let (brief, ai) = (self.brief, self.ai);
         if let Some(incident) = self.incidents.iter_mut().find(|i| i.is_open()) {
-            incident.write_alarm(now, brief, ai);
+            incident.write_alarm(&alarm, brief, ai);
+            if incident.alarms.len() < MAX_ALARMS {
+                incident.alarms.push(alarm);
+            }
         }
     }
 
@@ -1135,7 +1151,7 @@ impl Engine {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::security::{Place, Seen, Sighting};
 
@@ -1588,6 +1604,28 @@ mod tests {
         assert_eq!(sent[0].priority, SILENT);
     }
 
+    pub(in crate::security) fn went_off(at: u64, sensors: &[&str]) -> Alarm {
+        let sensors = sensors.iter().map(|name| AlarmSensor {
+            name: (*name).into(),
+            at,
+        });
+        Alarm {
+            at,
+            mode: Some("armed_away".into()),
+            sensors: sensors.collect(),
+        }
+    }
+
+    #[test]
+    fn an_incident_saved_before_alarms_had_a_cause_loads() {
+        let mut engine = Engine::default();
+        engine.alarm(&["yard".into()], went_off(1000, &["Beam"]), || "a".into());
+        let mut old = serde_json::to_value(engine.take_changed().remove(0)).unwrap();
+        old.as_object_mut().unwrap().remove("alarms").unwrap();
+        let old: Incident = serde_json::from_value(old).unwrap();
+        assert!(old.alarms.is_empty() && old.requests[0].minutes == 0);
+    }
+
     #[test]
     fn another_sensor_s_alarm_is_sent_at_once_with_or_without_an_ai() {
         for ai in [true, false] {
@@ -1597,7 +1635,7 @@ mod tests {
                     brief,
                     ..Engine::default()
                 };
-                engine.alarm(&["yard".into()], 1000, || "a".into());
+                engine.alarm(&["yard".into()], went_off(1000, &[]), || "a".into());
                 engine.tick(1000, &me());
                 let sent = deliver(&mut engine, 1000);
                 assert_eq!(sent.len(), 1);
@@ -1609,7 +1647,7 @@ mod tests {
             }
         }
         let mut engine = watched(1000);
-        engine.alarm(&["yard".into()], 1020, || "b".into());
+        engine.alarm(&["yard".into()], went_off(1020, &[]), || "b".into());
         engine.tick(1020, &me());
         assert_eq!(deliver(&mut engine, 1020)[0].kind, Kind::Alarm);
         assert_eq!(engine.open().unwrap().id, "a", "it joins the open one");

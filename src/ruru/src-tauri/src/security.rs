@@ -317,6 +317,12 @@ pub struct Doing {
     pub pictures: usize,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AlarmSensor {
+    pub name: String,
+    pub at: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct IncidentItem {
     pub id: String,

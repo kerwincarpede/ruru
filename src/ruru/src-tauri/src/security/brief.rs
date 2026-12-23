@@ -1,7 +1,7 @@
 use super::{
     Confidence, Threat,
     assess::{level, local},
-    incident::{Assessed, Incident, Still},
+    incident::{ALARM, Alarm, Assessed, Incident, Still},
     report::Report,
 };
 use crate::mqtt::discovery::camera_label;
@@ -215,18 +215,20 @@ pub fn start(incident: &Incident, brief: Brief, alone: bool) -> Words {
     words(facts(incident), body(&lead, "", &[others, next]), picture)
 }
 
-pub fn alarm(now: u64, ai: bool, picture: Option<&Still>) -> Words {
-    let lead = format!("Another sensor set the alarm off at {}.", at(now));
+pub fn went_off(alarm: &Alarm) -> (String, String) {
+    let at = at(alarm.at);
+    let lead = format!("Another sensor set the alarm off at {at}.");
+    (ALARM.into(), lead)
+}
+
+pub fn alarm(alarm: &Alarm, ai: bool, picture: Option<&Still>) -> Words {
+    let (title, lead) = went_off(alarm);
     let next = if ai {
         "Ruru is checking the cameras."
     } else {
         "Open it to see the pictures."
     };
-    words(
-        "The alarm went off".into(),
-        body(&lead, "", &[next]),
-        picture,
-    )
+    words(title, body(&lead, "", &[next]), picture)
 }
 
 pub fn assessed(incident: &Incident, new: &Assessed) -> Words {
