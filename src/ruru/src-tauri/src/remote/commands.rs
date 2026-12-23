@@ -90,6 +90,9 @@ pub enum Request {
     SecurityIncident {
         id: String,
     },
+    IncidentCost {
+        id: String,
+    },
     RespondToIncident {
         id: String,
         response: Verdict,
@@ -340,6 +343,7 @@ async fn answer(app: &AppHandle, request: Request, visitor: &Visitor) -> Result<
         Request::InstallState => json(app.state::<Install>().get()),
         Request::SecurityIncidents => json(security::security_incidents().await?),
         Request::SecurityIncident { id } => json(security::security_incident(id).await?),
+        Request::IncidentCost { id } => json(security::incident_cost(id).await?),
         Request::RespondToIncident { id, response } => {
             let by = Some(visitor.name.clone());
             json(security::respond_to_incident(id, response, by).await?)
@@ -549,6 +553,7 @@ mod tests {
             ("install_state", json!({})),
             ("security_incidents", json!({})),
             ("security_incident", json!({ "id": "1000-ab" })),
+            ("incident_cost", json!({ "id": "1000-ab" })),
             (
                 "respond_to_incident",
                 json!({ "id": "1000-ab", "response": "confirmed" }),

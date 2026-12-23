@@ -2053,7 +2053,9 @@ fn replaced() -> bool {
 }
 
 pub fn run(files: Files) -> Result<(), String> {
-    if async_runtime::block_on(serve(files))? {
+    let again = async_runtime::block_on(serve(files));
+    super::spent::flush(Duration::from_secs(1));
+    if again? {
         std::process::exit(RESTART);
     }
     Ok(())

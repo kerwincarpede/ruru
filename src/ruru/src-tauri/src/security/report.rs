@@ -21,6 +21,7 @@ use super::{
     now, partial,
     post::{Post, Send},
     review, shrink,
+    spent::{Bill, Purpose},
     store::Store,
 };
 use crate::mqtt::discovery::camera_label;
@@ -856,6 +857,29 @@ pub async fn write(
     report: Report,
     tell: impl Fn(Progress) + Sync,
 ) -> Written {
+    ask(turn, writers, files, texts, report, tell, true).await
+}
+
+pub async fn try_again(
+    turn: Turn,
+    writers: Writers,
+    files: Files,
+    texts: Texts,
+    report: Report,
+) -> Written {
+    ask(turn, writers, files, texts, report, |_| {}, false).await
+}
+
+async fn ask(
+    turn: Turn,
+    writers: Writers,
+    files: Files,
+    texts: Texts,
+    report: Report,
+    tell: impl Fn(Progress) + Sync,
+    counted: bool,
+) -> Written {
+    let bill = |purpose| counted.then(|| Bill::to(&files, &report.id, purpose));
     let Writers { ai, reviewer } = writers;
     let pictures = match pictures(&files, &report) {
         Ok(pictures) => pictures,
@@ -870,6 +894,7 @@ pub async fn write(
         pictures,
         schema: schema(),
         effort: Some("low"),
+        bill: bill(Purpose::Report),
     };
     let shown = Mutex::new(Draft::default());
     let hear = |text: &str| {
@@ -907,7 +932,11 @@ pub async fn write(
     let checked = match turn.again(&files, now()) {
         Ok(()) => {
             let pictures = question.pictures;
-            review::check(&reviewer, &files, &texts, &report, &findings, pictures).await
+            let bill = bill(Purpose::Check);
+            review::check(
+                &reviewer, &files, &texts, &report, &findings, pictures, bill,
+            )
+            .await
         }
         Err(why) => Err(why),
     };
@@ -938,6 +967,7 @@ pub mod tests {
         Provider,
         frigate::Point,
         incident::{Engine, Verdict},
+        spent,
         store::TestDir,
         testing::{request, server},
     };
@@ -1362,6 +1392,68 @@ pub mod tests {
                 };
                 assert_eq!(named.heading(), title);
             }
+        });
+    }
+
+    #[test]
+    fn a_report_and_its_check_are_counted_and_an_interrupted_one_is_at_least() {
+        tauri::async_runtime::block_on(async {
+            let dir = TestDir::new();
+            let files = Files::at(&dir.0);
+            let mut report = finished();
+            report.stills.clear();
+            report.written = None;
+            Store::open(files.incidents())
+                .unwrap()
+                .begin_report(&report)
+                .unwrap();
+            let answers = [
+                ANSWER.replace("P2", "E1"),
+                review::tests::answer(&report).to_string(),
+            ];
+            let asked = std::sync::atomic::AtomicUsize::new(0);
+            let (url, _seen) = server(move |_| {
+                let turn = asked.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                json!({
+                    "choices": [{ "message": { "content": answers[turn % 2] } }],
+                    "usage": { "prompt_tokens": 1000, "completion_tokens": 100, "total_tokens": 1100 },
+                })
+                .to_string()
+                .into_bytes()
+            })
+            .await;
+            let silent = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+                .await
+                .unwrap();
+            let silent = format!("http://{}", silent.local_addr().unwrap());
+            let eyes = |url: &str| Ai {
+                provider: Provider::Ollama,
+                model: "eyes-1".into(),
+                url: url.into(),
+                key: String::new(),
+            };
+            let writing = |url: &str| {
+                let writers = Writers {
+                    ai: eyes(url),
+                    reviewer: Some(eyes(url)),
+                };
+                let texts = Texts {
+                    instructions: String::new(),
+                    normal: String::new(),
+                };
+                let turn = assess::take_turn(&files, now()).unwrap();
+                write(turn, writers, files.clone(), texts, report.clone(), |_| {})
+            };
+            assert!(!writing(&url).await.reviewer.is_empty());
+            let cost = spent::cost(&files, &report.id).unwrap();
+            assert_eq!((cost.questions, cost.tokens), (2, 2200));
+            assert!(!cost.at_least);
+            let interrupted = writing(&silent);
+            let stopped = tokio::time::timeout(Duration::from_millis(200), interrupted).await;
+            assert!(stopped.is_err());
+            let cost = spent::cost(&files, &report.id).unwrap();
+            assert_eq!((cost.questions, cost.tokens), (3, 2200));
+            assert!(cost.at_least);
         });
     }
 }

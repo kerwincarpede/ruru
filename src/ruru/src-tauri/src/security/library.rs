@@ -124,7 +124,7 @@ pub async fn again(
     }
     files.config()?.home.keep(&mut report.activity);
     let turn = assess::take_turn(&files, now()).map_err(assess::Refused::explain)?;
-    let written = report::write(turn, writers, files, texts, report, |_| {}).await;
+    let written = report::try_again(turn, writers, files, texts, report).await;
     if written.findings.is_some() {
         Ok(written)
     } else {
@@ -228,6 +228,8 @@ mod tests {
             assert!(!open(&files, &report.id, None).unwrap().contains("delivery"));
             assert_eq!(store.load_report(&report.id).unwrap(), report);
             assert_eq!(assess::count(&files, now()), 1);
+            let cost = crate::security::spent::cost(&files, &report.id).unwrap();
+            assert_eq!(cost.questions, 0, "a try is not the incident's");
         });
     }
 

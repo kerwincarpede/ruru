@@ -5,10 +5,11 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::{incident::Incident, report::Report};
+use super::{incident::Incident, report::Report, spent};
 use crate::host_controls::write_private;
 
 const INCIDENT: &str = "incident.json";
+const GOING: &str = ".going";
 const REPORT: &str = "report.json";
 const DAY: u64 = 24 * 60 * 60;
 
@@ -23,6 +24,13 @@ pub fn private_dir(path: &Path) -> io::Result<()> {
         .recursive(true)
         .mode(0o700)
         .create(path)
+}
+
+fn remove_folder(path: &Path) -> io::Result<()> {
+    match fs::remove_dir_all(path) {
+        Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
+        _ => Ok(()),
+    }
 }
 
 pub fn valid_id(id: &str) -> bool {
@@ -57,14 +65,24 @@ impl Store {
         self.folder(id).join(format!("{token}.jpg"))
     }
 
-    pub fn save(&self, incident: &Incident) -> io::Result<()> {
-        let folder = self.folder(&incident.id);
+    fn begin(&self, id: &str) -> io::Result<()> {
+        let folder = self.folder(id);
+        let new = !folder.exists();
         private_dir(&folder)?;
+        if new {
+            spent::begin(folder);
+        }
+        Ok(())
+    }
+
+    pub fn save(&self, incident: &Incident) -> io::Result<()> {
+        self.begin(&incident.id)?;
+        let folder = self.folder(&incident.id);
         write_private(&folder.join(INCIDENT), &serde_json::to_vec(incident)?)
     }
 
     pub fn save_still(&self, id: &str, jpeg: &[u8]) -> io::Result<String> {
-        private_dir(&self.folder(id))?;
+        self.begin(id)?;
         let token = random_hex(16)?;
         fs::OpenOptions::new()
             .write(true)
@@ -84,7 +102,7 @@ impl Store {
     }
 
     pub fn begin_report(&self, report: &Report) -> io::Result<()> {
-        private_dir(&self.folder(&report.id))?;
+        self.begin(&report.id)?;
         self.save_report(report)
     }
 
@@ -127,9 +145,12 @@ impl Store {
         if !valid_id(id) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        match fs::remove_dir_all(self.folder(id)) {
-            Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
-            _ => Ok(()),
+        let going = self.root.join(format!("{id}{GOING}"));
+        remove_folder(&going)?;
+        match fs::rename(self.folder(id), &going) {
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(err) => Err(err),
+            Ok(()) => remove_folder(&going),
         }
     }
 
@@ -170,6 +191,11 @@ impl Store {
     }
 
     pub fn prune(&self, now: u64, days: u16, open: Option<&str>) -> io::Result<()> {
+        for left in fs::read_dir(&self.root)?.flatten() {
+            if left.file_name().to_string_lossy().ends_with(GOING) {
+                remove_folder(&left.path())?;
+            }
+        }
         for id in self.ids()? {
             let started = id
                 .split('-')
@@ -230,6 +256,37 @@ mod tests {
 
     fn mode(path: &Path) -> u32 {
         fs::metadata(path).unwrap().permissions().mode() & 0o777
+    }
+
+    #[test]
+    fn a_deleted_incident_leaves_nothing_even_while_it_is_written_to() {
+        let dir = TestDir::new();
+        let store = Store::open(dir.0.clone()).unwrap();
+        for round in 0..200 {
+            let id = format!("{}-ab", 1000 + round);
+            store.save(&incident(&id)).unwrap();
+            for _ in 0..20 {
+                store.save_still(&id, b"picture").unwrap();
+            }
+            let folder = dir.0.join(&id);
+            let writing = std::sync::Barrier::new(2);
+            std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    writing.wait();
+                    for file in 0..2000 {
+                        if fs::write(folder.join(format!("{file}.new")), b"late").is_err() {
+                            break;
+                        }
+                    }
+                });
+                writing.wait();
+                store.delete(&id).unwrap();
+            });
+            assert!(!store.has(&id));
+        }
+        fs::create_dir(dir.0.join("1-ab.going")).unwrap();
+        store.prune(1000, 7, None).unwrap();
+        assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 0);
     }
 
     #[test]

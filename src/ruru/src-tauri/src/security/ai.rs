@@ -1,9 +1,11 @@
 use std::{
+    collections::BTreeSet,
     env, io,
     net::{ToSocketAddrs, UdpSocket},
     os::unix::process::ExitStatusExt,
     path::{Path, PathBuf},
     process::{ExitStatus, Stdio},
+    sync::{Mutex, MutexGuard, PoisonError},
     time::Duration,
 };
 
@@ -15,7 +17,11 @@ use tokio::{
     process::Command,
 };
 
-use super::{AiInput, Provider, store::private_dir};
+use super::{
+    AiInput, Provider,
+    spent::{self, Bill, Tokens},
+    store::private_dir,
+};
 use crate::settings::normalise_frigate_url;
 
 const TIMEOUT: Duration = Duration::from_secs(60);
@@ -41,6 +47,7 @@ pub struct Question {
     pub pictures: Vec<Picture>,
     pub schema: Value,
     pub effort: Option<&'static str>,
+    pub bill: Option<Bill>,
 }
 
 pub struct Picture {
@@ -122,20 +129,39 @@ impl Ai {
         claude: &Path,
         hear: Option<Hear<'_>>,
     ) -> Result<String, String> {
+        let mut asked = question.bill.as_ref().map(|bill| bill.asked(self.label()));
+        let mut uncounted = Tokens::default();
+        let used = asked
+            .as_mut()
+            .map_or(&mut uncounted, |asked| &mut asked.used);
+        let mut refusal = None;
         let answer = async {
+            let refusal = &mut refusal;
             match self.provider {
                 Provider::None => Err("No AI is chosen.".into()),
-                Provider::Ollama => self.chat(&format!("{}/v1", self.url), question, hear).await,
-                Provider::OpenRouter => {
-                    self.chat("https://openrouter.ai/api/v1", question, hear)
+                Provider::Ollama => {
+                    self.chat(&format!("{}/v1", self.url), question, hear, used, refusal)
                         .await
                 }
-                Provider::OpenAi => self.chat("https://api.openai.com/v1", question, hear).await,
+                Provider::OpenRouter => {
+                    self.chat(
+                        "https://openrouter.ai/api/v1",
+                        question,
+                        hear,
+                        used,
+                        refusal,
+                    )
+                    .await
+                }
+                Provider::OpenAi => {
+                    self.chat("https://api.openai.com/v1", question, hear, used, refusal)
+                        .await
+                }
                 Provider::ClaudeCode => {
                     let program = find_claude().ok_or(
                         "Claude Code was not found. Install it for the account Ruru runs as.",
                     )?;
-                    self.claude(&program, claude, question, hear).await
+                    self.claude(&program, claude, question, hear, used).await
                 }
             }
         };
@@ -148,9 +174,10 @@ impl Ai {
                     limit.as_secs()
                 ))
             })
+            .map_err(|why| refusal.unwrap_or(why))
     }
 
-    fn body(&self, question: &Question, stream: bool) -> Value {
+    fn body(&self, question: &Question, stream: bool, counted: bool) -> Value {
         let mut content = vec![json!({ "type": "text", "text": question.text })];
         for picture in &question.pictures {
             let data = STANDARD.encode(&picture.jpeg);
@@ -190,6 +217,9 @@ impl Ai {
             }
             _ => body["max_tokens"] = MAX_TOKENS.into(),
         }
+        if counted {
+            body["stream_options"] = json!({ "include_usage": true });
+        }
         body
     }
 
@@ -198,33 +228,71 @@ impl Ai {
         base: &str,
         question: &Question,
         hear: Option<Hear<'_>>,
+        used: &mut Tokens,
+        refusal: &mut Option<String>,
     ) -> Result<String, String> {
         let client = crate::frigate::client_builder()
             .timeout(TIMEOUT * 2)
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|err| err.to_string())?;
-        let mut request = client
-            .post(format!("{base}/chat/completions"))
-            .header("Content-Type", "application/json")
-            .body(self.body(question, hear.is_some()).to_string());
-        if !self.key.is_empty() {
-            request = request.bearer_auth(&self.key);
-        }
+        let send = |counted: bool| {
+            let mut request = client
+                .post(format!("{base}/chat/completions"))
+                .header("Content-Type", "application/json")
+                .body(self.body(question, hear.is_some(), counted).to_string());
+            if !self.key.is_empty() {
+                request = request.bearer_auth(&self.key);
+            }
+            request.send()
+        };
+        let counted = hear.is_some()
+            && question.bill.is_some()
+            && match self.provider {
+                Provider::OpenAi => true,
+                Provider::Ollama => !uncounted().contains(base),
+                _ => false,
+            };
         let lost = |err: reqwest::Error| {
             let cause = crate::frigate::describe(&err.without_url());
             format!("Could not reach {}: {cause}", self.name())
         };
-        let mut response = request.send().await.map_err(lost)?;
+        *used = Tokens::unknown();
+        let mut response = send(counted).await;
+        if counted
+            && self.provider == Provider::Ollama
+            && let Ok(refused) = &mut response
+            && matches!(refused.status().as_u16(), 400 | 422)
+        {
+            *refusal = Some(self.refused(refused.status().as_u16()));
+            if is_about_counting(refused).await {
+                response = send(false).await;
+                if response.as_ref().is_ok_and(|now| now.status().is_success()) {
+                    uncounted().insert(base.into());
+                    *refusal = None;
+                }
+            }
+        }
+        let mut response = response.map_err(|err| {
+            if err.is_connect() {
+                *used = Tokens::default();
+            }
+            lost(err)
+        })?;
         let status = response.status();
         if !status.is_success() {
+            *used = Tokens::default();
             return Err(self.refused(status.as_u16()));
         }
+        let priced = self.provider == Provider::OpenRouter;
         let mut reply = Reply::default();
         let mut size = 0;
         while let Some(chunk) = response.chunk().await.map_err(lost)? {
             size += chunk.len();
             let grown = reply.take(&chunk);
+            if let Some(tokens) = spent::chat(&reply.usage, priced) {
+                *used = tokens.so_far();
+            }
             if size > MAX_STREAM || reply.size() > MAX_REPLY {
                 return Err(format!("{}’s answer was too long.", self.name()));
             }
@@ -232,9 +300,11 @@ impl Ai {
                 hear(&reply.text);
             }
         }
-        reply
-            .answer()
-            .ok_or_else(|| format!("{} gave no answer.", self.name()))
+        let (answer, usage) = reply.answer();
+        if let Some(tokens) = spent::chat(&usage, priced) {
+            *used = tokens;
+        }
+        answer.ok_or_else(|| format!("{} gave no answer.", self.name()))
     }
 
     fn refused(&self, status: u16) -> String {
@@ -265,6 +335,7 @@ impl Ai {
         folder: &Path,
         question: &Question,
         hear: Option<Hear<'_>>,
+        used: &mut Tokens,
     ) -> Result<String, String> {
         private_dir(folder).map_err(|err| format!("Claude Code could not start: {err}"))?;
         let mut content = vec![json!({ "type": "text", "text": question.text })];
@@ -329,6 +400,7 @@ impl Ai {
         let mut child = command
             .spawn()
             .map_err(|err| format!("Claude Code could not start: {err}"))?;
+        *used = Tokens::unknown();
         let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
             return Err("Claude Code could not start.".into());
         };
@@ -340,6 +412,14 @@ impl Ai {
                 if let Ok(said) = serde_json::from_slice::<Value>(&line) {
                     if said["type"] == "result" {
                         last.clone_from(&line);
+                        if let Some(tokens) = spent::claude(&said) {
+                            *used = tokens;
+                        } else if said["subtype"] == "success"
+                            && said["is_error"] == true
+                            && *used == Tokens::unknown()
+                        {
+                            *used = Tokens::default();
+                        }
                     }
                     if let Some(hear) = hear
                         && follow_claude(&said, &mut written)
@@ -365,11 +445,27 @@ impl Ai {
     }
 }
 
+async fn is_about_counting(refused: &mut reqwest::Response) -> bool {
+    let mut said = Vec::new();
+    while said.len() < MAX_REPLY
+        && let Ok(Some(part)) = refused.chunk().await
+    {
+        said.extend_from_slice(&part);
+    }
+    String::from_utf8_lossy(&said).contains("stream_options")
+}
+
+fn uncounted() -> MutexGuard<'static, BTreeSet<String>> {
+    static ADDRESSES: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+    ADDRESSES.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 #[derive(Default)]
 struct Reply {
     rest: Vec<u8>,
     plain: Vec<u8>,
     text: String,
+    usage: Value,
     failed: bool,
 }
 
@@ -392,6 +488,9 @@ impl Reply {
             return;
         };
         if let Ok(event) = serde_json::from_slice::<Value>(data) {
+            if event["usage"].is_object() {
+                self.usage.clone_from(&event["usage"]);
+            }
             self.failed |= !event["error"].is_null();
             if let Some(more) = event["choices"][0]["delta"]["content"].as_str() {
                 self.text.push_str(more);
@@ -403,18 +502,22 @@ impl Reply {
         self.rest.len() + self.plain.len() + self.text.len()
     }
 
-    fn answer(mut self) -> Option<String> {
+    fn answer(mut self) -> (Option<String>, Value) {
         let rest = std::mem::take(&mut self.rest);
         self.line(&rest);
         if self.failed {
-            return None;
+            return (None, self.usage);
         }
         if !self.text.is_empty() {
-            return Some(self.text);
+            return (Some(self.text), self.usage);
         }
-        let reply: Value = serde_json::from_slice(&self.plain).ok()?;
-        let text = reply["choices"][0]["message"]["content"].as_str()?;
-        Some(text.to_string())
+        let reply: Value = serde_json::from_slice(&self.plain).unwrap_or_default();
+        let text = reply["choices"][0]["message"]["content"].as_str();
+        let text = text.map(str::to_string);
+        if self.usage.is_null() {
+            self.usage.clone_from(&reply["usage"]);
+        }
+        (text, self.usage)
     }
 }
 
@@ -519,7 +622,10 @@ pub fn on_this_computer(url: &str) -> bool {
 mod tests {
     use super::*;
     use crate::security::{
-        store::TestDir,
+        config::Files,
+        report::tests::incident,
+        spent::Purpose,
+        store::{Store, TestDir},
         testing::{answer_once, server},
     };
 
@@ -542,6 +648,7 @@ mod tests {
             }],
             schema: json!({ "type": "object" }),
             effort: Some("low"),
+            bill: None,
         }
     }
 
@@ -575,9 +682,9 @@ mod tests {
 
     #[test]
     fn openrouter_and_openai_are_asked_not_to_keep_pictures() {
-        let body = ai(Provider::OpenRouter, "").body(&question(), false);
+        let body = ai(Provider::OpenRouter, "").body(&question(), false, false);
         assert_eq!(body["provider"]["data_collection"], "deny");
-        let body = ai(Provider::OpenAi, "").body(&question(), false);
+        let body = ai(Provider::OpenAi, "").body(&question(), false, false);
         assert_eq!(body["store"], false);
         assert!(body.get("max_tokens").is_none());
     }
@@ -646,6 +753,370 @@ mod tests {
         });
     }
 
+    fn billed(files: &Files) -> Question {
+        let store = Store::open(files.incidents()).unwrap();
+        store.save(&incident()).unwrap();
+        Question {
+            bill: Some(Bill::to(files, "1000-ab", Purpose::Look)),
+            ..question()
+        }
+    }
+
+    #[test]
+    fn each_ai_s_tokens_and_cost_are_read_from_its_own_reply() {
+        let openrouter = r#"{"choices":[{"message":{"content":"yes"}}],"usage":{"prompt_tokens":194,"prompt_tokens_details":{"cached_tokens":100,"cache_write_tokens":50},"completion_tokens":6,"completion_tokens_details":{"reasoning_tokens":2},"total_tokens":200,"cost":0.95,"is_byok":false,"cost_details":{"upstream_inference_cost":null}}}"#;
+        let openrouter_stream = "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"yes\"},\"finish_reason\":\"stop\"}]}\n\ndata: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"\",\"role\":\"assistant\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":190,\"completion_tokens\":10,\"total_tokens\":200,\"cost\":0.95}}\n\ndata: [DONE]\n\n";
+        let openai_stream = "data: {\"choices\":[{\"delta\":{\"content\":\"yes\"}}],\"usage\":null}\n\ndata: {\"choices\":[],\"usage\":{\"prompt_tokens\":190,\"completion_tokens\":10,\"total_tokens\":200,\"prompt_tokens_details\":{\"cached_tokens\":128,\"audio_tokens\":0},\"completion_tokens_details\":{\"reasoning_tokens\":5}}}\n\ndata: [DONE]\n\n";
+        let ollama = r#"{"choices":[{"message":{"content":"yes"}}],"usage":{"prompt_tokens":190,"completion_tokens":10,"total_tokens":200}}"#;
+        let dir = TestDir::new();
+        let billed = billed(&Files::at(&dir.0));
+        tauri::async_runtime::block_on(async {
+            for (provider, reply, streamed, cost) in [
+                (Provider::OpenRouter, openrouter, false, Some(0.95)),
+                (Provider::OpenRouter, openrouter_stream, true, Some(0.95)),
+                (Provider::OpenAi, openai_stream, true, None),
+                (Provider::Ollama, openai_stream, true, None),
+                (Provider::Ollama, ollama, false, None),
+            ] {
+                for (question, counted) in [(&billed, true), (&question(), false)] {
+                    let (url, mut asked) = server(move |_| reply.as_bytes().to_vec()).await;
+                    let hear = |_: &str| {};
+                    let hear = streamed.then_some(&hear as Hear<'_>);
+                    let mut used = Tokens::unknown();
+                    let answer = ai(provider, "")
+                        .chat(&url, question, hear, &mut used, &mut None)
+                        .await;
+                    assert_eq!(answer.unwrap(), "yes");
+                    assert_eq!((used.all(), used.cost), (200, cost), "{reply}");
+                    assert!(!used.partial, "{reply}");
+                    let asked = asked.recv().await.unwrap();
+                    assert_eq!(
+                        asked.contains("\"stream_options\":{\"include_usage\":true}"),
+                        counted && streamed && provider != Provider::OpenRouter
+                    );
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn counting_leaves_the_question_as_it_was() {
+        for provider in [Provider::Ollama, Provider::OpenRouter, Provider::OpenAi] {
+            let ai = ai(provider, "");
+            let mut plain = ai.body(&question(), true, false);
+            let counted = ai.body(&question(), true, true);
+            plain["stream_options"] = json!({ "include_usage": true });
+            assert_eq!(counted, plain);
+        }
+    }
+
+    #[test]
+    fn an_answer_that_is_no_object_is_an_error_and_never_a_crash() {
+        let odd = [
+            "[]",
+            "[1]",
+            "\"yes\"",
+            "3",
+            "true",
+            "null",
+            "{}",
+            "{\"choices\":3,\"usage\":[]}",
+            "{\"choices\":[\"x\"],\"usage\":\"x\"}",
+            "{\"choices\":[{\"message\":[]}],\"usage\":{\"prompt_tokens\":\"x\"}}",
+        ];
+        tauri::async_runtime::block_on(async {
+            for provider in [Provider::Ollama, Provider::OpenRouter, Provider::OpenAi] {
+                for body in odd {
+                    let event = format!("data: {body}\n\ndata: [DONE]\n\n");
+                    for (reply, streamed) in [
+                        (body.to_string(), false),
+                        (body.to_string(), true),
+                        (event.clone(), true),
+                        (event, false),
+                    ] {
+                        let sent = reply.clone();
+                        let (url, _seen) = server(move |_| sent.clone().into_bytes()).await;
+                        let hear = |_: &str| {};
+                        let hear = streamed.then_some(&hear as Hear<'_>);
+                        let mut used = Tokens::default();
+                        let answer = ai(provider, "")
+                            .chat(&url, &question(), hear, &mut used, &mut None)
+                            .await;
+                        assert!(answer.unwrap_err().ends_with("gave no answer."), "{reply}");
+                        assert_eq!(used, Tokens::unknown(), "{reply}");
+                    }
+                }
+            }
+        });
+
+        let dir = TestDir::new();
+        let program = dir.0.join("claude");
+        let hear = |_: &str| {};
+        for body in odd {
+            let result = format!(
+                r#"{{"type":"result","subtype":"success","is_error":false,"structured_output":{body},"modelUsage":{body}}}"#
+            );
+            let event = format!(r#"{{"type":"stream_event","event":{body}}}"#);
+            for hear in [None, Some(&hear as Hear<'_>)] {
+                let ask = |lines: &str| {
+                    let script = format!("#!/bin/sh\ncat > /dev/null\ncat <<'END'\n{lines}\nEND\n");
+                    write_program(&program, &script);
+                    let mut used = Tokens::default();
+                    let answer =
+                        tauri::async_runtime::block_on(ai(Provider::ClaudeCode, "").claude(
+                            &program,
+                            &dir.0.join("empty"),
+                            &question(),
+                            hear,
+                            &mut used,
+                        ));
+                    (answer, used)
+                };
+                let (answer, used) = ask(&format!("{body}\n{event}"));
+                assert!(answer.is_err(), "{body}");
+                assert_eq!(used, Tokens::unknown(), "{body}");
+                assert!(ask(&format!("{body}\n{event}\n{result}")).0.is_ok());
+            }
+        }
+    }
+
+    async fn stand(
+        stay: bool,
+        respond: impl Fn(&Value) -> (&'static str, String) + Send + 'static,
+    ) -> (String, tokio::sync::mpsc::UnboundedReceiver<Value>) {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let (seen, asked) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            let mut open = Vec::new();
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let mut request = Vec::new();
+                let body: Value = loop {
+                    let mut part = [0; 4096];
+                    let read = stream.read(&mut part).await.unwrap();
+                    assert!(read > 0);
+                    request.extend_from_slice(&part[..read]);
+                    let text = String::from_utf8_lossy(&request);
+                    let body = text.split_once("\r\n\r\n").map(|(_, body)| body);
+                    if let Some(Ok(body)) = body.map(serde_json::from_str) {
+                        break body;
+                    }
+                };
+                let (head, answer) = respond(&body);
+                let missing = if head.ends_with("Cut") { 99 } else { 0 };
+                let length = answer.len() + missing;
+                let reply = format!(
+                    "HTTP/1.1 {head}\r\nConnection: close\r\nContent-Length: {length}\r\n\r\n{answer}"
+                );
+                stream.write_all(reply.as_bytes()).await.unwrap();
+                let _ = seen.send(body);
+                open.extend(stay.then_some(stream));
+            }
+        });
+        (url, asked)
+    }
+
+    const COUNTED: &str = "data: {\"choices\":[{\"delta\":{\"content\":\"yes\"}}]}\n\ndata: {\"choices\":[],\"usage\":{\"prompt_tokens\":190,\"completion_tokens\":10}}\n\n";
+
+    #[test]
+    fn an_address_that_refuses_to_count_is_asked_again_at_once_without_it() {
+        tauri::async_runtime::block_on(async {
+            let dir = TestDir::new();
+            let billed = billed(&Files::at(&dir.0));
+            let hear = |_: &str| {};
+            for refusal in ["400 Bad Request", "422 Unprocessable Content"] {
+                let (url, mut asked) = stand(false, move |body| {
+                    if body.get("stream_options").is_some() {
+                        (
+                            refusal,
+                            r#"{"error":"unknown field \"stream_options\""}"#.into(),
+                        )
+                    } else {
+                        ("200 OK", COUNTED.into())
+                    }
+                })
+                .await;
+                let ai = ai(Provider::Ollama, &url);
+                for _ in 0..2 {
+                    let answer = ai
+                        .ask_within(TIMEOUT, &billed, Path::new("/"), Some(&hear))
+                        .await;
+                    assert_eq!(answer.unwrap(), "yes", "{refusal}");
+                }
+                let mut first = asked.recv().await.unwrap();
+                let again = asked.recv().await.unwrap();
+                assert!(
+                    first
+                        .as_object_mut()
+                        .unwrap()
+                        .remove("stream_options")
+                        .is_some()
+                );
+                assert_eq!(first, again);
+                assert_eq!(asked.recv().await.unwrap(), again, "remembered");
+                assert!(asked.try_recv().is_err());
+            }
+
+            let (url, mut asked) =
+                stand(false, |_| ("400 Bad Request", "context length".into())).await;
+            let answer = ai(Provider::Ollama, &url)
+                .ask_within(TIMEOUT, &billed, Path::new("/"), Some(&hear))
+                .await;
+            assert!(answer.unwrap_err().contains("reads pictures"));
+            asked.recv().await.unwrap();
+            assert!(asked.try_recv().is_err(), "asked once");
+        });
+    }
+
+    #[test]
+    fn a_second_try_that_fails_leaves_the_first_refusal() {
+        tauri::async_runtime::block_on(async {
+            let dir = TestDir::new();
+            let billed = billed(&Files::at(&dir.0));
+            let hear = |_: &str| {};
+            for (head, limit) in [
+                ("503 Service Unavailable", TIMEOUT),
+                ("100 Continue", Duration::from_millis(500)),
+            ] {
+                let (url, mut asked) = stand(true, move |body| {
+                    if body.get("stream_options").is_some() {
+                        ("400 Bad Request", "stream_options".into())
+                    } else {
+                        (head, String::new())
+                    }
+                })
+                .await;
+                let answer = ai(Provider::Ollama, &url)
+                    .ask_within(limit, &billed, Path::new("/"), Some(&hear))
+                    .await;
+                assert!(answer.unwrap_err().contains("reads pictures"), "{head}");
+                assert!(asked.recv().await.is_some() && asked.recv().await.is_some());
+            }
+        });
+    }
+
+    #[test]
+    fn a_question_dropped_after_its_usage_arrived_keeps_it() {
+        tauri::async_runtime::block_on(async {
+            let dir = TestDir::new();
+            let files = Files::at(&dir.0);
+            let billed = billed(&files);
+            let (url, _asked) = stand(true, |_| ("200 Cut", COUNTED.into())).await;
+            let ai = ai(Provider::Ollama, &url);
+            let (heard, hearing) = std::sync::mpsc::channel();
+            let hear = move |_: &str| heard.send(()).unwrap();
+            let asking = ai.ask_within(TIMEOUT, &billed, Path::new("/"), Some(&hear));
+            tokio::select! {
+                biased;
+                () = async { while hearing.try_recv().is_err() { tokio::task::yield_now().await } } => {}
+                _ = asking => panic!("it must still be going on"),
+            }
+            let cost = spent::cost(&files, "1000-ab").unwrap();
+            assert_eq!((cost.tokens, cost.questions, cost.at_least), (200, 1, true));
+        });
+    }
+
+    #[test]
+    fn what_was_used_is_kept_when_the_rest_never_comes() {
+        tauri::async_runtime::block_on(async {
+            let dir = TestDir::new();
+            let files = Files::at(&dir.0);
+            let billed = billed(&files);
+            let hear = |_: &str| {};
+            let (url, _asked) = stand(false, |_| ("200 Cut", COUNTED.into())).await;
+            let answer = ai(Provider::Ollama, &url)
+                .ask_within(TIMEOUT, &billed, Path::new("/"), Some(&hear))
+                .await;
+            assert!(answer.unwrap_err().starts_with("Could not reach Ollama"));
+            let cost = spent::cost(&files, "1000-ab").unwrap();
+            assert_eq!((cost.tokens, cost.at_least), (200, true));
+        });
+    }
+
+    #[test]
+    fn a_question_that_reached_nobody_costs_nothing_and_one_cut_off_is_at_least() {
+        tauri::async_runtime::block_on(async {
+            let dir = TestDir::new();
+            let files = Files::at(&dir.0);
+            let question = billed(&files);
+            let ask = |url: String| {
+                let question = &question;
+                async move {
+                    let ai = ai(Provider::Ollama, &url);
+                    let limit = Duration::from_millis(500);
+                    ai.ask_within(limit, question, Path::new("/"), None).await
+                }
+            };
+            let closed = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+            let nobody = format!("http://{}", closed.local_addr().unwrap());
+            drop(closed);
+            assert!(ask(nobody).await.is_err());
+            let (refused, _seen) = answer_once("429 Too Many Requests", b"").await;
+            assert!(ask(refused).await.is_err());
+            let cost = spent::cost(&files, "1000-ab").unwrap();
+            assert_eq!((cost.questions, cost.tokens, cost.at_least), (2, 0, false));
+
+            let silent = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+                .await
+                .unwrap();
+            let url = format!("http://{}", silent.local_addr().unwrap());
+            assert!(ask(url).await.unwrap_err().contains("did not answer"));
+            let cost = spent::cost(&files, "1000-ab").unwrap();
+            assert_eq!((cost.questions, cost.at_least), (3, true));
+        });
+    }
+
+    #[test]
+    fn claude_code_s_own_totals_are_read_even_when_it_fails() {
+        let dir = TestDir::new();
+        let program = dir.0.join("claude");
+        let used = r#""total_cost_usd":0.0305,"usage":{"input_tokens":3,"output_tokens":9},"modelUsage":{"eyes-1":{"inputTokens":20000,"outputTokens":900,"cacheReadInputTokens":50,"cacheCreationInputTokens":50,"webSearchRequests":0,"costUSD":0.0305,"costBasis":"list"}}"#;
+        let empty = r#""total_cost_usd":0,"modelUsage":{}"#;
+        for (result, tokens) in [
+            (
+                format!(r#""subtype":"success","is_error":false,"result":"yes",{used}"#),
+                Some((21_000, Some(0.0305))),
+            ),
+            (
+                format!(
+                    r#""subtype":"error_max_structured_output_retries","is_error":true,{used}"#
+                ),
+                Some((21_000, Some(0.0305))),
+            ),
+            (
+                format!(
+                    r#""subtype":"success","is_error":true,"result":"Please run /login",{empty}"#
+                ),
+                Some((0, None)),
+            ),
+            (
+                format!(r#""subtype":"error_during_execution","is_error":true,{empty}"#),
+                None,
+            ),
+            (
+                r#""subtype":"success","is_error":false,"result":"yes""#.into(),
+                None,
+            ),
+        ] {
+            write_program(
+                &program,
+                &format!("#!/bin/sh\ncat > /dev/null\necho '{{\"type\":\"result\",{result}}}'\n"),
+            );
+            let mut used = Tokens::default();
+            let _ = tauri::async_runtime::block_on(ai(Provider::ClaudeCode, "").claude(
+                &program,
+                &dir.0.join("empty"),
+                &question(),
+                None,
+                &mut used,
+            ));
+            let read = (!used.partial).then(|| (used.all(), used.cost));
+            assert_eq!(read, tokens, "{result}");
+        }
+    }
+
     #[test]
     fn a_reply_may_be_cut_anywhere_on_its_way() {
         let events = "data: {\"choices\":[{\"delta\":{\"content\":\"Zoë \"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"waits.\"}}]}";
@@ -654,7 +1125,7 @@ mod tests {
             for part in events.as_bytes().chunks(size) {
                 reply.take(part);
             }
-            assert_eq!(reply.answer().unwrap(), "Zoë waits.", "{size}");
+            assert_eq!(reply.answer().0.unwrap(), "Zoë waits.", "{size}");
         }
     }
 
@@ -688,6 +1159,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"","structu
             &folder,
             &question(),
             None,
+            &mut Tokens::default(),
         ));
         assert_eq!(answer.unwrap(), "{\"a\":1}");
         let read = |name: &str| std::fs::read_to_string(folder.join(name)).unwrap();
@@ -725,6 +1197,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"","structu
             &dir.0.join("empty"),
             &question(),
             Some(&hear),
+            &mut Tokens::default(),
         ));
         assert_eq!(answer.unwrap(), "{\"a\":1}");
         assert_eq!(
@@ -753,6 +1226,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"yes"}'
             &folder,
             &question(),
             None,
+            &mut Tokens::default(),
         ))
         .unwrap();
         let score = |path: &Path| -> i32 {
@@ -779,6 +1253,7 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"yes"}'
                 &dir.0.join("empty"),
                 &question(),
                 None,
+                &mut Tokens::default(),
             ));
             assert!(result.unwrap_err().contains(error), "{script}");
         }

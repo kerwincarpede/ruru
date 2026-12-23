@@ -75,7 +75,7 @@ pub async fn again(files: Files, id: &str, ai: Ai, texts: Texts) -> Result<Asses
     };
     let turn = assess::take_turn(&files, now()).map_err(assess::Refused::explain)?;
     Ok(
-        assess::assess(turn, ai, files, texts, incident.id, evidence, stills)
+        assess::try_again(turn, ai, files, texts, incident.id, evidence, stills)
             .await
             .result,
     )
@@ -156,6 +156,8 @@ mod tests {
             assert!(asked.contains("what was known at 1010"));
             assert_eq!(store.load("1000-ab").unwrap(), incident);
             assert_eq!(assess::count(&files, now()), 1);
+            let cost = crate::security::spent::cost(&files, "1000-ab").unwrap();
+            assert_eq!(cost.questions, 0, "a try is not the incident's");
         });
     }
 
