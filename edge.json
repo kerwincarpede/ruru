@@ -1,26 +1,32 @@
 {
-  "version": "0.26.0",
-  "notes": "- Add a Threat detected sensor for alarms",
-  "pub_date": "2026-12-23T20:16:07Z",
+  "version": "0.26.1",
+  "notes": "- Accept any Home Assistant token",
+  "pub_date": "2026-12-23T20:58:13Z",
   "platforms": {
     "linux-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3FaWDQya05qWEx5aUVqMlkyUG1hc0JNQ3V5UktOMWd1NDNlWmpYbkx3NU5TemdmRktiTXN5YlJZclFidTJ4b2p5N1NjcHRIVGtvbFEwelh5c3kxNmc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDU2OTI5CWZpbGU6UnVydV8wLjI2LjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjI2LjAKYnNvcEZxN3VzS2ZlNFlTWm1LOTZFSHgrYmVYNmc2WjhHdkRWWTZCRHdvcCtZL2lpUzdqaWJtQUM2aEtsTU0ySVRNck12bWVpOHB2YTRFdnA3YmJIQkE9PQo=",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.26.0/Ruru_0.26.0_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3JxeTRsdFNrSWVTTXFRYVFjbC9yRzNVWnhTMzJHNmpJTGU4WUhjTkJTVnBRSTVXNnZPR1N0YnRjYmJiNkloSUVveTVHdE03UkNnQWZ3V2VwRTJ1a1FnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDU5NDU5CWZpbGU6UnVydV8wLjI2LjFfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjI2LjEKRWJuVjc4NEhsNTVIcS9VcmEwVndCK1NxRzBaOVhONzR2SUNsS3BIcTBqSEQ5OWRmM0hrNlJydlZGeURyd2pQdGNrRjdxbFpmWlJ0WnZNUms4cmNEQUE9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.26.1/Ruru_0.26.1_amd64.AppImage"
     },
     "linux-x86_64-appimage": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3FaWDQya05qWEx5aUVqMlkyUG1hc0JNQ3V5UktOMWd1NDNlWmpYbkx3NU5TemdmRktiTXN5YlJZclFidTJ4b2p5N1NjcHRIVGtvbFEwelh5c3kxNmc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDU2OTI5CWZpbGU6UnVydV8wLjI2LjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjI2LjAKYnNvcEZxN3VzS2ZlNFlTWm1LOTZFSHgrYmVYNmc2WjhHdkRWWTZCRHdvcCtZL2lpUzdqaWJtQUM2aEtsTU0ySVRNck12bWVpOHB2YTRFdnA3YmJIQkE9PQo=",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.26.0/Ruru_0.26.0_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3JxeTRsdFNrSWVTTXFRYVFjbC9yRzNVWnhTMzJHNmpJTGU4WUhjTkJTVnBRSTVXNnZPR1N0YnRjYmJiNkloSUVveTVHdE03UkNnQWZ3V2VwRTJ1a1FnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDU5NDU5CWZpbGU6UnVydV8wLjI2LjFfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjI2LjEKRWJuVjc4NEhsNTVIcS9VcmEwVndCK1NxRzBaOVhONzR2SUNsS3BIcTBqSEQ5OWRmM0hrNlJydlZGeURyd2pQdGNrRjdxbFpmWlJ0WnZNUms4cmNEQUE9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.26.1/Ruru_0.26.1_amd64.AppImage"
     },
     "linux-x86_64-deb": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2dYd1E2eSt1YzF4eTZXaFdWbjZSV0gvKzlwYnNkOEQ0dkdYekM5aGhwUHRFNkh4NEZmWUgyTGE3cXFKazh6M0FnS2lsMmJtNzNTZXdyYm10YndrSndVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDU2OTI5CWZpbGU6UnVydV8wLjI2LjBfYW1kNjQuZGViCXZlcnNpb246MC4yNi4wClJIajVCT0RQMU1WcTVoUjMybGVGYnJud1MvQUQvZHB5emlBcTZoVW1kVy94cVM4M3JCbUo2Si90eGtLTkRaMVJhZDl0aFNXSnJQbHJ2emp6Yi9iWkNRPT0K",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.26.0/Ruru_0.26.0_amd64.deb"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2tuN0ZmSEhqQk5NbVV2NDU0TTJZNThqcGN4cVg4L25HRWptT2ZzRHh4bi90MEFTYjVtL0l2a1d0aXV6cmJ1ZnJ3cnRTbFZhWnZ5cDB2bGFySERqN0EwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDU5NDU5CWZpbGU6UnVydV8wLjI2LjFfYW1kNjQuZGViCXZlcnNpb246MC4yNi4xClg1Mk40YnNubVVxMUtRR0drZW9vWThMRStseVpLNVVza1d4R04vWXlXci9idUMveUdFdGMxL1ExOUxoSTVyZWp4NldPdmhqN0d3UVQrTmt6aHpGdUJBPT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.26.1/Ruru_0.26.1_amd64.deb"
     },
     "linux-x86_64-rpm": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3NZYzJmUksxVG1yYmJaZUN0ZkkyVTdZRzZGU0NHRWZGOHdZMDg3MWpWS3VkcWpaWm91SmRSZHlnL2NSMHhCUmNnWjR2SFhlRVNaWDA3OG9UTnlSZHcwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDU2OTI5CWZpbGU6UnVydS0wLjI2LjAtMS54ODZfNjQucnBtCXZlcnNpb246MC4yNi4wCjd2ZjNHdmtwR0tROHhnSkVjUTJNNUJpdlpVY3lkMFA2NWprQWZCSEVGbTRIZzROTW1mMWpLdEhaK0FqbXNDeHA3dXR2REFuM3E1WTh1L2NFelAyZERBPT0K",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.26.0/Ruru-0.26.0-1.x86_64.rpm"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2wxeDNKY3Z6ZkJ5VlkvUVNjc3JkUWx4N2x6SlF2UmZ0aXhnaHErRllTRWwvUDVwaHZTdE1haEwvVk1vTGphL2hnd1k5K1dDMXpMRDl5ZFVoUEp1WHdBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDU5NDU5CWZpbGU6UnVydS0wLjI2LjEtMS54ODZfNjQucnBtCXZlcnNpb246MC4yNi4xCjZpUXNSZ3JmK05RZ2Q3eHkxWCtWV1RNMXBzdkM3Ukhuc0VyRWh4OFNySWttY0NjS3E2ZFpHb2ZLT3lJcElycmcrUDgrTkFOd3lVTnNsOVFGRFAySEFnPT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.26.1/Ruru-0.26.1-1.x86_64.rpm"
     }
   },
   "changes": [
+    {
+      "version": "0.26.1",
+      "items": [
+        "Accept any Home Assistant token"
+      ]
+    },
     {
       "version": "0.26.0",
       "items": [
