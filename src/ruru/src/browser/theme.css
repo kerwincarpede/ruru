@@ -1,70 +1,21 @@
-:root.is-browser {
-  --bg: #0b0e13;
-  --surface: #131820;
-  --text: #eef1f5;
-  --text-muted: #a3adba;
-  --accent: #ffbe3d;
-  --accent-strong: #ffbe3d;
-  --accent-soft: #222c3a;
-  --border: #252d38;
-  --danger: #ff9492;
-  --scrim: rgb(6 8 11 / 75%);
-  --shadow: 0 18px 48px rgb(0 0 0 / 60%);
-  --wall: #06080b;
-  --on-wall: #eef1f5;
-  --chrome: rgb(28 35 45 / 90%);
-  --motion: #ffbe3d;
-  --alert: #ff5c55;
-  --high: #ff5c55;
-  --high-soft: #3a1c1f;
-  --medium: #ff9a9c;
-  --medium-soft: #38252a;
-  --calm: #8fc4b0;
-  --calm-soft: #1b2d28;
-
-  --low: #d9b8c0;
-  --unknown: #d3dae3;
-  --raised: #1c232d;
-  --edge: #6b7788;
-  --stem: #4a5666;
-  --faint: #7d8896;
-  --amber-light: #ffd06e;
-  --amber-deep: #e08a06;
-  --on-amber: #171002;
-  --lift: #18202b;
-  --clip: #2a3441;
-  --clip-alert: #415062;
-  --radius: 8px;
-  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
-
-  color-scheme: dark;
-  scrollbar-color: var(--stem) transparent;
-}
-
-@media (min-width: 768px) and (min-height: 521px), (min-width: 900px) {
-  :root.is-browser {
-    scrollbar-gutter: stable;
-  }
+:root.is-browser .owl {
+  flex: none;
 }
 
 .browser .owl {
-  --owl-brow: #ece0c8;
-  --owl-beak: #cdb48a;
-  --owl-glow: 0.38;
-  flex: none;
   height: auto;
 }
 
-.browser .owl:is(.is-awake, .is-puzzled) .owl-pupil {
+:root.is-browser .owl:is(.is-awake, .is-puzzled) .owl-pupil {
   transform: translate(var(--look-x, 0), var(--look-y, 0));
   transition: transform 280ms ease-out;
 }
 
-.browser .owl :is(.owl-eye, .owl-lash, .owl-glow) {
+:root.is-browser .owl :is(.owl-eye, .owl-lash, .owl-glow) {
   transition: opacity 180ms ease;
 }
 
-.browser .owl.is-closed .owl-r :is(.owl-eye, .owl-lash) {
+:root.is-browser .owl.is-closed .owl-r :is(.owl-eye, .owl-lash) {
   animation: none;
 }
 
@@ -112,12 +63,6 @@
   }
 }
 
-@keyframes fade {
-  from {
-    opacity: 0;
-  }
-}
-
 @keyframes rise {
   from {
     opacity: 0;
@@ -135,16 +80,5 @@
 @keyframes glow {
   to {
     opacity: 0.4;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .browser,
-  .browser *,
-  .browser *::before,
-  .browser *::after {
-    scroll-behavior: auto !important;
-    animation: none !important;
-    transition: none !important;
   }
 }

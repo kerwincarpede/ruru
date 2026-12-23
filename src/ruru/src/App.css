@@ -1,93 +1,16 @@
-:root {
-  --bg: #f6f4ef;
-  --surface: #ffffff;
-  --text: #1f1d1a;
-  --text-muted: #6b665d;
-  --accent: #b5762c;
-  --accent-strong: #9c6120;
-  --accent-soft: #f1dfc4;
-  --border: #e3ded4;
-  --danger: #b3261e;
-  --scrim: rgb(20 18 15 / 45%);
-  --shadow: 0 18px 48px rgb(20 18 15 / 22%);
-  --wall: #0d0e11;
-  --on-wall: #f4f2ee;
-  --chrome: rgb(30 33 40 / 78%);
-  --motion: #f2c14e;
-  --alert: #e5484d;
-  --high: #b3261e;
-  --high-soft: #f9dedb;
-  --medium: #7d5100;
-  --medium-soft: #f8e6bd;
-  --calm: #2f6b45;
-  --calm-soft: #dcecdf;
-
-  color-scheme: light dark;
-  font-family: "Instrument Sans Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
-  font-size: 16px;
-  line-height: 1.5;
-  color: var(--text);
-  background-color: var(--bg);
-  -webkit-font-smoothing: antialiased;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #15171c;
-    --surface: #1e2128;
-    --text: #ece9e3;
-    --text-muted: #a19c92;
-    --accent: #e0a458;
-    --accent-strong: #e0a458;
-    --accent-soft: #3a2f22;
-    --border: #2c3039;
-    --danger: #f2b8b5;
-    --scrim: rgb(0 0 0 / 60%);
-    --shadow: 0 18px 48px rgb(0 0 0 / 55%);
-    --wall: #08090b;
-    --on-wall: #ece9e3;
-    --chrome: rgb(30 33 40 / 82%);
-    --motion: #e8b73f;
-    --alert: #f2555a;
-    --high: #ff9c97;
-    --high-soft: #4a2224;
-    --medium: #f0c45c;
-    --medium-soft: #40331a;
-    --calm: #8fcfa5;
-    --calm-soft: #1f3528;
-  }
-}
-
-* {
-  box-sizing: border-box;
-}
-
-html,
-body,
-#root {
-  height: 100%;
-  margin: 0;
-}
-
-body {
-  background: var(--bg);
-}
-
 .window {
   position: relative;
   display: flex;
   flex-direction: column;
   min-height: 100%;
+  font-size: 1rem;
+  line-height: 1.5;
 }
 
 .window.has-wall {
   height: 100%;
   overflow: auto;
   background: var(--wall);
-}
-
-button {
-  font: inherit;
 }
 
 .connect,
@@ -244,15 +167,6 @@ button:disabled {
   padding: 12px 18px 12px 24px;
   border-top: 1px solid var(--border);
   background: var(--surface);
-}
-
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
 }
 
 @media (prefers-reduced-motion: reduce) {
