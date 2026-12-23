@@ -674,7 +674,7 @@ describe("SecurityAgentPage", () => {
     type("Home Assistant token", "secret");
     expect(screen.getByText("Choose Test to list your entities.")).toBeInTheDocument();
     fireEvent.click(test);
-    expect(await screen.findByText("Connected. The token can only read. Found 3 entities.")).toBeInTheDocument();
+    expect(await screen.findByText("Connected. Found 3 entities.")).toBeInTheDocument();
     type("Find an entity", "nothing");
     expect(screen.getByText("Nothing found.")).toBeInTheDocument();
     type("Find an entity", "shed");

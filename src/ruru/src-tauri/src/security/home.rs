@@ -25,7 +25,6 @@ pub const BEFORE: u64 = 10 * 60;
 pub const MAX_ENTITIES: usize = 200;
 const ANSWER: Duration = Duration::from_secs(10);
 const PING: Duration = Duration::from_secs(20);
-const REFUSED_RETRY: Duration = Duration::from_secs(5 * 60);
 const MAX_MESSAGE: usize = 16 * 1024 * 1024;
 const MAX_LISTED: usize = 5000;
 const MAX_CHANGES: usize = 2000;
@@ -33,7 +32,6 @@ const TOLD: usize = 80;
 const TOLD_EACH: usize = 12;
 const MAX_STATE: usize = 64;
 const MAX_NAME: usize = 80;
-const PROBE: &str = "sensor.ruru_checks_that_it_cannot_control_anything";
 
 trait Stream: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> Stream for T {}
@@ -204,7 +202,6 @@ pub enum Heard {
 
 #[derive(Debug, PartialEq, Eq)]
 enum Lost {
-    Refused(String),
     SignIn(String),
     Other(String),
 }
@@ -212,7 +209,7 @@ enum Lost {
 impl Lost {
     fn why(self) -> String {
         match self {
-            Self::Refused(why) | Self::SignIn(why) | Self::Other(why) => why,
+            Self::SignIn(why) | Self::Other(why) => why,
         }
     }
 }
@@ -309,26 +306,12 @@ async fn sign_in(home: &Home) -> Result<Session, Lost> {
         .send(json!({ "type": "auth", "access_token": home.token }))
         .await?;
     match session.read().await?["type"].as_str() {
-        Some("auth_ok") => {}
-        Some("auth_invalid") => {
-            return Err(Lost::SignIn(
-                "Home Assistant refused the token. Enter another one.".into(),
-            ));
-        }
-        _ => return Err(other("it gave an unexpected answer.")),
+        Some("auth_ok") => Ok(session),
+        Some("auth_invalid") => Err(Lost::SignIn(
+            "Home Assistant refused the token. Enter another one.".into(),
+        )),
+        _ => Err(other("it gave an unexpected answer.")),
     }
-    let answer = session
-        .ask(json!({
-            "type": "call_service", "domain": "homeassistant", "service": "update_entity",
-            "service_data": { "entity_id": PROBE },
-        }))
-        .await?;
-    if answer["error"]["code"] == "unauthorized" {
-        return Ok(session);
-    }
-    Err(Lost::Refused(
-        "This Home Assistant token can control entities, so Ruru does not use it. Use a token of a user whose only group is Read Only.".into(),
-    ))
 }
 
 async fn start(home: &Home) -> Result<Session, Lost> {
@@ -388,7 +371,6 @@ pub async fn follow(home: Home, hear: impl Fn(Heard) + Send + Sync) {
         }
         let wait = match &lost {
             Lost::SignIn(_) => None,
-            Lost::Refused(_) => Some(REFUSED_RETRY),
             Lost::Other(_) => Some(crate::mqtt::client::backoff(attempt)),
         };
         hear(Heard::Down(lost.why()));
@@ -718,9 +700,9 @@ mod tests {
     }
 
     #[test]
-    fn a_read_only_token_follows_only_the_chosen_entities() {
+    fn a_token_follows_only_the_chosen_entities_and_calls_no_action() {
         tauri::async_runtime::block_on(async {
-            let mut stand = home_assistant(true, json!({ "a": {} })).await;
+            let mut stand = home_assistant(json!({ "a": {} })).await;
             let heard = first(home(&stand.url)).await;
             assert!(matches!(heard[..], [Heard::Up, Heard::States(_)]));
             let mut asked = Vec::new();
@@ -728,9 +710,8 @@ mod tests {
                 asked.push(message);
             }
             let kinds: Vec<_> = asked.iter().map(|m| m["type"].as_str().unwrap()).collect();
-            assert_eq!(kinds, ["auth", "call_service", "subscribe_entities"]);
-            assert_eq!(asked[1]["service_data"]["entity_id"], PROBE);
-            assert_eq!(asked[2]["entity_ids"], json!(home("").followed()));
+            assert_eq!(kinds, ["auth", "subscribe_entities"]);
+            assert_eq!(asked[1]["entity_ids"], json!(home("").followed()));
             let listed = list(&home(&stand.url)).await.unwrap();
             let names: Vec<_> = listed.iter().map(|entity| entity.name.as_str()).collect();
             assert_eq!(names, ["binary_sensor.gate", "Shed"]);
@@ -738,19 +719,14 @@ mod tests {
     }
 
     #[test]
-    fn a_token_that_can_control_is_refused_before_anything_is_read() {
+    fn a_refused_token_and_a_silent_address_say_what_is_wrong() {
         tauri::async_runtime::block_on(async {
-            let mut stand = home_assistant(false, json!({ "a": {} })).await;
-            let heard = first(home(&stand.url)).await;
-            assert!(matches!(&heard[..], [Heard::Down(why)] if why.contains("can control")));
-            assert!(list(&home(&stand.url)).await.is_err());
-            while let Ok(message) = stand.heard.try_recv() {
-                assert!(["auth", "call_service"].contains(&message["type"].as_str().unwrap()));
-            }
+            let stand = home_assistant(json!({ "a": {} })).await;
             let wrong = Home {
                 token: "bad".into(),
                 ..home(&stand.url)
             };
+            assert!(list(&wrong).await.is_err());
             let heard = first(wrong).await;
             assert!(matches!(&heard[..], [Heard::Down(why)] if why.contains("refused")));
             let heard = first(home("http://127.0.0.1:1")).await;

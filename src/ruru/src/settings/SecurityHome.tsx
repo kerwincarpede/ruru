@@ -75,7 +75,7 @@ export default function SecurityHome({ agent, saved, home, noAi, cameras, onHome
         </div>
       </div>
       <span id="home-token-hint" className="field-hint">
-        A long-lived access token of a user whose only group is Read Only. Ruru refuses a token that can control anything, and keeps it in a file only your desktop account can read.
+        In Home Assistant, open your profile, then Security, and create a long-lived access token. Ruru only reads with it, and keeps it in a file only your desktop account can read.
       </span>
       <div className="settings-test" aria-live="polite">
         <button type="button" aria-label="Test Home Assistant" onClick={() => void runTest()} disabled={!ready || test.kind === "testing"}>
@@ -83,7 +83,7 @@ export default function SecurityHome({ agent, saved, home, noAi, cameras, onHome
         </button>
         {test.kind === "ok" && (
           <p className="test-ok">
-            Connected. The token can only read. Found {listed.length} {listed.length === 1 ? "entity" : "entities"}.
+            Connected. Found {listed.length} {listed.length === 1 ? "entity" : "entities"}.
           </p>
         )}
         {test.kind === "failed" && (

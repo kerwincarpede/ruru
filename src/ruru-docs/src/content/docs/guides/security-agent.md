@@ -112,26 +112,15 @@ A live question about a camera has up to 11 still pictures: the whole view 4 sec
 
 ## Let it see your sensors
 
-A door that opened or a beam that broke helps the AI understand the pictures. Ruru can follow the Home Assistant entities you choose. It only reads them: it refuses a token that can control anything, each time it connects.
+A door that opened or a beam that broke helps the AI understand the pictures. Ruru can follow the Home Assistant entities you choose. It only reads them, and never controls anything.
 
-1. In Home Assistant, add a user for Ruru under **Settings → People → Users**. Open the user and copy its **ID**.
-2. The user screen has no choice for read-only access, so an administrator sets it with a WebSocket command. Sign in to Home Assistant in a desktop browser as an administrator, open the browser's developer console (`F12`) and run this with the ID:
-
-   ```js
-   await document.querySelector("home-assistant").hass.callWS({
-     type: "config/auth/update",
-     user_id: "<ID>",
-     group_ids: ["system-read-only"],
-   });
-   ```
-
-3. Sign in to Home Assistant as that user, open its profile, and create a long-lived access token under **Security**.
-4. In Ruru, open **Settings → Security agent → Home Assistant and the alarm**. Enter the **Home Assistant address**, such as `http://homeassistant.local:8123`, and the **Home Assistant token**, and choose **Test**.
-5. Tick the **Sensors** that say something about people coming and going, such as doors, locks, beams and motion, and choose **Save**.
+1. In Home Assistant, open your profile, and create a long-lived access token under **Security**.
+2. In Ruru, open **Settings → Security agent → Home Assistant and the alarm**. Enter the **Home Assistant address**, such as `http://homeassistant.local:8123`, and the **Home Assistant token**, and choose **Test**.
+3. Tick the **Sensors** that say something about people coming and going, such as doors, locks, beams and motion, and choose **Save**.
 
 Only the entities you choose, and the alarm, are followed or sent to the AI. **Test** reads the full list once, to show it to you. People and their phones are sent as home or away, never by name. Other entities go by their name in Home Assistant, so do not choose one whose name says who someone is.
 
-To find out whether a token can control anything, Ruru asks Home Assistant to update an entity that does not exist. A read-only user is refused. Ruru never calls another action. If Home Assistant accepts it, Ruru reads nothing and turns **Agent fault** on.
+The token can do whatever its user can, so keep it as safe as a password. Ruru keeps it in a file only your desktop account can read. To limit what it could be used for, create it as a Home Assistant user who is not an administrator.
 
 When Home Assistant does not answer, **Agent fault** turns on and Ruru keeps trying. Questions do not wait for it: the AI is told that changes may be missing.
 
@@ -214,7 +203,7 @@ The Ruru device gains:
 | **Assessments in the last hour** | How often the AI was asked, without the checks for the alarm. |
 | **Last report** | The newest report's threat level and title, or `none`. Its attributes are `id`, `title`, `from`, `to`, `threat`, `confidence`, `summary`, `cameras`, `response` and `report`, which is the report in Markdown, shortened when it is long. |
 | **Last report picture** | The picture that best shows what the report is about. |
-| **Agent fault** | On while something is wrong, such as Frigate, Gotify, Home Assistant or the AI not answering, or a Home Assistant token that can control things. Its `message` attribute says what, and whose Gotify it is. |
+| **Agent fault** | On while something is wrong, such as Frigate, Gotify, Home Assistant or the AI not answering, or Home Assistant refusing the token. Its `message` attribute says what, and whose Gotify it is. |
 
 ### Requests
 
