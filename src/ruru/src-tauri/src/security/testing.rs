@@ -1,4 +1,8 @@
-use std::{collections::BTreeMap, time::Duration};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use bytes::BytesMut;
 use rumqttc::{QoS, mqttbytes::v4};
@@ -143,6 +147,7 @@ impl House {
 
 pub struct HomeStand {
     pub url: String,
+    pub first: Arc<Mutex<Value>>,
     pub send: UnboundedSender<Value>,
     pub heard: UnboundedReceiver<Value>,
 }
@@ -152,6 +157,8 @@ pub async fn home_assistant(first: Value) -> HomeStand {
     let url = format!("http://{}", listener.local_addr().unwrap());
     let (hear, heard) = unbounded_channel();
     let (send, mut events) = unbounded_channel::<Value>();
+    let first = Arc::new(Mutex::new(first));
+    let now = first.clone();
     tokio::spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
             let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
@@ -177,8 +184,9 @@ pub async fn home_assistant(first: Value) -> HomeStand {
                             "auth" => vec![json!({ "type": "auth_invalid" })],
                             "subscribe_entities" => {
                                 following = Some(asked["id"].clone());
+                                let event = now.lock().unwrap().clone();
                                 vec![done, json!({
-                                    "id": asked["id"], "type": "event", "event": first,
+                                    "id": asked["id"], "type": "event", "event": event,
                                 })]
                             }
                             "get_states" => vec![json!({
@@ -210,7 +218,12 @@ pub async fn home_assistant(first: Value) -> HomeStand {
             }
         }
     });
-    HomeStand { url, send, heard }
+    HomeStand {
+        url,
+        first,
+        send,
+        heard,
+    }
 }
 
 pub fn request(reason: &str) -> Request {

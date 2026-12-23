@@ -3591,4 +3591,103 @@ mod tests {
             }
         });
     }
+
+    #[test]
+    fn an_alarm_names_its_sensor_everywhere_but_to_the_ai() {
+        use crate::security::{
+            incidents,
+            testing::{House, after, by, home_assistant},
+        };
+        const PANEL: &str = "alarm_control_panel.home";
+        const BEAM: &str = "binary_sensor.gate_beam";
+        const DOOR: &str = "binary_sensor.driveway_person_occupancy";
+        let run = async |delayed: bool, named: &str| {
+            let mut stand = stand(None).await;
+            let reply = json!({ "choices": [{ "message": { "content":
+                crate::security::testing::answer("no", "none").to_string() } }] })
+            .to_string();
+            let (ai, mut asked) = server(move |_| reply.clone().into_bytes()).await;
+            let beam = json!({ "friendly_name": "Main gate beam" });
+            let at = now() as f64 - 60.0;
+            let mut house = House::default();
+            house.write(BEAM, "off", beam.clone(), by("b0"), at);
+            house.write(
+                PANEL,
+                "armed_night",
+                json!({ "open_sensors": null }),
+                by("p0"),
+                at,
+            );
+            let ha = home_assistant(house.all()).await;
+            let mut config = stand.files.config().unwrap();
+            config.home = home_config().home;
+            config.home.url = ha.url.clone();
+            config.home.entities = vec![BEAM.into()];
+            config.home.cameras = vec!["front_door".into()];
+            config.ai = home_config().ai;
+            config.ai.url = ai;
+            stand.files.save_config(&config).unwrap();
+            let files = stand.files.clone();
+            let remembers = async |what: &str, known: fn(&Memory) -> bool| {
+                within(what, async {
+                    while !known(&files.memory()) {
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                    }
+                    Some(())
+                })
+                .await;
+            };
+            let mut agent = tokio::spawn(serve(stand.files.clone()));
+            remembers("the alarm's state", |memory| memory.alarm.is_some()).await;
+            if delayed {
+                let open = json!({ "open_sensors": { DOOR: "open" } });
+                let event = house.write(PANEL, "pending", open.clone(), by("p1"), at + 10.0);
+                ha.send.send(event).unwrap();
+                remembers("the entry delay", |memory| memory.pending.is_some()).await;
+                agent.abort();
+                let _ = agent.await;
+                *ha.first.lock().unwrap() = house.all();
+                agent = tokio::spawn(serve(stand.files.clone()));
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                let event = house.write(PANEL, "triggered", open, by("p2"), at + 40.0);
+                ha.send.send(event).unwrap();
+            } else {
+                let on = house.write(BEAM, "on", beam, by("b1"), at + 10.0);
+                ha.send.send(on).unwrap();
+                let none = json!({ "open_sensors": null });
+                let event = house.write(PANEL, "triggered", none, after("p1", "b1"), at + 10.1);
+                ha.send.send(event).unwrap();
+            }
+            let message = within("the message", stand.messages.recv()).await;
+            assert!(
+                message.contains(&format!("\"title\":\"Alarm: {named}\"")),
+                "{message}"
+            );
+            assert!(message.contains("\"priority\":8"));
+            assert!(!message.contains("binary_sensor"));
+            let question = within("the question", asked.recv()).await;
+            assert!(question.contains("The alarm went off"));
+            assert!(!question.contains("Driveway person occupancy"));
+            assert!(!question.contains("Alarm: ") && !question.contains("binary_sensor"));
+            let listed = incidents::list(&stand.files).unwrap();
+            let page = incidents::open(&stand.files, &listed[0].id).unwrap();
+            for shown in [json!(listed[0]), json!(page)] {
+                assert_eq!(
+                    shown["startedBy"],
+                    json!({
+                        "kind": "alarm", "camera": null, "mode": "night",
+                        "sensors": [{ "name": named, "at": at as u64 + 10 }],
+                    })
+                );
+                assert!(!shown.to_string().contains("binary_sensor"));
+            }
+            agent.abort();
+        };
+        async_runtime::block_on(async {
+            tokio::join!(
+                run(false, "Main gate beam"),
+                run(true, "Driveway person occupancy"),
+            );
+        });
+    }
 }

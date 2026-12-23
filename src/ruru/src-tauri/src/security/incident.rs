@@ -1617,6 +1617,38 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn an_alarm_s_message_names_its_sensor_first() {
+        for brief in [None, Some(BRIEF)] {
+            let mut engine = Engine {
+                brief,
+                ..Engine::default()
+            };
+            let beam = went_off(1000, &["Main *gate* beam"]);
+            engine.alarm(&["yard".into()], beam.clone(), || "a".into());
+            let four = went_off(1010, &["A", "B", "C", "D"]);
+            engine.alarm(&["yard".into()], four.clone(), || "b".into());
+            engine.tick(1010, &me());
+            let sent = deliver(&mut engine, 1010);
+            let titles: Vec<_> = sent.iter().map(|m| m.title.as_str()).collect();
+            assert_eq!(
+                titles,
+                ["Alarm: Main *gate* beam", "Alarm: A, B, C and 1 more"]
+            );
+            assert!(sent.iter().all(|m| m.priority == LOUD));
+            let lead = format!("It went off at {}. ", brief::at(1000));
+            assert!(sent[0].body.starts_with(&lead));
+            assert!(!sent[0].body.contains("beam"), "a body is Markdown");
+            let incident = engine.open().unwrap();
+            assert_eq!(incident.alarms, [beam, four]);
+            assert_eq!(incident.headline(), ALARM);
+            for _ in 0..40 {
+                engine.alarm(&["yard".into()], went_off(1020, &[]), || "c".into());
+            }
+            assert_eq!(engine.open().unwrap().alarms.len(), MAX_ALARMS);
+        }
+    }
+
+    #[test]
     fn an_incident_saved_before_alarms_had_a_cause_loads() {
         let mut engine = Engine::default();
         engine.alarm(&["yard".into()], went_off(1000, &["Beam"]), || "a".into());

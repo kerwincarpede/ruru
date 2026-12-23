@@ -217,8 +217,17 @@ pub fn start(incident: &Incident, brief: Brief, alone: bool) -> Words {
 
 pub fn went_off(alarm: &Alarm) -> (String, String) {
     let at = at(alarm.at);
-    let lead = format!("Another sensor set the alarm off at {at}.");
-    (ALARM.into(), lead)
+    let mut names: Vec<String> = alarm.sensors.iter().map(|s| s.name.clone()).collect();
+    if names.is_empty() {
+        let lead = format!("Another sensor set the alarm off at {at}.");
+        return (ALARM.into(), lead);
+    }
+    if names.len() > NAMED {
+        let more = names.split_off(NAMED).len();
+        names.push(format!("{more} more"));
+    }
+    let title = clip(&format!("Alarm: {}", list(&names)), TITLE);
+    (title, format!("It went off at {at}."))
 }
 
 pub fn alarm(alarm: &Alarm, ai: bool, picture: Option<&Still>) -> Words {
