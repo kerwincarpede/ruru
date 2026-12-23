@@ -51,7 +51,7 @@ const RULES: &str = "You write a report on what a home's security cameras record
 
 pub const INSTRUCTIONS: &str = "Write for the homeowner, who reads this on a phone.
 
-- Summary: two or three sentences. Start with the most important thing that happened.
+- Summary: one to three short sentences that say what happened, who and where. Leave the rest to the observations.
 - Observations: who or what came, from where, what they did and when they left.
 - Conclusions: whether someone tried to get in, steal, damage something or hurt someone, and anything worth checking, such as a door or a gate.
 
@@ -786,7 +786,7 @@ pub fn schema() -> Value {
         "properties": {
             "observations": claims("What the pictures show and the events recorded, in time order."),
             "conclusions": claims("What that probably means."),
-            "summary": claims("The most important points, in two or three sentences."),
+            "summary": claims("What happened, who and where, in one to three short sentences."),
             "title": {
                 "type": "string",
                 "description": "What happened, in three to eight words and without a full stop.",

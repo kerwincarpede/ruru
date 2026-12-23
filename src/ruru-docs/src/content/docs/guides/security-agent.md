@@ -154,7 +154,7 @@ When an incident ends, the agent writes a report, unless an AI is chosen and [co
 A report has:
 
 - **A title** that says what happened. A report on recent events is named after its cameras and minutes instead.
-- **Summary**, with the threat level.
+- **Summary**, with the threat level, in a few short sentences.
 - **A diagram** of what happened, when a [second AI](#a-second-ai-checks-it) checks the report: a simple map of the places that matter, and each step in order.
 - **What the cameras recorded**, apart from **What it probably means**.
 - **Timeline** of Frigate's events, requests, pictures, live assessments and your response.
