@@ -88,6 +88,14 @@ fn now() -> u64 {
         .as_secs()
 }
 
+#[cfg(target_os = "linux")]
+fn micros() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_micros() as u64
+}
+
 pub fn supported() -> bool {
     #[cfg(target_os = "linux")]
     {

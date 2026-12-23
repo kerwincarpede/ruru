@@ -705,7 +705,9 @@ impl Agent {
         let mut memory = self.memory.clone();
         memory.pending = (state == "pending").then(|| cause.clone());
         let detected = memory.confirmed.is_some_and(|at| {
-            now < at + CONFIRMED_FOR && (!gap || at * home::SECOND <= cause.since)
+            let exactly = memory.confirmed_exactly;
+            let latest = exactly.unwrap_or((at + 1) * home::SECOND);
+            now < at + CONFIRMED_FOR && (!gap || latest <= cause.since)
         });
         let unchanged = before.as_ref() == Some(&state);
         let own = match state.as_str() {
@@ -724,6 +726,7 @@ impl Agent {
         let went_off = state == "triggered" && before.is_some();
         if !home::is_armed(&state) {
             memory.confirmed = None;
+            memory.confirmed_exactly = None;
             memory.ai_down = false;
             self.threatened = None;
         }
@@ -1036,6 +1039,7 @@ impl Agent {
         });
         self.remember(Memory {
             confirmed: Some(now),
+            confirmed_exactly: Some(super::micros()),
             ..self.memory.clone()
         });
     }
@@ -3668,6 +3672,51 @@ mod tests {
             agent.checked(&second, answered(super::super::Seen::No), now());
             assert!(agent.due(now()).is_empty());
         }
+    }
+
+    #[test]
+    fn after_a_gap_only_a_confirmation_before_the_alarm_makes_it_ruru_s_own() {
+        use crate::security::testing::{House, by};
+        const PANEL: &str = "alarm_control_panel.home";
+        let second = now() - 10;
+        let exactly = |part: u64| Some(second * home::SECOND + part);
+        for (confirmed_exactly, alarm, silent) in [
+            (exactly(100_000), 0.9, true),
+            (exactly(900_000), 0.1, false),
+            (None, 0.9, false),
+            (None, 1.0, true),
+        ] {
+            let dir = TestDir::new();
+            let (mut agent, _events) = guarding(&dir);
+            let mut house = House::default();
+            house.write(PANEL, "armed_away", json!({}), by("p0"), 1000.0);
+            agent.heard_home(Heard::States(house.all()));
+            agent.remember(Memory {
+                confirmed: Some(second),
+                confirmed_exactly,
+                ..agent.memory.clone()
+            });
+            let at = second as f64 + alarm;
+            house.write(PANEL, "triggered", json!({}), by("p1"), at);
+            agent.heard_home(Heard::Down("gone".into()));
+            agent.heard_home(Heard::States(house.all()));
+            assert_eq!(
+                agent.engine.open().is_none(),
+                silent,
+                "{confirmed_exactly:?} and {alarm}"
+            );
+        }
+        let dir = TestDir::new();
+        let (mut agent, _events) = guarding(&dir);
+        agent.heard_home(alarm("armed_away"));
+        agent.input(alert("1.a", "gate", "person"));
+        let check = next_check(&mut agent, now());
+        let before = super::super::micros();
+        agent.checked(&check, answered(super::super::Seen::Yes), now());
+        let kept = agent.memory.confirmed_exactly.unwrap();
+        assert!((before..=super::super::micros()).contains(&kept));
+        agent.heard_home(alarm("disarmed"));
+        assert_eq!(agent.memory.confirmed_exactly, None);
     }
 
     #[test]

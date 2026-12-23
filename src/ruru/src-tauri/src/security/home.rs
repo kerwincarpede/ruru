@@ -207,6 +207,7 @@ pub struct Memory {
     pub alarm: Option<String>,
     pub own: bool,
     pub confirmed: Option<u64>,
+    pub confirmed_exactly: Option<u64>,
     pub ai_down: bool,
     pub armed_since: Option<u64>,
     pub pending: Option<Cause>,

@@ -130,7 +130,7 @@ OpenAI and Ollama only send the tokens of a streamed answer when `stream_options
 Naming a sensor may never make an alarm silent, late or unanalysed. `alarm_is` in `agent.rs` decides that, and uses the names for nothing:
 
 - An entry delay is the same one when Ruru saw it turn into `triggered`, or when `last_changed` or the context is the same after a gap. An alarm stays Ruru's own only through the same delay with the same `open_sensors`, and a delay that did not begin as Ruru's own never becomes it.
-- After a gap, a confirmation counts only if it came before the panel changed.
+- After a gap, a confirmation counts only if it came before the panel changed. `alarm.json` keeps both to the microsecond. An older file has whole seconds, and when that leaves the order open, the alarm sounds.
 - `alarm.json` keeps the `last_changed` of the last alarm, so another one is not taken for the same.
 
 Home Assistant sends only the parts of a context that changed. Anything else is not known, never guessed.
