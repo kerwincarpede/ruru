@@ -10,7 +10,7 @@ import { LIVE_MS } from "./useLive";
 
 const settings = { frigateUrl: "http://f", fullScreen: true, wall: DEFAULT_WALL_OPTIONS, updateChannel: "stable", autoUpdate: false, mqtt: DEFAULT_MQTT_SETTINGS, layouts: {}, dynamicWalls: {} };
 const started = Math.floor(Date.now() / 1000) - 600;
-const gate: IncidentItem = { id: "1000-ab", title: "Person at the gate", started, ended: started + 300, recent: false, cameras: ["front_gate"], threat: "high", picture: null, summary: "", response: null, doing: null };
+const gate: IncidentItem = { id: "1000-ab", title: "Person at the gate", started, ended: started + 300, recent: false, cameras: ["front_gate"], threat: "high", picture: null, summary: "", response: null, doing: null, startedBy: { kind: "camera", camera: null, mode: null, sensors: [] }, moments: [] };
 const answered = (id: string): IncidentItem => ({ ...gate, id, title: `Cat ${id}`, threat: "none", response: "dismissed" });
 const good: RuruStatus = {
   version: "1.2.3",

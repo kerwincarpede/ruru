@@ -7,11 +7,11 @@ use std::{
 };
 
 use super::{
-    Cite, DiagramStep, Doing, IncidentAssessment, IncidentDetail, IncidentDiagram, IncidentEvent,
-    IncidentItem, IncidentPicture, IncidentReport, IncidentResponse, Recording, Statement, Verdict,
-    brief,
+    AlarmSensor, Cite, DiagramStep, Doing, IncidentAssessment, IncidentDetail, IncidentDiagram,
+    IncidentEvent, IncidentItem, IncidentMoment, IncidentPicture, IncidentReport, IncidentResponse,
+    Recording, StartedBy, StartedKind, Statement, Verdict, brief,
     config::{Files, Given},
-    incident::{Incident, Response},
+    incident::{Incident, Response, Still},
     now, render,
     report::{Claim, Draft, Report, Written, number},
     setup,
@@ -32,6 +32,52 @@ struct Saved {
     waiting: Vec<Response>,
     doing: Option<Doing>,
     draft: Option<Draft>,
+}
+
+fn mode(state: &str) -> Option<&'static str> {
+    Some(match state {
+        "disarmed" => "off",
+        "armed_home" => "home",
+        "armed_away" => "away",
+        "armed_night" => "night",
+        "armed_vacation" => "vacation",
+        "armed_custom_bypass" => "custom",
+        _ => return None,
+    })
+}
+
+fn started_by(incident: Option<&Incident>) -> StartedBy {
+    let by = |kind| StartedBy {
+        kind,
+        camera: None,
+        mode: None,
+        sensors: Some(Vec::new()),
+    };
+    let Some(incident) = incident else {
+        return by(StartedKind::Recent);
+    };
+    if !incident.alarms.is_empty() || incident.requests.iter().any(|asked| asked.minutes == 0) {
+        let mut sensors: Vec<AlarmSensor> = Vec::new();
+        for sensor in incident.alarms.iter().flat_map(|alarm| &alarm.sensors) {
+            if !sensors.iter().any(|known| known.name == sensor.name) {
+                sensors.push(sensor.clone());
+            }
+        }
+        let first = incident.alarms.first();
+        return StartedBy {
+            mode: first.and_then(|alarm| mode(alarm.mode.as_deref()?)),
+            sensors: Some(sensors),
+            ..by(StartedKind::Alarm)
+        };
+    }
+    let first = incident.requests.first();
+    if first.is_some_and(|asked| asked.at <= incident.started) {
+        return by(StartedKind::Request);
+    }
+    StartedBy {
+        camera: incident.cameras.first().cloned(),
+        ..by(StartedKind::Camera)
+    }
 }
 
 fn store(files: &Files) -> Result<Store, String> {
@@ -113,7 +159,30 @@ impl Saved {
                 .unwrap_or_default(),
             response: self.responses().last().map(|last| last.response),
             doing: self.doing.clone(),
+            started_by: started_by(incident),
+            moments: self
+                .stills()
+                .into_iter()
+                .map(|still| IncidentMoment {
+                    camera: still.camera,
+                    at: still.shows,
+                })
+                .collect(),
         }
+    }
+
+    fn stills(&self) -> Vec<Still> {
+        let mut stills = match &self.incident {
+            Some(incident) => incident.stills.clone(),
+            None => Vec::new(),
+        };
+        for still in self.report.iter().flat_map(|report| &report.stills) {
+            if !stills.iter().any(|other| other.token == still.token) {
+                stills.push(still.clone());
+            }
+        }
+        stills.sort_by_key(|still| still.shows);
+        stills
     }
 
     fn responses(&self) -> Vec<IncidentResponse> {
@@ -269,16 +338,6 @@ impl Saved {
     }
 
     fn detail(&self) -> IncidentDetail {
-        let mut stills = match (&self.incident, &self.report) {
-            (Some(incident), _) => incident.stills.clone(),
-            (None, _) => Vec::new(),
-        };
-        for still in self.report.iter().flat_map(|report| &report.stills) {
-            if !stills.iter().any(|other| other.token == still.token) {
-                stills.push(still.clone());
-            }
-        }
-        stills.sort_by_key(|still| still.shows);
         let assessments = match (&self.incident, &self.report) {
             (Some(incident), _) => incident
                 .assessments
@@ -305,7 +364,8 @@ impl Saved {
         };
         IncidentDetail {
             item: self.item(),
-            pictures: stills
+            pictures: self
+                .stills()
                 .into_iter()
                 .map(|still| IncidentPicture {
                     token: still.token,
@@ -473,11 +533,131 @@ mod tests {
     use crate::security::{
         Assessment, Threat, What,
         frigate::{PastReview, ReviewEvent, Severity, Stage},
-        incident::{Assessed, Engine},
+        incident::{Assessed, Engine, tests::went_off},
         live::Live,
         report::tests::{finished, incident, still},
         store::TestDir,
     };
+
+    #[test]
+    fn an_incident_says_what_started_it() {
+        let dir = TestDir::new();
+        let files = Files::at(&dir.0);
+        let store = Store::open(files.incidents()).unwrap();
+        let review = || ReviewEvent {
+            id: "1.a".into(),
+            camera: "gate".into(),
+            severity: Severity::Alert,
+            stage: Stage::New,
+            objects: vec!["person".into()],
+            detections: Vec::new(),
+        };
+        let keep = |started: u64, fill: &dyn Fn(&mut Engine)| {
+            let mut engine = Engine::default();
+            fill(&mut engine);
+            let mut incident = engine.take_changed().remove(0);
+            incident.id = format!("{started}-ab");
+            incident.started = started;
+            store.save(&incident).unwrap();
+        };
+        let yard = ["yard".to_string()];
+        let id = || "a".to_string();
+        keep(6000, &|engine| {
+            engine.alarm(&yard, went_off(6000, &["Main gate beam"]), id);
+            engine.alarm(&yard, went_off(6010, &["Main gate beam", "Shed"]), id);
+        });
+        keep(5000, &|engine| {
+            engine.review(review(), 5000, id);
+            engine.alarm(&yard, went_off(5010, &["Main gate beam"]), id);
+        });
+        keep(4000, &|engine| engine.alarm(&yard, went_off(4000, &[]), id));
+        keep(3000, &|engine| engine.review(review(), 3000, id));
+        keep(2000, &|engine| {
+            engine.request(&yard, &crate::security::testing::request("Beam"), 2000, id);
+            engine.review(review(), 2000, id);
+        });
+        let mut old = store.load("4000-ab").unwrap();
+        old.id = "1500-ab".into();
+        old.started = 1500;
+        old.alarms.clear();
+        store.save(&old).unwrap();
+        let mut recent = finished();
+        recent.id = "1000-ab".into();
+        recent.from = 1000;
+        store.begin_report(&recent).unwrap();
+
+        let listed = serde_json::to_value(list(&files).unwrap()).unwrap();
+        let said: Vec<_> = listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| &item["startedBy"])
+            .collect();
+        let by = |kind: &str, camera: Option<&str>, mode: Option<&str>, sensors| serde_json::json!({ "kind": kind, "camera": camera, "mode": mode, "sensors": sensors });
+        let at = |name: &str, at: u64| serde_json::json!({ "name": name, "at": at });
+        let none = Vec::new;
+        let wanted = [
+            by(
+                "alarm",
+                None,
+                Some("away"),
+                vec![at("Main gate beam", 6000), at("Shed", 6010)],
+            ),
+            by(
+                "alarm",
+                None,
+                Some("away"),
+                vec![at("Main gate beam", 5010)],
+            ),
+            by("alarm", None, Some("away"), none()),
+            by("camera", Some("gate"), None, none()),
+            by("request", None, None, none()),
+            by("alarm", None, None, none()),
+            by("recent", None, None, none()),
+        ];
+        assert_eq!(said, wanted.iter().collect::<Vec<_>>());
+        let shown = serde_json::to_value(open(&files, "6000-ab").unwrap()).unwrap();
+        assert_eq!(shown["startedBy"], wanted[0]);
+    }
+
+    #[test]
+    fn every_armed_mode_has_a_plain_name() {
+        let names = [
+            "disarmed",
+            "armed_home",
+            "armed_away",
+            "armed_night",
+            "armed_vacation",
+            "armed_custom_bypass",
+            "<b>",
+        ]
+        .map(mode);
+        let plain = ["off", "home", "away", "night", "vacation", "custom"];
+        assert_eq!(names[..6], plain.map(Some));
+        assert_eq!(names[6], None);
+    }
+
+    #[test]
+    fn the_list_has_the_time_of_every_picture() {
+        let dir = TestDir::new();
+        let (files, store, mut report) = saved(&dir);
+        report.stills.push(still("gate", 1050));
+        store.save_report(&report).unwrap();
+        let times = |moments: &[IncidentMoment]| {
+            let times = moments.iter().map(|m| (m.camera.clone(), m.at));
+            times.collect::<Vec<_>>()
+        };
+        let listed = list(&files).unwrap().remove(0);
+        let wanted = [("yard", 1001), ("gate", 1050), ("yard", 1060)];
+        assert_eq!(
+            times(&listed.moments),
+            wanted.map(|(camera, at)| (camera.to_string(), at))
+        );
+        let shown = open(&files, &report.id).unwrap();
+        let pictures: Vec<_> = shown.pictures.iter().map(|p| p.at).collect();
+        assert_eq!(pictures, [1001, 1050, 1060]);
+        assert_eq!(shown.item.moments, listed.moments);
+    }
 
     fn saved(dir: &TestDir) -> (Files, Store, Report) {
         let files = Files::at(&dir.0);

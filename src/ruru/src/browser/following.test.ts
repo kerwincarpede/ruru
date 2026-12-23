@@ -3,7 +3,7 @@ import type { IncidentDetail, IncidentReport } from "../app/api";
 import { news, pending, progress, some, unfinished } from "./following";
 
 const report: IncidentReport = { finished: false, threat: null, confidence: null, summary: [], observations: [], conclusions: [], uncertainties: [], diagram: null, reviewer: "", corrected: "", why: "", model: "" };
-const open: IncidentDetail = { id: "1-a", title: "Person at the gate", started: 1000, ended: null, recent: false, cameras: [], threat: null, picture: null, summary: "", response: null, doing: null, pictures: [], events: [{ at: 1000, until: null, camera: "gate", what: "Person" }], assessments: [], responses: [], report: null };
+const open: IncidentDetail = { id: "1-a", title: "Person at the gate", started: 1000, ended: null, recent: false, cameras: [], threat: null, picture: null, summary: "", response: null, doing: null, startedBy: { kind: "camera", camera: null, mode: null, sensors: [] }, moments: [], pictures: [], events: [{ at: 1000, until: null, camera: "gate", what: "Person" }], assessments: [], responses: [], report: null };
 const done = { ...open, ended: 1200, report: { ...report, finished: true } };
 
 describe("what Ruru is doing", () => {

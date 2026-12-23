@@ -1,16 +1,27 @@
 import { describe, expect, it } from "vitest";
 import type { IncidentDetail, IncidentItem } from "../app/api";
-import { camerasIn, clipAddress, eventFor, eventNumbers, eventText, marked, matching, nextWaiting, NO_FILTER, playOf, timeline } from "./incidentData";
+import { alarmLine, camerasIn, clipAddress, eventFor, eventNumbers, eventText, marked, matching, nextWaiting, NO_FILTER, playOf, timeline } from "./incidentData";
 import { dateValue } from "../app/times";
 
 const at = (day: number, hour = 12) => new Date(2026, 0, day, hour).getTime() / 1000;
-const item = (id: string, more: Partial<IncidentItem> = {}): IncidentItem => ({ id, title: "Person at the gate", started: at(5), ended: at(5) + 300, recent: false, cameras: ["front_gate"], threat: "high", picture: null, summary: "", response: null, doing: null, ...more });
+const item = (id: string, more: Partial<IncidentItem> = {}): IncidentItem => ({ id, title: "Person at the gate", started: at(5), ended: at(5) + 300, recent: false, cameras: ["front_gate"], threat: "high", picture: null, summary: "", response: null, doing: null, startedBy: { kind: "camera", camera: null, mode: null, sensors: [] }, moments: [], ...more });
 
 const items = [
   item("a", { threat: null, summary: "Someone carries a ladder." }),
   item("b", { started: at(3, 23), ended: at(4, 1), cameras: ["driveway", "front_gate"], threat: "none" }),
   item("c", { cameras: ["driveway"], threat: "medium", title: "Van on the driveway" }),
 ];
+it("says which sensor set off the alarm, and never guesses", () => {
+  const line = (kind: IncidentItem["startedBy"]["kind"], names: string[] | null) =>
+    alarmLine(item("a", { startedBy: { kind, camera: null, mode: null, sensors: names && names.map((name) => ({ name, at: at(5) })) } }));
+  expect(line("alarm", ["Main gate beam"])).toBe("Alarm: Main gate beam");
+  expect(line("alarm", ["Main gate beam", "Shed"])).toBe("Alarm: Main gate beam, Shed");
+  expect(line("alarm", [])).toBe("Alarm: Sensor not known");
+  expect(line("alarm", null)).toBe("Alarm");
+  expect(line("camera", [])).toBeNull();
+  expect(line("request", [])).toBeNull();
+});
+
 it("marks what a search found, longest word first", () => {
   expect(marked("Car carried away", "car carried")).toEqual([
     { text: "Car", found: true },

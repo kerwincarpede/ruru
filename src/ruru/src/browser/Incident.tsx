@@ -10,7 +10,7 @@ import { arrivedByNext } from "./arrival";
 import { news, unfinished } from "./following";
 import { NARROW, PHONE, useHeight, useMedia, useNow } from "./hooks";
 import Icon from "./Icon";
-import { cameraNames } from "./incidentData";
+import { alarmLine, cameraNames } from "./incidentData";
 import { makeScale, type Pointed } from "./lanes";
 import Lanes from "./Lanes";
 import Log from "./Log";
@@ -81,6 +81,7 @@ interface PageProps {
 
 function Page({ incident, read, error, replace, onDeleted }: PageProps) {
   const { started, ended } = incident;
+  const alarm = alarmLine(incident);
   const coming = unfinished(incident);
   const now = useNow(coming);
   const narrow = useMedia(NARROW);
@@ -141,6 +142,7 @@ function Page({ incident, read, error, replace, onDeleted }: PageProps) {
             <span className="incident-where">. {cameraNames(incident.cameras) || "No camera"}</span>
           </span>
         </p>
+        {alarm && <p className="muted">{alarm}</p>}
       </header>
       <Answer incident={incident} replace={replace} onDeleted={onDeleted} bar={bar} />
       <div className="incident-watch">

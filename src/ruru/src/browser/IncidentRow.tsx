@@ -6,7 +6,7 @@ import Answer from "./QuickAnswer";
 import { useAnswers } from "./answers";
 import { gesture } from "./gaze";
 import Icon from "./Icon";
-import { marked, pictureAddress, VERDICTS, waits } from "./incidentData";
+import { alarmLine, marked, pictureAddress, VERDICTS, waits } from "./incidentData";
 import PageLink from "./PageLink";
 import { FAR, useSwipe } from "./swipe";
 import { Answered, Busy, ItemThreat } from "./Threat";
@@ -70,6 +70,7 @@ export default function IncidentRow({ item, lit, dated = false, together = false
     if (grave(item)) setAsking(true);
     else if (answers.give([item], "dismissed", together)) gesture(true);
   });
+  const alarm = alarmLine(item);
   const day = dated ? shortDay(item.started) : "";
   const classes = ["item", `is-${item.threat ?? "unknown"}`, open && "is-open", asked && "is-asked", going && "is-going", day && "is-dated", lit && "is-lit", by > 0 && "is-swiped", by >= FAR && "is-far", marked(item.summary, sought).some(({ found }) => found) && "is-found"].filter(Boolean).join(" ");
   return (
@@ -87,6 +88,7 @@ export default function IncidentRow({ item, lit, dated = false, together = false
           <b>
             <Marked text={item.title} sought={sought} />
           </b>
+          {alarm && <small className="item-alarm">{alarm}</small>}
           {item.summary && (
             <span className="item-summary">
               <Marked text={item.summary} sought={sought} />

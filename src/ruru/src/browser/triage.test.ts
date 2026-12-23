@@ -3,7 +3,7 @@ import type { IncidentItem } from "../app/api";
 import { byUrgency, clearable, headline, runs, stillGoing, tally } from "./triage";
 
 const now = new Date(2026, 0, 5, 12).getTime() / 1000;
-const item = (id: string, more: Partial<IncidentItem> = {}): IncidentItem => ({ id, title: id, started: now - 3600, ended: now - 3000, recent: false, cameras: ["gate"], threat: "none", picture: null, summary: "", response: null, doing: null, ...more });
+const item = (id: string, more: Partial<IncidentItem> = {}): IncidentItem => ({ id, title: id, started: now - 3600, ended: now - 3000, recent: false, cameras: ["gate"], threat: "none", picture: null, summary: "", response: null, doing: null, startedBy: { kind: "camera", camera: null, mode: null, sensors: [] }, moments: [], ...more });
 const ids = (items: IncidentItem[]) => items.map(({ id }) => id);
 
 describe("what may be cleared together", () => {
