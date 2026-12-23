@@ -717,6 +717,19 @@ describe("an incident", () => {
     expect(window.location.pathname).toBe("/settings");
   });
 
+  it("tells an admin what the AI cost, or says nothing when Ruru cannot", async () => {
+    answers["command/incident_cost"] = () => ({ recorded: true, cost: 0.0312, tokens: 21_000, atLeast: false, questions: 2 });
+    await open();
+    fireEvent.click(screen.getByRole("tab", { name: "Timeline" }));
+    expect(await screen.findByText("AI cost: about $0.03, 21K tokens")).toBeInTheDocument();
+    expect(calls.find(({ path }) => path === "command/incident_cost")?.body).toEqual({ id: "1000-ab" });
+    fireEvent.click(screen.getByRole("tab", { name: "Report" }));
+    answers["command/incident_cost"] = () => new Failure(422, "That incident is no longer here.");
+    fireEvent.click(screen.getByRole("tab", { name: "Timeline" }));
+    await waitFor(() => expect(calls.filter(({ path }) => path === "command/incident_cost")).toHaveLength(2));
+    expect(screen.queryByText(/AI cost/)).not.toBeInTheDocument();
+  });
+
   it("says when it is no longer there", async () => {
     answers["command/security_incident"] = () => new Failure(422, "That incident is no longer here.");
     window.history.replaceState(null, "", "/incidents/1-a");

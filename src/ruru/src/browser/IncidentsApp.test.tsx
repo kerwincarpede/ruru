@@ -39,6 +39,18 @@ afterEach(() => {
 const at = (address: string) => window.history.replaceState(null, "", address);
 const asked = () => new Set(calls.map(({ path }) => path));
 
+describe.each(["incidents", "incident"])("access to %s", (access) => {
+  it("never asks what the AI cost", async () => {
+    answers.session = () => ({ name: "Sam", access });
+    at("/incidents/1000-ab");
+    render(<BrowserApp />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Timeline" }));
+    expect(screen.getByRole("list", { name: "Timeline" })).toBeInTheDocument();
+    expect(screen.queryByText(/AI cost/)).not.toBeInTheDocument();
+    expect(asked()).not.toContain("command/incident_cost");
+  });
+});
+
 describe("someone with incidents only", () => {
   it("gets the incidents wherever they go, and nothing else", async () => {
     at("/settings/people");

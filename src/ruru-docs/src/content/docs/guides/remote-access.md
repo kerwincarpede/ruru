@@ -107,7 +107,7 @@ An incident starts with what happened, how serious it is and its main picture, a
 
 The small numbered marks after a statement are the pictures and events it is based on. Choose one to see it.
 
-**Timeline** lists everything in order. The lanes, under the picture on a computer or tablet, have a row for each camera, with its events and pictures. Drag along them, or choose something in them, to go to that moment.
+**Timeline** lists everything in order. Below it, an admin sees [what the AI cost](/ruru/guides/security-agent/#what-it-costs). The lanes, under the picture on a computer or tablet, have a row for each camera, with its events and pictures. Drag along them, or choose something in them, to go to that moment.
 
 - **All fine** and **Real concern** save your answer with the incident, like a [response](/ruru/guides/security-agent/#responses) from Home Assistant: **All fine** dismisses it, **Real concern** confirms it. The incident then shows who answered. An answer from Home Assistant has no name. **Change** lets you answer again, and **Next** opens the next incident without an answer.
 - **Full screen**, or a press on the picture itself, fills the screen with it, with its time, camera and place in the order. Swipe or use the arrow keys for the picture before and after, and pinch, double-tap or scroll to zoom. `Esc` closes it.
@@ -124,7 +124,7 @@ The security agent's Gotify messages [become short](/ruru/guides/security-agent/
 
 **Settings → People** lists who may open Ruru. You are there as the owner, who is always an admin and can't be removed. Choose **Add a person** for anyone else, up to 16 people in all, and pick their access:
 
-- **Incidents only:** they see all incidents, answer them, and download reports. They can't delete an incident, and have no other page.
+- **Incidents only:** they see all incidents, answer them, and download reports. They can't delete an incident or see what the AI cost, and have no other page.
 - **Admin:** they can do everything you can in a browser.
 
 To sign in their phone or computer:

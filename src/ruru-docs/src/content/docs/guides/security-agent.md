@@ -110,6 +110,21 @@ A live question about a camera has up to 11 still pictures: the whole view 4 sec
 | **OpenAI** | OpenAI, asked not to store the answer. Its own terms say how long it keeps requests. |
 | **Claude Code** | Anthropic, through the `claude` program on this computer, under the terms of the account it is signed in to. |
 
+### What it costs
+
+Ruru keeps how many tokens the AI used for each incident, and what that cost. It counts every live question, alarm check, report and second AI's check, from what the AI itself returns with its answer, so it asks nothing extra. **Test**, **Try on a past incident** and **Try on a saved report** are not counted. An admin sees it [in a browser](/ruru/guides/remote-access/#look-at-incidents) under an incident's **Timeline**, such as "AI cost: about $0.03, 21K tokens".
+
+| AI | Cost in US dollars |
+| --- | --- |
+| **Claude Code** | Claude Code's own estimate, from its list of API prices. With a Claude subscription, that is not what you are billed. |
+| **OpenRouter** | What OpenRouter charged. With your own provider key there, that provider's charge is added. |
+| **OpenAI** and **Ollama** | Tokens only. Neither reports a cost. |
+
+- **At least** means that Ruru does not know everything: a question was cut off, by a new incident or because the AI took too long, an AI did not report all it used or what it cost, or part of the record could not be saved. The amounts are then rounded down.
+- **Not recorded** is an incident from before Ruru kept this.
+
+The record is on Ruru's computer with the incident, and is deleted with it.
+
 ## Let it see your sensors
 
 A door that opened or a beam that broke helps the AI understand the pictures. Ruru can follow the Home Assistant entities you choose. It only reads them, and never controls anything.
