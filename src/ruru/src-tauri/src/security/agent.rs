@@ -3522,7 +3522,7 @@ mod tests {
                     "alarm_control_panel.home": { "s": "armed_away", "a": {} },
                     "binary_sensor.gate": { "s": "off", "a": { "friendly_name": "Side gate" } },
                 } });
-                let ha = crate::security::testing::home_assistant(true, first).await;
+                let ha = crate::security::testing::home_assistant(first).await;
                 let mut config = stand.files.config().unwrap();
                 config.home = home_config().home;
                 config.home.url = ha.url.clone();

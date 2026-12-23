@@ -29,7 +29,7 @@ pub struct HomeStand {
     pub heard: UnboundedReceiver<Value>,
 }
 
-pub async fn home_assistant(reads_only: bool, first: Value) -> HomeStand {
+pub async fn home_assistant(first: Value) -> HomeStand {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let (hear, heard) = unbounded_channel();
@@ -57,10 +57,6 @@ pub async fn home_assistant(reads_only: bool, first: Value) -> HomeStand {
                                 vec![json!({ "type": "auth_ok" })]
                             }
                             "auth" => vec![json!({ "type": "auth_invalid" })],
-                            "call_service" if reads_only => vec![json!({
-                                "id": asked["id"], "type": "result", "success": false,
-                                "error": { "code": "unauthorized" },
-                            })],
                             "subscribe_entities" => {
                                 following = Some(asked["id"].clone());
                                 vec![done, json!({

@@ -49,8 +49,8 @@ Only in Ubuntu's `.deb`. See [Security agent](/ruru/guides/security-agent/). The
 | Setting | What it does |
 | --- | --- |
 | **Home Assistant address** | Where Ruru reads your sensors, such as `http://homeassistant.local:8123`. Empty for none. |
-| **Home Assistant token** | A long-lived access token of a [read-only user](/ruru/guides/security-agent/#let-it-see-your-sensors). Leave it empty to keep the saved one. A new address needs it again. |
-| **Test** | Connects, checks that the token cannot control anything, and lists your entities. |
+| **Home Assistant token** | A [long-lived access token](/ruru/guides/security-agent/#let-it-see-your-sensors). Leave it empty to keep the saved one. A new address needs it again. |
+| **Test** | Connects and lists your entities. |
 | **Sensors** | The entities Ruru follows and tells the AI about. **Find an entity** searches them. |
 | **Alarm** | While it is on, the AI [checks the cameras](/ruru/guides/security-agent/#check-the-cameras-for-your-alarm) and can turn **Threat detected** on. |
 | **Alarm cameras** | **All cameras**, or the ones you tick. The line below counts the last hour's checks. |

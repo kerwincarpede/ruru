@@ -304,7 +304,7 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
               <dt>Home Assistant</dt>
               <dd>
                 The newest picture, the incident’s cameras, objects and reasons, the AI’s assessment, whether a threat is detected, any fault{report.homeAssistant && ", and the last report with one picture"}, through
-                your MQTT broker. Ruru only reads the entities you choose there, and cannot control anything.
+                your MQTT broker. Ruru only reads the entities you choose there, and never controls anything.
               </dd>
               <dt>Gotify</dt>
               <dd>The cameras, objects, reason, AI’s assessment{report.gotify && " and report"}, to each person’s server, with links to pictures when a link address is set.</dd>
