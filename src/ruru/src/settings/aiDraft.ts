@@ -17,7 +17,7 @@ export const PROVIDERS: { value: AiProvider; name: string; example: string }[] =
   { value: "ollama", name: "Ollama", example: "qwen3-vl" },
   { value: "openrouter", name: "OpenRouter", example: "company/model" },
   { value: "openai", name: "OpenAI", example: "gpt-…" },
-  { value: "claude-code", name: "Claude Code", example: "sonnet" },
+  { value: "claude-code", name: "Claude Code", example: "claude-sonnet-5-6" },
 ];
 
 export function savedDraft(saved: SecurityAgent): AiDraft {
@@ -34,6 +34,10 @@ export function aiReady({ provider, model, url, key }: AiChoice, keySaved: boole
   return provider === "claude-code" || key !== "" || keySaved;
 }
 
+export function providerName(provider: AiProvider): string {
+  return PROVIDERS.find((choice) => choice.value === provider)?.name ?? provider;
+}
+
 const PLACES: Record<Exclude<AiProvider, "none">, string> = {
   ollama: "your Ollama address",
   openrouter: "OpenRouter and a company it picks that does not store them",
@@ -48,5 +52,9 @@ export function aiGets(provider: AiProvider): string {
 
 export function reportAiGets(provider: AiProvider): string {
   if (provider === "none") return "Nothing. No AI is chosen for reports.";
-  return `Up to 10 pictures a report, its events, earlier assessments and responses, and your texts, to ${PLACES[provider]}.`;
+  return `Up to 25 pictures a report, its events and paths, the most serious live assessment, your responses and your texts, to ${PLACES[provider]}.`;
+}
+
+export function reviewerGets(provider: AiProvider): string {
+  return `The first report and what it was written from, to ${PLACES[provider as Exclude<AiProvider, "none">]}.`;
 }

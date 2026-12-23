@@ -27,7 +27,7 @@ export function levelLabel(threat: Assessment["threat"]): string {
   return threat ? LEVELS[threat] : "Not assessed";
 }
 
-export const VERDICTS: Record<Verdict, string> = { confirmed: "Confirmed", dismissed: "Dismissed" };
+export const VERDICTS: Record<Verdict, string> = { confirmed: "Real concern", dismissed: "All fine" };
 
 export function cameraNames(cameras: string[]): string {
   return cameras.map(cameraLabel).join(", ");
@@ -37,8 +37,38 @@ export function waits(item: IncidentItem): boolean {
   return !item.recent && item.response === null;
 }
 
+export function nextWaiting(items: IncidentItem[], id: string): { next: IncidentItem | null; left: number } {
+  const place = items.findIndex((item) => item.id === id);
+  const others = [...items.slice(place + 1), ...items.slice(0, Math.max(0, place))].filter((item) => item.id !== id && waits(item));
+  return { next: others[0] ?? null, left: others.length };
+}
+
+const wordsOf = (text: string): string[] => text.toLowerCase().split(/\s+/).filter(Boolean);
+
+export function marked(text: string, sought: string): { text: string; found: boolean }[] {
+  const words = wordsOf(sought).sort((a, b) => b.length - a.length);
+  const lower = text.toLowerCase();
+  if (words.length === 0 || lower.length !== text.length) return [{ text, found: false }];
+  const parts: { text: string; found: boolean }[] = [];
+  let plain = 0;
+  let at = 0;
+  while (at < text.length) {
+    const word = words.find((one) => lower.startsWith(one, at));
+    if (!word) {
+      at += 1;
+      continue;
+    }
+    if (at > plain) parts.push({ text: text.slice(plain, at), found: false });
+    parts.push({ text: text.slice(at, at + word.length), found: true });
+    at += word.length;
+    plain = at;
+  }
+  if (plain < text.length) parts.push({ text: text.slice(plain), found: false });
+  return parts;
+}
+
 export function matching(items: IncidentItem[], filter: Filter): IncidentItem[] {
-  const words = filter.text.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = wordsOf(filter.text);
   return items.filter((item) => {
     if (filter.waiting && !waits(item)) return false;
     if (filter.threat && (item.threat ?? "unknown") !== filter.threat) return false;

@@ -66,11 +66,11 @@ export default function PasswordDialog({ title, action, children, administrator 
           </p>
         )}
         <div className="dialog-foot">
-          <button type="submit" className="primary" disabled={busy || !password || (administrator && !administratorPassword)}>
-            {busy ? "Please wait…" : action}
-          </button>
           <button type="button" disabled={busy} onClick={onClose}>
             Cancel
+          </button>
+          <button type="submit" className="primary" disabled={busy || !password || (administrator && !administratorPassword)}>
+            {busy ? "Please wait…" : action}
           </button>
         </div>
       </form>

@@ -1,6 +1,6 @@
 use super::{
     What,
-    frigate::PastReview,
+    frigate::{PastReview, Track},
     incident::{Delivery, Response, Shot, Still},
     post::{Post, Send},
     report::{Channel, Report, Written},
@@ -28,6 +28,7 @@ struct Job {
     report: Report,
     stage: Stage,
     shots: Vec<Shot>,
+    moments: Vec<Shot>,
     turn: Turn,
 }
 
@@ -37,6 +38,7 @@ impl Job {
             report,
             stage: Stage::Events,
             shots: Vec::new(),
+            moments: Vec::new(),
             turn: Turn::After,
         }
     }
@@ -144,12 +146,12 @@ impl Reporter {
         self.current(Stage::Events).map(|job| &job.report)
     }
 
-    pub fn events(&mut self, id: &str, found: Result<Vec<PastReview>, String>) {
+    pub fn events(&mut self, id: &str, found: Result<Vec<PastReview>, String>, tracks: Vec<Track>) {
         if let Some(job) = self.job(id).filter(|job| job.stage == Stage::Events) {
             job.report.add_events(found);
-            if job.report.recent {
-                job.shots = job.report.shots();
-            }
+            job.report.add_tracks(tracks);
+            job.moments = job.report.moments();
+            job.shots = job.report.wanted(&job.moments);
             job.stage = Stage::Stills;
             job.go_on();
         }
@@ -169,8 +171,17 @@ impl Reporter {
     pub fn shot(&mut self, id: &str, shot: &Shot, still: Option<Still>) {
         if let Some(job) = self.job(id) {
             job.shots.retain(|waiting| waiting != shot);
-            job.report.stills.extend(still);
-            job.report.stills.sort_by_key(|still| still.shows);
+            match &shot.closeup {
+                Some(track) => {
+                    if let Some(track) = job.report.tracks.iter_mut().find(|t| t.id == *track) {
+                        track.closeup = still;
+                    }
+                }
+                None => {
+                    job.report.stills.extend(still);
+                    job.report.stills.sort_by_key(|still| still.shows);
+                }
+            }
             job.go_on();
         }
     }
@@ -361,6 +372,7 @@ impl Reporter {
 impl Job {
     fn go_on(&mut self) {
         if self.stage == Stage::Stills && self.shots.is_empty() {
+            self.report.keep_moments(&self.moments);
             self.stage = Stage::Words;
         }
     }
@@ -369,14 +381,14 @@ impl Job {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::security::report::tests::{finished, incident, still};
+    use crate::security::report::tests::{finished, incident, still, track};
 
     fn waiting() -> Report {
         Report::of_incident(&incident(), 1200)
     }
 
     fn written(reporter: &mut Reporter, id: &str) {
-        reporter.events(id, Ok(Vec::new()));
+        reporter.events(id, Ok(Vec::new()), Vec::new());
         assert_eq!(reporter.wants_words().unwrap().id, id);
         reporter.written(id, finished().written.unwrap());
     }
@@ -451,7 +463,7 @@ mod tests {
         reporter.add(waiting());
         assert!(reporter.busy_with("Last 10 minutes at x"));
         assert_eq!(reporter.wants_events().unwrap().id, "1100-a");
-        reporter.events("1100-a", Err("Frigate is down.".into()));
+        reporter.events("1100-a", Err("Frigate is down.".into()), Vec::new());
         let mut taken = 0;
         while let Some((id, shot)) = reporter.next_shot() {
             assert!(reporter.wants(&id, &shot));
@@ -525,5 +537,29 @@ mod tests {
         assert!(send(&mut reporter, "kim", 1211).is_none());
         let gotify = &reporter.jobs[0].report.sends[Channel::Gotify as usize];
         assert_eq!(gotify.state, Delivery::Sent);
+    }
+
+    #[test]
+    fn a_report_waits_for_the_close_ups_and_moments_frigate_followed() {
+        let mut reporter = Reporter::default();
+        let mut report = waiting();
+        report.stills = vec![still("yard", 1001), still("yard", 1150)];
+        let id = report.id.clone();
+        reporter.add(report);
+        let mut track = track("9.a", "yard", 1000, 1010);
+        track.closeup = None;
+        reporter.events(&id, Ok(Vec::new()), vec![track]);
+        assert_eq!(reporter.gathering(), Some((id.as_str(), What::Pictures)));
+        let mut taken = 0;
+        while let Some((_, shot)) = reporter.next_shot() {
+            let picture = still("yard", shot.at.unwrap());
+            reporter.shot(&id, &shot, Some(picture));
+            taken += 1;
+        }
+        let report = reporter.wants_words().unwrap();
+        assert_eq!(taken, 5, "a close-up and four moments");
+        assert_eq!(report.tracks[0].closeup, Some(still("yard", 1010)));
+        let times: Vec<_> = report.stills.iter().map(|still| still.shows).collect();
+        assert_eq!(times, [1005, 1010, 1015, 1025], "not the ones by the clock");
     }
 }

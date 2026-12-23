@@ -1,28 +1,28 @@
 import "./incident.css";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { deleteSecurityReport, respondToIncident, securityIncident, type IncidentDetail, type Verdict } from "../app/api";
-import { SignedOut } from "../app/bridge";
-import Dialog from "../app/Dialog";
-import { message } from "../settings/securityText";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { securityIncident, type IncidentDetail } from "../app/api";
+import { lasting, moment, span } from "../app/times";
 import { useAccess } from "./access";
-import { INCIDENTS, incidentAt, openPath } from "./address";
+import { INCIDENTS } from "./address";
 import { announce } from "./announce";
+import Answer from "./Answer";
+import { arrivedByNext } from "./arrival";
 import { news, unfinished } from "./following";
-import { gesture } from "./gaze";
-import { NARROW, useMedia, useNow } from "./hooks";
+import { NARROW, PHONE, useHeight, useMedia, useNow } from "./hooks";
 import Icon from "./Icon";
-import { cameraNames, reportAddress, VERDICTS } from "./incidentData";
+import { cameraNames } from "./incidentData";
 import { makeScale, type Pointed } from "./lanes";
 import Lanes from "./Lanes";
 import Log from "./Log";
 import PageLink from "./PageLink";
 import Progress from "./Progress";
 import Report from "./Report";
+import { useSteady } from "./steady";
 import { ItemThreat } from "./Threat";
-import { lasting, moment, span } from "../app/times";
-import Transport, { Readout, Then } from "./Transport";
+import Transport, { Strip } from "./Transport";
 import { LIVE_MS, useLive } from "./useLive";
 import Viewer from "./Viewer";
+import { useWalk } from "./walk";
 import { useWatching, type Watching } from "./watching";
 
 const SETTLED_MS = 15_000;
@@ -37,101 +37,14 @@ function Back() {
   );
 }
 
-function Actions({ incident, replace, onDeleted, onFailure }: { incident: IncidentDetail; replace: (incident: IncidentDetail) => void; onDeleted: () => void; onFailure: (text: string | null) => void }) {
-  const { id } = incident;
-  const admin = useAccess() === "admin";
-  const [busy, setBusy] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const [more, setMore] = useState(false);
-  const menu = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!more) return;
-    const close = (event: Event) => {
-      if (event instanceof KeyboardEvent ? event.key === "Escape" : !menu.current?.contains(event.target as Node)) setMore(false);
-    };
-    document.addEventListener("click", close);
-    document.addEventListener("keydown", close);
-    return () => {
-      document.removeEventListener("click", close);
-      document.removeEventListener("keydown", close);
-    };
-  }, [more]);
-
-  const act = async (work: () => Promise<void>) => {
-    setBusy(true);
-    onFailure(null);
-    try {
-      await work();
-    } catch (problem) {
-      if (!(problem instanceof SignedOut)) onFailure(message(problem));
-    }
-    setBusy(false);
-  };
-  const respond = (response: Verdict) =>
-    act(async () => {
-      replace(await respondToIncident(id, response));
-      gesture(true);
-      announce(VERDICTS[response]);
-    });
-  const remove = () =>
-    act(async () => {
-      setDeleting(false);
-      await deleteSecurityReport(id);
-      if (incidentAt(window.location.pathname) !== id) return;
-      onDeleted();
-      openPath(INCIDENTS);
-    });
-  const verdict = (response: Verdict, ask: string) => {
-    const given = incident.response === response;
-    return (
-      <button type="button" className={`browser-button${given ? " is-given" : ""}`} aria-pressed={given} disabled={busy} onClick={() => !given && void respond(response)}>
-        {given && <Icon name="tick" />}
-        {given ? VERDICTS[response] : ask}
-      </button>
-    );
-  };
-  return (
-    <div className="incident-actions">
-      <div className="incident-answer" role="group" aria-label="Answer">
-        {verdict("confirmed", "Confirm")}
-        {verdict("dismissed", "Dismiss")}
-      </div>
-      <div ref={menu} className={`incident-more${more ? " is-open" : ""}`}>
-        <button type="button" className="browser-button is-square" aria-label="More" aria-expanded={more} onClick={() => setMore((now) => !now)}>
-          <Icon name="more" />
-        </button>
-        <div className="incident-extra">
-          <a className="browser-button" href={reportAddress(id)} download>
-            Export
-          </a>
-          {admin && incident.ended !== null && (
-            <button type="button" className="browser-button is-danger" disabled={busy} onClick={() => setDeleting(true)}>
-              Delete
-            </button>
-          )}
-        </div>
-      </div>
-      {deleting && (
-        <Dialog title="Delete this incident?" className="incident-delete" onClose={() => setDeleting(false)}>
-          <p>Its pictures and report are deleted from Ruru’s computer. This can’t be undone. Frigate keeps its own recordings.</p>
-          <div className="dialog-actions">
-            <button type="button" className="browser-button" data-autofocus onClick={() => setDeleting(false)}>
-              Keep it
-            </button>
-            <button type="button" className="browser-button is-danger" onClick={() => void remove()}>
-              Delete
-            </button>
-          </div>
-        </Dialog>
-      )}
-    </div>
-  );
-}
-
 const TABS = [
   { tab: "report", title: "Report" },
   { tab: "log", title: "Timeline" },
 ] as const;
+
+type Tab = (typeof TABS)[number]["tab"];
+
+const hasDiagram = ({ report }: IncidentDetail) => Boolean(report?.finished && report.threat && report.diagram?.steps.length);
 
 function useKeys(watching: Watching): void {
   const latest = useRef(watching);
@@ -168,17 +81,31 @@ interface PageProps {
 
 function Page({ incident, read, error, replace, onDeleted }: PageProps) {
   const { started, ended } = incident;
-  const answer = incident.responses[incident.responses.length - 1];
   const coming = unfinished(incident);
   const now = useNow(coming);
   const narrow = useMedia(NARROW);
   const watching = useWatching(incident, now);
-  const [tab, setTab] = useState<"report" | "log">("report");
+  const [grew] = useState(coming);
+  const phone = useMedia(PHONE);
+  const walk = useWalk(incident, watching);
+  const [stage, stageHeight] = useHeight(0);
+  const [bar, barHeight] = useHeight(108);
+  const [tab, setTab] = useState<Tab>("report");
   const [zoom, setZoom] = useState(1);
   const [fold, setFold] = useState(true);
   const [pointed, setPointed] = useState<Pointed | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
+  const title = useRef<HTMLHeadingElement>(null);
   useKeys(watching);
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!asked.current) return;
+    asked.current = false;
+    document.querySelector<HTMLElement>(".diagram-walk")?.focus({ preventScroll: true });
+  }, [walk.walking, tab]);
+  const view = useSteady(incident, grew);
+  useEffect(() => {
+    if (arrivedByNext()) title.current?.focus();
+  }, []);
 
   const told = useRef(incident);
   useEffect(() => {
@@ -188,49 +115,46 @@ function Page({ incident, read, error, replace, onDeleted }: PageProps) {
   }, [incident]);
 
   const quiet = makeScale(incident, now, 1000, true).stretches.some((stretch) => stretch.quiet);
-  const line = <Progress incident={incident} now={now} error={error} read={read} />;
   const shared = { incident, watching, onPoint: setPointed };
   const when = ended === null ? `${moment(started)}, still going on, ${lasting(now - started)} so far` : `${span(started, ended)}, ${lasting(ended - started)}`;
+  const show = (next: Tab) => {
+    if (next !== tab) walk.stop();
+    setTab(next);
+  };
+  const dock = (
+    <section className="incident-dock" aria-label="Lanes">
+      <Transport incident={incident} watching={watching} narrow={narrow} zooming={phone ? null : { zoom, onZoom: setZoom, folded: quiet ? fold : null, onFold: () => setFold((on) => !on) }} />
+      {!phone && <Lanes incident={incident} watching={watching} now={now} zoom={zoom} onZoom={setZoom} fold={fold} pointed={pointed} onAssessment={(index) => watching.go(incident.assessments[index].at, "step")} />}
+    </section>
+  );
   return (
-    <article className={`incident${incident.pictures.length === 0 && !coming ? " has-no-pictures" : ""}${watching.playing || watching.through ? " is-playing" : ""}`}>
+    <article className={`incident${incident.pictures.length === 0 && !coming ? " has-no-pictures" : ""}${grew ? " is-grown" : ""}`} style={{ "--stage": `${stageHeight}px`, "--answer": `${barHeight}px` } as CSSProperties}>
       <header className="incident-head">
         <Back />
-        <div className="incident-title">
-          <h1>{incident.title}</h1>
+        <h1 ref={title} tabIndex={-1}>
+          {incident.title}
+        </h1>
+        <p className="incident-when">
           <ItemThreat item={incident} />
-          <p className="muted">
+          <span className="muted">
             {when}
-            <span>. {cameraNames(incident.cameras) || "No camera"}</span>
-          </p>
-          {answer?.by && (
-            <p className="muted">
-              {VERDICTS[answer.response]} by {answer.by}
-            </p>
-          )}
-        </div>
-        <Actions incident={incident} replace={replace} onDeleted={onDeleted} onFailure={setFailure} />
-      </header>
-      {failure && (
-        <p className="incident-failure" role="alert">
-          {failure}
+            <span className="incident-where">. {cameraNames(incident.cameras) || "No camera"}</span>
+          </span>
         </p>
-      )}
-      <div className="incident-work">
-        <section className="incident-stage" aria-label="Pictures and clips">
-          <Viewer incident={incident} watching={watching} coming={coming} />
-          {narrow && (
-            <>
-              <div className="incident-caption">
-                <Readout incident={incident} watching={watching} now={now} />
-                <span className="then">
-                  <Then incident={incident} at={watching.look.at} />
-                </span>
-              </div>
-              {line}
-            </>
-          )}
-        </section>
-        <section className="incident-panel" aria-label="Report and timeline">
+      </header>
+      <Answer incident={incident} replace={replace} onDeleted={onDeleted} bar={bar} />
+      <div className="incident-watch">
+        <div className="incident-pin">
+          <section ref={stage} className={`incident-stage${narrow ? "" : " is-aside"}`} aria-label="Pictures and clips">
+            <Viewer incident={incident} watching={watching} coming={coming} />
+            {incident.pictures.length + incident.events.length > 0 && <Strip incident={incident} watching={watching} now={now} narrow={narrow} />}
+          </section>
+          {!narrow && dock}
+        </div>
+      </div>
+      <section className="incident-panel" aria-label="Report and timeline">
+        <Progress incident={incident} now={now} error={error} read={read} grew={grew} />
+        <div className="incident-bar">
           <div className="incident-tabs" role="tablist">
             {TABS.map((item) => (
               <button
@@ -241,12 +165,12 @@ function Page({ incident, read, error, replace, onDeleted }: PageProps) {
                 aria-controls="incident-view"
                 aria-selected={tab === item.tab}
                 tabIndex={tab === item.tab ? 0 : -1}
-                onClick={() => setTab(item.tab)}
+                onClick={() => show(item.tab)}
                 onKeyDown={(event) => {
                   if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
                   event.preventDefault();
                   const other = tab === "report" ? "log" : "report";
-                  setTab(other);
+                  show(other);
                   document.getElementById(`tab-${other}`)?.focus();
                 }}
               >
@@ -254,24 +178,25 @@ function Page({ incident, read, error, replace, onDeleted }: PageProps) {
               </button>
             ))}
           </div>
-          {!narrow && line}
-          <div key={tab} className={`incident-view${coming ? " is-coming" : ""}`} id="incident-view" role="tabpanel" tabIndex={0} aria-labelledby={`tab-${tab}`}>
-            {tab === "report" ? <Report {...shared} /> : <Log {...shared} narrow={narrow} />}
-          </div>
-        </section>
-      </div>
-      <section className="incident-dock" aria-label="Lanes">
-        <Transport incident={incident} watching={watching} now={now} narrow={narrow} zoom={zoom} onZoom={setZoom} folded={quiet ? fold : null} onFold={() => setFold((on) => !on)} />
-        <Lanes
-          incident={incident}
-          watching={watching}
-          now={now}
-          zoom={zoom}
-          onZoom={setZoom}
-          fold={fold}
-          pointed={pointed}
-          onAssessment={(index) => watching.go(incident.assessments[index].at, "step")}
-        />
+          {narrow && hasDiagram(incident) && (
+            <button
+              type="button"
+              className="browser-button incident-how"
+              onClick={() => {
+                asked.current = true;
+                setTab("report");
+                walk.begin();
+              }}
+            >
+              <Icon name="play" />
+              How it happened
+            </button>
+          )}
+        </div>
+        <div key={tab} ref={view} className={`incident-view${coming ? " is-coming" : ""}`} id="incident-view" role="tabpanel" tabIndex={0} aria-labelledby={`tab-${tab}`}>
+          {narrow && tab === "log" && dock}
+          {tab === "report" ? <Report {...shared} walk={walk} /> : <Log {...shared} narrow={narrow} />}
+        </div>
       </section>
     </article>
   );

@@ -1,7 +1,8 @@
 import type { SavedLayout } from "../app/api";
-import { COLUMNS, fromGridItems, gridRows, toGridItems, wallPlacements, type GridItem } from "../wall/layout";
+import { COLUMNS, fromGridItems, GAP, gridRows, ROW_RATIO, rowHeight, toGridItems, wallPlacements, type GridItem } from "../wall/layout";
 
 export const MAX_ROWS = 48;
+const MAGNET = 1.5;
 
 export type Direction = "left" | "right" | "up" | "down";
 
@@ -26,6 +27,87 @@ const change = (items: GridItem[], camera: string, next: Partial<GridItem>) =>
     items.map((item) => (item.i === camera ? { ...item, ...next } : item)),
     camera,
   );
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+export type Spot = Omit<GridItem, "i">;
+
+export interface Plan {
+  next: GridItem[];
+  onto?: string;
+  spot?: Spot;
+}
+
+const clamp = (value: number, least: number, most: number) => Math.max(least, Math.min(most, value));
+
+export const step = (width: number): Point => ({ x: (width - GAP) / COLUMNS, y: rowHeight(width) + GAP * ROW_RATIO });
+
+export function boxOf({ x, y, w, h }: Spot, width: number) {
+  const one = step(width);
+  return { left: GAP + x * one.x, top: GAP + y * one.y, width: w * one.x - GAP, height: h * one.y - GAP * ROW_RATIO };
+}
+
+const holds = (item: GridItem, { x, y }: Point) => x >= item.x && x < item.x + item.w && y >= item.y && y < item.y + item.h;
+
+export function swap(items: GridItem[], one: string, other: string): GridItem[] {
+  const place = (camera: string) => items.find((item) => item.i === camera) as GridItem;
+  return items.map((item) => (item.i === one ? { ...place(other), i: one } : item.i === other ? { ...place(one), i: other } : item));
+}
+
+export const samePlaces = (a: GridItem[], b: GridItem[]) => a.every((item, index) => (["x", "y", "w", "h"] as const).every((side) => item[side] === b[index][side]));
+
+export function carried(items: GridItem[], camera: string, pointer: Point, corner: Point): Plan | null {
+  const tile = items.find((item) => item.i === camera);
+  if (!tile || pointer.x < 0 || pointer.x >= COLUMNS || pointer.y < 0) return null;
+  const onto = items.find((item) => item !== tile && holds(item, pointer))?.i;
+  if (onto !== undefined) return { next: swap(items, camera, onto), onto };
+
+  const free = (x: number, y: number) => !items.some((item) => item !== tile && overlap({ ...tile, x, y }, item));
+  const rows = gridRows(items);
+  const at = { x: Math.floor(pointer.x), y: Math.floor(pointer.y) };
+  const below = at.y >= rows;
+  const edges = new Set([0, COLUMNS, ...items.filter((item) => item !== tile).flatMap((item) => [item.x, item.x + item.w])]);
+  let best: Point | null = null;
+  let nearest = Infinity;
+  for (let y = below ? rows : Math.max(0, at.y - tile.h + 1); y <= (below ? rows : at.y); y += 1) {
+    for (let x = below ? 0 : Math.max(0, at.x - tile.w + 1); x <= Math.min(below ? COLUMNS : at.x, COLUMNS - tile.w); x += 1) {
+      const far = Math.hypot(x - corner.x, below ? 0 : y - corner.y) - (edges.has(x) || edges.has(x + tile.w) ? MAGNET : 0);
+      if (far >= nearest || !free(x, y)) continue;
+      nearest = far;
+      best = { x, y };
+    }
+  }
+  if (!best) return null;
+  while (best.y > 0 && free(best.x, best.y - 1)) best.y -= 1;
+  const next = change(items, camera, best);
+  return samePlaces(next, items) ? null : { next, spot: { ...best, w: tile.w, h: tile.h } };
+}
+
+export function stretched(items: GridItem[], camera: string, by: Point, lock: boolean): Plan | null {
+  const tile = items.find((item) => item.i === camera);
+  if (!tile) return null;
+  const most = Math.abs(by.x) >= Math.abs(by.y) ? by.x : by.y;
+  const w = clamp(Math.round(tile.w + (lock ? most : by.x)), 1, COLUMNS - tile.x);
+  const h = lock ? w : clamp(Math.round(tile.h + by.y), 1, MAX_ROWS);
+  if (w === tile.w && h === tile.h) return null;
+  return { next: change(items, camera, { w, h }), spot: { x: tile.x, y: tile.y, w, h } };
+}
+
+const SPANS: Record<number, string> = { 4: "⅙ width", 6: "¼ width", 8: "⅓ width", 12: "½ width", 16: "⅔ width", 18: "¾ width", 24: "Full width" };
+
+export const spanOf = (w: number) => SPANS[w] ?? `${Math.round((w / COLUMNS) * 100)}% width`;
+
+export function placeOf({ x, y, w, h }: Spot, rows: number): string {
+  const across = (x + w / 2) / COLUMNS;
+  const down = (y + h / 2) / Math.max(1, rows);
+  const side = w === COLUMNS ? "" : across < 0.3 ? "left" : across < 0.45 ? "left of centre" : across <= 0.55 ? "centre" : across <= 0.7 ? "right of centre" : "right";
+  const level = h >= rows ? "" : down < 0.3 ? "top" : down <= 0.7 ? "middle" : "bottom";
+  const place = level === "middle" && side === "centre" ? side : [level, side].filter(Boolean).join(side.includes(" ") ? ", " : " ") || "whole wall";
+  return place[0].toUpperCase() + place.slice(1);
+}
 
 export function move(items: GridItem[], camera: string, direction: Direction): GridItem[] {
   const tile = items.find((item) => item.i === camera);
@@ -54,6 +136,14 @@ export function resize(items: GridItem[], camera: string, direction: Direction, 
   const w = wider ? Math.max(1, Math.min(COLUMNS - tile.x, tile.w + by)) : tile.w;
   const h = lock ? w : wider ? tile.h : Math.max(1, Math.min(MAX_ROWS, tile.h + by));
   return w === tile.w && h === tile.h ? items : change(items, camera, { w, h });
+}
+
+export function scale(items: GridItem[], camera: string, by: number, lock: boolean): GridItem[] {
+  const tile = items.find((item) => item.i === camera);
+  if (!tile) return items;
+  const w = Math.max(1, Math.min(COLUMNS, tile.w + by));
+  const h = lock ? w : Math.max(1, Math.min(MAX_ROWS, Math.round((tile.h * w) / tile.w)));
+  return w === tile.w && h === tile.h ? items : change(items, camera, { w, h, x: Math.min(tile.x, COLUMNS - w) });
 }
 
 export function arranged(cameras: string[], layout: SavedLayout | undefined): SavedLayout {

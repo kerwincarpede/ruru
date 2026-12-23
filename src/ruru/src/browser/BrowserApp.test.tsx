@@ -33,7 +33,7 @@ const agent: SecurityAgent = {
   defaultNormal: "",
   assessments: 0,
   assessmentLimit: 30,
-  report: { ownAi: false, aiProvider: "none", aiModel: "", aiUrl: "", aiKeySaved: false, instructions: "", defaultInstructions: "", gotify: true, homeAssistant: true, email: false, mailHost: "", mailPort: 0, mailSecurity: "tls", mailUsername: "", mailPasswordSaved: false, mailFrom: "", mailTo: "", keepDays: 30, targets: ["All cameras"], target: "All cameras", minutes: 10 },
+  report: { ownAi: false, aiProvider: "none", aiModel: "", aiUrl: "", aiKeySaved: false, instructions: "", defaultInstructions: "", gotify: true, homeAssistant: true, email: false, mailHost: "", mailPort: 0, mailSecurity: "tls", mailUsername: "", mailPasswordSaved: false, mailFrom: "", mailTo: "", keepDays: 30, reviewer: "", defaultReviewer: "claude-opus-5-6", targets: ["All cameras"], target: "All cameras", minutes: 10 },
 };
 const remote: RemoteAccess = { enabled: true, address: "https://ruru.example.net", port: 8791, proxy: "10.0.3.7", passwordSet: true, running: true, error: null, certificate: null, certificatePath: null, certificateName: "ruru.internal" };
 
@@ -227,6 +227,7 @@ describe("the pages", () => {
     const read = () => calls.filter((call) => call.path === "command/get_settings").length;
     const before = read();
     go(/^Updates/);
+    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
     await title("Updates");
     expect(read()).toBe(before + 1);
   });
@@ -430,14 +431,30 @@ describe("the security agent", () => {
     vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:report", revokeObjectURL: () => {} }));
     at("/settings/security-agent");
     render(<BrowserApp />);
+    fireEvent.click(await screen.findByRole("button", { name: "Saved reports" }));
     fireEvent.click(await screen.findByRole("button", { name: /^Download: Person at the gate/ }));
     await waitFor(() => expect(saved).toEqual(["Ruru Person at the gate.html"]));
     click.mockRestore();
+    press("What to watch");
+    expect(window.location.search).toBe("?part=watch");
     fireEvent.click(screen.getByRole("checkbox", { name: "Detections" }));
     press("Save");
     expect(await screen.findByText(/^Saved\. Ruru is using/)).toBeInTheDocument();
     expect(pages().getByRole("link", { name: /^Security agent/ })).toHaveTextContent("On, OpenAI");
     expect(calls.find(({ path }) => path === "command/save_security_agent")?.body).toMatchObject({ input: { detections: true } });
+    expect(screen.getByRole("button", { name: "What to watch" })).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("opens the part the address names, and asks before unsaved changes are lost", async () => {
+    at("/settings/security-agent?part=ai");
+    render(<BrowserApp />);
+    fireEvent.change(await screen.findByRole("combobox", { name: "Model" }), { target: { value: "other" } });
+    go(/^Updates/);
+    fireEvent.click(await screen.findByRole("button", { name: "Stay" }));
+    press("Discard");
+    expect(screen.queryByText(/^Unsaved/)).not.toBeInTheDocument();
+    go(/^Updates/);
+    await title("Updates");
   });
 });
 

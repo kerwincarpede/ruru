@@ -40,6 +40,7 @@ pub struct Question {
     pub text: String,
     pub pictures: Vec<Picture>,
     pub schema: Value,
+    pub effort: Option<&'static str>,
 }
 
 pub struct Picture {
@@ -81,9 +82,7 @@ impl Ai {
         if model.is_empty() {
             return Err("Enter the AI’s model.".into());
         }
-        if model.len() > 200 || model.starts_with('-') || !is_graphic(&model) {
-            return Err("That model name is not valid.".into());
-        }
+        valid_model(&model)?;
         let key = key.unwrap_or_default().trim().to_string();
         if key.len() > 512 || !is_graphic(&key) {
             return Err("That key is not valid.".into());
@@ -311,11 +310,15 @@ impl Ai {
             )
             .env("PATH", search_path(program))
             .env("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")
+            .env("DISABLE_PROMPT_CACHING", "1")
             .current_dir(folder)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .kill_on_drop(true);
+        if let Some(effort) = question.effort {
+            command.args(["--effort", effort]);
+        }
         if hear.is_some() {
             command.arg("--include-partial-messages");
         }
@@ -425,6 +428,13 @@ fn follow_claude(said: &Value, written: &mut String) -> bool {
     !more.is_empty()
 }
 
+pub fn valid_model(model: &str) -> Result<(), String> {
+    if model.len() > 200 || model.starts_with('-') || !is_graphic(model) {
+        return Err("That model name is not valid.".into());
+    }
+    Ok(())
+}
+
 fn is_graphic(text: &str) -> bool {
     text.bytes().all(|byte| byte.is_ascii_graphic())
 }
@@ -531,6 +541,7 @@ mod tests {
                 jpeg: vec![0xff, 0xd8, 0xff],
             }],
             schema: json!({ "type": "object" }),
+            effort: Some("low"),
         }
     }
 

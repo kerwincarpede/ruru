@@ -16,13 +16,13 @@ use super::{
     Assessment, What, assess,
     brief::{self, Brief},
     config::{Config, Connection, Controls, Files},
-    frigate::{self, Layout, MAX_STILL, PastReview, Severity, StillError},
+    frigate::{self, Layout, MAX_STILL, PastReview, Severity, StillError, Track},
     gotify,
     incident::{Assessed, Delivery, Engine, Response, Shot, Still},
     links,
     live::Live,
     now, render,
-    report::{self, Channel, Draft, Report, Written},
+    report::{self, Channel, Draft, Progress, Report, Written},
     reporter::Reporter,
     setup,
     store::Store,
@@ -54,8 +54,8 @@ enum Event {
     Assessed(u64, Box<Assessed>),
     Layout(u64, Result<Layout, String>),
     Review(String, bool),
-    History(String, Result<Vec<PastReview>, String>),
-    Drafted(u64, Box<Draft>),
+    History(String, Result<Vec<PastReview>, String>, Vec<Track>),
+    Drafted(u64, Progress),
     Written(u64, Box<Written>),
     Reported(String, Result<(), String>),
     Mailed(Result<(), String>),
@@ -89,6 +89,7 @@ struct Asking {
     sequence: u64,
     incident: String,
     pictures: usize,
+    what: What,
     task: JoinHandle<()>,
 }
 
@@ -116,6 +117,7 @@ struct Agent {
     gathering: bool,
     writing: Option<Asking>,
     draft: Option<(String, Draft)>,
+    unchecked: Option<Box<Written>>,
     reporting: BTreeMap<String, String>,
     mailing: Option<String>,
     showing: Option<(String, usize)>,
@@ -292,6 +294,7 @@ impl Agent {
                     gathering: false,
                     writing: None,
                     draft: None,
+                    unchecked: None,
                     reporting: BTreeMap::new(),
                     mailing: None,
                     showing: None,
@@ -561,6 +564,7 @@ impl Agent {
             writing.task.abort();
         }
         self.draft = None;
+        self.unchecked = None;
     }
 
     fn handle(&mut self, event: Event) {
@@ -675,16 +679,24 @@ impl Agent {
                 self.checking = false;
                 self.engine.review_checked(&review, ended, now());
             }
-            Event::History(id, result) => {
+            Event::History(id, result, tracks) => {
                 self.gathering = false;
                 if let Err(err) = &result {
                     eprintln!("Ruru security agent: a report goes without events: {err}");
                 }
-                self.reporter.events(&id, result);
+                self.reporter.events(&id, result, tracks);
             }
-            Event::Drafted(sequence, draft) => {
-                if let Some(writing) = self.writing.as_ref().filter(|w| w.sequence == sequence) {
-                    self.draft = Some((writing.incident.clone(), *draft));
+            Event::Drafted(sequence, progress) => {
+                if let Some(writing) = self.writing.as_mut().filter(|w| w.sequence == sequence) {
+                    match progress {
+                        Progress::Draft(draft) => {
+                            self.draft = Some((writing.incident.clone(), draft));
+                        }
+                        Progress::Checking(unchecked) => {
+                            writing.what = What::Checking;
+                            self.unchecked = Some(unchecked);
+                        }
+                    }
                 }
             }
             Event::Written(sequence, written) => {
@@ -695,6 +707,7 @@ impl Agent {
                     && let Some(writing) = self.writing.take()
                 {
                     self.draft = None;
+                    self.unchecked = None;
                     let failed = written.findings.is_none();
                     self.fault("report", failed.then(|| written.why.clone()));
                     self.reporter.written(&writing.incident, *written);
@@ -1000,13 +1013,8 @@ impl Agent {
         {
             doing.insert(id, (What::Pictures, 0));
         }
-        for (asked, what) in [
-            (&self.writing, What::Writing),
-            (&self.asking, What::Looking),
-        ] {
-            if let Some(asked) = asked {
-                doing.insert(asked.incident.clone(), (what, asked.pictures));
-            }
+        for asked in self.writing.iter().chain(&self.asking) {
+            doing.insert(asked.incident.clone(), (asked.what, asked.pictures));
         }
         doing
     }
@@ -1059,13 +1067,23 @@ impl Agent {
             let (http, events) = (self.http.clone(), self.events.clone());
             let base = self.config.frigate_url.clone();
             async_runtime::spawn(async move {
-                let result = match base {
-                    Some(base) => frigate::history(&http, &base, &cameras, from, to)
-                        .await
-                        .map_err(|err| err.to_string()),
-                    None => Err("There is no Frigate address.".into()),
+                let Some(base) = base else {
+                    let none = Err("There is no Frigate address.".into());
+                    let _ = events.send(Event::History(id, none, Vec::new()));
+                    return;
                 };
-                let _ = events.send(Event::History(id, result));
+                let found = frigate::history(&http, &base, &cameras, from, to)
+                    .await
+                    .map_err(|err| err.to_string());
+                let tracks = match &found {
+                    Ok(_) => frigate::tracks(&http, &base, &cameras, from, to).await,
+                    Err(_) => Ok(Vec::new()),
+                };
+                let tracks = tracks.unwrap_or_else(|err| {
+                    eprintln!("Ruru security agent: a report goes without paths: {err}");
+                    Vec::new()
+                });
+                let _ = events.send(Event::History(id, found, tracks));
             });
         }
         self.start_writing(now);
@@ -1142,9 +1160,9 @@ impl Agent {
         let Some(report) = self.reporter.wants_words().cloned() else {
             return;
         };
-        let ai = self.config.report_ai().clone();
+        let writers = self.config.writers();
         let refused = |why: &str| Written::failed(why.into(), String::new());
-        if !ai.chosen() {
+        if !writers.ai.chosen() {
             let why = "No AI is chosen for reports.";
             return self.reporter.written(&report.id, refused(why));
         }
@@ -1172,16 +1190,17 @@ impl Agent {
         let (files, events) = (self.files.clone(), self.events.clone());
         let texts = self.config.report_texts();
         let task = async_runtime::spawn(async move {
-            let show = |draft| {
-                let _ = events.send(Event::Drafted(sequence, Box::new(draft)));
+            let tell = |progress| {
+                let _ = events.send(Event::Drafted(sequence, progress));
             };
-            let written = report::write(turn, ai, files, texts, report, show).await;
+            let written = report::write(turn, writers, files, texts, report, tell).await;
             let _ = events.send(Event::Written(sequence, Box::new(written)));
         });
         self.writing = Some(Asking {
             sequence,
             incident: id,
             pictures,
+            what: What::Writing,
             task,
         });
     }
@@ -1303,6 +1322,17 @@ impl Agent {
             self.engine.assessed(&id, refused(why), now);
             return;
         }
+        if incident.assessments.is_empty()
+            && let Some(unchecked) = self.unchecked.take()
+        {
+            let report = self.writing.as_ref().map(|w| w.incident.clone());
+            self.stop_writing();
+            self.fault("report", None);
+            if let Some(report) = report {
+                self.reporter.written(&report, *unchecked);
+            }
+            return;
+        }
         if self.reporter.is_next() {
             return;
         }
@@ -1311,6 +1341,7 @@ impl Agent {
             Ok(turn) => turn,
             Err(assess::Refused::Busy) => {
                 if let Some(writing) = &self.writing
+                    && writing.what == What::Writing
                     && self.reporter.interrupt(&writing.incident)
                 {
                     self.stop_writing();
@@ -1336,6 +1367,7 @@ impl Agent {
             sequence,
             incident: id,
             pictures,
+            what: What::Looking,
             task,
         });
     }
@@ -2084,7 +2116,7 @@ mod tests {
             let report = Report::on_recent(id.clone(), "x", vec!["yard".into()], 10, &[], now());
             agent.store.begin_report(&report).unwrap();
             agent.reporter.add(report);
-            agent.reporter.events(&id, Ok(Vec::new()));
+            agent.reporter.events(&id, Ok(Vec::new()), Vec::new());
             let (_, shot) = agent.reporter.next_shot().unwrap();
             agent.fetch = Some(Fetch {
                 sequence: 1,
@@ -2134,12 +2166,31 @@ mod tests {
                 agent.engine.shot_saved(&id, &shot, still);
             }
             agent.engine.tick(start, &[]);
+            let mut checked = crate::security::report::tests::finished();
+            checked.id = Store::new_id(start - 9);
+            let draft = checked.written.take().unwrap();
+            agent.reporter.add(checked.clone());
+            agent
+                .reporter
+                .events(&checked.id, Ok(Vec::new()), Vec::new());
+            agent.writing = Some(Asking {
+                sequence: 1,
+                incident: checked.id,
+                pictures: 0,
+                what: What::Writing,
+                task: async_runtime::spawn(std::future::pending()),
+            });
+            agent.handle(Event::Drafted(1, Progress::Checking(Box::new(draft))));
+            agent.start_assessment(start);
+            assert!(agent.writing.is_none(), "a new incident goes first");
+            assert!(agent.reporter.last().unwrap().written.is_some());
+
             let mut report = crate::security::report::tests::finished();
             report.written = None;
             report.stills.clear();
             let waiting = report.id.clone();
             agent.reporter.add(report);
-            agent.reporter.events(&waiting, Ok(Vec::new()));
+            agent.reporter.events(&waiting, Ok(Vec::new()), Vec::new());
 
             agent.start_assessment(start);
             agent.start_writing(start);
@@ -2232,6 +2283,7 @@ mod tests {
                     severity: Severity::Alert,
                     objects: Vec::new(),
                 }]),
+                Vec::new(),
             );
             agent.start_writing(start);
             agent.tell(start);
@@ -2556,6 +2608,110 @@ mod tests {
             reporter.tick(now(), |_| false, &[OWNER.into()]);
             assert!(reporter.start_send(OWNER, now(), |_| false).is_none());
             assert!(reporter.wants_picture().is_none());
+        });
+    }
+
+    #[test]
+    fn a_second_ai_checks_a_report_on_what_frigate_followed() {
+        async_runtime::block_on(async {
+            let dir = TestDir::new();
+            let files = Files::at(&dir.0);
+            let (ended, begun) = (now() - 200, now() - 260);
+            let (frigate, mut fetched) = server(move |line| {
+                if line.contains("/api/config") {
+                    CONFIG.into()
+                } else if line.contains("/api/review?") {
+                    b"[]".to_vec()
+                } else if line.contains("/api/events?") {
+                    json!([{
+                        "id": "9.a", "camera": "yard", "label": "person",
+                        "start_time": begun, "end_time": ended,
+                        "data": { "max_severity": "alert", "snapshot_frame_time": begun + 9 },
+                    }])
+                    .to_string()
+                    .into_bytes()
+                } else {
+                    JPEG.into()
+                }
+            })
+            .await;
+            let mut engine = Engine::default();
+            let request = crate::security::testing::request("Gate beam");
+            let id = Store::new_id(begun);
+            engine.request(&["yard".into()], &request, begun, || id.clone());
+            let mut incident = engine.take_changed().remove(0);
+            incident.ended = Some(ended);
+            let store = Store::open(files.incidents()).unwrap();
+            store.save(&incident).unwrap();
+            let mut report = Report::of_incident(&incident, ended);
+            store.begin_report(&report).unwrap();
+            report.stills.push(Still {
+                token: String::new(),
+                camera: "yard".into(),
+                shows: begun + 9,
+                saved: 0,
+            });
+            let review = crate::security::review::tests::answer(&report).to_string();
+            let answers = [crate::security::report::tests::ANSWER.to_string(), review];
+            let turn = std::sync::atomic::AtomicUsize::new(0);
+            let (ai, mut asked) = server(move |_| {
+                let turn = turn.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let said = answers.get(turn).cloned().unwrap_or_default();
+                json!({ "choices": [{ "message": { "content": said.replace("P2", "C1") } }] })
+                    .to_string()
+                    .into_bytes()
+            })
+            .await;
+            files
+                .save_config(&Config {
+                    enabled: true,
+                    frigate_url: Some(frigate),
+                    ai: crate::security::ai::Ai {
+                        provider: crate::security::Provider::Ollama,
+                        model: "eyes-1".into(),
+                        url: ai,
+                        key: String::new(),
+                    },
+                    reports: crate::security::config::Reports {
+                        reviewer: Some("eyes-2".into()),
+                        ..Default::default()
+                    },
+                    ..Config::default()
+                })
+                .unwrap();
+            let (sender, mut events) = unbounded_channel();
+            let mut agent = Agent::open(files.clone(), sender).unwrap();
+            let mut checking = false;
+            while agent.reporter.last().is_none() {
+                agent.start_fetch();
+                agent.drive_reports(now(), &[], &[]);
+                let event = within("a step of the report", events.recv()).await;
+                agent.handle(event);
+                let doing = agent.doing();
+                checking |= doing
+                    .get(&id)
+                    .is_some_and(|(what, _)| *what == What::Checking);
+            }
+            assert!(checking, "the page can say so");
+            let report = agent.reporter.last().unwrap();
+            let written = report.written.as_ref().unwrap();
+            assert_eq!(written.model, "Ollama (eyes-1)");
+            assert_eq!(written.reviewer, "Ollama (eyes-2)");
+            assert_eq!(report.heading(), "Person forced the gate");
+            assert_eq!(report.level(), "Medium threat");
+            let closeup = report.tracks[0].closeup.as_ref().unwrap();
+            let actor = &written.diagram.as_ref().unwrap().actors[0];
+            assert_eq!(actor.picture.as_ref(), Some(&closeup.token));
+            assert_eq!(report.stills.len(), 1, "the moment Frigate saw best");
+            let (draft, review) = (asked.recv().await.unwrap(), asked.recv().await.unwrap());
+            assert!(draft.contains("C1: close-up from Yard") && !draft.contains("eyes-2"));
+            assert!(review.contains("eyes-2") && review.contains("The draft to check"));
+            assert_eq!(assess::count(&files, now()), 2, "both count");
+            let mut lines = String::new();
+            while let Ok(request) = fetched.try_recv() {
+                lines.push_str(request.lines().next().unwrap());
+            }
+            assert!(lines.contains("/api/events/9.a/snapshot.jpg?crop=1"));
         });
     }
 }

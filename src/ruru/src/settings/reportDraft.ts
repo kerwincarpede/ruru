@@ -19,6 +19,8 @@ export interface ReportDraft {
   email: boolean;
   mail: MailDraft;
   keepDays: string;
+  review: boolean;
+  reviewer: string;
 }
 
 export const MAIL_PORTS: Record<MailSecurity, string> = { tls: "465", starttls: "587", none: "25" };
@@ -40,6 +42,8 @@ export function savedReportDraft(saved: ReportSettings): ReportDraft {
       to: saved.mailTo,
     },
     keepDays: String(saved.keepDays),
+    review: saved.reviewer !== "",
+    reviewer: saved.reviewer,
   };
 }
 
@@ -62,6 +66,10 @@ export function mailInput({ port, password, ...rest }: MailDraft): MailInput {
   return { ...rest, port: wholeNumber(port, 1, 65535) ?? 0, password: password || null };
 }
 
-export function reportInput({ ai, mail, keepDays, ...rest }: ReportDraft): ReportInput {
-  return { ...rest, ai: ai && aiInput(ai), mail: mailInput(mail), keepDays: wholeNumber(keepDays, 1, 365) ?? 0 };
+export function reviewerModel({ review, reviewer }: Pick<ReportDraft, "review" | "reviewer">): string {
+  return review ? reviewer.trim() : "";
+}
+
+export function reportInput({ ai, mail, keepDays, review, reviewer, ...rest }: ReportDraft): ReportInput {
+  return { ...rest, ai: ai && aiInput(ai), mail: mailInput(mail), keepDays: wholeNumber(keepDays, 1, 365) ?? 0, reviewer: reviewerModel({ review, reviewer }) };
 }

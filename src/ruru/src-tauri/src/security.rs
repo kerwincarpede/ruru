@@ -9,6 +9,8 @@ mod brief;
 #[cfg(target_os = "linux")]
 mod config;
 #[cfg(target_os = "linux")]
+mod diagram;
+#[cfg(target_os = "linux")]
 mod frigate;
 #[cfg(target_os = "linux")]
 mod gotify;
@@ -25,6 +27,8 @@ mod live;
 #[cfg(target_os = "linux")]
 mod mail;
 #[cfg(target_os = "linux")]
+mod map;
+#[cfg(target_os = "linux")]
 mod partial;
 #[cfg(target_os = "linux")]
 mod past;
@@ -37,7 +41,11 @@ mod report;
 #[cfg(target_os = "linux")]
 mod reporter;
 #[cfg(target_os = "linux")]
+mod review;
+#[cfg(target_os = "linux")]
 mod setup;
+#[cfg(target_os = "linux")]
+mod shrink;
 #[cfg(target_os = "linux")]
 mod store;
 #[cfg(all(test, target_os = "linux"))]
@@ -176,6 +184,7 @@ pub struct ReportInput {
     email: bool,
     mail: MailInput,
     keep_days: u16,
+    reviewer: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -199,6 +208,8 @@ pub struct ReportSettings {
     mail_from: String,
     mail_to: String,
     keep_days: u16,
+    reviewer: String,
+    default_reviewer: String,
     targets: Vec<String>,
     target: String,
     minutes: u8,
@@ -227,6 +238,7 @@ pub enum What {
     Looking,
     Events,
     Writing,
+    Checking,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -293,6 +305,46 @@ pub struct Statement {
     pub cites: Vec<Cite>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PlaceKind {
+    Outside,
+    Gate,
+    Open,
+    Building,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiagramPlace {
+    pub name: String,
+    pub kind: PlaceKind,
+    pub column: u8,
+    pub row: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiagramActor {
+    pub name: String,
+    pub picture: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DiagramStep {
+    pub at: u64,
+    pub actor: Option<usize>,
+    pub place: usize,
+    pub text: String,
+    pub seen: bool,
+    pub cites: Vec<Cite>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IncidentDiagram {
+    pub places: Vec<DiagramPlace>,
+    pub actors: Vec<DiagramActor>,
+    pub steps: Vec<DiagramStep>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct IncidentReport {
     pub finished: bool,
@@ -304,6 +356,9 @@ pub struct IncidentReport {
     pub uncertainties: Vec<String>,
     pub why: String,
     pub model: String,
+    pub reviewer: String,
+    pub corrected: String,
+    pub diagram: Option<IncidentDiagram>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -614,17 +669,21 @@ pub async fn try_security_report(
     id: String,
     ai: AiInput,
     report_ai: Option<AiInput>,
+    reviewer: Option<String>,
     instructions: String,
     normal: String,
 ) -> Result<String, String> {
     #[cfg(target_os = "linux")]
     {
-        blocking(move |files| setup::try_report(&files, id, ai, report_ai, &instructions, &normal))
-            .await
+        blocking(move |files| {
+            let reviewer = reviewer.as_deref();
+            setup::try_report(&files, id, ai, report_ai, reviewer, &instructions, &normal)
+        })
+        .await
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = (id, ai, report_ai, instructions, normal);
+        let _ = (id, ai, report_ai, reviewer, instructions, normal);
         Err(UNSUPPORTED.into())
     }
 }

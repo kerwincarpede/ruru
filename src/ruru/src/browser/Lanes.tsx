@@ -4,7 +4,7 @@ import { cameraLabel } from "../app/frigate";
 import Eye from "./Eye";
 import { some } from "./following";
 import { calm, lookAt } from "./gaze";
-import { NARROW, useMedia, useWidth } from "./hooks";
+import { useWidth } from "./hooks";
 import Icon from "./Icon";
 import { levelLabel, pictureAddress, VERDICTS } from "./incidentData";
 import { clamp, lane, makeScale, nearest, ticks, untilOf, type Pointed, type Scale } from "./lanes";
@@ -13,8 +13,9 @@ import type { Watching } from "./watching";
 
 const NAMES = 124;
 const AFTER = 28;
-const PHONE_PACE = 2.6;
-const WIDEST = 9000;
+const LETTER = 7.5;
+const LOOKING = 160;
+const TICK = 48;
 
 const RANKS = { none: 0, low: 1, medium: 2, high: 3 };
 
@@ -30,6 +31,7 @@ interface RowsProps extends Marked {
   incident: IncidentDetail;
   scale: Scale;
   now: number;
+  covered: number | null;
 }
 
 const placed = (left: number, width?: number, more: Record<string, number> = {}) => ({ left, width, ...more }) as CSSProperties;
@@ -56,18 +58,22 @@ function Assessments({ incident, scale, now, on }: { incident: IncidentDetail; s
         const width = Math.max(3, scale.x(assessments[index + 1]?.at ?? Math.max(end, at)) - x);
         const fold = folds.find((stretch) => x > stretch.x - 80 && x < stretch.x + stretch.width);
         const past = fold ? fold.x + fold.width - x : 0;
+        const label = threat ? levelLabel(threat) : "No answer";
         const skip = width - past > 84 ? past : 0;
+        const fits = width - skip >= label.length * LETTER + 12;
         return (
           <span key={index} className={`answer is-${threat ?? "unknown"}${index === on ? " is-on" : ""}`} data-assessment={index} style={placed(x, width, { "--rank": threat ? RANKS[threat] : 0, "--skip": skip, "--order": Math.min(index, 12) })}>
-            <em>
-              {threat ? levelLabel(threat) : "No answer"}
-              {title && width - skip > 240 && <span> {title}</span>}
-            </em>
+            {fits && (
+              <em>
+                {label}
+                {title && width - skip > 240 && <span> {title}</span>}
+              </em>
+            )}
           </span>
         );
       })}
       {asking && (
-        <span className="answer is-asking" style={placed(scale.x(asking.since), Math.max(3, scale.x(now) - scale.x(asking.since)))}>
+        <span className={`answer is-asking${scale.width + AFTER - scale.x(asking.since) < LOOKING ? " is-end" : ""}`} style={placed(scale.x(asking.since), Math.max(3, scale.x(now) - scale.x(asking.since)))}>
           <em>Looking at {some(asking.pictures)}</em>
         </span>
       )}
@@ -98,7 +104,7 @@ function Answers({ incident, scale }: { incident: IncidentDetail; scale: Scale }
   );
 }
 
-const Rows = memo(function Rows({ incident, scale, now, camera, picture, event, assessment, live }: RowsProps) {
+const Rows = memo(function Rows({ incident, scale, now, camera, picture, event, assessment, live, covered }: RowsProps) {
   const end = incident.ended ?? now;
   const requests = incident.events.map((item, index) => ({ item, index })).filter(({ item }) => !item.camera);
   const going = live.split(" ");
@@ -113,7 +119,7 @@ const Rows = memo(function Rows({ incident, scale, now, camera, picture, event, 
           ) : null,
         )}
         {ticks(scale).map(({ at, x, label }) => (
-          <span key={at} className="lane-tick" style={placed(x)}>
+          <span key={at} className={`lane-tick${at === covered ? " is-covered" : ""}`} style={placed(x)}>
             {label}
           </span>
         ))}
@@ -177,26 +183,19 @@ interface LanesProps {
 export default function Lanes({ incident, watching, now, zoom, onZoom, fold, pointed, onAssessment }: LanesProps) {
   const { look, picture, clip, go } = watching;
   const [box, width] = useWidth(1000);
-  const narrow = useMedia(NARROW);
   const lanes = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLDivElement>(null);
   const press = useRef<{ x: number; target: Element; camera: string | null; moved: boolean } | null>(null);
-  const hand = useRef(false);
   const [hover, setHover] = useState<Pointed | null>(null);
   const [scrolled, setScrolled] = useState(0);
 
-  const names = narrow ? width / 2 : NAMES;
-  const scale = useMemo(() => {
-    const fit = Math.max(120, width - (narrow ? 40 : NAMES + AFTER));
-    if (!narrow) return makeScale(incident, now, fit * zoom, fold);
-    const { seconds } = makeScale(incident, now, fit, fold);
-    return makeScale(incident, now, clamp(seconds * PHONE_PACE, fit * 1.6, WIDEST), fold);
-  }, [incident, now, width, narrow, zoom, fold]);
+  const scale = useMemo(() => makeScale(incident, now, Math.max(120, width - NAMES - AFTER) * zoom, fold), [incident, now, width, zoom, fold]);
 
   const end = incident.ended ?? now;
   const at = clamp(look.at, scale.from, scale.to);
   const x = scale.x(at);
+  const covered = ticks(scale).find((tick) => x > tick.x - 14 && x < tick.x + TICK)?.at ?? null;
   const camera = clip?.event.camera ?? picture?.camera ?? null;
   const live = incident.events
     .filter((event) => event.camera && at >= event.at && at <= untilOf(event, end))
@@ -205,29 +204,23 @@ export default function Lanes({ incident, watching, now, zoom, onZoom, fold, poi
 
   useLayoutEffect(() => {
     const view = lanes.current;
-    if (!view?.scrollTo) return;
+    if (!view?.scrollTo || look.how === "drag") return;
     const behavior = calm() || look.how !== "step" ? "instant" : "smooth";
-    if (narrow) {
-      if (look.how === "scroll") return;
-      hand.current = false;
-      view.scrollTo({ left: x, behavior });
-    } else if (look.how !== "drag") {
-      const place = names + x;
-      if (place < view.scrollLeft + names + 40 || place > view.scrollLeft + view.clientWidth - 40) view.scrollTo({ left: place - view.clientWidth / 2, behavior });
-    }
-  }, [x, narrow, look.how, names]);
+    const place = NAMES + x;
+    if (place < view.scrollLeft + NAMES + 40 || place > view.scrollLeft + view.clientWidth - 40) view.scrollTo({ left: place - view.clientWidth / 2, behavior });
+  }, [x, look.how]);
   useEffect(() => {
     const view = lanes.current;
     const row = view?.querySelector<HTMLElement>(".lane.is-shown");
-    if (narrow || !view || !row) return;
+    if (!view || !row) return;
     const top = row.offsetTop - 26;
     const bottom = row.offsetTop + row.offsetHeight;
     if (top < view.scrollTop) view.scrollTop = top;
     else if (bottom > view.scrollTop + view.clientHeight) view.scrollTop = bottom - view.clientHeight;
-  }, [camera, narrow]);
+  }, [camera]);
   useEffect(() => lookAt(head.current), [x]);
 
-  const place = (clientX: number) => clamp(clientX - (inner.current?.getBoundingClientRect().x ?? 0) - names, 0, scale.width);
+  const place = (clientX: number) => clamp(clientX - (inner.current?.getBoundingClientRect().x ?? 0) - NAMES, 0, scale.width);
   const choose = (target: Element, clientX: number) => {
     const data = target.closest<HTMLElement>("[data-picture], [data-assessment], [data-event]")?.dataset ?? {};
     const on = target.closest<HTMLElement>("[data-camera]")?.dataset.camera ?? null;
@@ -238,7 +231,7 @@ export default function Lanes({ incident, watching, now, zoom, onZoom, fold, poi
   };
   const onPointerDown = (event: PointerEvent) => {
     const target = event.target as Element;
-    if (narrow || event.button !== 0 || target.closest(".lane-name")) return;
+    if (event.button !== 0 || target.closest(".lane-name")) return;
     press.current = { x: event.clientX, target, camera: target.closest<HTMLElement>("[data-camera]")?.dataset.camera ?? null, moved: false };
     lanes.current?.setPointerCapture?.(event.pointerId);
     setHover(null);
@@ -253,7 +246,7 @@ export default function Lanes({ incident, watching, now, zoom, onZoom, fold, poi
       go(to, "drag", { camera: own ? pressed.camera : null });
       return;
     }
-    if (narrow || event.pointerType !== "mouse") return;
+    if (event.pointerType !== "mouse") return;
     const target = event.target as Element;
     if (target.closest(".lane-name")) return setHover(null);
     const to = scale.at(place(event.clientX));
@@ -276,26 +269,25 @@ export default function Lanes({ incident, watching, now, zoom, onZoom, fold, poi
     const view = lanes.current;
     if (!view) return;
     const onWheel = (event: WheelEvent) => {
-      hand.current = true;
-      if (!event.ctrlKey || narrow) return;
+      if (!event.ctrlKey) return;
       event.preventDefault();
       onZoom(clamp(zoom * (event.deltaY < 0 ? 1.25 : 0.8), 1, 16));
     };
     view.addEventListener("wheel", onWheel, { passive: false });
     return () => view.removeEventListener("wheel", onWheel);
-  }, [narrow, zoom, onZoom]);
+  }, [zoom, onZoom]);
 
-  const ghost = narrow ? null : (hover ?? pointed);
+  const ghost = hover ?? pointed;
   const ghostX = ghost ? scale.x(ghost.at) : 0;
   const playhead = (
-    <div ref={head} className={`playhead${look.how === "play" ? " is-playing" : ""}`} style={narrow ? undefined : { transform: `translateX(${(names + x).toFixed(1)}px)` }} aria-hidden="true">
+    <div ref={head} className={`playhead${look.how === "play" ? " is-playing" : ""}`} style={{ transform: `translateX(${(NAMES + x).toFixed(1)}px)` }} aria-hidden="true">
       <Eye />
     </div>
   );
   return (
     <div ref={box} className="lanes-box">
       {ghost && (
-        <div className="peek" style={{ left: clamp(names + ghostX - scrolled, 84, Math.max(84, width - 84)) }} aria-hidden="true">
+        <div className="peek" style={{ left: clamp(NAMES + ghostX - scrolled, 84, Math.max(84, width - 84)) }} aria-hidden="true">
           {ghost.picture && <img src={pictureAddress(incident.id, ghost.picture.token)} alt="" />}
           <b>{exactClock(ghost.at)}</b>
         </div>
@@ -315,23 +307,14 @@ export default function Lanes({ incident, watching, now, zoom, onZoom, fold, poi
         onPointerUp={onPointerUp}
         onPointerCancel={() => (press.current = null)}
         onPointerLeave={() => setHover(null)}
-        onClick={(event) => narrow && choose(event.target as Element, event.clientX)}
-        onTouchStart={() => {
-          hand.current = true;
-          if (narrow && watching.playing) go(look.at, "scroll");
-        }}
-        onScroll={(event) => {
-          if (narrow && hand.current && !watching.playing) go(scale.at(event.currentTarget.scrollLeft), "scroll");
-        }}
         onKeyDown={onKeyDown}
       >
-        <div ref={inner} className="lanes-inner" style={{ width: names + scale.width + (narrow ? width / 2 : AFTER), "--names": `${names}px`, "--track": `${scale.width}px` } as CSSProperties}>
-          <Rows incident={incident} scale={scale} now={now} camera={camera} picture={clip ? null : (picture?.token ?? null)} event={watching.event} assessment={incident.assessments.findLastIndex((assessment) => assessment.at <= at)} live={live} />
-          {ghost && <i className="ghost" style={{ transform: `translateX(${names + ghostX}px)` }} />}
-          {!narrow && playhead}
+        <div ref={inner} className="lanes-inner" style={{ width: NAMES + scale.width + AFTER, "--names": `${NAMES}px`, "--track": `${scale.width}px` } as CSSProperties}>
+          <Rows incident={incident} scale={scale} now={now} camera={camera} picture={clip ? null : (picture?.token ?? null)} event={watching.event} assessment={incident.assessments.findLastIndex((assessment) => assessment.at <= at)} live={live} covered={covered} />
+          {ghost && <i className="ghost" style={{ transform: `translateX(${NAMES + ghostX}px)` }} />}
+          {playhead}
         </div>
       </div>
-      {narrow && playhead}
     </div>
   );
 }

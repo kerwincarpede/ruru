@@ -9,14 +9,16 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use super::{
-    AiInput, Assessment, MailInput, ReportInput, ReportSettings, SecurityAgent, SecurityInput,
-    ai::Ai,
+    AiInput, Assessment, MailInput, Provider, ReportInput, ReportSettings, SecurityAgent,
+    SecurityInput,
+    ai::{self, Ai},
     assess::{self, Texts},
     config::{Config, Connection, Files, MAX_MINUTES, Recent},
     gotify, library, links,
     mail::{self, Mail},
     now, past,
-    report::{self, Written},
+    report::{self, Writers, Written},
+    review,
     store::valid_id,
     wire,
 };
@@ -170,6 +172,11 @@ fn describe_reports(files: &Files, config: &Config) -> ReportSettings {
         mail_from: reports.mail.from,
         mail_to: reports.mail.to.join(", "),
         keep_days: reports.keep_days,
+        reviewer: config
+            .reviewer()
+            .map(|reviewer| reviewer.model)
+            .unwrap_or_default(),
+        default_reviewer: review::default_model(Provider::ClaudeCode).into(),
         targets: wire::targets(layout.as_ref(), &controls),
         target: controls.target,
         minutes: controls.minutes,
@@ -225,7 +232,21 @@ fn apply_reports(config: &mut Config, input: ReportInput) -> Result<(), String> 
     reports.home_assistant = input.home_assistant;
     reports.email = input.email;
     reports.keep_days = input.keep_days;
+    if let Some(reviewer) = input.reviewer {
+        config.reports.reviewer = edited_reviewer(&reviewer, config.report_ai().provider)?;
+    }
     Ok(())
+}
+
+fn edited_reviewer(model: &str, provider: Provider) -> Result<Option<String>, String> {
+    let model = model.trim();
+    if model == review::default_model(provider) {
+        return Ok(None);
+    }
+    if !model.is_empty() {
+        ai::valid_model(model).map_err(|err| format!("Second AI: {err}"))?;
+    }
+    Ok(Some(model.into()))
 }
 
 fn set_texts(config: &mut Config, instructions: &str, normal: &str) -> Result<(), String> {
@@ -363,6 +384,7 @@ enum Job {
     Report {
         id: String,
         ai: Ai,
+        reviewer: Option<Ai>,
         texts: Texts,
     },
 }
@@ -483,7 +505,7 @@ pub fn try_past(
     read_answer(&run_apart(&job, AI_SECONDS)?)
 }
 
-const REPORT_SECONDS: u8 = 140;
+const REPORT_SECONDS: u8 = 250;
 const MAIL_SECONDS: u8 = 130;
 
 pub fn test_mail(files: &Files, input: MailInput) -> Result<(), String> {
@@ -505,6 +527,7 @@ pub fn try_report(
     id: String,
     live: AiInput,
     own: Option<AiInput>,
+    reviewer: Option<&str>,
     instructions: &str,
     normal: &str,
 ) -> Result<String, String> {
@@ -515,6 +538,14 @@ pub fn try_report(
         Some(own) => report_ai(files, own)?,
         None => chosen_ai(files, live)?,
     };
+    let mut config = Config {
+        ai,
+        ..Config::default()
+    };
+    if let Some(reviewer) = reviewer {
+        config.reports.reviewer = edited_reviewer(reviewer, config.ai.provider)?;
+    }
+    let Writers { ai, reviewer } = config.writers();
     let edited = |name, text, own: &str| {
         assess::edited(name, text, own).map(|text| text.unwrap_or_else(|| own.into()))
     };
@@ -525,6 +556,7 @@ pub fn try_report(
     let job = Job::Report {
         id: id.clone(),
         ai,
+        reviewer,
         texts,
     };
     let output = run_apart(&job, REPORT_SECONDS)?;
@@ -581,7 +613,12 @@ pub fn run_test() -> Result<(), String> {
                     .map(|()| None)
             }
             Job::Mail(mail) => mail.send(mail::test_letter()).await.map(|()| None),
-            Job::Report { id, ai, texts } => library::again(files, &id, ai, texts)
+            Job::Report {
+                id,
+                ai,
+                reviewer,
+                texts,
+            } => library::again(files, &id, Writers { ai, reviewer }, texts)
                 .await
                 .and_then(|written| wrote(&written)),
             Job::Ai(ai) => assess::test(&ai, &files)
@@ -633,6 +670,7 @@ mod tests {
                 email: true,
                 mail: mail(),
                 keep_days: 14,
+                reviewer: None,
             },
         }
     }
@@ -933,5 +971,35 @@ mod tests {
         assert_eq!(config.link_key, "key");
         set(&mut config, &Settings::default(), String::new(), input()).unwrap();
         assert_eq!(config.remote_address, "");
+    }
+
+    #[test]
+    fn the_second_ai_is_saved_only_when_it_is_not_the_default() {
+        let mut config = Config::default();
+        let mut given = input();
+        let mut save = |config: &mut Config, reviewer: Option<&str>| {
+            given.report.reviewer = reviewer.map(Into::into);
+            apply(config, given.clone()).map(|()| config.reports.reviewer.clone())
+        };
+        assert_eq!(save(&mut config, Some("")), Ok(None), "off is the default");
+        assert_eq!(save(&mut config, Some(" m-2 ")), Ok(Some("m-2".into())));
+        assert_eq!(save(&mut config, None), Ok(Some("m-2".into())), "kept");
+        assert!(
+            save(&mut config, Some("--x"))
+                .unwrap_err()
+                .contains("Second AI")
+        );
+        let claude = Provider::ClaudeCode;
+        assert_eq!(edited_reviewer("claude-opus-5-6", claude), Ok(None));
+        assert_eq!(edited_reviewer("", claude), Ok(Some(String::new())));
+        let dir = TestDir::new();
+        let files = Files::at(&dir.0);
+        for (provider, reviewer) in [(Provider::None, ""), (claude, "m-2")] {
+            config.ai.provider = provider;
+            files.save_config(&config).unwrap();
+            let shown = serde_json::to_value(describe(&files).unwrap()).unwrap();
+            assert_eq!(shown["report"]["reviewer"], reviewer);
+            assert_eq!(shown["report"]["defaultReviewer"], "claude-opus-5-6");
+        }
     }
 }

@@ -1,11 +1,16 @@
+import { useState } from "react";
 import type { Cite, IncidentAssessment, IncidentReport, Statement } from "../app/api";
 import Cites, { type CitesProps } from "./Cites";
+import Diagram from "./Diagram";
+import { unfinished } from "./following";
 import { CONFIDENCE, eventText } from "./incidentData";
 import { eventOf } from "./lanes";
 import { Meter } from "./Threat";
 import { exactClock } from "../app/times";
+import { plainModels } from "../settings/models";
+import type { Walk } from "./walk";
 
-type ReportProps = Omit<CitesProps, "cites">;
+type ReportProps = Omit<CitesProps, "cites"> & { walk: Walk };
 
 const pictures = (tokens: string[]): Cite[] => tokens.map((picture) => ({ picture }));
 
@@ -37,24 +42,58 @@ function NotAssessed({ why, seen }: { why: string; seen: boolean }) {
   );
 }
 
-export default function Report(props: ReportProps) {
+function Trust({ report }: { report: IncidentReport }) {
+  const { confidence, model, reviewer, corrected } = report;
+  return (
+    <section className="trust" aria-label="Who wrote this">
+      <p>
+        {confidence && (
+          <>
+            <b>The AI is {CONFIDENCE[confidence]}.</b>{" "}
+          </>
+        )}
+        It can be wrong.
+      </p>
+      <dl>
+        <div>
+          <dt>Written by</dt>
+          <dd>{plainModels(model)}</dd>
+        </div>
+        {reviewer && (
+          <>
+            <div>
+              <dt>Checked by</dt>
+              <dd>{plainModels(reviewer)}</dd>
+            </div>
+            <div>
+              <dt>The check</dt>
+              <dd>{corrected || "Found nothing to correct."}</dd>
+            </div>
+          </>
+        )}
+      </dl>
+    </section>
+  );
+}
+
+export default function Report({ walk, ...props }: ReportProps) {
   const { incident } = props;
   const { report, events } = incident;
+  const [grew] = useState(() => unfinished(incident));
   const last = incident.assessments[incident.assessments.length - 1];
   const claims = (statements: Statement[]) =>
     statements.map(({ text, cites }, index) => (
-      <div key={index} className="claim">
-        <p>{text}</p>
-        <Cites {...props} cites={cites} />
-      </div>
+      <p key={index} className="claim">
+        <span>{text}</span> <Cites {...props} cites={cites} />
+      </p>
     ));
   const live = (assessment: IncidentAssessment) => (
-    <div className="claim">
-      <p>
+    <p className="claim">
+      <span>
         {assessment.seen} {assessment.why}
-      </p>
+      </span>{" "}
       <Cites {...props} cites={pictures(assessment.pictures)} />
-    </div>
+    </p>
   );
   const written = report !== null && !(report.finished && report.threat === null);
 
@@ -78,10 +117,9 @@ export default function Report(props: ReportProps) {
     return (
       <>
         {events.map((event, index) => (
-          <div key={index} className="claim">
-            <p>{eventText(event)}</p>
-            <Cites {...props} cites={[{ event: index }, ...pictures(incident.pictures.filter((picture) => eventOf(events, picture) === index).map(({ token }) => token))]} />
-          </div>
+          <p key={index} className="claim">
+            <span>{eventText(event)}</span> <Cites {...props} cites={[{ event: index }, ...pictures(incident.pictures.filter((picture) => eventOf(events, picture) === index).map(({ token }) => token))]} />
+          </p>
         ))}
         <p className="muted pending">{last ? `The AI could not answer: ${last.why}` : "The AI has not answered yet. The pictures and events are here as they come."}</p>
       </>
@@ -90,14 +128,18 @@ export default function Report(props: ReportProps) {
   return (
     <>
       <section className="lead">
-        <h2>What happened</h2>
+        <h2 className="visually-hidden">What happened</h2>
         {lead()}
       </section>
+      {written && report.diagram && report.diagram.steps.length > 0 && <Diagram {...props} walk={walk} diagram={report.diagram} />}
       {written && report.observations.length > 0 && (
-        <section>
-          <h2>What the cameras recorded</h2>
+        <details className="recorded" open={grew || !report.diagram}>
+          <summary>
+            <h2>What the cameras recorded</h2>
+            <span className="soft">{report.observations.length === 1 ? "1 statement" : `${report.observations.length} statements`}</span>
+          </summary>
           {claims(report.observations)}
-        </section>
+        </details>
       )}
       {written && report.conclusions.length > 0 && (
         <section>
@@ -106,14 +148,10 @@ export default function Report(props: ReportProps) {
         </section>
       )}
       {written && <Doubts report={report} />}
-      {written && report.finished && (
-        <p className="report-by">
-          {report.confidence && `The AI is ${CONFIDENCE[report.confidence]}. `}Written by {report.model}. It can be wrong.
-        </p>
-      )}
+      {written && report.finished && <Trust report={report} />}
       {!written && last?.threat && (
         <p className="report-by">
-          {last.confidence && `The AI is ${CONFIDENCE[last.confidence]}. `}Written by {last.model}. It can be wrong.
+          {last.confidence && `The AI is ${CONFIDENCE[last.confidence]}. `}Written by {plainModels(last.model)}. It can be wrong.
           {incident.ended === null && " The report comes when the incident is over."}
         </p>
       )}

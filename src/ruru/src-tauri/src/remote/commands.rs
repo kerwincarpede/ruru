@@ -130,6 +130,7 @@ pub enum Request {
         id: String,
         ai: AiInput,
         report_ai: Option<AiInput>,
+        reviewer: Option<String>,
         instructions: String,
         normal: String,
     },
@@ -369,9 +370,13 @@ async fn answer(app: &AppHandle, request: Request, visitor: &Visitor) -> Result<
             id,
             ai,
             report_ai,
+            reviewer,
             instructions,
             normal,
-        } => json(security::try_security_report(id, ai, report_ai, instructions, normal).await?),
+        } => json(
+            security::try_security_report(id, ai, report_ai, reviewer, instructions, normal)
+                .await?,
+        ),
         Request::HostControlsStatus => json(host_controls::host_controls_status().await?),
         Request::TestHostControls { credentials } => {
             json(host_controls::test_host_controls(app.state(), credentials).await?)
@@ -562,7 +567,7 @@ mod tests {
             ),
             (
                 "try_security_report",
-                json!({ "id": "1", "ai": ai, "reportAi": null, "instructions": "", "normal": "" }),
+                json!({ "id": "1", "ai": ai, "reportAi": null, "reviewer": "", "instructions": "", "normal": "" }),
             ),
             ("host_controls_status", json!({})),
             ("test_host_controls", json!({ "credentials": account })),

@@ -94,45 +94,6 @@ export default function UpdatesPage({ info, channel, autoUpdate, onChannelSaved,
     <div className="settings-body">
       <Title className="settings-title">Updates</Title>
       <div className="settings-content">
-        <div className="field">
-          <label className="field-label" htmlFor="update-channel">
-            Update channel
-          </label>
-          <select
-            id="update-channel"
-            aria-describedby="update-channel-hint"
-            value={channel}
-            disabled={busy}
-            data-autofocus
-            onChange={(event) => void changeChannel(event.target.value as UpdateChannel)}
-          >
-            {UPDATE_CHANNELS.map((choice) => (
-              <option key={choice.value} value={choice.value}>
-                {choice.title}
-              </option>
-            ))}
-          </select>
-          <span id="update-channel-hint" className="field-hint">
-            {hint}
-            {toStable && channel === "stable" && " If you’re ahead of Stable, you keep your version until a newer Stable release is out."}
-          </span>
-        </div>
-        <div className="field-check">
-          <input
-            id="auto-update"
-            type="checkbox"
-            aria-describedby="auto-update-hint"
-            checked={autoUpdate}
-            disabled={busy}
-            onChange={(event) => void changeAutoUpdate(event.target.checked)}
-          />
-          <label className="field-label" htmlFor="auto-update">
-            Install updates automatically
-          </label>
-          <span id="auto-update-hint" className="field-hint">
-            Ruru checks at startup and every 6 hours, then installs the update and restarts without asking.
-          </span>
-        </div>
         <section className="settings-section" aria-labelledby="installed-version">
           <Section id="installed-version">{info ? versionLabel(info, channel) : "Ruru"}</Section>
           <div className="settings-test" aria-live="polite">
@@ -152,6 +113,47 @@ export default function UpdatesPage({ info, channel, autoUpdate, onChannelSaved,
                 {check.message}
               </p>
             )}
+          </div>
+        </section>
+        <section className="settings-section" aria-labelledby="update-how">
+          <Section id="update-how">How they arrive</Section>
+          <div className="field">
+            <label className="field-label" htmlFor="update-channel">
+              Update channel
+            </label>
+            <select
+              id="update-channel"
+              aria-describedby="update-channel-hint"
+              value={channel}
+              disabled={busy}
+              onChange={(event) => void changeChannel(event.target.value as UpdateChannel)}
+            >
+              {UPDATE_CHANNELS.map((choice) => (
+                <option key={choice.value} value={choice.value}>
+                  {choice.title}
+                </option>
+              ))}
+            </select>
+            <span id="update-channel-hint" className="field-hint">
+              {hint}
+              {toStable && channel === "stable" && " If you’re ahead of Stable, you keep your version until a newer Stable release is out."}
+            </span>
+          </div>
+          <div className="field-check">
+            <input
+              id="auto-update"
+              type="checkbox"
+              aria-describedby="auto-update-hint"
+              checked={autoUpdate}
+              disabled={busy}
+              onChange={(event) => void changeAutoUpdate(event.target.checked)}
+            />
+            <label className="field-label" htmlFor="auto-update">
+              Install updates automatically
+            </label>
+            <span id="auto-update-hint" className="field-hint">
+              Checks at startup and every 6 hours, then installs the update and restarts without asking.
+            </span>
           </div>
         </section>
       </div>

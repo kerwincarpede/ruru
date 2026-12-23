@@ -7,6 +7,7 @@ export const DOING: Record<Doing["what"], string> = {
   looking: "AI is looking",
   events: "Getting recordings",
   writing: "Writing the report",
+  checking: "Checking the report",
 };
 
 export const some = (pictures: number) => (pictures === 1 ? "1 picture" : `${pictures} pictures`);
@@ -28,6 +29,7 @@ export function progress(incident: IncidentDetail, now: number): { text: string;
       looking: `The AI is looking at ${some(doing.pictures)}…`,
       events: "It is over. Getting what Frigate recorded…",
       writing: `Writing the report from ${some(doing.pictures)}…`,
+      checking: "A second AI is checking the report and drawing what happened…",
     }[doing.what];
     return { text, busy: true };
   }

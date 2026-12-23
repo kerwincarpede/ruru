@@ -6,6 +6,7 @@ import Owl from "../app/Owl";
 import { message } from "../settings/securityText";
 import Icon from "./Icon";
 import { clipAddress, pictureAddress } from "./incidentData";
+import Lightbox from "./Lightbox";
 import { exactClock } from "../app/times";
 import type { Play, Watching } from "./watching";
 
@@ -106,14 +107,14 @@ interface ViewerProps {
 
 export default function Viewer({ incident, watching, coming }: ViewerProps) {
   const { picture, clip, fresh, through } = watching;
-  const screen = useRef<HTMLDivElement>(null);
+  const [full, setFull] = useState(false);
   const number = picture ? incident.pictures.indexOf(picture) + 1 : 0;
   const newest = incident.pictures[incident.pictures.length - 1];
   const address = clip && clipAddress(incident.id, clip.event, clip.play);
   return (
-    <div className="screen" ref={screen}>
+    <div className="screen">
       {picture ? (
-        <img key={coming && watching.look.following ? picture.token : "picture"} className={coming && watching.look.following ? "is-developing" : undefined} src={pictureAddress(incident.id, picture.token)} alt={`Picture ${number}, ${cameraLabel(picture.camera)}, ${exactClock(picture.at)}`} />
+        <img key={coming && watching.look.following ? picture.token : "picture"} className={coming && watching.look.following ? "is-developing" : undefined} src={pictureAddress(incident.id, picture.token)} alt={`Picture ${number}, ${cameraLabel(picture.camera)}, ${exactClock(picture.at)}`} onClick={() => setFull(true)} />
       ) : (
         <div className="screen-blank">
           <Owl mood={coming ? "searching" : "puzzled"} />
@@ -135,16 +136,13 @@ export default function Viewer({ incident, watching, coming }: ViewerProps) {
           onFailed={watching.onFailed}
         />
       )}
-      {picture && !clip && document.fullscreenEnabled && (
-        <button
-          type="button"
-          className="screen-full"
-          aria-label="Full screen"
-          onClick={() => {
-            const done = document.fullscreenElement ? document.exitFullscreen() : screen.current?.requestFullscreen();
-            done?.catch(() => {});
-          }}
-        >
+      {clip && (
+        <button type="button" className="browser-button screen-close" title="Esc" onClick={watching.stop}>
+          Close clip
+        </button>
+      )}
+      {picture && !clip && (
+        <button type="button" className="screen-full" aria-label="Full screen" onClick={() => setFull(true)}>
           <Icon name="full" />
         </button>
       )}
@@ -154,6 +152,7 @@ export default function Viewer({ incident, watching, coming }: ViewerProps) {
           <Icon name="next" />
         </button>
       )}
+      {full && picture && <Lightbox incident={incident} watching={watching} picture={picture} onClose={() => setFull(false)} />}
     </div>
   );
 }

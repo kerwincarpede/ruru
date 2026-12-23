@@ -7,12 +7,13 @@ use std::{
 };
 
 use super::{
-    Cite, Doing, IncidentAssessment, IncidentDetail, IncidentEvent, IncidentItem, IncidentPicture,
-    IncidentReport, IncidentResponse, Recording, Statement, Verdict, brief,
+    Cite, DiagramStep, Doing, IncidentAssessment, IncidentDetail, IncidentDiagram, IncidentEvent,
+    IncidentItem, IncidentPicture, IncidentReport, IncidentResponse, Recording, Statement, Verdict,
+    brief,
     config::{Files, Given},
     incident::{Incident, Response},
     now, render,
-    report::{Claim, Draft, Report, number},
+    report::{Claim, Draft, Report, Written, number},
     setup,
     store::{Store, valid_id},
 };
@@ -87,6 +88,11 @@ impl Saved {
         IncidentItem {
             id: self.id.clone(),
             title: match (incident, report) {
+                (Some(_), Some(report))
+                    if findings.is_some() && report.heading() != report.title =>
+                {
+                    report.heading().into()
+                }
                 (Some(incident), _) => incident.subject(),
                 (None, Some(report)) => brief::outside(&report.title),
                 (None, None) => String::new(),
@@ -193,21 +199,23 @@ impl Saved {
 
     fn report_view(&self) -> Option<IncidentReport> {
         let report = self.report.as_ref()?;
+        let cited = |cites: &[String]| -> Vec<Cite> {
+            cites
+                .iter()
+                .filter_map(|id| match number(id, 'P') {
+                    Some(at) => Some(Cite::Picture(report.stills.get(at)?.token.clone())),
+                    None => Some(Cite::Event(
+                        number(id, 'E').filter(|at| *at < report.events.len())?,
+                    )),
+                })
+                .collect()
+        };
         let statements = |claims: &[Claim]| -> Vec<Statement> {
             claims
                 .iter()
                 .map(|claim| Statement {
                     text: claim.text.clone(),
-                    cites: claim
-                        .cites
-                        .iter()
-                        .filter_map(|id| match number(id, 'P') {
-                            Some(at) => Some(Cite::Picture(report.stills.get(at)?.token.clone())),
-                            None => Some(Cite::Event(
-                                number(id, 'E').filter(|at| *at < report.events.len())?,
-                            )),
-                        })
-                        .collect(),
+                    cites: cited(&claim.cites),
                 })
                 .collect()
         };
@@ -221,6 +229,12 @@ impl Saved {
         let part = |pick: fn(&super::report::Findings) -> &Vec<Claim>, begun: &[Claim]| {
             statements(findings.map_or(begun, |findings| pick(findings)))
         };
+        let said = |pick: fn(&Written) -> &String| {
+            let written = report.written.as_ref();
+            written
+                .map(|written| pick(written).clone())
+                .unwrap_or_default()
+        };
         let mut uncertainties = report.uncertainties();
         uncertainties.extend(draft.uncertainties);
         Some(IncidentReport {
@@ -231,25 +245,43 @@ impl Saved {
             observations: part(|f| &f.observations, &draft.observations),
             conclusions: part(|f| &f.conclusions, &draft.conclusions),
             uncertainties,
-            why: report
+            why: said(|written| &written.why),
+            model: said(|written| &written.model),
+            reviewer: said(|written| &written.reviewer),
+            corrected: said(|written| &written.corrected),
+            diagram: report
                 .written
                 .as_ref()
-                .map(|written| written.why.clone())
-                .unwrap_or_default(),
-            model: report
-                .written
-                .as_ref()
-                .map(|written| written.model.clone())
-                .unwrap_or_default(),
+                .and_then(|written| written.diagram.as_ref())
+                .map(|diagram| IncidentDiagram {
+                    places: diagram.places.clone(),
+                    actors: diagram.actors.clone(),
+                    steps: diagram
+                        .steps
+                        .iter()
+                        .map(|step| DiagramStep {
+                            at: step.at,
+                            actor: step.actor,
+                            place: step.place,
+                            text: step.text.clone(),
+                            seen: step.seen,
+                            cites: cited(&step.cites),
+                        })
+                        .collect(),
+                }),
         })
     }
 
     fn detail(&self) -> IncidentDetail {
         let mut stills = match (&self.incident, &self.report) {
             (Some(incident), _) => incident.stills.clone(),
-            (None, Some(report)) => report.stills.clone(),
-            (None, None) => Vec::new(),
+            (None, _) => Vec::new(),
         };
+        for still in self.report.iter().flat_map(|report| &report.stills) {
+            if !stills.iter().any(|other| other.token == still.token) {
+                stills.push(still.clone());
+            }
+        }
         stills.sort_by_key(|still| still.shows);
         let assessments = match (&self.incident, &self.report) {
             (Some(incident), _) => incident
@@ -673,7 +705,7 @@ mod tests {
             "before the agent has it"
         );
         assert_eq!(store.load(&report.id).unwrap().responses.len(), 1);
-        assert!(export(&files, &report.id).unwrap().1.contains("Dismissed."));
+        assert!(export(&files, &report.id).unwrap().1.contains("All fine."));
         let left = files.take_responses();
         assert_eq!(left[0].response.response, Verdict::Dismissed);
         assert!(files.take_responses().is_empty(), "taken once");
@@ -703,7 +735,7 @@ mod tests {
         assert_eq!(shown.responses.len(), 3);
         assert!(shown.responses.is_sorted_by_key(|response| response.at));
         let html = export(&files, &report.id).unwrap().1;
-        assert!(html.find("Dismissed.") < html.rfind("Confirmed."));
+        assert!(html.find("All fine.") < html.rfind("Real concern."));
     }
 
     #[test]
@@ -721,5 +753,28 @@ mod tests {
         }
         let (name, html) = export(&files, &report.id).unwrap();
         assert!(name.ends_with(".html") && html.contains("base64,cGljdHVyZQ=="));
+    }
+
+    #[test]
+    fn a_reviewed_report_shows_its_title_diagram_and_own_pictures() {
+        let dir = TestDir::new();
+        let (files, store, mut report) = saved(&dir);
+        report.stills.push(still("yard", 1050));
+        let written = report.written.as_mut().unwrap();
+        written.title = "Person forced the gate".into();
+        written.reviewer = "Claude Code (claude-opus-5-6)".into();
+        written.corrected = "Named the gate.".into();
+        written.diagram = Some(crate::security::diagram::tests::diagram());
+        store.save_report(&report).unwrap();
+        let shown = open(&files, &report.id).unwrap();
+        assert_eq!(shown.item.title, "Person forced the gate");
+        let times: Vec<_> = shown.pictures.iter().map(|picture| picture.at).collect();
+        assert_eq!(times, [1001, 1050, 1060]);
+        let view = serde_json::to_value(shown.report.unwrap()).unwrap();
+        assert_eq!(view["corrected"], "Named the gate.");
+        assert_eq!(view["diagram"]["places"][0]["kind"], "outside");
+        let step = &view["diagram"]["steps"][0];
+        assert_eq!(step["cites"][0]["picture"], report.stills[0].token);
+        assert_eq!((&step["actor"], &step["place"]), (&0.into(), &0.into()));
     }
 }

@@ -7,12 +7,11 @@ use std::{
 
 use super::{
     ReportItem,
-    ai::Ai,
     assess::{self, Texts},
     config::Files,
     mail::Letter,
     now, render,
-    report::{self, Report, Written},
+    report::{self, Report, Writers, Written},
     store::Store,
 };
 
@@ -39,7 +38,7 @@ pub fn list(files: &Files) -> Result<Vec<ReportItem>, String> {
             threat: report.findings().map(|findings| findings.threat),
             finished: report.written.is_some(),
             created: report.created,
-            title: report.title,
+            title: report.heading().into(),
             id: report.id,
         })
         .collect())
@@ -113,13 +112,18 @@ pub fn letter(files: &Files, report: &Report) -> Result<Letter, String> {
     })
 }
 
-pub async fn again(files: Files, id: &str, ai: Ai, texts: Texts) -> Result<Written, String> {
+pub async fn again(
+    files: Files,
+    id: &str,
+    writers: Writers,
+    texts: Texts,
+) -> Result<Written, String> {
     let report = load(&store(&files)?, id)?;
     if report.written.is_none() {
         return Err("That report is still being written.".into());
     }
     let turn = assess::take_turn(&files, now()).map_err(assess::Refused::explain)?;
-    let written = report::write(turn, ai, files, texts, report, |_| {}).await;
+    let written = report::write(turn, writers, files, texts, report, |_| {}).await;
     if written.findings.is_some() {
         Ok(written)
     } else {
@@ -136,6 +140,7 @@ mod tests {
     use super::*;
     use crate::security::{
         Provider, Threat,
+        ai::Ai,
         report::tests::{ANSWER, finished, incident},
         store::TestDir,
         testing::server,
@@ -195,17 +200,22 @@ mod tests {
             let answer = ANSWER.replace("break-in", "delivery");
             let reply = json!({ "choices": [{ "message": { "content": answer } }] });
             let (url, mut asked) = server(move |_| reply.to_string().into_bytes()).await;
-            let ai = Ai {
-                provider: Provider::Ollama,
-                model: "eyes-1".into(),
-                url,
-                key: String::new(),
+            let writers = Writers {
+                ai: Ai {
+                    provider: Provider::Ollama,
+                    model: "eyes-1".into(),
+                    url,
+                    key: String::new(),
+                },
+                reviewer: None,
             };
             let texts = Texts {
                 instructions: "Be brief.".into(),
                 normal: "A cat".into(),
             };
-            let written = again(files.clone(), &report.id, ai, texts).await.unwrap();
+            let written = again(files.clone(), &report.id, writers, texts)
+                .await
+                .unwrap();
             let asked = asked.recv().await.unwrap();
             assert!(asked.contains("Be brief.") && asked.contains("P2: Yard at"));
             assert!(

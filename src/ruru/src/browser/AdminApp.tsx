@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { appInfo, DEFAULT_DYNAMIC_WALL, frigateCameras, getSettings, hostControlsStatus, people as readPeople, securityAgent, type AppInfo, type HostControlsStatus, type People, type SecurityAgent, type Settings } from "../app/api";
-import { signOut, SignedOut } from "../app/bridge";
+import { SignedOut } from "../app/bridge";
 import type { Camera } from "../app/frigate";
 import Owl from "../app/Owl";
 import { versionLabel } from "../app/updates";
@@ -15,6 +15,7 @@ import SecurityAgentPage from "../settings/SecurityAgentPage";
 import UpdatesPage from "../settings/UpdatesPage";
 import { wallPlacements } from "../wall/layout";
 import { HOME, INCIDENTS, incidentAt, sectionAt, SETTINGS, SETTINGS_PAGES, settingsAddress, settingsPageAt, usePath, WALL, type SettingsPage } from "./address";
+import { leave } from "./answers";
 import Frame from "./Frame";
 import type { Release } from "./health";
 import Home from "./Home";
@@ -243,7 +244,7 @@ export default function AdminApp({ reload, onSignedOut }: { reload: () => void; 
   const saved = (settings: Settings) => savedAs(() => settings);
   const signOutHere = async () => {
     try {
-      await signOut();
+      await leave();
       onSignedOut();
     } catch (error) {
       setFailure(message(error));
@@ -287,7 +288,7 @@ export default function AdminApp({ reload, onSignedOut }: { reload: () => void; 
             onStatus={showAgent}
             onSaved={(next) => {
               showAgent(next);
-              savedAs((now) => now);
+              change((now) => now, { saved: true });
             }}
           />
         );

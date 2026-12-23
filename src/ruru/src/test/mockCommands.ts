@@ -54,7 +54,7 @@ type Commands = {
   respond_to_incident: (args: { id: string; response: Verdict }) => IncidentDetail;
   analyse_recent_events: (args: { target: string; minutes: number }) => null;
   test_security_mail: (args: { mail: MailInput }) => null;
-  try_security_report: (args: { id: string; ai: AiInput; reportAi: AiInput | null; instructions: string; normal: string }) => string;
+  try_security_report: (args: { id: string; ai: AiInput; reportAi: AiInput | null; reviewer: string; instructions: string; normal: string }) => string;
 };
 
 export type CommandName = keyof Commands;

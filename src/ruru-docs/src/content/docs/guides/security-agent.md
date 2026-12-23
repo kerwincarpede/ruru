@@ -15,7 +15,7 @@ It is off until you turn it on, and only Ubuntu's `.deb` has it. Elsewhere the p
 2. In Gotify, create an application and copy its token.
 3. Open **Settings → People** and choose **Edit** beside your name. Enter the **Gotify URL** and **Application token**, and choose **Test**. A message should reach your phone. Choose **Save**.
 4. Open **Settings → Security agent** and tick **Turn on the security agent**.
-5. To see pictures in Gotify, set a **Link address**: this computer's address as your phone reaches it, with a free port from 1024, such as `http://192.168.1.10:8790`.
+5. To see pictures in Gotify, open **Alerts and reports** and set a **Link address**: this computer's address as your phone reaches it, with a free port from 1024, such as `http://192.168.1.10:8790`.
 6. Choose **Save**. Open the page again and look for **Security agent is connected**.
 
 The service starts when you sign in. To start it with the computer, before anyone signs in, run `sudo loginctl enable-linger $USER` once.
@@ -56,14 +56,14 @@ Incidents, their pictures, the assessments, the messages sent and the reports ar
 
 ## Let an AI assess it
 
-Choose an AI in **Settings → Security agent** and it says how serious the incident looks: **No threat**, **Low threat**, **Medium threat** or **High threat**, how confident it is, what it saw and why. No AI is chosen to begin with. It can be wrong in either direction, so look at the pictures yourself.
+Choose an AI in **Settings → Security agent → The AI** and it says how serious the incident looks: **No threat**, **Low threat**, **Medium threat** or **High threat**, how confident it is, what it saw and why. No AI is chosen to begin with. It can be wrong in either direction, so look at the pictures yourself.
 
 | AI | What you enter |
 | --- | --- |
 | **Ollama** | The **Ollama URL**, such as `http://192.168.1.20:11434`, and a **Model** you have pulled. |
 | **OpenRouter** | A **Model**, such as `company/model`, and an **API key**. |
 | **OpenAI** | A **Model** and an **API key**. |
-| **Claude Code** | A **Model**, such as `sonnet`. Install Claude Code for the account Ruru runs as. Run `claude setup-token` and enter the **Claude Code token**, or leave it empty if Claude Code is already signed in there. |
+| **Claude Code** | A **Model**: **Sonnet 5.6**, **Opus 5.6**, **Haiku 5.5** or **Fable 5.2**, or choose **Other…** and enter its name. Install Claude Code for the account Ruru runs as. Run `claude setup-token` and enter the **Claude Code token**, or leave it empty if Claude Code is already signed in there. |
 
 Choose a model that reads pictures, then choose **Test**. It sends a drawn picture, not one from your cameras, and shows the answer.
 
@@ -72,12 +72,14 @@ Run Ollama on another computer. On the one that shows the wall, its work is outs
 ### When it assesses
 
 - When an incident starts, and again when there is a new picture, event or camera, at most once a minute. A request's pictures from the last minutes get up to 3 seconds to be part of the first question.
-- One question at a time, and at most 30 in any hour. Reports, **Test** and **Try on a past incident** count too. Settings and Home Assistant show the last hour's count.
+- One question at a time, and at most 30 in any hour. Reports, the [second AI](#a-second-ai-checks-it)'s check of each, **Test** and **Try on a past incident** count too. Settings and Home Assistant show the last hour's count.
 - Home Assistant gets every result. Gotify gets a message when the threat level changes, at priority 8 when it becomes high and silently otherwise. The last message of the incident repeats the last assessment.
 
 When the AI fails, takes longer than 60 seconds, gives an answer Ruru cannot use, or the hour's limit is reached, the result is **Not assessed**, with the reason. Ruru asks again a minute later while the incident is open. **Not assessed** never means it is safe. If the level was high before a failure, high again after it is sent silently.
 
 ### Tell it about your home
+
+Both texts are under **What the AI is told**.
 
 - **Live assessment instructions** say how to judge a threat.
 - **What is normal at home** says what should not worry it, such as a gate that swings or when the cleaner comes.
@@ -88,7 +90,7 @@ Each can be up to 4,000 characters. **Restore default** brings Ruru's own text b
 
 ### What each AI gets
 
-Every live question has up to 6 still pictures, the camera names and times, what Frigate detected, the reasons in requests, and your two texts. A report has up to 10 pictures, the events, earlier assessments and your responses, with **Report instructions** and **What is normal at home**. It never has clips, addresses, passwords, the names in **Settings → People** or your Gotify or Home Assistant details. The AI gets no tools, so it can only answer.
+Every live question has up to 6 still pictures, the camera names and times, what Frigate detected, the reasons in requests, and your two texts. A report has up to 25 pictures, close-ups of what Frigate followed among them, with the path each person, animal or vehicle took through a camera's view, the events, the most serious live assessment and your responses, and **Report instructions** and **What is normal at home**. The second AI gets the same, and the draft. Ruru makes the pictures smaller first, which costs less and answers sooner. It never has clips, addresses, passwords, the names in **Settings → People** or your Gotify or Home Assistant details. The AI gets no tools, so it can only answer.
 
 | AI | Where that goes |
 | --- | --- |
@@ -99,25 +101,32 @@ Every live question has up to 6 still pictures, the camera names and times, what
 
 ## Reports
 
-When an incident ends, the agent writes a report. It is in **Settings → Security agent → Reports**, and goes to everyone's Gotify, Home Assistant and by email, each only if you tick it under **Send reports to**. Gotify and Home Assistant are ticked to begin with.
+When an incident ends, the agent writes a report. It is in **Settings → Security agent → Saved reports**, and goes to everyone's Gotify, Home Assistant and by email, each only if you tick it under **Alerts and reports → Send reports to**. Gotify and Home Assistant are ticked to begin with.
 
 A report has:
 
 - **Summary**, with the threat level.
+- **A diagram** of what happened, when a [second AI](#a-second-ai-checks-it) checks the report: a simple map of the places that matter, and each step in order.
 - **What the cameras recorded**, apart from **What it probably means**.
 - **Timeline** of Frigate's events, requests, pictures, live assessments and your response.
-- **Pictures**, up to 10.
+- **Pictures**, mostly from the moments Frigate saw someone or something best and as they moved, not only one a minute.
 - **What is uncertain**, including cameras without a picture.
 
-Every statement in the first two cites a picture or an event. Ruru leaves out any that do not, and says how many. It can still be wrong, so look at the pictures yourself.
+Every statement in the summary and under those two headings cites a picture or an event. Ruru leaves out any that do not, and says how many. It can still be wrong, so look at the pictures yourself.
 
 **AI for reports** is the AI you chose above unless you pick another, which has its own model and key. It has 2 minutes to answer. Without an AI, or when it fails or the hour's limit is reached, the report has the facts Ruru collected and is marked **Not assessed**. That does not mean it is safe. A live assessment goes before a report, and can interrupt it, but only once. Then it is the report's turn. In [a browser](/ruru/guides/remote-access/#look-at-incidents) you can read it while it is being written.
 
-**Report instructions** say what a report should cover. **Restore default** and the fixed rules work as they do for live assessments. **Try reports on a past incident** writes a saved report again with what is on the page, beside the saved one. It sends and saves nothing.
+### A second AI checks it
+
+One AI writes the report. A second then compares it with the same pictures, corrects what is wrong or missing, gives it a title and draws the diagram. The page says who checked it and what they changed. In the diagram, a step nobody could see but that follows from the rest is marked as worked out.
+
+With **Claude Code** this is on to begin with, and uses `claude-opus-5-6`, so a cheaper model such as `claude-sonnet-5-6` can do most of the work. **Reviewer model** picks another model of the same AI. With the other AIs it is off until you turn on **Have a second AI check each report** and enter one. The second AI has 2 minutes too. When it fails, the hour's limit is reached, or a new incident has to be looked at first, you get the first AI's report without a diagram, and **What is uncertain** says it was not checked.
+
+**Report instructions** say what a report should cover. **Restore default** and the fixed rules work as they do for live assessments. **Try on a saved report** writes a saved report again with what is on the page, beside the saved one. It sends and saves nothing.
 
 ### Analyse recent events
 
-Choose the cameras and minutes under **Reports**, then **Analyse recent events**, or press the button of the same name in Home Assistant. The report uses Frigate's events in that time, up to 10 pictures (at the moment of an event, now, or looking back), and what earlier incidents found. It opens no incident and sends no alert. The security agent must be running.
+Choose the cameras and minutes under **Saved reports**, then **Analyse recent events**, or press the button of the same name in Home Assistant. The report uses Frigate's events in that time, up to 10 pictures (at the moment of an event, now, or looking back), and what earlier incidents found. It opens no incident and sends no alert. The security agent must be running.
 
 ### Open, export and delete
 
@@ -167,7 +176,7 @@ Publish to `ruru/<device id>/security/response` to save your answer with the inc
 {"incident": "<id>", "response": "confirmed"}
 ```
 
-`response` is `confirmed` or `dismissed`. It is only saved, and shown in the report. It does not change the incident or any message. The `id` of **Last report** works too.
+`response` is `confirmed` (**Real concern** in a browser) or `dismissed` (**All fine**). It is only saved, and shown in the report. It does not change the incident or any message. The `id` of **Last report** works too.
 
 ## Example automations
 

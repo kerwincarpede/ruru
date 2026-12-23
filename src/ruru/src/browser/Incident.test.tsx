@@ -1,8 +1,10 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_MQTT_SETTINGS, DEFAULT_WALL_OPTIONS, type IncidentDetail, type IncidentItem } from "../app/api";
+import { DEFAULT_MQTT_SETTINGS, DEFAULT_WALL_OPTIONS, type Diagram as Drawing, type IncidentDetail, type IncidentItem } from "../app/api";
 import { resetBridge } from "../app/bridge";
 import BrowserApp from "./BrowserApp";
+import { APART_MS } from "./answers";
+import { STEP_MS } from "./walk";
 import { exactClock } from "../app/times";
 import { LIVE_MS } from "./useLive";
 import { SKIP_MS } from "./watching";
@@ -37,6 +39,9 @@ const detail: IncidentDetail = {
     observations: [{ text: "A person pulls at the gate.", cites: [{ picture: tokens[2] }, { picture: "gone" }] }],
     conclusions: [{ text: "It looks like a break-in.", cites: [{ picture: tokens[1] }] }],
     uncertainties: ["Whether they left."],
+    diagram: null,
+    reviewer: "",
+    corrected: "",
     why: "",
     model: "Ollama",
   },
@@ -80,6 +85,11 @@ afterEach(() => {
 });
 
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+const pressFine = async () => {
+  press("All fine");
+  await act(() => new Promise((done) => setTimeout(done, APART_MS + 10)));
+  press("Yes, all fine");
+};
 const open = async () => {
   window.history.replaceState(null, "", "/incidents/1000-ab");
   render(<BrowserApp />);
@@ -114,10 +124,14 @@ describe("an incident", () => {
     fireEvent.click(lead.getByRole("button", { name: "Event 3 Alert: Person, Driveway" }));
     expect(moment()).toHaveTextContent(exactClock(started + 100));
     expect(viewer().getByRole("img")).toHaveAttribute("alt", expect.stringMatching(/^Picture 3, Driveway/));
-    const recorded = within(screen.getByRole("heading", { name: "What the cameras recorded" }).closest("section")!);
+    const recorded = within(screen.getByRole("heading", { name: "What the cameras recorded" }).closest("details")!);
     expect(recorded.getAllByRole("button")).toHaveLength(1);
     expect(screen.getByText("Whether they left.")).toBeInTheDocument();
-    expect(screen.getByText("The AI is fairly confident. Written by Ollama. It can be wrong.")).toBeInTheDocument();
+    const trust = within(screen.getByRole("region", { name: "Who wrote this" }));
+    expect(trust.getByText("The AI is fairly confident.")).toBeInTheDocument();
+    expect(trust.getByText("Ollama")).toBeInTheDocument();
+    expect(trust.queryByText("Checked by")).not.toBeInTheDocument();
+    press("More");
     expect(screen.getByRole("link", { name: "Export" })).toHaveAttribute("href", "/files/1000-ab/report.html");
   });
 
@@ -148,6 +162,7 @@ describe("an incident", () => {
     expect(moment()).toHaveTextContent(exactClock(started + 1));
     fireEvent.keyDown(screen.getByRole("slider", { name: "Moment" }), { key: "End" });
     expect(moment()).toHaveTextContent(exactClock(started + 300));
+    press("More");
     press("Delete");
     key("ArrowLeft");
     expect(moment()).toHaveTextContent(exactClock(started + 300));
@@ -220,6 +235,10 @@ describe("an incident", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Timeline" }));
     press("Play clip of event 3");
     expect(await screen.findByLabelText("Clip from Driveway")).toBeInTheDocument();
+    press("Close clip");
+    expect(screen.queryByLabelText("Clip from Driveway")).not.toBeInTheDocument();
+    press("Play clip of event 3");
+    expect(await screen.findByLabelText("Clip from Driveway")).toBeInTheDocument();
     fireEvent.keyDown(document.body, { key: "Escape" });
     expect(screen.queryByLabelText("Clip from Driveway")).not.toBeInTheDocument();
   });
@@ -252,22 +271,95 @@ describe("an incident", () => {
     expect(await screen.findByLabelText("Clip from Driveway")).toBeInTheDocument();
   });
 
-  it("lets a finger move through a clip on a phone", async () => {
-    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
-    HTMLElement.prototype.scrollTo = vi.fn() as never;
+  it("leaves the lanes out on a phone, and keeps the rest of the timeline", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.startsWith("(max-width"), addEventListener() {}, removeEventListener() {} }));
     await open();
-    press(/^Play clip/);
-    const video = await screen.findByLabelText<HTMLVideoElement>("Clip from Front gate");
-    const lanes = screen.getByRole("slider", { name: "Moment" });
-    const moments = [];
-    fireEvent.touchStart(lanes);
-    for (const left of [60, 90, 120]) {
-      lanes.scrollLeft = left;
-      fireEvent.scroll(lanes);
-      fireEvent.timeUpdate(video);
-      moments.push(lanes.getAttribute("aria-valuenow"));
-    }
-    expect(new Set(moments).size).toBe(3);
+    expect(screen.queryByRole("button", { name: "Play through" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Timeline" }));
+    expect(screen.queryByRole("slider", { name: "Moment" })).not.toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Timeline" })).toBeInTheDocument();
+    press("Play through");
+    expect(await screen.findByLabelText("Clip from Front gate")).toBeInTheDocument();
+    press("Previous picture or event");
+    expect(screen.queryByLabelText("Clip from Front gate")).not.toBeInTheDocument();
+  });
+
+  describe("with the picture filling the screen", () => {
+    const words = () => document.querySelector(".picture-words");
+    const shown = () => document.querySelector<HTMLElement>("[data-current]")!;
+    const area = () => document.querySelector(".picture-area")!;
+    const key = (name: string) => fireEvent.keyDown(document.body, { key: name });
+    const touch = (kind: "Down" | "Move" | "Up", pointerId: number, clientX: number, clientY = 100) => fireEvent[`pointer${kind}`](area(), { pointerId, clientX, clientY, button: 0 });
+    beforeEach(async () => {
+      await open();
+      screen.getByRole("button", { name: "Full screen" }).focus();
+      press("Full screen");
+    });
+
+    it("says what it is, and goes on with the keyboard", () => {
+      expect(screen.getByRole("dialog", { name: "Picture" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
+      expect(words()).toHaveTextContent(`${exactClock(started + 60)} Front gate Picture 2 of 3`);
+      key("ArrowRight");
+      expect(words()).toHaveTextContent("Driveway Picture 3 of 3");
+      expect(screen.getByRole("button", { name: "Next picture" })).toHaveAttribute("aria-disabled", "true");
+      key("ArrowRight");
+      expect(words()).toHaveTextContent("Picture 3 of 3");
+      press("Previous picture");
+      key("ArrowLeft");
+      expect(words()).toHaveTextContent("Picture 1 of 3");
+      key("Escape");
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Full screen" })).toHaveFocus();
+      expect(viewer().getByRole("img")).toHaveAttribute("alt", expect.stringMatching(/^Picture 1,/));
+    });
+
+    it("zooms with a button, the keyboard and the wheel", () => {
+      press("Zoom in on the picture");
+      expect(shown().style.transform).toContain("scale(2.5)");
+      key("ArrowRight");
+      expect(words()).toHaveTextContent("Picture 2 of 3");
+      press("Show the whole picture");
+      expect(shown().style.transform).toContain("scale(1)");
+      key("+");
+      expect(shown().style.transform).toContain("scale(1.5)");
+      key("0");
+      expect(shown().style.transform).toContain("scale(1)");
+      fireEvent.wheel(area(), { deltaY: -100 });
+      expect(shown().style.transform).toContain("scale(1.2)");
+      key("-");
+      expect(shown().style.transform).toContain("scale(1)");
+      key("x");
+      press("Close");
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    it("turns with a swipe, and zooms with a double tap or two fingers", () => {
+      touch("Down", 1, 300);
+      touch("Move", 1, 200);
+      expect(shown().style.transform).toContain("translate(-100px");
+      touch("Up", 1, 200);
+      expect(words()).toHaveTextContent("Picture 3 of 3");
+      touch("Down", 1, 200);
+      touch("Move", 1, 205);
+      touch("Up", 1, 205);
+      expect(words()).toHaveTextContent("Picture 3 of 3");
+      touch("Down", 1, 200);
+      touch("Up", 1, 200);
+      expect(shown().style.transform).toContain("scale(2.5)");
+      touch("Down", 1, 200);
+      touch("Move", 1, 90);
+      touch("Up", 1, 90);
+      expect(words()).toHaveTextContent("Picture 3 of 3");
+      press("Show the whole picture");
+      touch("Down", 1, 100);
+      touch("Down", 2, 200);
+      touch("Move", 2, 300);
+      expect(shown().style.transform).toContain("scale(2)");
+      touch("Up", 2, 300);
+      touch("Up", 1, 100);
+      expect(words()).toHaveTextContent("Picture 3 of 3");
+    });
   });
 
   it("says when the recording is gone, and asks to sign in again", async () => {
@@ -304,7 +396,11 @@ describe("an incident", () => {
     window.history.replaceState(null, "", "/incidents/1000-ab");
     render(<BrowserApp />);
     expect(await screen.findByText(/still going on/)).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Is this fine?" })).toBeInTheDocument();
+    press("More");
     expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.queryByRole("link", { name: "Export" })).not.toBeInTheDocument();
     for (const text of ["Not assessed yet", "Getting pictures from Frigate…", "Getting the first picture…", /^The AI has not answered yet/]) expect(screen.getByText(text)).toBeInTheDocument();
 
     const seen: IncidentDetail = { ...going, pictures: detail.pictures.slice(0, 1), doing: { what: "looking", since: started, pictures: 1 } };
@@ -325,6 +421,7 @@ describe("an incident", () => {
     const writing = { ...detail, doing: { what: "writing", since: started + 300, pictures: 3 } };
     await next({ ...writing, report });
     expect(screen.getByText("Writing the report from 3 pictures…")).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Stages" })).getByText("Writing")).toHaveAttribute("aria-current", "step");
     expect(screen.getByText("They climb over. It looks like a break-in.")).toBeInTheDocument();
     expect(screen.getByText("A person pulls at the gate.")).toBeInTheDocument();
     await next({ ...writing, report: { ...report, summary: detail.report!.summary } });
@@ -335,6 +432,9 @@ describe("an incident", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(/^Ruru can’t be reached.*Nothing new since/);
     await next(detail);
     expect(screen.queryByText(/^Writing the report/)).not.toBeInTheDocument();
+    expect(screen.getByText("The report is ready. This page is complete.")).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Stages" })).getAllByRole("listitem")).toHaveLength(3);
+    expect(screen.getByRole("group", { name: "Was this all fine?" })).toBeInTheDocument();
     expect(screen.getByText("The report is finished.")).toBeInTheDocument();
   });
 
@@ -358,28 +458,242 @@ describe("an incident", () => {
     expect(screen.queryByText("What it probably means")).not.toBeInTheDocument();
   });
 
-  it("saves an answer, or says why it could not", async () => {
+  it("saves an answer, or says why it could not, and lets it be changed", async () => {
     answers["command/respond_to_incident"] = () => new Failure(422, "No room left.");
     await open();
-    press("Confirm");
+    expect(screen.getByRole("group", { name: "Was this all fine?" })).toBeInTheDocument();
+    press("Real concern");
     expect(await screen.findByRole("alert")).toHaveTextContent("No room left.");
     answers["command/respond_to_incident"] = ({ response }: { response: "dismissed" }) => ({ ...detail, response, responses: [{ response, at: started + 400, by: "Sam" }] });
-    press("Dismiss");
-    expect(await screen.findByRole("button", { name: "Dismissed" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByText(/^Dismissed, 1 min after it ended/)).toBeInTheDocument();
+    await pressFine();
+    const bar = within(screen.getByRole("region", { name: "Your answer" }));
+    expect(await bar.findByText("says Sam", { exact: false })).toBeInTheDocument();
+    expect(bar.getByText("All fine")).toBeInTheDocument();
+    expect(bar.getByText("That was the last one. Nothing else needs you.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText(/^All fine, 1 min after it ended/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "Timeline" }));
-    expect(screen.getByText(/^Sam answered:/)).toHaveTextContent("Sam answered: dismissed");
-    expect(screen.getByText("Dismissed by Sam")).toBeInTheDocument();
+    expect(screen.getByText(/^Sam answered:/)).toHaveTextContent("Sam answered: all fine");
     expect(calls).toContainEqual({ path: "command/respond_to_incident", body: { id: "1000-ab", response: "dismissed" } });
+
+    const change = screen.getByRole("button", { name: "Change" });
+    expect(change).toHaveFocus();
+    fireEvent.click(change);
+    const given = screen.getByRole("button", { name: "All fine" });
+    expect(given).toHaveAttribute("aria-pressed", "true");
+    expect(given).toHaveFocus();
+    const before = calls.filter(({ path }) => path === "command/respond_to_incident").length;
+    fireEvent.click(given);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Change" })).toHaveFocus());
+    expect(calls.filter(({ path }) => path === "command/respond_to_incident")).toHaveLength(before);
+    press("Change");
+    answers["command/respond_to_incident"] = () => ({ ...detail, response: "confirmed", responses: [{ response: "confirmed", at: started + 500, by: "Alex" }] });
+    press("Real concern");
+    expect(await bar.findByText("says Alex", { exact: false })).toBeInTheDocument();
+    expect(bar.getByText("Real concern")).toBeInTheDocument();
+  });
+
+  it("asks once before a high threat is marked as fine", async () => {
+    await open();
+    press("All fine");
+    expect(screen.getByRole("group", { name: "Mark a high threat as fine?" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+    press("Yes, all fine");
+    fireEvent.keyDown(screen.getByRole("button", { name: "Cancel" }), { key: "Escape" });
+    expect(screen.getByRole("button", { name: "All fine" })).toHaveFocus();
+    press("All fine");
+    press("Cancel");
+    expect(screen.getByRole("group", { name: "Was this all fine?" })).toBeInTheDocument();
+    expect(calls.filter(({ path }) => path === "command/respond_to_incident")).toHaveLength(0);
+  });
+
+  it("goes on to the next one without an answer", async () => {
+    const other = { ...gate, id: "900-cd", title: "Car at the gate" };
+    answers["command/security_incidents"] = () => [{ ...gate, id: "1100-ef", title: "Fox" }, gate, { ...gate, id: "950-x", response: "dismissed" }, other];
+    answers["command/security_incident"] = ({ id }: { id: string }) => (id === other.id ? { ...detail, ...other } : detail);
+    answers["command/respond_to_incident"] = ({ response }: { response: "dismissed" }) => ({ ...detail, response, responses: [{ response, at: started + 400, by: null }] });
+    await open();
+    await screen.findByText("without an answer");
+    await pressFine();
+    const next = await screen.findByRole("link", { name: "Next: Car at the gate 2 left" });
+    expect(next).toHaveFocus();
+    expect(screen.getByText("Saved: All fine. Next: Car at the gate")).toBeInTheDocument();
+    fireEvent.click(next, { ctrlKey: true });
+    expect(window.location.pathname).toBe("/incidents/1000-ab");
+    fireEvent.click(next);
+    const title = await screen.findByRole("heading", { level: 1, name: "Car at the gate" });
+    expect(window.location.pathname).toBe("/incidents/900-cd");
+    expect(title).toHaveFocus();
+    expect(screen.getByRole("group", { name: "Was this all fine?" })).toBeInTheDocument();
+  });
+
+  it("previews what a statement cites", async () => {
+    await open();
+    const lead = within(screen.getByRole("heading", { name: "What happened" }).closest("section")!);
+    const peek = () => document.querySelector(".cite-peek");
+    const picture = lead.getByRole("button", { name: "Picture 1" });
+    fireEvent.pointerEnter(picture, { pointerType: "touch" });
+    expect(peek()).toBeNull();
+    fireEvent.pointerEnter(picture, { pointerType: "mouse" });
+    expect(peek()).toHaveTextContent(`Picture 1 ${exactClock(started)}, Front gate`);
+    expect(peek()!.querySelector("img")).toHaveAttribute("src", `/files/1000-ab/${tokens[0]}.jpg`);
+    expect(document.querySelector(".ghost")).toBeInTheDocument();
+    fireEvent.pointerLeave(picture);
+    expect(peek()).toBeNull();
+    const event = lead.getByRole("button", { name: /^Event 3/ });
+    vi.spyOn(event, "matches").mockReturnValue(true);
+    fireEvent.focus(event);
+    expect(peek()).toHaveTextContent("Event 3 Alert: Person, Driveway");
+    fireEvent.click(event);
+    expect(peek()).toBeNull();
+  });
+
+  describe("with a diagram", () => {
+    const diagram: Drawing = {
+      places: [
+        { name: "Street", kind: "outside", column: 2, row: 1 },
+        { name: "Front gate", kind: "gate", column: 2, row: 2 },
+        { name: "Lawn", kind: "open", column: 1, row: 3 },
+        { name: "Garage", kind: "building", column: 3, row: 3 },
+      ],
+      actors: [{ name: "Person in a coat", picture: "close-1" }, { name: "Dog", picture: null }],
+      steps: [
+        { at: started, actor: 0, place: 0, text: "Waits outside", seen: true, cites: [{ picture: tokens[0] }] },
+        { at: started + 20, actor: null, place: 1, text: "Gate opens", seen: false, cites: [{ event: 2 }] },
+        { at: started + 60, actor: 0, place: 1, text: "Walks in", seen: true, cites: [{ picture: tokens[1] }] },
+        { at: started + 90, actor: 1, place: 2, text: "Runs about", seen: false, cites: [] },
+        { at: started + 120, actor: 0, place: 3, text: "Opens the garage", seen: true, cites: [{ picture: tokens[2] }] },
+      ],
+    };
+    const drawn: IncidentDetail = { ...detail, report: { ...detail.report!, diagram, reviewer: "Second", corrected: "Added the dog." } };
+    const steps = () => within(screen.getByRole("list", { name: "Step by step" })).getAllByRole("listitem");
+    const now = () => screen.getByRole("list", { name: "Step by step" }).querySelector("[aria-current=step]");
+    beforeEach(() => {
+      answers["command/security_incident"] = () => drawn;
+    });
+
+    it("says every step, and folds what the diagram already tells", async () => {
+      await open();
+      expect(steps()).toHaveLength(5);
+      expect(steps()[1]).toHaveTextContent("Not on camera");
+      expect(steps()[3]).toHaveTextContent("Runs about");
+      expect(steps()[3]).toHaveTextContent("Lawn, Dog");
+      expect(within(screen.getByRole("list", { name: "Who" })).getByText("Person in a coat")).toBeInTheDocument();
+      expect(document.querySelector(".portrait img")).toHaveAttribute("src", "/files/1000-ab/close-1.jpg");
+      expect(screen.getByText("What the cameras recorded").closest("details")).not.toHaveAttribute("open");
+      const trust = within(screen.getByRole("region", { name: "Who wrote this" }));
+      expect(trust.getByText("Second")).toBeInTheDocument();
+      expect(trust.getByText("Added the dog.")).toBeInTheDocument();
+    });
+
+    it("moves the viewer with a step, and follows the viewer", async () => {
+      await open();
+      expect(now()).toHaveTextContent("Walks in");
+      press(/^Waits outside|Waits outside/);
+      expect(viewer().getByRole("img")).toHaveAttribute("alt", expect.stringMatching(/^Picture 1,/));
+      expect(now()).toHaveTextContent("Waits outside");
+      press(/Gate opens/);
+      expect(moment()).toHaveTextContent(exactClock(started + 5));
+      expect(now()).toHaveTextContent("Gate opens");
+      press(/Runs about/);
+      expect(moment()).toHaveTextContent(exactClock(started + 90));
+      expect(now()).toHaveTextContent("Runs about");
+      fireEvent.click(document.querySelector('.stop[data-step="4"]')!);
+      expect(now()).toHaveTextContent("Opens the garage");
+      expect(document.querySelector(".stop.is-here")).toHaveAttribute("data-step", "4");
+      fireEvent.keyDown(document.body, { key: "ArrowLeft" });
+      expect(now()).toHaveTextContent("Runs about");
+    });
+
+    it("walks through it, until the end or something else is chosen", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      await open();
+      press("Walk through it");
+      expect(now()).toHaveTextContent("Waits outside");
+      expect(document.querySelectorAll(".stop.is-later")).toHaveLength(4);
+      await act(() => vi.advanceTimersByTimeAsync(STEP_MS));
+      expect(now()).toHaveTextContent("Gate opens");
+      expect(screen.getByText("Step 2. Gate opens")).toBeInTheDocument();
+      for (let step = 2; step < 5; step += 1) await act(() => vi.advanceTimersByTimeAsync(STEP_MS));
+      expect(now()).toHaveTextContent("Opens the garage");
+      expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument();
+      await act(() => vi.advanceTimersByTimeAsync(STEP_MS));
+      expect(screen.getByRole("heading", { name: "How it happened: Step 5 of 5" })).toBeInTheDocument();
+      press("Go on");
+      expect(now()).toHaveTextContent("Waits outside");
+      fireEvent.keyDown(document.body, { key: "ArrowRight" });
+      expect(screen.getByRole("button", { name: "Walk through it" })).toBeInTheDocument();
+      press("Walk through it");
+      press("Stop");
+      expect(document.querySelector(".is-later")).toBeNull();
+    });
+
+    it("lets the walk be paused and stepped by hand", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      await open();
+      press("Walk through it");
+      press("Pause");
+      await act(() => vi.advanceTimersByTimeAsync(2 * STEP_MS));
+      expect(now()).toHaveTextContent("Waits outside");
+      press("Step before");
+      expect(screen.getByRole("heading", { name: "How it happened: Step 1 of 5" })).toBeInTheDocument();
+      press("Step after");
+      press("Step after");
+      press("Step before");
+      expect(now()).toHaveTextContent("Gate opens");
+      press("Go on");
+      await act(() => vi.advanceTimersByTimeAsync(STEP_MS));
+      expect(screen.getByRole("heading", { name: "How it happened: Step 3 of 5" })).toBeInTheDocument();
+      press("Stop");
+      expect(screen.getByRole("button", { name: "Walk through it" })).toHaveFocus();
+      press(/Gate opens/);
+      expect(screen.getByRole("heading", { name: "How it happened" })).toBeInTheDocument();
+    });
+
+    it("starts the walk from the first screen of a phone, also from the timeline", async () => {
+      vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.startsWith("(max-width"), addEventListener() {}, removeEventListener() {} }));
+      const moved = vi.fn();
+      document.documentElement.scrollBy = moved as never;
+      const box = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+        return new DOMRect(0, this.closest(".diagram") ? 2000 : 700, 300, 50);
+      });
+      await open();
+      fireEvent.click(screen.getByRole("tab", { name: "Timeline" }));
+      press("How it happened");
+      expect(screen.getByRole("tab", { name: "Report" })).toHaveAttribute("aria-selected", "true");
+      expect(now()).toHaveTextContent("Waits outside");
+      expect(screen.getByRole("button", { name: "Pause" })).toHaveFocus();
+      expect(moved).toHaveBeenCalledWith(expect.objectContaining({ top: 2000 + 50 + 16 - 700 }));
+      fireEvent.click(screen.getByRole("tab", { name: "Timeline" }));
+      fireEvent.click(screen.getByRole("tab", { name: "Report" }));
+      expect(screen.getByRole("button", { name: "Walk through it" })).toBeInTheDocument();
+      box.mockRestore();
+    });
+
+    it("tells in the full picture what the step says", async () => {
+      await open();
+      press("Full screen");
+      expect(screen.getByRole("dialog", { name: "Picture" })).toHaveTextContent("Walks in");
+    });
+
+    it("says when the check found nothing, and draws a single step", async () => {
+      answers["command/security_incident"] = () => ({ ...drawn, report: { ...drawn.report, corrected: "", diagram: { ...diagram, steps: diagram.steps.slice(0, 1) } } });
+      await open();
+      expect(screen.getByText("Found nothing to correct.")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Walk through it" })).not.toBeInTheDocument();
+      expect(screen.queryByText("Worked out, not on camera")).not.toBeInTheDocument();
+    });
   });
 
   it("deletes only after asking", async () => {
     answers["command/delete_security_report"] = () => null;
     await open();
+    press("More");
     press("Delete");
     press("Keep it");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(calls.map(({ path }) => path)).not.toContain("command/delete_security_report");
+    press("More");
     press("Delete");
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(window.location.pathname).toBe("/incidents"));
@@ -391,6 +705,7 @@ describe("an incident", () => {
     let finish = () => {};
     answers["command/delete_security_report"] = () => new Promise((resolve) => (finish = () => resolve(null)));
     await open();
+    press("More");
     press("Delete");
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
     fireEvent.click(screen.getByRole("link", { name: "Settings" }));

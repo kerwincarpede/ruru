@@ -193,6 +193,39 @@ describe("SettingsDialog Appearance page", () => {
   });
 });
 
+describe("SettingsDialog with unsaved changes", () => {
+  const change = () => {
+    const opened = open();
+    fireEvent.click(screen.getByRole("button", { name: "Appearance" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Show stream info" }));
+    return opened;
+  };
+
+  it("asks before another page takes its place", () => {
+    change();
+    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Updates" }));
+    expect(screen.getByRole("dialog", { name: "Leave without saving?" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Stay" }));
+    expect(screen.getByRole("checkbox", { name: "Show stream info" })).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Updates" }));
+    fireEvent.click(screen.getByRole("button", { name: "Leave" }));
+    expect(screen.getByRole("heading", { name: "Updates" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Leave without saving?" })).not.toBeInTheDocument();
+  });
+
+  it("asks before closing, but not on Cancel", () => {
+    const { onClose } = change();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.getByRole("dialog", { name: "Leave without saving?" })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Leave without saving?" })).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+});
+
 describe("SettingsDialog Updates page", () => {
   it("shows the version and the saved channel", () => {
     const { channel } = openUpdates();

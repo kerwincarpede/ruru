@@ -32,28 +32,55 @@ Choose **Save** to connect, or to disconnect when **Connect to Home Assistant** 
 
 ## Security agent
 
-Only in Ubuntu's `.deb`. See [Security agent](/ruru/guides/security-agent/).
+Only in Ubuntu's `.deb`. See [Security agent](/ruru/guides/security-agent/). The page is in parts that you open one at a time, and each says in a line how it is set. **Save** saves all of them.
+
+**Turn on the security agent** runs the service that sends a picture and updates during an incident. It is off until you turn it on.
+
+### What to watch
 
 | Setting | What it does |
 | --- | --- |
-| **Turn on the security agent** | Runs the service that sends a picture and updates during an incident. Off until you turn it on. |
 | **Incident analysis** | Starts an incident when Frigate reports one. Turned off, only requests run. Home Assistant's **Incident analysis** switch changes it too. |
 | **Start on** | Which of Frigate's reviews start an incident: **Alerts** (ticked by default), **Detections** or both. |
 | **Cameras** | **All cameras**, or the ones you tick. |
-| **Link address** | Where your phone reaches this computer for the pictures in Gotify messages, such as `http://192.168.1.10:8790`. Empty for messages without pictures. With [remote access](/ruru/guides/remote-access/) on, messages also open the incident in a browser. Whose Gotify gets them is in [**People**](#people). |
-| **AI** | Who assesses incidents: **None** (the default), **Ollama**, **OpenRouter**, **OpenAI** or **Claude Code**. Below it are its **Model**, and its **Ollama URL**, **API key** or **Claude Code token**. Leave a saved key empty to keep it. |
-| **Test** | Sends the AI a drawn picture and shows its answer. |
-| **Live assessment instructions** | How the AI judges a threat. **Restore default** brings Ruru's own text back. |
-| **What is normal at home** | What should not worry the AI. **Restore default** works here too. |
+
+### The AI
+
+| Setting | What it does |
+| --- | --- |
+| **AI** | Who assesses incidents: **None** (the default), **Ollama**, **OpenRouter**, **OpenAI** or **Claude Code**. Below it are its **Model**, which is a list for **Claude Code**, and its **Ollama URL**, **API key** or **Claude Code token**. Leave a saved key empty to keep it. |
+| **Test** | Sends that AI a drawn picture and shows its answer. |
+| **AI for reports** | **Same as above** (the default), or another AI with its own model and key. |
+| **Have a second AI check each report** | Has another model of the same AI provider correct the report and draw what happened. It is one more question for each report. On by default with **Claude Code**. |
+| **Reviewer model** | The model that checks. It uses the address and key of the AI for reports, and goes back to the default when you choose another provider. |
+
+### What the AI is told
+
+| Setting | What it does |
+| --- | --- |
+| **What is normal at home** | What should not worry the AI. **Restore default** brings Ruru's own text back. |
+| **Live assessment instructions** | How the AI judges a threat. **Restore default** works here too. |
 | **Try on a past incident** | Asks about a saved incident again with what is on the page, beside the saved answer. It sends no messages. |
-| **Reports** | The saved reports, with **Open**, **Export as HTML** (to your Downloads folder; **Download** in a browser) and **Delete**. |
-| **Analyse recent events** | Writes a report on the last **Minutes** (1 to 60) of the **Cameras to analyse**. |
+| **Report instructions** | What a report covers and how. **Restore default** works here too. |
+| **Try on a saved report** | Writes a saved report again with what is on the page, beside the saved one. It sends nothing. |
+
+### Alerts and reports
+
+| Setting | What it does |
+| --- | --- |
+| **Link address** | Where your phone reaches this computer for the pictures in Gotify messages, such as `http://192.168.1.10:8790`. Empty for messages without pictures. With [remote access](/ruru/guides/remote-access/) on, messages also open the incident in a browser. Whose Gotify gets them is in [**People**](#people). |
 | **Send reports to** | **Gotify** and **Home Assistant** (both ticked by default), and **Email**. |
 | **Mail server**, **Port**, **Encryption**, **Mail username**, **Mail password**, **From** and **To** | How reports are emailed. Leave the password empty to keep the saved one. A new server, port, encryption or username needs it again. **Test** sends a test email. |
+
+### Saved reports
+
+| Setting | What it does |
+| --- | --- |
+| **Reports** | The newest five, or all of them with **Show all**. Each has **Open**, **Export as HTML** (to your Downloads folder; **Download** in a browser) and **Delete**. |
+| **Analyse recent events** | Writes a report on the **Cameras to analyse**, for the **Last minutes** you enter (1 to 60). |
 | **Days to keep** | How long incidents and reports stay on this computer, from 1 to 365 days. 30 by default. |
-| **AI for reports** | **Same as AI assessment** (the default), or another AI with its own model and key. |
-| **Report instructions** | What a report covers and how. **Restore default** brings Ruru's own text back. |
-| **Try reports on a past incident** | Writes a saved report again with what is on the page, beside the saved one. It sends nothing. |
+
+**What is sent where** lists what each service gets.
 
 ## Appearance
 
