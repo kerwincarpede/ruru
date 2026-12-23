@@ -35,7 +35,7 @@ fn words(title: String, body: String, picture: Option<&Still>) -> Words {
     }
 }
 
-fn clip(text: &str, most: usize) -> String {
+pub fn clip(text: &str, most: usize) -> String {
     if text.chars().count() <= most {
         return text.into();
     }
@@ -352,9 +352,9 @@ pub fn ended_with(incident: &Incident, report: &Report) -> Words {
     let threat = report.findings().map(|found| found.threat).or(known);
     let to = incident.ended.unwrap_or(report.to);
     let lead = period(known_level(threat), incident.started, to, &incident.cameras);
-    let heading = match report.written.as_ref().map(|written| &written.title) {
-        Some(title) if !title.is_empty() => title.clone(),
-        _ => incident.subject(),
+    let heading = match report.findings() {
+        Some(_) => report.heading(),
+        None => incident.subject(),
     };
     let failed = if known.is_some() {
         "The AI could not write the report. "
@@ -372,7 +372,7 @@ pub fn reported(report: &Report) -> Words {
     let threat = report.findings().map(|found| found.threat);
     let lead = period(known_level(threat), report.from, report.to, &report.cameras);
     words(
-        format!("Report: {}", inside(report.heading())),
+        format!("Report: {}", inside(&report.heading())),
         findings(&lead, report, ""),
         report.key_still(),
     )
@@ -514,7 +514,7 @@ mod tests {
         incident.assessments.push(answer(Some(Threat::Medium)));
         let words = ended_with(&incident, &report);
         check(&words);
-        assert_eq!(words.title, "Ended: person climbed the front gate");
+        assert_eq!(words.title, "Ended: someone forced the *gate*");
         assert_eq!(
             words.body,
             format!(

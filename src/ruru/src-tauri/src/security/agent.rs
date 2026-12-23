@@ -2819,7 +2819,7 @@ mod tests {
                 sent.push(body);
             }
             assert_eq!(sent[0]["title"], "Gate beam");
-            assert_eq!(sent[1]["title"], "Ended: gate beam");
+            assert_eq!(sent[1]["title"], "Ended: someone climbs the gate");
             let end = sent[1]["message"].as_str().unwrap();
             assert!(end.starts_with("High threat, "), "{end}");
             assert!(

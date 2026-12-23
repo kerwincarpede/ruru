@@ -153,6 +153,7 @@ When an incident ends, the agent writes a report, unless an AI is chosen and [co
 
 A report has:
 
+- **A title** that says what happened. A report on recent events is named after its cameras and minutes instead.
 - **Summary**, with the threat level.
 - **A diagram** of what happened, when a [second AI](#a-second-ai-checks-it) checks the report: a simple map of the places that matter, and each step in order.
 - **What the cameras recorded**, apart from **What it probably means**.
@@ -166,7 +167,7 @@ Every statement in the summary and under those two headings cites a picture or a
 
 ### A second AI checks it
 
-One AI writes the report. A second then compares it with the same pictures, corrects what is wrong or missing, gives it a title and draws the diagram. The page says who checked it and what they changed. In the diagram, a step nobody could see but that follows from the rest is marked as worked out.
+One AI writes the report. A second then compares it with the same pictures, corrects what is wrong or missing, gives it its own title and draws the diagram. The page says who checked it and what they changed. In the diagram, a step nobody could see but that follows from the rest is marked as worked out.
 
 With **Claude Code** this is on to begin with, and uses `claude-opus-5-6`, so a cheaper model such as `claude-sonnet-5-6` can do most of the work. **Reviewer model** picks another model of the same AI. With the other AIs it is off until you turn on **Have a second AI check each report** and enter one. The second AI has 2 minutes too. When it fails, the hour's limit is reached, or a new incident has to be looked at first, you get the first AI's report without a diagram, and **What is uncertain** says it was not checked.
 

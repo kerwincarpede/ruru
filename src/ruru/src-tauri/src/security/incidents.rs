@@ -88,13 +88,9 @@ impl Saved {
         IncidentItem {
             id: self.id.clone(),
             title: match (incident, report) {
-                (Some(_), Some(report))
-                    if findings.is_some() && report.heading() != report.title =>
-                {
-                    report.heading().into()
-                }
+                (Some(_), Some(report)) if findings.is_some() => report.heading(),
                 (Some(incident), _) => incident.subject(),
-                (None, Some(report)) => brief::outside(&report.title),
+                (None, Some(report)) => brief::outside(&report.heading()),
                 (None, None) => String::new(),
             },
             started: incident
@@ -513,7 +509,7 @@ mod tests {
         assert_eq!(listed[0].threat, None);
         assert!(listed[0].ended.is_none());
         assert_eq!(listed[1].threat, Some(Threat::High));
-        assert_eq!(listed[1].title, "Gate *beam*");
+        assert_eq!(listed[1].title, "Someone forced the *gate*");
         assert_eq!(listed[1].summary, "Someone forced <the> gate.");
         assert_eq!(listed[1].response, Some(Verdict::Confirmed));
         let key = report.key_still().map(|still| still.token.clone());

@@ -102,6 +102,9 @@ impl Store {
         let bytes = fs::read(self.folder(id).join(REPORT))?;
         let mut report: Report = serde_json::from_slice(&bytes)?;
         if let Ok(incident) = self.load(id) {
+            if !report.recent {
+                report.title = incident.subject();
+            }
             report.responses = incident.responses;
         }
         Ok(report)

@@ -277,7 +277,7 @@ fn unanswered(report: &Report, ai: bool) -> bool {
 
 pub fn title(report: &Report, ai: bool) -> String {
     if unanswered(report, ai) {
-        report.heading().into()
+        report.heading()
     } else {
         headline(report)
     }
@@ -432,7 +432,7 @@ pub fn html(report: &Report, picture: impl Fn(&str) -> Option<Vec<u8>>) -> Strin
 <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'\">\
 <title>{title}</title><style>{STYLE}</style></head><body>\
 <header><p class=\"level {class}\">{level}</p><h1>{title}</h1>",
-        title = escape(report.heading()),
+        title = escape(&report.heading()),
         level = report.level(),
     );
     for fact in facts(report) {
@@ -541,7 +541,10 @@ mod tests {
     #[test]
     fn gotify_gets_markdown_that_names_from_outside_cannot_write() {
         let body = gotify(&finished(), Some("http://wall:8790"), true);
-        assert_eq!(body["title"], "Report: High threat: Gate *beam*");
+        assert_eq!(
+            body["title"],
+            "Report: High threat: Someone forced the *gate*"
+        );
         assert_eq!(body["priority"], 2);
         let text = body["message"].as_str().unwrap();
         assert!(text.contains("### Summary") && text.contains("Request: Gate \\*beam\\*"));
@@ -555,7 +558,7 @@ mod tests {
     #[test]
     fn home_assistant_gets_a_state_and_attributes_it_can_keep() {
         let mut report = finished();
-        report.title = "é".repeat(400);
+        report.written.as_mut().unwrap().title = "é".repeat(400);
         report.events = vec![report.events[0].clone(); 40];
         for event in &mut report.events {
             event.what = "é".repeat(200);
