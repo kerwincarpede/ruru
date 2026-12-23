@@ -51,7 +51,7 @@ Only in Ubuntu's `.deb`. See [Security agent](/ruru/guides/security-agent/). The
 | **Home Assistant address** | Where Ruru reads your sensors, such as `http://homeassistant.local:8123`. Empty for none. |
 | **Home Assistant token** | A [long-lived access token](/ruru/guides/security-agent/#let-it-see-your-sensors). Leave it empty to keep the saved one. A new address needs it again. |
 | **Test** | Connects and lists your entities. |
-| **Sensors** | The entities Ruru follows and tells the AI about. **Find an entity** searches them. |
+| **Sensors** | The entities Ruru follows and tells the AI about. Tick those that can set off your alarm, so Ruru can [say which one did](/ruru/guides/security-agent/#which-sensor-set-off-the-alarm). **Find an entity** searches them. |
 | **Alarm** | While it is on, the AI [checks the cameras](/ruru/guides/security-agent/#check-the-cameras-for-your-alarm) and can turn **Threat detected** on. |
 | **Alarm cameras** | **All cameras**, or the ones you tick. The line below counts the last hour's checks. |
 
@@ -165,6 +165,6 @@ The remote access password is kept in `settings.json` as a salted hash, which ca
 
 People, with their access, Gotify URLs and tokens, are in `people.json` beside `settings.json`, in a file only your desktop account can read.
 
-The security agent keeps its settings, a copy of the broker password, the AIs' keys, the mail password, the Home Assistant token, the alarm's last known state, and its incidents and reports in the `security-agent` folder beside `settings.json`, in files only your desktop account can read.
+The security agent keeps its settings, a copy of the broker password, the AIs' keys, the mail password, the Home Assistant token, the alarm's last known state and the sensor that began its entry delay, and its incidents and reports in the `security-agent` folder beside `settings.json`, in files only your desktop account can read.
 
 To start again from **Connect to Frigate**, quit Ruru and delete `settings.json`.
