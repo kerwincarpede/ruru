@@ -3631,6 +3631,33 @@ mod tests {
     }
 
     #[test]
+    fn an_entry_delay_that_ends_late_costs_only_the_name() {
+        use crate::security::testing::{House, by};
+        const PANEL: &str = "alarm_control_panel.home";
+        for (after, title) in [(30.4, "Alarm: Front door"), (31.6, "The alarm went off")] {
+            let dir = TestDir::new();
+            let (mut agent, _events) = guarding(&dir);
+            let mut house = House::default();
+            let open = json!({ "binary_sensor.front_door": "open" });
+            house.write(PANEL, "armed_away", json!({}), by("p0"), 1000.0);
+            agent.heard_home(Heard::States(house.all()));
+            let waits = json!({ "open_sensors": open.clone(), "delay": 30 });
+            let event = house.write(PANEL, "pending", waits, by("p1"), 1010.0);
+            agent.heard_home(Heard::States(event));
+            let ends = json!({ "open_sensors": open, "delay": null });
+            let event = house.write(PANEL, "triggered", ends, by("p2"), 1010.0 + after);
+            agent.heard_home(Heard::States(event));
+            let message = &agent.engine.open().unwrap().messages[0];
+            assert_eq!((message.title.as_str(), message.priority), (title, 8));
+            assert_eq!(
+                message.body.contains("The sensor is not known."),
+                after > 31.0
+            );
+            assert!(next_check(&mut agent, now()).alarm, "{title}");
+        }
+    }
+
+    #[test]
     fn only_an_alarm_of_another_sensor_starts_an_analysis() {
         let dir = TestDir::new();
         let (mut agent, _events) = guarding(&dir);

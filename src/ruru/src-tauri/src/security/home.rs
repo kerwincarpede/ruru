@@ -1001,12 +1001,18 @@ mod tests {
     fn a_token_follows_only_the_chosen_entities_and_calls_no_action() {
         tauri::async_runtime::block_on(async {
             let mut stand = home_assistant(json!({ "a": {} })).await;
-            let heard = first(home(&stand.url)).await;
-            assert!(matches!(heard[..], [Heard::Up, Heard::States(_)]));
+            let (sender, mut events) = unbounded_channel();
+            let task = tokio::spawn(follow(home(&stand.url), move |heard| {
+                let _ = sender.send(heard);
+            }));
             let mut asked = Vec::new();
-            while let Ok(message) = stand.heard.try_recv() {
-                asked.push(message);
+            while asked.len() < 3 {
+                asked.push(timeout(ANSWER, stand.heard.recv()).await.unwrap().unwrap());
             }
+            assert!(matches!(events.recv().await, Some(Heard::Up)));
+            assert!(matches!(events.recv().await, Some(Heard::States(_))));
+            task.abort();
+            assert!(stand.heard.try_recv().is_err(), "nothing else");
             let kinds: Vec<_> = asked.iter().map(|m| m["type"].as_str().unwrap()).collect();
             assert_eq!(
                 kinds,
@@ -1025,7 +1031,7 @@ mod tests {
         let run = async |answer: Value| {
             let mut house = House::default();
             house.write(PANEL, "armed_away", json!({}), by("p0"), 900.0);
-            let stand = home_assistant(house.all()).await;
+            let mut stand = home_assistant(house.all()).await;
             *stand.registry.lock().unwrap() = answer.clone();
             let (sender, mut events) = unbounded_channel();
             let task = tokio::spawn(follow(home(&stand.url), move |heard| {
@@ -1043,6 +1049,10 @@ mod tests {
                 assert!(heard.is_ok(), "{answer}");
             };
             hears(&mut events, event).await;
+            let asked = async {
+                while stand.heard.recv().await.unwrap()["type"] != "config/entity_registry/get" {}
+            };
+            timeout(Duration::from_secs(5), asked).await.unwrap();
             let area = json!({ "platform": "alarmo", "unique_id": "alarmo_area_1" });
             stand.send.send(json!({ "registry": area })).unwrap();
             let last = timeout(Duration::from_secs(5), events.recv()).await;
