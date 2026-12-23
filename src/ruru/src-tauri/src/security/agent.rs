@@ -695,20 +695,29 @@ impl Agent {
     }
 
     fn alarm_is(&mut self, panel: Panel, now: u64) {
-        let Panel { state, cause } = panel;
+        let Panel {
+            state,
+            cause,
+            same_delay,
+            gap,
+        } = panel;
         let before = self.memory.alarm.clone();
         let mut memory = self.memory.clone();
         memory.pending = (state == "pending").then(|| cause.clone());
-        if before.as_ref() == Some(&state) {
-            return self.remember(memory);
-        }
-        let detected = memory.confirmed.is_some_and(|at| now < at + CONFIRMED_FOR);
+        let detected = memory.confirmed.is_some_and(|at| {
+            now < at + CONFIRMED_FOR && (!gap || at * home::SECOND <= cause.since)
+        });
+        let unchanged = before.as_ref() == Some(&state);
         let own = match state.as_str() {
+            "pending" if unchanged => memory.own && (same_delay || detected),
             "pending" => detected,
-            "triggered" => detected || (memory.own && before.as_deref() == Some("pending")),
+            "triggered" => detected || (memory.own && same_delay),
             _ => false,
         };
         memory.own = own;
+        if unchanged {
+            return self.remember(memory);
+        }
         let went_off = state == "triggered" && before.is_some();
         if !home::is_armed(&state) {
             memory.confirmed = None;
@@ -3454,6 +3463,132 @@ mod tests {
         agent.save();
         let (agent, _events) = still_agent(&dir);
         assert!(agent.index.has(&token));
+    }
+
+    #[test]
+    fn only_the_same_entry_delay_stays_ruru_s_own() {
+        use crate::security::testing::{House, by};
+        const PANEL: &str = "alarm_control_panel.home";
+        const OWN: &str = "binary_sensor.ruru";
+        const DOOR: &str = "binary_sensor.door";
+        let run = |what: &str, seen: &[(&str, Option<&str>)], missed: &[(&str, Option<&str>)]| {
+            let dir = TestDir::new();
+            let (mut agent, _events) = guarding(&dir);
+            let mut house = House::default();
+            let mut at = now() as f64 - 100.0;
+            let mut write = |state: &str, open: Option<&str>| {
+                at += 5.0;
+                let open = open.map_or(serde_json::Value::Null, |id| json!({ id: "open" }));
+                let context = String::leak(format!("{what} {at}"));
+                let all = house.write(
+                    PANEL,
+                    state,
+                    json!({ "open_sensors": open }),
+                    by(context),
+                    at,
+                );
+                (all, house.all())
+            };
+            let (_, all) = write("armed_away", None);
+            agent.heard_home(Heard::States(all));
+            agent.remember(Memory {
+                confirmed: Some(now()),
+                ..agent.memory.clone()
+            });
+            agent.heard_home(Heard::States(write("pending", Some(OWN)).0));
+            agent.remember(Memory {
+                confirmed: Some(now() - 100),
+                ..agent.memory.clone()
+            });
+            for (state, open) in seen {
+                agent.heard_home(Heard::States(write(state, *open).0));
+            }
+            let mut all = None;
+            for (state, open) in missed {
+                all = Some(write(state, *open).1);
+            }
+            if let Some(all) = all {
+                agent.heard_home(Heard::Down("gone".into()));
+                agent.heard_home(Heard::States(all.clone()));
+                agent.heard_home(Heard::States(all));
+            }
+            if agent.memory.alarm.as_deref() == Some("pending") {
+                let open = seen
+                    .last()
+                    .or(missed.last())
+                    .map_or(Some(OWN), |last| last.1);
+                agent.heard_home(Heard::States(write("triggered", open).0));
+            }
+            agent.engine.open().is_none()
+        };
+        let own = ("triggered", Some(OWN));
+        let anew = [("disarmed", None), ("armed_away", None)];
+        assert!(run("it ran out", &[own], &[]));
+        assert!(run("a gap in it", &[], &[("pending", Some(OWN))]));
+        for (last, what) in [
+            (("triggered", Some(DOOR)), "another sensor in a gap"),
+            (own, "the same sensor in a gap, after arming again"),
+            (("pending", Some(OWN)), "a later entry delay"),
+        ] {
+            assert!(!run(what, &[], &[&anew[..], &[last]].concat()), "{what}");
+        }
+        assert!(!run("it cannot be told", &[], &[own]));
+        assert!(!run("another took over", &[("pending", Some(DOOR))], &[]));
+        assert!(!run("another cut in", &[("triggered", Some(DOOR))], &[]));
+    }
+
+    #[test]
+    fn an_entry_delay_never_becomes_ruru_s_own_halfway() {
+        use crate::security::testing::{House, by};
+        const PANEL: &str = "alarm_control_panel.home";
+        let door = json!({ "open_sensors": { "binary_sensor.door": "open" } });
+        let more = json!({ "open_sensors": { "binary_sensor.shed": "open" } });
+        for what in [
+            "a gap in it",
+            "another sensor",
+            "a later one after a gap",
+            "begun in a gap",
+            "gone off in a gap",
+        ] {
+            let dir = TestDir::new();
+            let (mut agent, _events) = guarding(&dir);
+            let mut house = House::default();
+            let at = now() as f64 - 90.0;
+            house.write(PANEL, "armed_away", json!({}), by("p0"), at);
+            agent.heard_home(Heard::States(house.all()));
+            let event = house.write(PANEL, "pending", door.clone(), by("p1"), at + 1.0);
+            if !what.ends_with("in a gap") {
+                agent.heard_home(Heard::States(event));
+                assert!(!agent.memory.own);
+            }
+            let confirmed = |agent: &mut Agent, at| {
+                agent.remember(Memory {
+                    confirmed: Some(at),
+                    ..agent.memory.clone()
+                });
+            };
+            confirmed(&mut agent, now());
+            if what == "another sensor" {
+                let event = house.write(PANEL, "pending", more.clone(), by("p2"), at + 5.0);
+                agent.heard_home(Heard::States(event));
+            } else {
+                agent.heard_home(Heard::Down("gone".into()));
+                if what == "a later one after a gap" {
+                    house.write(PANEL, "armed_away", json!({}), by("p3"), at + 5.0);
+                    house.write(PANEL, "pending", door.clone(), by("p4"), at + 9.0);
+                }
+                if what == "gone off in a gap" {
+                    house.write(PANEL, "triggered", door.clone(), by("p4"), at + 9.0);
+                }
+                agent.heard_home(Heard::States(house.all()));
+            }
+            confirmed(&mut agent, now() - 100);
+            if what != "gone off in a gap" {
+                let event = house.write(PANEL, "triggered", door.clone(), by("p5"), at + 90.0);
+                agent.heard_home(Heard::States(event));
+            }
+            assert!(agent.engine.open().is_some(), "{what}");
+        }
     }
 
     #[test]

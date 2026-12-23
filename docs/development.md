@@ -127,6 +127,11 @@ OpenAI and Ollama only send the tokens of a streamed answer when `stream_options
 - **Alarmo's `open_sensors` in an entry delay.** Alarmo goes to `pending` only for a sensor, so every sensor listed then has tripped, also when a shorter delay replaces the list without a new state. They set off the alarm only if it comes when `delay` runs out, within a second. Sooner, someone may have set it off by hand.
 - **Alarmo's `open_sensors` without one.** Only a sensor that is new in the list counts, and only on the panel of one area, because the master panel can also show what an area still lists from failing to arm. The entity registry's unique ID, `alarmo_area_…` since Alarmo 1.10.20, tells the two apart. Ruru asks for it after it has subscribed and never waits for the answer: without one, only the name is missing.
 
+Naming a sensor may never make an alarm silent, late or unanalysed. `alarm_is` in `agent.rs` decides that, and uses the names for nothing:
+
+- An entry delay is the same one when Ruru saw it turn into `triggered`, or when `last_changed` or the context is the same after a gap. An alarm stays Ruru's own only through the same delay with the same `open_sensors`, and a delay that did not begin as Ruru's own never becomes it.
+- After a gap, a confirmation counts only if it came before the panel changed.
+
 Home Assistant sends only the parts of a context that changed. Anything else is not known, never guessed.
 
 The names are held in `Incident.alarms`. `brief::went_off` is the only place that puts them in a message, and `started_by` in `incidents.rs` the only one that gives them to browsers, where `sensors` is `null` for not shared and empty for not known. The AI's questions, reports and email do not read them.

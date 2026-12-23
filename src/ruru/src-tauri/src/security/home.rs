@@ -33,7 +33,7 @@ const TOLD_EACH: usize = 12;
 const MAX_STATE: usize = 64;
 const MAX_NAME: usize = 80;
 const MAX_SENSORS: usize = 8;
-const SECOND: u64 = 1_000_000;
+pub const SECOND: u64 = 1_000_000;
 
 trait Stream: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> Stream for T {}
@@ -186,7 +186,7 @@ fn is_mode(state: &str) -> bool {
 pub struct Cause {
     pub sensors: Vec<AlarmSensor>,
     pub mode: Option<String>,
-    since: u64,
+    pub since: u64,
     context: String,
     open: Vec<String>,
     tripped: BTreeMap<String, u64>,
@@ -197,6 +197,8 @@ pub struct Cause {
 pub struct Panel {
     pub state: String,
     pub cause: Cause,
+    pub same_delay: bool,
+    pub gap: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -750,6 +752,8 @@ impl Activity {
         }
         Panel {
             state: panel.state.clone(),
+            same_delay: delay.is_some_and(|delay| delay.open == cause.open),
+            gap,
             cause,
         }
     }
