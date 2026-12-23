@@ -210,6 +210,7 @@ pub struct Memory {
     pub ai_down: bool,
     pub armed_since: Option<u64>,
     pub pending: Option<Cause>,
+    pub sounded: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

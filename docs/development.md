@@ -119,7 +119,7 @@ The total is "at least" when a question was cut off, when its answer line is mis
 
 OpenAI and Ollama only send the tokens of a streamed answer when `stream_options.include_usage` is set, which changes nothing the model reads. Ruru sets it for the questions it counts. An Ollama address may be another server that speaks the same language, so when it answers with HTTP 400 or 422 and names `stream_options`, Ruru asks once more without it. If that works, Ruru leaves it out for that address until it restarts.
 
-`home.rs` follows the chosen Home Assistant entities over its WebSocket API. It uses any token Home Assistant accepts, and may never call an action. A token that is refused at sign-in is not tried again until the settings change or the agent restarts, because repeated failures could ban Ruru's address. `alarm.json` keeps the alarm's last known state, the last confirmation, and what began an entry delay, so that a restart does not lose it.
+`home.rs` follows the chosen Home Assistant entities over its WebSocket API. It uses any token Home Assistant accepts, and may never call an action. A token that is refused at sign-in is not tried again until the settings change or the agent restarts, because repeated failures could ban Ruru's address. `alarm.json` keeps the alarm's last known state, the last confirmation, what began an entry delay and when the last alarm went off, so that a restart does not lose it.
 
 `home.rs` also finds the sensor that set off the alarm, and names one only when Home Assistant's messages prove it:
 
@@ -131,6 +131,7 @@ Naming a sensor may never make an alarm silent, late or unanalysed. `alarm_is` i
 
 - An entry delay is the same one when Ruru saw it turn into `triggered`, or when `last_changed` or the context is the same after a gap. An alarm stays Ruru's own only through the same delay with the same `open_sensors`, and a delay that did not begin as Ruru's own never becomes it.
 - After a gap, a confirmation counts only if it came before the panel changed.
+- `alarm.json` keeps the `last_changed` of the last alarm, so another one is not taken for the same.
 
 Home Assistant sends only the parts of a context that changed. Anything else is not known, never guessed.
 

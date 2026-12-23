@@ -715,7 +715,10 @@ impl Agent {
             _ => false,
         };
         memory.own = own;
-        if unchanged {
+        let sounds = (state == "triggered").then_some(cause.since);
+        let another = sounds.is_some() && memory.sounded != sounds;
+        memory.sounded = sounds;
+        if unchanged && !another {
             return self.remember(memory);
         }
         let went_off = state == "triggered" && before.is_some();
@@ -3589,6 +3592,42 @@ mod tests {
             }
             assert!(agent.engine.open().is_some(), "{what}");
         }
+    }
+
+    #[test]
+    fn a_new_alarm_after_a_gap_sounds_though_the_last_one_was_never_seen_ending() {
+        use crate::security::testing::{House, by};
+        const PANEL: &str = "alarm_control_panel.home";
+        let dir = TestDir::new();
+        let (mut agent, _events) = guarding(&dir);
+        let mut house = House::default();
+        let mut write = |state: &str, at: f64| {
+            let event = house.write(PANEL, state, json!({}), by("p"), at);
+            (event, house.all())
+        };
+        agent.heard_home(Heard::States(write("armed_away", 1000.0).1));
+        let (event, all) = write("triggered", 1010.5);
+        agent.heard_home(Heard::States(event));
+        let count = |agent: &Agent| agent.engine.open().unwrap().messages.len();
+        for _ in 0..2 {
+            agent.heard_home(Heard::Down("gone".into()));
+            agent.heard_home(Heard::States(all.clone()));
+        }
+        assert_eq!(count(&agent), 1, "it is still the same alarm");
+        write("disarmed", 1020.0);
+        write("armed_home", 1030.0);
+        let (_, all) = write("triggered", 1040.5);
+        agent.heard_home(Heard::Down("gone".into()));
+        agent.heard_home(Heard::States(all.clone()));
+        assert_eq!(count(&agent), 2);
+        assert!(next_check(&mut agent, now()).alarm);
+        agent.heard_home(Heard::States(all.clone()));
+        assert_eq!(count(&agent), 2, "once");
+        let mut old = serde_json::to_value(&agent.memory).unwrap();
+        old.as_object_mut().unwrap().remove("sounded");
+        agent.memory = serde_json::from_value(old).unwrap();
+        agent.heard_home(Heard::States(all));
+        assert_eq!(count(&agent), 3, "an older Ruru did not note which");
     }
 
     #[test]
