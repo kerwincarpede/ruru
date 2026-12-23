@@ -231,7 +231,7 @@ export default function SecurityAi({ agent, saved, draft, invalid, onAi, onRepor
                 provider={writer}
                 model={reviewer}
                 hint="Best a stronger one than writes the report. It uses the same address and key."
-                standard={settings.defaultReviewer}
+                standard={writer === "claude-code" ? settings.defaultReviewer : undefined}
                 invalid={invalid === "reviewer-model"}
                 onChange={(name) => onReport({ reviewer: name })}
               />

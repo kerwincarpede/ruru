@@ -67,6 +67,19 @@ describe("someone with incidents only", () => {
     expect(await screen.findByLabelText("Remote access password")).toBeInTheDocument();
     expect(screen.queryByText(/expired/)).not.toBeInTheDocument();
   });
+
+  it("saves an answer still to be undone before signing out, and leaves none behind", async () => {
+    answers["command/respond_to_incident"] = () => null;
+    at("/incidents");
+    render(<BrowserApp />);
+    fireEvent.click(await screen.findByRole("button", { name: /All fine/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(await screen.findByLabelText("Remote access password")).toBeInTheDocument();
+    const paths = calls.map(({ path }) => path);
+    expect(paths).toContain("command/respond_to_incident");
+    expect(paths.indexOf("command/respond_to_incident")).toBeLessThan(paths.indexOf("sign-out"));
+    expect(window.localStorage.getItem("ruru.answers")).toBeNull();
+  });
 });
 
 describe("an alert link", () => {

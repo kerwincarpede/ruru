@@ -763,7 +763,7 @@ pub fn schema() -> Value {
 
 pub enum Progress {
     Draft(Draft),
-    Checking,
+    Checking(Box<Written>),
 }
 
 pub struct Writers {
@@ -854,7 +854,13 @@ pub async fn write(
     let Some(reviewer) = reviewer else {
         return Written::of(findings, ai.label());
     };
-    tell(Progress::Checking);
+    let unchecked = |why: String| Written {
+        unchecked: why,
+        ..Written::of(findings.clone(), ai.label())
+    };
+    tell(Progress::Checking(Box::new(unchecked(
+        "A new incident had to be looked at first.".into(),
+    ))));
     let checked = match turn.again(&files, now()) {
         Ok(()) => {
             let pictures = question.pictures;
@@ -871,10 +877,7 @@ pub async fn write(
             diagram: checked.diagram,
             ..Written::of(checked.findings, ai.label())
         },
-        Err(why) => Written {
-            unchecked: why,
-            ..Written::of(findings, ai.label())
-        },
+        Err(why) => unchecked(why),
     }
 }
 

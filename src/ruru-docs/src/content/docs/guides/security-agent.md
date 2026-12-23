@@ -120,7 +120,7 @@ Every statement in the summary and under those two headings cites a picture or a
 
 One AI writes the report. A second then compares it with the same pictures, corrects what is wrong or missing, gives it a title and draws the diagram. The page says who checked it and what they changed. In the diagram, a step nobody could see but that follows from the rest is marked as worked out.
 
-With **Claude Code** this is on to begin with, and uses `claude-opus-5-6`, so a cheaper model such as `claude-sonnet-5-6` can do most of the work. **Reviewer model** picks another model of the same AI. With the other AIs it is off until you turn on **Have a second AI check each report** and enter one. The second AI has 2 minutes too. When it fails, or the hour's limit is reached, you get the first AI's report without a diagram, and **What is uncertain** says it was not checked.
+With **Claude Code** this is on to begin with, and uses `claude-opus-5-6`, so a cheaper model such as `claude-sonnet-5-6` can do most of the work. **Reviewer model** picks another model of the same AI. With the other AIs it is off until you turn on **Have a second AI check each report** and enter one. The second AI has 2 minutes too. When it fails, the hour's limit is reached, or a new incident has to be looked at first, you get the first AI's report without a diagram, and **What is uncertain** says it was not checked.
 
 **Report instructions** say what a report should cover. **Restore default** and the fixed rules work as they do for live assessments. **Try on a saved report** writes a saved report again with what is on the page, beside the saved one. It sends and saves nothing.
 

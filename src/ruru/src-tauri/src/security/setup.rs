@@ -176,7 +176,7 @@ fn describe_reports(files: &Files, config: &Config) -> ReportSettings {
             .reviewer()
             .map(|reviewer| reviewer.model)
             .unwrap_or_default(),
-        default_reviewer: review::default_model(config.report_ai().provider).into(),
+        default_reviewer: review::default_model(Provider::ClaudeCode).into(),
         targets: wire::targets(layout.as_ref(), &controls),
         target: controls.target,
         minutes: controls.minutes,
@@ -994,10 +994,12 @@ mod tests {
         assert_eq!(edited_reviewer("", claude), Ok(Some(String::new())));
         let dir = TestDir::new();
         let files = Files::at(&dir.0);
-        config.ai.provider = claude;
-        files.save_config(&config).unwrap();
-        let shown = serde_json::to_value(describe(&files).unwrap()).unwrap();
-        assert_eq!(shown["report"]["reviewer"], "m-2");
-        assert_eq!(shown["report"]["defaultReviewer"], "claude-opus-5-6");
+        for (provider, reviewer) in [(Provider::None, ""), (claude, "m-2")] {
+            config.ai.provider = provider;
+            files.save_config(&config).unwrap();
+            let shown = serde_json::to_value(describe(&files).unwrap()).unwrap();
+            assert_eq!(shown["report"]["reviewer"], reviewer);
+            assert_eq!(shown["report"]["defaultReviewer"], "claude-opus-5-6");
+        }
     }
 }

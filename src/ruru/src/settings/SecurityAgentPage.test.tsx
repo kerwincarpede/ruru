@@ -434,7 +434,7 @@ describe("SecurityAgentPage", () => {
     type("Report model", "claude-haiku-5-5");
     type("Report instructions", "Be brief.");
     type("Days to keep", "7");
-    expect(screen.getByText(/Up to 10 pictures a report.*to Anthropic/)).toBeInTheDocument();
+    expect(screen.getByText(/Up to 25 pictures a report.*to Anthropic/)).toBeInTheDocument();
     click("button", "Save");
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
     expect(calls[calls.length - 1].payload).toMatchObject({

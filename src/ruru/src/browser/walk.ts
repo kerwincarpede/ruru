@@ -9,7 +9,7 @@ export const STEP_MS = 2600;
 function shows(target: Target, incident: IncidentDetail, { look, clip }: Watching): boolean {
   if (clip) return false;
   if ("picture" in target) return look.picture === target.picture;
-  return look.picture === null && look.at === ("event" in target ? incident.events[target.event].at : target.at);
+  return look.picture === null && look.at === ("event" in target ? incident.events[target.event].at : Math.min(target.at, incident.ended ?? Infinity));
 }
 
 export function useWalk(incident: IncidentDetail, watching: Watching) {

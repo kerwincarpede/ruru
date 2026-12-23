@@ -52,7 +52,7 @@ export function aiGets(provider: AiProvider): string {
 
 export function reportAiGets(provider: AiProvider): string {
   if (provider === "none") return "Nothing. No AI is chosen for reports.";
-  return `Up to 10 pictures a report, its events, earlier assessments and responses, and your texts, to ${PLACES[provider]}.`;
+  return `Up to 25 pictures a report, its events and paths, the most serious live assessment, your responses and your texts, to ${PLACES[provider]}.`;
 }
 
 export function reviewerGets(provider: AiProvider): string {

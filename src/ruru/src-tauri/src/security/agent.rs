@@ -117,6 +117,7 @@ struct Agent {
     gathering: bool,
     writing: Option<Asking>,
     draft: Option<(String, Draft)>,
+    unchecked: Option<Box<Written>>,
     reporting: BTreeMap<String, String>,
     mailing: Option<String>,
     showing: Option<(String, usize)>,
@@ -293,6 +294,7 @@ impl Agent {
                     gathering: false,
                     writing: None,
                     draft: None,
+                    unchecked: None,
                     reporting: BTreeMap::new(),
                     mailing: None,
                     showing: None,
@@ -562,6 +564,7 @@ impl Agent {
             writing.task.abort();
         }
         self.draft = None;
+        self.unchecked = None;
     }
 
     fn handle(&mut self, event: Event) {
@@ -689,7 +692,10 @@ impl Agent {
                         Progress::Draft(draft) => {
                             self.draft = Some((writing.incident.clone(), draft));
                         }
-                        Progress::Checking => writing.what = What::Checking,
+                        Progress::Checking(unchecked) => {
+                            writing.what = What::Checking;
+                            self.unchecked = Some(unchecked);
+                        }
                     }
                 }
             }
@@ -701,6 +707,7 @@ impl Agent {
                     && let Some(writing) = self.writing.take()
                 {
                     self.draft = None;
+                    self.unchecked = None;
                     let failed = written.findings.is_none();
                     self.fault("report", failed.then(|| written.why.clone()));
                     self.reporter.written(&writing.incident, *written);
@@ -1313,6 +1320,17 @@ impl Agent {
         if stills.is_empty() {
             let why = "There was no picture to assess.".into();
             self.engine.assessed(&id, refused(why), now);
+            return;
+        }
+        if incident.assessments.is_empty()
+            && let Some(unchecked) = self.unchecked.take()
+        {
+            let report = self.writing.as_ref().map(|w| w.incident.clone());
+            self.stop_writing();
+            self.fault("report", None);
+            if let Some(report) = report {
+                self.reporter.written(&report, *unchecked);
+            }
             return;
         }
         if self.reporter.is_next() {
@@ -2148,6 +2166,25 @@ mod tests {
                 agent.engine.shot_saved(&id, &shot, still);
             }
             agent.engine.tick(start, &[]);
+            let mut checked = crate::security::report::tests::finished();
+            checked.id = Store::new_id(start - 9);
+            let draft = checked.written.take().unwrap();
+            agent.reporter.add(checked.clone());
+            agent
+                .reporter
+                .events(&checked.id, Ok(Vec::new()), Vec::new());
+            agent.writing = Some(Asking {
+                sequence: 1,
+                incident: checked.id,
+                pictures: 0,
+                what: What::Writing,
+                task: async_runtime::spawn(std::future::pending()),
+            });
+            agent.handle(Event::Drafted(1, Progress::Checking(Box::new(draft))));
+            agent.start_assessment(start);
+            assert!(agent.writing.is_none(), "a new incident goes first");
+            assert!(agent.reporter.last().unwrap().written.is_some());
+
             let mut report = crate::security::report::tests::finished();
             report.written = None;
             report.stills.clear();

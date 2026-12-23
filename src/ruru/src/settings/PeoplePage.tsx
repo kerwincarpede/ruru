@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { addDevice, people as readPeople, removePerson, signOutDevice, type Device, type DeviceLink, type People, type Person } from "../app/api";
-import { signOut } from "../app/bridge";
+import { leave as signOut } from "../browser/answers";
 import Dialog from "../app/Dialog";
 import { ago, clock, dayName } from "../app/times";
 import DeviceDialog from "./DeviceDialog";

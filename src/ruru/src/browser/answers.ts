@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { respondToIncident, type IncidentItem, type Verdict } from "../app/api";
-import { SignedOut } from "../app/bridge";
+import { signOut, SignedOut } from "../app/bridge";
 import { announce } from "./announce";
 import { VERDICTS, waits } from "./incidentData";
 
@@ -138,6 +138,7 @@ export function createAnswers() {
       timers.clear();
       return send(idsOf((one) => one.state === "held"));
     },
+    clear: () => change(new Map()),
     forget: () => {
       const answered = new Set(known?.filter((item) => item.response !== null).map((item) => item.id));
       const old = [...given].filter(([id, { state }]) => state === "saved" && answered.has(id)).map(([id]) => id);
@@ -162,6 +163,14 @@ export function createAnswers() {
 
 export type Answers = ReturnType<typeof createAnswers>;
 
+let mounted: Answers | null = null;
+
+export async function leave(): Promise<void> {
+  await mounted?.flush();
+  await signOut();
+  mounted?.clear();
+}
+
 export function answered(items: IncidentItem[], given: All): IncidentItem[] {
   return items.map((item) => {
     const mine = item.response === null ? given.get(item.id) : undefined;
@@ -180,6 +189,12 @@ export function useAnswers(): { answers: Answers; given: All } {
 export function useAnswering(items: IncidentItem[] | null, listed: boolean, path: string): { answers: Answers; shown: IncidentItem[] | null } {
   const [answers] = useState(createAnswers);
   const given = useSyncExternalStore(answers.subscribe, answers.given);
+  useEffect(() => {
+    mounted = answers;
+    return () => {
+      mounted = null;
+    };
+  }, [answers]);
   useEffect(() => {
     if (items && listed) answers.saw(items);
   }, [answers, items, listed]);
