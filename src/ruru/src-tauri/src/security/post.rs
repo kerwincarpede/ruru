@@ -96,6 +96,10 @@ impl Post {
         }
     }
 
+    pub fn is_sending(&self) -> bool {
+        self.0.values().any(|send| send.state == Delivery::Sending)
+    }
+
     pub fn is_out(&self) -> bool {
         let mut sends = self.0.values();
         sends.any(|send| matches!(send.state, Delivery::Sending | Delivery::Sent))

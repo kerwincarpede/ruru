@@ -180,6 +180,8 @@ Ruru never guesses from what moved at about the same time. The incident says **A
 - Ruru was not connected to Home Assistant at that moment, or Home Assistant restarted, and it can no longer tell;
 - the incident is from an older Ruru.
 
+When the alarm goes off again during the same incident, the incident names the sensors of all of them. It keeps the first and the last 31.
+
 An alarm that reaches Ruru only as a [request](#requests) shows the reason in the request, and no sensor.
 
 The name goes to everyone's Gotify, and to every browser that can open the incident, alert links included, with how the alarm was set, such as away. Ruru does not put it in reports or email, or tell the AI which sensor it was. The AI still gets what the sensors you ticked did, so its own words can mention one. A person or phone is only **Person or phone**, never a name. Rename a sensor in Home Assistant if its name, or its entity ID, says who someone is.

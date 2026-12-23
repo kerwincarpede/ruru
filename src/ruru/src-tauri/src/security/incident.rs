@@ -568,6 +568,24 @@ impl Incident {
         self.write(Kind::Assessment, title, body, pictures, now);
     }
 
+    fn drop_old_alarms(&mut self) {
+        if self.alarms.len() >= MAX_ALARMS {
+            self.alarms.drain(1..=self.alarms.len() - MAX_ALARMS + 1);
+        }
+        let sending = |message: &Outgoing| message.to.as_ref().is_some_and(Post::is_sending);
+        if self.messages.iter().any(sending) {
+            return;
+        }
+        let old = |message: &Outgoing| message.kind == Kind::Alarm && !message.unsettled();
+        let settled = self.messages.iter().filter(|message| old(message)).count();
+        let mut over = settled.saturating_sub(MAX_ALARMS);
+        self.messages.retain(|message| {
+            let drop = over > 0 && old(message);
+            over -= usize::from(drop);
+            !drop
+        });
+    }
+
     fn write_alarm(&mut self, alarm: &Alarm, brief: Option<Brief>, ai: bool) {
         let now = alarm.at;
         let pictures = self.pictures(&self.cameras);
@@ -811,10 +829,9 @@ impl Engine {
         self.request(cameras, &request, alarm.at, id);
         let (brief, ai) = (self.brief, self.ai);
         if let Some(incident) = self.incidents.iter_mut().find(|i| i.is_open()) {
+            incident.drop_old_alarms();
             incident.write_alarm(&alarm, brief, ai);
-            if incident.alarms.len() < MAX_ALARMS {
-                incident.alarms.push(alarm);
-            }
+            incident.alarms.push(alarm);
         }
     }
 
@@ -1641,11 +1658,45 @@ pub(super) mod tests {
             let incident = engine.open().unwrap();
             assert_eq!(incident.alarms, [beam, four]);
             assert_eq!(incident.headline(), ALARM);
-            for _ in 0..40 {
-                engine.alarm(&["yard".into()], went_off(1020, &[]), || "c".into());
-            }
-            assert_eq!(engine.open().unwrap().alarms.len(), MAX_ALARMS);
         }
+    }
+
+    #[test]
+    fn repeated_alarms_keep_the_first_the_latest_and_what_is_not_sent() {
+        let mut engine = Engine::default();
+        let yard = ["yard".to_string()];
+        let ring = |engine: &mut Engine, at: u64| {
+            engine.alarm(&yard, went_off(at, &[&format!("S{at}")]), || "a".into());
+            engine.tick(at, &me());
+        };
+        let titles = |engine: &Engine| -> Vec<String> {
+            let messages = engine.open().unwrap().messages.iter();
+            messages.map(|m| m.title.clone()).collect()
+        };
+        for at in 1000..1100 {
+            ring(&mut engine, at);
+            assert_eq!(deliver(&mut engine, at).len(), 1, "each is sent once");
+        }
+        let alarms = &engine.open().unwrap().alarms;
+        assert_eq!((alarms.len(), alarms[0].at), (MAX_ALARMS, 1000));
+        assert_eq!(alarms[1].at, 1100 - MAX_ALARMS as u64 + 1);
+        assert_eq!(alarms.last().unwrap().at, 1099);
+        let kept = titles(&engine);
+        assert_eq!(kept.len(), MAX_ALARMS + 1);
+        assert_eq!(kept.last().unwrap(), "Alarm: S1099");
+
+        ring(&mut engine, 1100);
+        let (id, index, message) = engine.start_send(ME, 1100).unwrap();
+        for at in 1101..1150 {
+            ring(&mut engine, at);
+        }
+        assert_eq!(titles(&engine)[index], message.title, "on its way");
+        engine.sent(ME, &id, index, false, 1149);
+        let sent = deliver(&mut engine, 1200);
+        assert_eq!(sent.len(), 50, "nothing unsent is dropped");
+        assert_eq!(sent[0].title, "Alarm: S1100");
+        ring(&mut engine, 1200);
+        assert_eq!(titles(&engine).len(), MAX_ALARMS + 1);
     }
 
     #[test]
