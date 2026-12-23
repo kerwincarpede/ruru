@@ -1,0 +1,294 @@
+import type { Cite, IncidentDetail, IncidentEvent, IncidentItem } from "../../app/api";
+import { live, ofKind, type Kind } from "../checks";
+
+export const PLAY_MS = 900;
+
+const NEAR = 3;
+const JUST = 0.06;
+
+export interface Shot {
+  camera: string;
+  at: number;
+  token: string | null;
+}
+
+export interface Moment {
+  at: number;
+  shots: Shot[];
+  best: Shot;
+}
+
+export interface Choice {
+  id: string | null;
+  at: number | null;
+  camera: string | null;
+}
+
+export interface Place {
+  incidents: IncidentItem[];
+  kind: Kind;
+  item: IncidentItem | null;
+  detail: IncidentDetail | null;
+  newer: IncidentItem | null;
+  older: IncidentItem | null;
+  moments: Moment[];
+  index: number;
+  moment: Moment | null;
+  shot: Shot | null;
+  poster: string | null;
+  time: number | null;
+  camera: string | null;
+  cameras: string[];
+  live: boolean;
+  following: boolean;
+  playing: boolean;
+  clip: number | null;
+  panel: boolean;
+}
+
+export interface Target {
+  at?: number;
+  camera?: string;
+  play?: boolean;
+  clip?: number;
+}
+
+export interface PlaceActions {
+  choose: (id: string, target?: Target) => void;
+  jump: (at: number, camera?: string) => void;
+  scrub: (id: string, at: number) => void;
+  step: (by: 1 | -1) => void;
+  walk: (by: 1 | -1) => void;
+  skip: (to: "newer" | "older") => void;
+  pick: (camera: string | null) => boolean;
+  follow: () => void;
+  play: () => void;
+  pause: () => void;
+  showClip: (event: number | null) => void;
+  showPanel: (open: boolean) => void;
+  filterBy: (kind: Kind) => boolean;
+}
+
+const picturesIn = (cites: Cite[]) => cites.flatMap((cite) => ("picture" in cite ? [cite.picture] : []));
+
+function citedIn({ report }: IncidentDetail): Set<string> {
+  if (!report) return new Set();
+  const said = [...(report.diagram?.steps ?? []), ...report.summary, ...report.observations, ...report.conclusions];
+  return new Set(said.flatMap(({ cites }) => picturesIn(cites)));
+}
+
+function during({ at, until, camera }: IncidentEvent, shot: Shot): boolean {
+  return camera === shot.camera && shot.at >= at - NEAR && shot.at <= (until ?? Infinity) + NEAR;
+}
+
+export function momentsOf(item: IncidentItem, detail: IncidentDetail | null): Moment[] {
+  const shots: Shot[] = detail ? detail.pictures : item.moments.map(({ camera, at }) => ({ camera, at, token: null }));
+  const grouped = new Map<number, Shot[]>();
+  for (const { camera, at, token } of shots) grouped.set(at, [...(grouped.get(at) ?? []), { camera, at, token }]);
+  const cover = shots.find(({ token }) => token !== null && token === item.picture);
+  const cited = detail ? citedIn(detail) : new Set<string>();
+  const events = detail?.events ?? [];
+  return [...grouped]
+    .sort(([a], [b]) => a - b)
+    .map(([at, inside]) => {
+      const best =
+        inside.find(({ token }) => token !== null && token === cover?.token) ??
+        inside.find(({ token }) => token !== null && cited.has(token)) ??
+        inside.find((shot) => events.some((event) => during(event, shot))) ??
+        inside.find(({ camera }) => camera === cover?.camera) ??
+        inside[0];
+      return { at, shots: inside, best };
+    });
+}
+
+export function lastBefore(moments: Moment[], at: number): number {
+  return Math.max(0, moments.findLastIndex((moment) => moment.at <= at + JUST));
+}
+
+export function nearest(moments: Moment[], at: number): number {
+  return moments.reduce((best, moment, index) => (Math.abs(moment.at - at) < Math.abs(moments[best].at - at) ? index : best), 0);
+}
+
+export function camerasOf(item: IncidentItem, detail: IncidentDetail | null): string[] {
+  const seen = [...(detail?.pictures ?? item.moments), ...(detail?.events ?? [])].map(({ camera }) => camera);
+  return [...new Set([...seen.slice(0, (detail?.pictures ?? item.moments).length), ...item.cameras, ...seen])].filter(Boolean);
+}
+
+export function spanOf(item: IncidentItem, detail: IncidentDetail | null, now: number): { from: number; to: number } {
+  const end = item.ended ?? now;
+  const events = (detail?.events ?? []).flatMap(({ at, until }) => [at, until ?? (item.ended === null ? now : at)]);
+  const all = [item.started, end, ...item.moments.map(({ at }) => at), ...events];
+  const from = Math.min(...all);
+  return { from, to: Math.max(from + 1, ...all) };
+}
+
+function startOf(item: IncidentItem, moments: Moment[]): number {
+  if (live(item)) return moments.length - 1;
+  return Math.max(0, moments.findIndex(({ shots }) => shots.some(({ token }) => token !== null && token === item.picture)));
+}
+
+interface State extends Choice {
+  kind: Kind;
+  playing: boolean;
+  clip: number | null;
+  panel: boolean;
+}
+
+interface Outside {
+  detailOf: (id: string) => IncidentDetail | null;
+  moved: (choice: Choice & { id: string }) => void;
+}
+
+export function createPlace({ detailOf, moved }: Outside) {
+  let items: IncidentItem[] = [];
+  let passed = new Set<string>();
+  let state: State = { id: null, at: null, camera: null, kind: "all", playing: false, clip: null, panel: false };
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const listeners = new Set<() => void>();
+
+  const look = (): Place => {
+    const incidents = items.filter((item) => state.kind === "all" || passed.has(item.id) || item.id === state.id);
+    const place = incidents.findIndex(({ id }) => id === state.id);
+    const known = state.id === null ? null : detailOf(state.id);
+    const item = incidents[place] ?? known;
+    const moments = item ? momentsOf(item, known) : [];
+    let index = 0;
+    if (item) index = state.at === null ? startOf(item, moments) : lastBefore(moments, state.at);
+    const moment = moments[index] ?? null;
+    const shot = moment && (moment.shots.find(({ camera }) => camera === state.camera) ?? moment.best);
+    const going = item !== null && live(item);
+    return {
+      incidents,
+      kind: state.kind,
+      item,
+      detail: known,
+      newer: incidents[place - 1] ?? null,
+      older: place < 0 ? null : (incidents[place + 1] ?? null),
+      moments,
+      index,
+      moment,
+      shot,
+      poster: shot?.token ?? (known ? null : (item?.picture ?? null)),
+      time: state.at ?? moment?.at ?? item?.started ?? null,
+      camera: state.camera,
+      cameras: item ? camerasOf(item, known) : [],
+      live: going,
+      following: going && state.at === null,
+      playing: state.playing,
+      clip: state.clip,
+      panel: state.panel,
+    };
+  };
+
+  let shown = look();
+
+  const refresh = () => {
+    const before = shown;
+    shown = look();
+    if (before.following && !shown.live && before.item?.id === shown.item?.id && before.moment) {
+      state = { ...state, at: before.moment.at };
+      shown = look();
+    }
+    for (const listener of [...listeners]) listener();
+  };
+  const change = (next: Partial<State>) => {
+    state = { ...state, ...next };
+    if (!state.playing) clearInterval(timer);
+    shown = look();
+    for (const listener of [...listeners]) listener();
+  };
+  const move = (next: Partial<State>) => {
+    change({ clip: null, ...next });
+    if (state.id !== null) moved({ id: state.id, at: state.at, camera: state.camera });
+  };
+  const still = { playing: false };
+  const at = (index: number) => ({ at: shown.moments[index]?.at ?? null });
+
+  const run = () => {
+    clearInterval(timer);
+    timer = setInterval(() => {
+      const next = shown.index + 1;
+      move({ ...at(next), playing: next < shown.moments.length - 1 });
+    }, PLAY_MS);
+  };
+
+  const actions: PlaceActions = {
+    choose: (id, { at: time, camera, play = false, clip = null } = {}) => {
+      move({ id, at: time ?? null, camera: camera ?? (id === state.id ? state.camera : null), clip, ...still });
+      if (play) actions.play();
+    },
+    jump: (time, camera) => {
+      const from = camera ? shown.moments.filter(({ shots }) => shots.some((shot) => shot.camera === camera)) : shown.moments;
+      const among = from.length > 0 ? from : shown.moments;
+      move({ at: among[nearest(among, time)]?.at ?? time, camera: camera ?? state.camera, ...still });
+    },
+    scrub: (id, time) => move({ id, at: time, camera: id === state.id ? state.camera : null, ...still }),
+    step: (by) => {
+      if (shown.moments[shown.index + by]) move({ ...at(shown.index + by), ...still });
+    },
+    walk: (by) => {
+      if (shown.moments[shown.index + by]) return actions.step(by);
+      const next = by === 1 ? shown.newer : shown.older;
+      if (!next) return;
+      const times = next.moments.map((moment) => moment.at);
+      const edge = by === 1 ? Math.min(...times) : Math.max(...times);
+      move({ id: next.id, at: times.length > 0 ? edge : null, camera: null, ...still });
+    },
+    skip: (to) => {
+      const next = shown[to];
+      if (next) actions.choose(next.id);
+    },
+    pick: (camera) => {
+      if (camera === null || shown.moment?.shots.some((shot) => shot.camera === camera)) {
+        move({ camera, ...still });
+        return true;
+      }
+      if (!shown.moments.some(({ shots }) => shots.some((shot) => shot.camera === camera))) return false;
+      actions.jump(shown.moment?.at ?? 0, camera);
+      return true;
+    },
+    follow: () => move({ at: null, ...still }),
+    play: () => {
+      if (shown.moments.length < 2) return;
+      const first = shown.index >= shown.moments.length - 1 ? at(0) : at(shown.index);
+      move({ ...first, playing: true });
+      run();
+    },
+    pause: () => change(still),
+    showClip: (clip) => change({ clip, ...still }),
+    showPanel: (panel) => change({ panel }),
+    filterBy: (kind) => {
+      const pass = items.filter((item) => ofKind(kind, item));
+      if (pass.length === 0) return false;
+      passed = new Set(pass.map(({ id }) => id));
+      if (passed.has(state.id ?? "")) change({ kind });
+      else move({ kind, id: pass[0].id, at: null, camera: null, ...still });
+      return true;
+    },
+  };
+
+  return {
+    ...actions,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    now: () => shown,
+    see: (next: IncidentItem[]) => {
+      const known = new Set(items.map(({ id }) => id));
+      for (const item of next) if (!known.has(item.id) && ofKind(state.kind, item)) passed.add(item.id);
+      items = next;
+      refresh();
+    },
+    refresh,
+    arrive: ({ id, at: time, camera }: Choice) => {
+      if (id === state.id && time === state.at && camera === state.camera) return;
+      const same = id === state.id;
+      const listed = state.kind === "all" || passed.has(id ?? "");
+      change({ id, at: time, camera, clip: same ? state.clip : null, playing: same && state.playing, ...(listed ? {} : { kind: "all" as const }) });
+    },
+    stop: () => clearInterval(timer),
+  };
+}
+
+export type PlaceStore = ReturnType<typeof createPlace>;

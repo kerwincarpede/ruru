@@ -1,4 +1,5 @@
 import { invoke as invokeTauri, type InvokeArgs } from "@tauri-apps/api/core";
+import { heard, lost } from "./reach";
 
 let browser: { onSignedOut: () => void } | null = null;
 
@@ -28,14 +29,22 @@ export class SignedOut extends Error {
 
 export class Gone extends Error {}
 
+const gone = ({ status }: Response) => status >= 502 && status <= 504;
+
+function unreachable(): Unreachable {
+  lost();
+  return new Unreachable();
+}
+
 async function post(path: string, body: unknown): Promise<Response> {
   let response: Response;
   try {
     response = await fetch(`/api/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), keepalive: document.hidden });
   } catch {
-    throw new Unreachable();
+    throw unreachable();
   }
-  if (response.status >= 502 && response.status <= 504) throw new Unreachable();
+  if (gone(response)) throw unreachable();
+  heard();
   return response;
 }
 
@@ -69,7 +78,7 @@ export async function fileReady(path: string, signal?: AbortSignal): Promise<voi
 }
 
 async function checked(response: Response): Promise<Response> {
-  if (response.status >= 502 && response.status <= 504) throw new Unreachable();
+  if (gone(response)) throw new Unreachable();
   if (response.ok) return response;
   if (response.status === 401) {
     browser?.onSignedOut();
@@ -94,6 +103,10 @@ const hearers = new Set<() => void>();
 let changes: EventSource | null = null;
 let retry: ReturnType<typeof setTimeout> | undefined;
 
+function tellHearers(): void {
+  for (const hearer of [...hearers]) hearer();
+}
+
 function followChanges(): void {
   clearTimeout(retry);
   const wanted = hearers.size > 0 && !document.hidden && typeof EventSource !== "undefined";
@@ -105,11 +118,10 @@ function followChanges(): void {
   if (changes) return;
   const source = new EventSource("/changes");
   changes = source;
-  source.onmessage = () => {
-    for (const hearer of [...hearers]) hearer();
-  };
+  source.onmessage = tellHearers;
   source.onerror = () => {
-    if (source.readyState !== EventSource.CLOSED || changes !== source) return;
+    if (changes !== source) return;
+    if (source.readyState !== EventSource.CLOSED) return tellHearers();
     changes = null;
     retry = setTimeout(followChanges, CHANGES_RETRY_MS);
   };
