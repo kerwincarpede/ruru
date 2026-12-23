@@ -1,26 +1,32 @@
 {
-  "version": "0.25.0",
-  "notes": "- Answer incidents in a tap, and see how each one happened",
-  "pub_date": "2026-12-23T06:49:02Z",
+  "version": "0.26.0",
+  "notes": "- Add a Threat detected sensor for alarms",
+  "pub_date": "2026-12-23T20:16:07Z",
   "platforms": {
     "linux-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3NvTnJ0cGt6cDJ3WXhWK0I4aVRZSFE4YmFuSkFnbWp4RGQ3NWg2djdFYlgxWEJyaXAxUk5lYTJmcU1rWVhqT1pOQ0N2QXJkRStlb2EwTkE1R0g5eWdvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDA4NTA2CWZpbGU6UnVydV8wLjI1LjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjI1LjAKVXhOZ2lGUFpiSENBSEVEbFdZbnFxYmhSUjR6VmdEQ0VuaFp3a09BY2NsUktRVzExNEpLYkRLSmFUcnhTU01MQ1p3U1dQUU9Jd3hqT2F6R3RXeGdHQVE9PQo=",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.25.0/Ruru_0.25.0_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3FaWDQya05qWEx5aUVqMlkyUG1hc0JNQ3V5UktOMWd1NDNlWmpYbkx3NU5TemdmRktiTXN5YlJZclFidTJ4b2p5N1NjcHRIVGtvbFEwelh5c3kxNmc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDU2OTI5CWZpbGU6UnVydV8wLjI2LjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjI2LjAKYnNvcEZxN3VzS2ZlNFlTWm1LOTZFSHgrYmVYNmc2WjhHdkRWWTZCRHdvcCtZL2lpUzdqaWJtQUM2aEtsTU0ySVRNck12bWVpOHB2YTRFdnA3YmJIQkE9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.26.0/Ruru_0.26.0_amd64.AppImage"
     },
     "linux-x86_64-appimage": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3NvTnJ0cGt6cDJ3WXhWK0I4aVRZSFE4YmFuSkFnbWp4RGQ3NWg2djdFYlgxWEJyaXAxUk5lYTJmcU1rWVhqT1pOQ0N2QXJkRStlb2EwTkE1R0g5eWdvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDA4NTA2CWZpbGU6UnVydV8wLjI1LjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjI1LjAKVXhOZ2lGUFpiSENBSEVEbFdZbnFxYmhSUjR6VmdEQ0VuaFp3a09BY2NsUktRVzExNEpLYkRLSmFUcnhTU01MQ1p3U1dQUU9Jd3hqT2F6R3RXeGdHQVE9PQo=",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.25.0/Ruru_0.25.0_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3FaWDQya05qWEx5aUVqMlkyUG1hc0JNQ3V5UktOMWd1NDNlWmpYbkx3NU5TemdmRktiTXN5YlJZclFidTJ4b2p5N1NjcHRIVGtvbFEwelh5c3kxNmc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDU2OTI5CWZpbGU6UnVydV8wLjI2LjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjI2LjAKYnNvcEZxN3VzS2ZlNFlTWm1LOTZFSHgrYmVYNmc2WjhHdkRWWTZCRHdvcCtZL2lpUzdqaWJtQUM2aEtsTU0ySVRNck12bWVpOHB2YTRFdnA3YmJIQkE9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.26.0/Ruru_0.26.0_amd64.AppImage"
     },
     "linux-x86_64-deb": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2dkQ3NDYyt6QW9PelNQaUNPZ1VvYjZZR29oS3dyZGlMalY0TU4vR3hjNjRnZWJzYlBZc1o5NnJtTUJ0ZG9IWWN1UjdJeG8ySGlWNGw1bDR4RUhuTlFNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDA4NTA2CWZpbGU6UnVydV8wLjI1LjBfYW1kNjQuZGViCXZlcnNpb246MC4yNS4wCnpMVU52aTU0YTRNNjNoWXZqVjRZNEJpUDRQYzN1emEzby84dnBMYXo5MzBsUmZUTEFGZlVpZ3JIWkpzNUZ1MWlJekRkaWxyam9KQnYrejRqMkowNEFRPT0K",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.25.0/Ruru_0.25.0_amd64.deb"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2dYd1E2eSt1YzF4eTZXaFdWbjZSV0gvKzlwYnNkOEQ0dkdYekM5aGhwUHRFNkh4NEZmWUgyTGE3cXFKazh6M0FnS2lsMmJtNzNTZXdyYm10YndrSndVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDU2OTI5CWZpbGU6UnVydV8wLjI2LjBfYW1kNjQuZGViCXZlcnNpb246MC4yNi4wClJIajVCT0RQMU1WcTVoUjMybGVGYnJud1MvQUQvZHB5emlBcTZoVW1kVy94cVM4M3JCbUo2Si90eGtLTkRaMVJhZDl0aFNXSnJQbHJ2emp6Yi9iWkNRPT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.26.0/Ruru_0.26.0_amd64.deb"
     },
     "linux-x86_64-rpm": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3FDWDRUTXp2RElOUTRLRVE4UFpUbG1ubW14SnZpbE5iMUdxL3NKSmxQRUVPVm5CYjVTQUFxdVNmZlVjc0U0WmJQbS9JVXQxM2tWN0pDUlU0dXdLQWc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDA4NTA2CWZpbGU6UnVydS0wLjI1LjAtMS54ODZfNjQucnBtCXZlcnNpb246MC4yNS4wCnhhZE1DL1c0RWVZdkNxK2lPMmRvWUpEN0pyWVd5eFRab29PM3BtVExUeGRnckhjMXFJMXlMdmxRbVk0WlZLS0lhOXFxb1l3N25vcWlCZ3J5MVdvYkR3PT0K",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.25.0/Ruru-0.25.0-1.x86_64.rpm"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3NZYzJmUksxVG1yYmJaZUN0ZkkyVTdZRzZGU0NHRWZGOHdZMDg3MWpWS3VkcWpaWm91SmRSZHlnL2NSMHhCUmNnWjR2SFhlRVNaWDA3OG9UTnlSZHcwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDU2OTI5CWZpbGU6UnVydS0wLjI2LjAtMS54ODZfNjQucnBtCXZlcnNpb246MC4yNi4wCjd2ZjNHdmtwR0tROHhnSkVjUTJNNUJpdlpVY3lkMFA2NWprQWZCSEVGbTRIZzROTW1mMWpLdEhaK0FqbXNDeHA3dXR2REFuM3E1WTh1L2NFelAyZERBPT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.26.0/Ruru-0.26.0-1.x86_64.rpm"
     }
   },
   "changes": [
+    {
+      "version": "0.26.0",
+      "items": [
+        "Add a Threat detected sensor for alarms"
+      ]
+    },
     {
       "version": "0.25.0",
       "items": [
