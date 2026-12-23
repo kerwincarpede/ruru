@@ -15,6 +15,7 @@ use super::{
     config::Files,
     diagram::Diagram,
     frigate::{PastReview, Severity, Track},
+    home::{self, Change},
     incident::{Incident, Response, Shot, Still},
     now, partial,
     post::{Post, Send},
@@ -160,6 +161,10 @@ pub struct Report {
     pub people: Option<Post>,
     #[serde(default)]
     pub tracks: Vec<Track>,
+    #[serde(default)]
+    pub activity: Vec<Change>,
+    #[serde(default)]
+    pub missed: bool,
 }
 
 pub fn spread(stills: &[Still], count: usize) -> Vec<Still> {
@@ -218,6 +223,8 @@ impl Report {
             sends: [Send::new(), Send::new(), Send::new()],
             people: None,
             tracks: Vec::new(),
+            activity: Vec::new(),
+            missed: false,
         }
     }
 
@@ -244,12 +251,14 @@ impl Report {
                     at: asked.at,
                     until: None,
                     camera: String::new(),
-                    what: format!("Request: {}", asked.reason),
+                    what: asked.what(),
                 })
                 .collect(),
             stills: spread(&incident.stills, PICTURES),
             assessments,
             responses: incident.responses.clone(),
+            activity: incident.activity.clone(),
+            missed: incident.missed,
             ..Self::new(incident.id.clone(), incident.headline(), now)
         }
     }
@@ -298,7 +307,7 @@ impl Report {
                         at: asked.at,
                         until: None,
                         camera: String::new(),
-                        what: format!("Request: {}", asked.reason),
+                        what: asked.what(),
                     }),
             );
         }
@@ -561,6 +570,10 @@ impl Report {
                 "zones": track.zones,
                 "path": path(track),
             })).collect::<Vec<_>>(),
+            "sensor_changes_from_home_assistant": home::told(&self.activity),
+            "home_assistant": self.missed.then_some(
+                "Not connected all of the time. Sensor changes may be missing.",
+            ),
             "live_warning": self.warning().map(|earlier| json!({
                 "at": hour(earlier.at),
                 "threat": earlier.threat,
@@ -905,6 +918,7 @@ pub mod tests {
             camera: camera.into(),
             shows,
             saved: shows,
+            close: false,
         }
     }
 
@@ -1038,6 +1052,28 @@ pub mod tests {
         assert_eq!(report.responses.len(), 1);
         let evidence = report.evidence();
         assert!(evidence.contains("\"id\":\"E1\"") && evidence.contains("confirmed"));
+    }
+
+    #[test]
+    fn a_report_s_question_carries_the_home_s_sensor_changes() {
+        let mut incident = incident();
+        let asks = |incident: &Incident| -> serde_json::Value {
+            serde_json::from_str(&Report::of_incident(incident, 1300).evidence()).unwrap()
+        };
+        assert!(asks(&incident)["home_assistant"].is_null());
+        incident.missed = true;
+        incident.remember(vec![Change {
+            id: "cover.gate".into(),
+            at: 990,
+            what: "Side gate".into(),
+            state: "open".into(),
+        }]);
+        let asked = asks(&incident);
+        let told = &asked["sensor_changes_from_home_assistant"];
+        assert_eq!(told[0]["sensor"], "Side gate");
+        assert_eq!(told[0]["became"], "open");
+        let lost = asked["home_assistant"].as_str().unwrap();
+        assert!(lost.starts_with("Not connected all of the time."));
     }
 
     #[test]

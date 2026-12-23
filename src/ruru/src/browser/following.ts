@@ -13,7 +13,7 @@ export const DOING: Record<Doing["what"], string> = {
 export const some = (pictures: number) => (pictures === 1 ? "1 picture" : `${pictures} pictures`);
 
 export function unfinished(incident: IncidentDetail): boolean {
-  return incident.ended === null || !incident.report?.finished;
+  return incident.ended === null || incident.doing !== null || incident.report?.finished === false;
 }
 
 export function pending(item: IncidentItem): boolean {
@@ -44,6 +44,7 @@ export function progress(incident: IncidentDetail, now: number): { text: string;
 
 export function news(before: IncidentDetail, after: IncidentDetail): string | null {
   if (after.report?.finished && !before.report?.finished) return "The report is finished.";
+  if (before.ended === null && after.ended !== null && !after.report) return "It is over. There is no report.";
   if (after.threat !== before.threat) return after.threat ? `${levelLabel(after.threat)}. ${after.title}` : after.title;
   const more = after.pictures.length - before.pictures.length;
   if (more > 0) return more === 1 ? "A new picture." : `${more} new pictures.`;

@@ -219,6 +219,7 @@ mod tests {
             severity: Severity::Alert,
             stage: Stage::New,
             objects: Vec::new(),
+            detections: Vec::new(),
         };
         engine.review(event, 1000, || id.into());
         engine.take_changed().remove(0)

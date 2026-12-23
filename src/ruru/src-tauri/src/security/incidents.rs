@@ -78,7 +78,7 @@ impl Saved {
         let picture = report
             .filter(|_| findings.is_some())
             .and_then(Report::key_still)
-            .or_else(|| last.and_then(|last| last.stills.last()))
+            .or_else(|| last.and_then(|last| last.stills.iter().rfind(|still| !still.close)))
             .or_else(|| incident.and_then(|incident| incident.stills.last()))
             .or_else(|| report.and_then(Report::key_still));
         let summary = findings.map(|findings| {
@@ -158,7 +158,7 @@ impl Saved {
                     at: asked.at,
                     until: None,
                     camera: String::new(),
-                    what: format!("Request: {}", asked.reason),
+                    what: asked.what(),
                 })
                 .collect(),
             (None, None) => Vec::new(),
@@ -289,7 +289,12 @@ impl Saved {
                 .iter()
                 .map(|assessed| IncidentAssessment {
                     result: assessed.result.clone(),
-                    pictures: assessed.stills.iter().map(|s| s.token.clone()).collect(),
+                    pictures: assessed
+                        .stills
+                        .iter()
+                        .filter(|still| !still.close)
+                        .map(|still| still.token.clone())
+                        .collect(),
                 })
                 .collect(),
             (None, Some(report)) => report
@@ -579,6 +584,7 @@ mod tests {
             severity: Severity::Alert,
             stage,
             objects: vec!["person".into()],
+            detections: Vec::new(),
         };
         engine.review(event(Stage::New), at, || Store::new_id(at));
         engine.review(event(Stage::Update), at, || Store::new_id(at));

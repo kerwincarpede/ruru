@@ -326,6 +326,7 @@ impl Wire {
                     "content_type": "image/jpeg",
                 }),
             ),
+            self.threat_detected(),
             self.entity(
                 "binary_sensor",
                 "agent_fault",
@@ -335,6 +336,50 @@ impl Wire {
                     "json_attributes_topic": self.topic("fault/attributes"),
                     "device_class": "problem", "entity_category": "diagnostic",
                 }),
+            ),
+        ]
+    }
+
+    fn threat_detected(&self) -> Message {
+        let mut config: Map<String, Value> = base(
+            &self.topics,
+            &self.device,
+            "threat_detected",
+            "Threat detected",
+        );
+        config.remove("availability_topic");
+        for (key, value) in [
+            ("state_topic", json!(self.topic("detected/state"))),
+            (
+                "json_attributes_topic",
+                json!(self.topic("detected/attributes")),
+            ),
+            (
+                "availability",
+                json!([
+                    { "topic": self.topic("availability") },
+                    { "topic": self.topic("detected/availability") },
+                ]),
+            ),
+            ("availability_mode", json!("all")),
+            ("device_class", json!("safety")),
+            ("icon", json!("mdi:shield-account")),
+        ] {
+            config.insert(key.into(), value);
+        }
+        Message::retained(
+            self.topics.discovery("binary_sensor", "threat_detected"),
+            Value::Object(config).to_string(),
+        )
+    }
+
+    pub fn detected(&self, available: bool, on: bool, attributes: &Value) -> Vec<Message> {
+        vec![
+            Message::retained(self.topic("detected/attributes"), attributes.to_string()),
+            Message::retained(self.topic("detected/state"), on_off(on)),
+            Message::retained(
+                self.topic("detected/availability"),
+                if available { "online" } else { "offline" },
             ),
         ]
     }
@@ -401,6 +446,7 @@ impl Wire {
         messages.extend(self.states(&Controls::default(), "none", Value::Null, None));
         messages.extend(self.assessments(None, None, 0));
         messages.extend(self.report(None));
+        messages.extend(self.detected(false, false, &Value::Null));
         for message in &mut messages {
             message.payload.clear();
         }
@@ -590,16 +636,17 @@ mod tests {
                 "homeassistant/sensor/0123456789ab/assessments_in_the_last_hour/config",
                 "homeassistant/sensor/0123456789ab/last_report/config",
                 "homeassistant/image/0123456789ab/last_report_picture/config",
+                "homeassistant/binary_sensor/0123456789ab/threat_detected/config",
                 "homeassistant/binary_sensor/0123456789ab/agent_fault/config",
             ]
         );
         for message in &messages {
             let config: Value = serde_json::from_str(&message.payload).unwrap();
             assert_eq!(config["device"]["identifiers"][0], "ruru_0123456789ab");
-            assert_eq!(
-                config["availability_topic"],
-                "ruru/0123456789ab/security/availability"
-            );
+            let availability = config
+                .get("availability_topic")
+                .unwrap_or(&config["availability"][0]["topic"]);
+            assert_eq!(availability, "ruru/0123456789ab/security/availability");
         }
         let cleanup = wire.cleanup();
         assert!(cleanup.iter().all(|m| m.payload.is_empty() && m.retain));

@@ -447,6 +447,40 @@ export interface AiInput {
   key: string | null;
 }
 
+export type SeenAnswer = "yes" | "no" | "unclear";
+export type SeenPlace = "on_property" | "entering" | "at_gate" | "outside" | "unclear" | "nowhere";
+
+export interface Sighting {
+  person: SeenAnswer;
+  person_where: SeenPlace;
+  vehicle: SeenAnswer;
+  vehicle_where: SeenPlace;
+  vehicle_moving: SeenAnswer;
+}
+
+export interface HomeEntity {
+  id: string;
+  name: string;
+}
+
+export interface HomeInput {
+  url: string;
+  token: string | null;
+  entities: string[];
+  alarm: string;
+  cameras: string[];
+}
+
+export interface HomeSettings {
+  url: string;
+  tokenSaved: boolean;
+  entities: string[];
+  alarm: string;
+  cameras: string[];
+  checks: number;
+  checkLimit: number;
+}
+
 export interface Assessment {
   at: number;
   threat: "none" | "low" | "medium" | "high" | null;
@@ -455,6 +489,7 @@ export interface Assessment {
   seen: string;
   why: string;
   model: string;
+  sighting?: Sighting;
 }
 
 export interface PastIncident {
@@ -543,6 +578,7 @@ export interface SecurityAgent {
   assessments: number;
   assessmentLimit: number;
   report: ReportSettings;
+  home: HomeSettings;
 }
 
 export interface SecurityInput {
@@ -556,6 +592,7 @@ export interface SecurityInput {
   instructions: string;
   normal: string;
   report: ReportInput;
+  home: HomeInput;
 }
 
 export function securityAgent(): Promise<SecurityAgent> {
@@ -596,6 +633,10 @@ export function deleteSecurityReport(id: string): Promise<void> {
 
 export function analyseRecentEvents(target: string, minutes: number): Promise<void> {
   return invoke<void>("analyse_recent_events", { target, minutes });
+}
+
+export function testSecurityHome(home: HomeInput): Promise<HomeEntity[]> {
+  return invoke<HomeEntity[]>("test_security_home", { home });
 }
 
 export function testSecurityMail(mail: MailInput): Promise<void> {

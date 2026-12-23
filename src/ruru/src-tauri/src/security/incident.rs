@@ -9,9 +9,13 @@ pub use super::post::Delivery;
 use super::post::Post;
 use super::report::Report;
 use super::wire::Request;
-use super::{Assessment, Threat, assess::choose};
+use super::{
+    Assessment, Threat,
+    home::{Change, Home, remember},
+};
 use crate::mqtt::discovery::camera_label;
 
+const ALARM: &str = "The alarm went off";
 pub const QUIET: u64 = 120;
 const UPDATE_GAP: u64 = 60;
 const LOOK_GAP: u64 = 60;
@@ -24,7 +28,6 @@ const REPORT_WAIT: u64 = 120;
 const REVIEW_LIFE: u64 = 60 * 60;
 const MESSAGE_LIFE: u64 = 24 * 60 * 60;
 const LONGEST_WAIT: u64 = 60;
-const ASSESS_GAP: u64 = 60;
 const MAX_PICTURES: usize = 4;
 const LOUD: u8 = 8;
 const SILENT: u8 = 2;
@@ -69,6 +72,8 @@ pub struct Still {
     pub camera: String,
     pub shows: u64,
     pub saved: u64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub close: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -77,6 +82,8 @@ pub enum Kind {
     Update,
     Assessment,
     End,
+    Alarm,
+    Notice,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -147,6 +154,12 @@ pub(super) struct Review {
     pub started: u64,
     #[serde(default)]
     pub objects: Vec<String>,
+    #[serde(default)]
+    pub alert: bool,
+    #[serde(default)]
+    pub heard: u64,
+    #[serde(default)]
+    pub detections: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -180,6 +193,16 @@ pub struct Asked {
     pub reason: String,
 }
 
+impl Asked {
+    pub fn what(&self) -> String {
+        if self.minutes == 0 {
+            self.reason.clone()
+        } else {
+            format!("Request: {}", self.reason)
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Incident {
     pub id: String,
@@ -205,11 +228,15 @@ pub struct Incident {
     #[serde(default)]
     pub assessments: Vec<Assessed>,
     #[serde(default)]
-    asked: u64,
+    pub confirmed: bool,
     #[serde(default)]
-    considered: usize,
+    told: Option<Threat>,
+    #[serde(default)]
+    pub activity: Vec<Change>,
+    #[serde(default)]
+    pub missed: bool,
     #[serde(skip)]
-    considering: Option<usize>,
+    checking: bool,
 }
 
 pub(super) fn plain(text: &str) -> String {
@@ -253,9 +280,11 @@ impl Incident {
             messages: Vec::new(),
             responses: Vec::new(),
             assessments: Vec::new(),
-            asked: 0,
-            considered: 0,
-            considering: None,
+            confirmed: false,
+            told: None,
+            activity: Vec::new(),
+            missed: false,
+            checking: false,
         }
     }
 
@@ -329,7 +358,11 @@ impl Incident {
             title,
             body,
             pictures,
-            priority: if kind == Kind::First { LOUD } else { SILENT },
+            priority: if matches!(kind, Kind::First | Kind::Alarm) {
+                LOUD
+            } else {
+                SILENT
+            },
             delivery: Delivery::Waiting,
             brief: false,
             held_until: None,
@@ -355,6 +388,29 @@ impl Incident {
             .map(|assessed| &assessed.result.title)
             .find(|title| !title.is_empty())
             .map_or_else(|| brief::facts(self), |title| brief::outside(title))
+    }
+
+    pub fn is_told(&self) -> bool {
+        self.messages
+            .iter()
+            .any(|message| message.kind != Kind::Notice)
+    }
+
+    pub fn is_unasked(&self, camera: &str) -> bool {
+        !self
+            .assessments
+            .iter()
+            .flat_map(|assessed| &assessed.stills)
+            .any(|still| still.camera == camera)
+    }
+
+    pub fn pictures_are_in(&self, now: u64) -> bool {
+        let looked = self.joined.values().copied().fold(self.last_look, u64::max);
+        self.shots.is_empty() || now >= looked + PICTURE_WAIT
+    }
+
+    pub fn remember(&mut self, changes: Vec<Change>) -> bool {
+        remember(&mut self.activity, changes)
     }
 
     pub fn known_threat(&self) -> Option<Threat> {
@@ -438,7 +494,8 @@ impl Incident {
 
     fn last_assessment(&self) -> String {
         self.assessments
-            .last()
+            .iter()
+            .rfind(|last| last.result.threat.is_some())
             .map(|last| {
                 format!(
                     "Last assessment: {}. {}\n\n",
@@ -449,77 +506,85 @@ impl Incident {
             .unwrap_or_default()
     }
 
-    fn facts(&self) -> usize {
-        self.cameras.len() + self.reviews.len() + self.objects.len() + self.reasons.len()
-    }
-
-    fn assessment_due(&self, now: u64) -> bool {
-        let looked = self.joined.values().copied().fold(self.last_look, u64::max);
-        self.is_open()
-            && !self.messages.is_empty()
-            && self.considering.is_none()
-            && now >= self.asked + ASSESS_GAP
-            && if self.stills.is_empty() {
-                self.shots.is_empty() && self.assessments.is_empty()
-            } else {
-                (self.shots.is_empty() || now >= looked + PICTURE_WAIT)
-                    && self.assessments.last().is_none_or(|last| {
-                        last.result.threat.is_none()
-                            || self.facts() > self.considered
-                            || choose(self) != last.stills
-                    })
-            }
-    }
-
     fn assessed(&mut self, new: Assessed, now: u64, brief: bool) {
-        self.considered = self.considering.take().unwrap_or(self.facts());
         let last = self.assessments.last().map(|last| &last.result);
-        let changed = last.is_none_or(|last| last.threat != new.result.threat);
-        let known = self.known_threat();
-        let sounds = new.result.threat == Some(Threat::High) && known != Some(Threat::High);
         if new.result.threat.is_none()
             && last.is_some_and(|last| last.threat.is_none() && last.why == new.result.why)
         {
             self.assessments.pop();
         }
-        if changed && brief {
-            let words = brief::assessed(self, &new);
-            self.write_brief(Kind::Assessment, words, now);
-        } else if changed {
-            let result = &new.result;
-            let mut body = String::new();
-            for text in [&result.seen, &result.why] {
-                if !text.is_empty() {
-                    body.push_str(&format!("{}\n\n", plain(text)));
-                }
-            }
-            if let Some(confidence) = result.confidence {
-                body.push_str(&format!("Confidence: {}. ", confidence.name()));
-            }
-            body.push_str(&format!("Cameras: {}.", plain(&names(&self.cameras))));
-            let title = format!("{}: {}", result.level(), self.headline());
-            let mut first = self.cameras[self.announced..].to_vec();
-            first.extend(self.late_pictures());
-            let rest = self.cameras.iter().filter(|name| !first.contains(name));
-            let order: Vec<String> = first.iter().chain(rest).cloned().collect();
-            let pictures = self.pictures(&order);
-            self.write(Kind::Assessment, title, body, pictures, now);
-        }
-        if changed
-            && sounds
-            && let Some(message) = self.messages.last_mut()
+        let confirmed = new.result.confirmed();
+        let newly = confirmed && !self.confirmed;
+        self.confirmed |= confirmed;
+        let threat = new.result.threat;
+        if threat.is_some()
+            && (confirmed || !self.requests.is_empty())
+            && (newly || self.told != threat)
         {
-            message.priority = LOUD;
+            let loud = threat >= Some(Threat::Medium) && (newly || self.told < threat);
+            self.told = threat;
+            if brief {
+                let words = brief::assessed(self, &new);
+                self.write_brief(Kind::Assessment, words, now);
+            } else {
+                self.write_assessment(&new.result, now);
+            }
+            if loud && let Some(message) = self.messages.last_mut() {
+                message.priority = LOUD;
+            }
         }
         self.assessments.push(new);
     }
 
-    fn tick(&mut self, now: u64, brief: Option<Brief>, alone: bool) -> bool {
+    fn write_assessment(&mut self, result: &Assessment, now: u64) {
+        let mut body = String::new();
+        for text in [&result.seen, &result.why] {
+            if !text.is_empty() {
+                body.push_str(&format!("{}\n\n", plain(text)));
+            }
+        }
+        if let Some(confidence) = result.confidence {
+            body.push_str(&format!("Confidence: {}. ", confidence.name()));
+        }
+        body.push_str(&format!("Cameras: {}.", plain(&names(&self.cameras))));
+        let title = format!("{}: {}", result.level(), self.headline());
+        let mut first = self.cameras[self.announced..].to_vec();
+        first.extend(self.late_pictures());
+        let rest = self.cameras.iter().filter(|name| !first.contains(name));
+        let order: Vec<String> = first.iter().chain(rest).cloned().collect();
+        let pictures = self.pictures(&order);
+        self.write(Kind::Assessment, title, body, pictures, now);
+    }
+
+    fn write_alarm(&mut self, now: u64, brief: Option<Brief>, ai: bool) {
+        let pictures = self.pictures(&self.cameras);
+        if brief.is_some() {
+            let picture = self.stills.iter().max_by_key(|still| still.shows);
+            let words = brief::alarm(now, ai, picture);
+            self.write_brief(Kind::Alarm, words, now);
+            return;
+        }
+        let next = if ai {
+            "Ruru is checking the cameras."
+        } else {
+            "Look at the cameras."
+        };
+        let body = format!(
+            "Another sensor set the alarm off at {}. {next}\n\n{}Cameras: {}.",
+            brief::at(now),
+            self.seen(),
+            plain(&names(&self.cameras))
+        );
+        self.write(Kind::Alarm, ALARM.into(), body, pictures, now);
+    }
+
+    fn tick(&mut self, now: u64, brief: Option<Brief>, alone: bool, ai: bool) -> bool {
         if !self.is_open() {
             return false;
         }
         let mut changed = false;
-        if self.messages.is_empty() {
+        let waits = ai && self.requests.is_empty();
+        if !waits && !self.is_told() {
             let waiting = self.cameras.iter().any(|name| self.awaits_picture(name));
             if waiting && now < self.started + PICTURE_WAIT {
                 return false;
@@ -535,6 +600,7 @@ impl Incident {
         }
         let last = self.messages.last().and_then(|message| message.settled);
         if let Some(last) = last
+            && self.is_told()
             && now >= last + UPDATE_GAP
         {
             let joined = &self.cameras[self.announced..];
@@ -580,12 +646,13 @@ impl Incident {
             }
         }
         if self.shots.is_empty()
-            && self.considering.is_none()
+            && !self.checking
             && self.reviews.values().all(|review| review.ended)
             && now >= self.last_activity + QUIET
         {
             self.ended = Some(now);
             match brief {
+                _ if !self.is_told() => {}
                 Some(brief) => {
                     let words = brief::ended(self, now);
                     self.write_brief(Kind::End, words, now).held_until =
@@ -609,6 +676,7 @@ pub struct Engine {
     ended: Vec<String>,
     pub brief: Option<Brief>,
     pub holding: bool,
+    pub ai: bool,
     going_on: BTreeMap<String, (String, u64)>,
 }
 
@@ -655,14 +723,82 @@ impl Engine {
         self.assessment.as_ref()
     }
 
-    pub fn assessment_due(&self, now: u64) -> Option<&Incident> {
-        self.open().filter(|incident| incident.assessment_due(now))
+    pub fn hold_open(&mut self, checking: bool) {
+        for incident in &mut self.incidents {
+            incident.checking = checking && incident.is_open();
+        }
     }
 
-    pub fn assessment_begun(&mut self, id: &str, now: u64) {
+    pub fn add_stills(&mut self, id: &str, stills: &[Still]) {
         if let Some(incident) = self.get_mut(id) {
-            incident.asked = now;
-            incident.considering = Some(incident.facts());
+            for still in stills {
+                let new = !still.close && !incident.stills.iter().any(|s| s.token == still.token);
+                if new && incident.stills.len() < MAX_STILLS {
+                    incident.stills.push(still.clone());
+                }
+            }
+        }
+    }
+
+    pub fn note_activity(&mut self, changes: Vec<Change>, missed: bool) {
+        if let Some(incident) = self.incidents.iter_mut().find(|i| i.is_open()) {
+            let newly = missed && !incident.missed;
+            incident.missed |= missed;
+            if incident.remember(changes) || newly {
+                self.changed.insert(incident.id.clone());
+            }
+        }
+    }
+
+    pub fn keep_activity(&mut self, home: &Home) {
+        for incident in &mut self.incidents {
+            let before = incident.activity.clone();
+            home.keep(&mut incident.activity);
+            if incident.activity != before {
+                self.changed.insert(incident.id.clone());
+            }
+        }
+    }
+
+    pub fn tell(&mut self, id: &str, works: bool, why: &str, now: u64) {
+        let brief = self.brief.is_some();
+        let Some(incident) = self.get_mut(id) else {
+            return;
+        };
+        let announced = incident.announced;
+        let (title, body) = if works {
+            (
+                "The AI answers again",
+                "Ruru checks the cameras for the alarm again.".to_string(),
+            )
+        } else {
+            (
+                "The AI cannot check the cameras",
+                format!("The alarm is on, but Ruru cannot confirm what the cameras see. {why}"),
+            )
+        };
+        let body = if brief { body } else { plain(&body) };
+        incident.write(Kind::Notice, title.into(), body, Vec::new(), now);
+        incident.announced = announced;
+        if let Some(message) = incident.messages.last_mut() {
+            message.brief = brief;
+            if !works {
+                message.priority = LOUD;
+            }
+        }
+    }
+
+    pub fn alarm(&mut self, cameras: &[String], now: u64, id: impl FnOnce() -> String) {
+        let request = Request {
+            cameras: cameras.to_vec(),
+            group: None,
+            minutes: 0,
+            reason: ALARM.into(),
+        };
+        self.request(cameras, &request, now, id);
+        let (brief, ai) = (self.brief, self.ai);
+        if let Some(incident) = self.incidents.iter_mut().find(|i| i.is_open()) {
+            incident.write_alarm(now, brief, ai);
         }
     }
 
@@ -672,16 +808,7 @@ impl Engine {
             self.assessment = Some(new.result.clone());
         }
         if let Some(incident) = self.get_mut(id) {
-            if incident.considering.is_none() {
-                incident.asked = now;
-            }
             incident.assessed(new, now, brief);
-        }
-    }
-
-    pub fn assessment_dropped(&mut self) {
-        for incident in &mut self.incidents {
-            incident.considering = None;
         }
     }
 
@@ -787,9 +914,10 @@ impl Engine {
         let incident = self.opened(now, id);
         incident.last_activity = now;
         incident.severity = incident.severity.max(Some(event.severity));
-        let started = incident
-            .reviews
-            .get(&event.id)
+        let before = incident.reviews.get(&event.id);
+        let heard = before.map_or(now, |review| review.heard);
+        let alert = event.severity == Severity::Alert || before.is_some_and(|review| review.alert);
+        let started = before
             .map(|review| review.started)
             .or_else(|| event.started())
             .unwrap_or(now);
@@ -807,6 +935,9 @@ impl Engine {
                 ended,
                 started,
                 objects: event.objects,
+                alert,
+                heard,
+                detections: event.detections,
             },
         );
     }
@@ -838,10 +969,11 @@ impl Engine {
                 continue;
             }
             incident.look(camera);
-            if incident
-                .shots
-                .iter()
-                .any(|shot| shot.at.is_some() && shot.camera == *camera)
+            if window == 0
+                || incident
+                    .shots
+                    .iter()
+                    .any(|shot| shot.at.is_some() && shot.camera == *camera)
             {
                 continue;
             }
@@ -852,12 +984,17 @@ impl Engine {
         }
     }
 
-    pub fn drop_reviews(&mut self, now: u64) {
+    pub fn knows_review(&self, id: &str) -> bool {
+        self.open()
+            .is_some_and(|incident| incident.reviews.contains_key(id))
+    }
+
+    pub fn drop_reviews(&mut self, now: u64, keep: impl Fn(&Review) -> bool) {
         if let Some(id) = self.open().map(|incident| incident.id.clone())
             && let Some(incident) = self.get_mut(&id)
         {
             for review in incident.reviews.values_mut() {
-                if !review.ended {
+                if !review.ended && !keep(review) {
                     review.ended = true;
                     incident.last_activity = now;
                 }
@@ -886,7 +1023,7 @@ impl Engine {
                 .going_on
                 .values()
                 .all(|(camera, _)| incident.cameras.contains(camera));
-            let mut changed = incident.tick(now, self.brief, alone);
+            let mut changed = incident.tick(now, self.brief, alone, self.ai);
             if was_open && !incident.is_open() {
                 self.ended.push(incident.id.clone());
             }
@@ -1000,6 +1137,7 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::security::{Place, Seen, Sighting};
 
     const ME: &str = "me";
 
@@ -1014,6 +1152,7 @@ mod tests {
             severity: Severity::Alert,
             stage,
             objects: vec!["person".into()],
+            detections: Vec::new(),
         }
     }
 
@@ -1032,6 +1171,7 @@ mod tests {
             camera: camera.into(),
             shows: at,
             saved: at,
+            close: false,
         }
     }
 
@@ -1291,7 +1431,7 @@ mod tests {
         let mut engine = Engine::default();
         engine.review(event("r1", "yard", Stage::New), 1000, || "a".into());
         take_shots(&mut engine, 1000);
-        engine.drop_reviews(1030);
+        engine.drop_reviews(1030, |review| review.camera == "gate");
         engine.tick(1149, &me());
         assert!(engine.open().is_some());
         engine.tick(1150, &me());
@@ -1315,15 +1455,28 @@ mod tests {
         }
     }
 
-    fn assess(engine: &mut Engine, threat: Option<Threat>, now: u64) -> Vec<Outgoing> {
-        let id = engine.assessment_due(now).expect("due").id.clone();
-        let stills = choose(engine.open().unwrap());
-        engine.assessment_begun(&id, now);
-        assert!(engine.assessment_due(now + 600).is_none(), "one at a time");
-        let new = Assessed {
-            stills,
+    fn sighting(person: Seen) -> Sighting {
+        Sighting {
+            person,
+            person_where: Place::OnProperty,
+            vehicle: Seen::No,
+            vehicle_where: Place::Nowhere,
+            vehicle_moving: Seen::No,
+        }
+    }
+
+    fn assess(
+        engine: &mut Engine,
+        person: Seen,
+        threat: Option<Threat>,
+        now: u64,
+    ) -> Vec<Outgoing> {
+        let mut new = Assessed {
+            stills: engine.open().unwrap().stills.clone(),
             ..answered(threat, now)
         };
+        new.result.sighting = threat.map(|_| sighting(person));
+        let id = engine.open().unwrap().id.clone();
         engine.assessed(&id, new, now);
         engine.tick(now, &me());
         deliver(engine, now)
@@ -1332,106 +1485,159 @@ mod tests {
     fn alerted(now: u64) -> Engine {
         let mut engine = Engine::default();
         engine.review(event("r1", "front_door", Stage::New), now, || "a".into());
-        assert!(engine.assessment_due(now).is_none(), "the alert goes first");
         take_shots(&mut engine, now);
         engine.tick(now, &me());
         deliver(&mut engine, now);
         engine
     }
 
-    #[test]
-    fn an_incident_is_assessed_at_once_then_at_most_once_a_minute() {
-        let mut engine = alerted(1000);
-        assess(&mut engine, Some(Threat::Low), 1000);
-        engine.review(event("r2", "yard", Stage::New), 1010, || "b".into());
-        assert_eq!(take_shots(&mut engine, 1011).len(), 1);
-        assert!(engine.assessment_due(1059).is_none());
-        assess(&mut engine, Some(Threat::Low), 1060);
-        assert!(engine.assessment_due(1200).is_none(), "nothing new to see");
-        engine.tick(1200, &me());
-        assert!(engine.assessment_due(1200).is_none(), "a still is coming");
-        take_shots(&mut engine, 1201);
-        assert!(engine.assessment_due(1201).is_some());
+    fn watched(now: u64) -> Engine {
+        let mut engine = Engine {
+            ai: true,
+            ..Engine::default()
+        };
+        engine.review(event("r1", "front_door", Stage::New), now, || "a".into());
+        take_shots(&mut engine, now);
+        engine.tick(now + 10, &me());
+        assert!(deliver(&mut engine, now + 10).is_empty(), "not confirmed");
+        engine
+    }
+
+    fn end(engine: &mut Engine, now: u64) -> Vec<Outgoing> {
+        engine.review(event("r1", "front_door", Stage::End), now, || "b".into());
+        take_shots(engine, now);
+        engine.tick(now + QUIET, &me());
+        assert!(engine.open().is_none());
+        deliver(engine, now + QUIET)
     }
 
     #[test]
-    fn a_request_is_asked_about_once_unless_something_is_new() {
-        for count in [2, 6] {
-            let cameras: Vec<String> = (0..count).map(|n| format!("camera_{n}")).collect();
-            let mut engine = Engine::default();
-            engine.request(&cameras, &request(5), 1000, || "a".into());
-            for _ in 0..count {
-                take_shot(&mut engine, 1000);
-            }
-            engine.tick(1000, &me());
-            assert_eq!(deliver(&mut engine, 1000).len(), 1);
-            assert!(engine.assessment_due(1000).is_none(), "recordings to come");
-            if count == 2 {
-                take_shots(&mut engine, 1001);
-                assess(&mut engine, Some(Threat::Low), 1001);
-            } else {
-                assess(&mut engine, Some(Threat::Low), 1003);
-                take_shots(&mut engine, 1004);
-            }
-            assert!(engine.assessment_due(1070).is_none(), "nothing new");
-            engine.review(event("r1", &cameras[0], Stage::New), 1071, || "b".into());
-            assess(&mut engine, Some(Threat::Low), 1071);
-            engine.review(event("r1", &cameras[0], Stage::Update), 1072, || "b".into());
-            assert!(engine.assessment_due(1140).is_none(), "the same event");
+    fn an_unconfirmed_alert_sends_nothing_and_is_saved() {
+        let mut engine = watched(1000);
+        for (seen, threat) in [
+            (Seen::No, Some(Threat::None)),
+            (Seen::Unclear, Some(Threat::High)),
+            (Seen::No, None),
+        ] {
+            assert!(assess(&mut engine, seen, threat, 1010).is_empty());
+        }
+        engine.review(event("r2", "yard", Stage::New), 1020, || "b".into());
+        engine.review(event("r2", "yard", Stage::End), 1021, || "b".into());
+        engine.tick(1090, &me());
+        assert!(deliver(&mut engine, 1090).is_empty());
+        assert!(end(&mut engine, 1100).is_empty());
+        let ended = engine.take_ended().remove(0);
+        assert!(!ended.is_told() && ended.assessments.len() == 3);
+        assert_eq!(engine.take_changed().len(), 1, "saved");
+    }
+
+    #[test]
+    fn a_confirmed_alert_sounds_only_at_medium_and_high() {
+        for (threat, priority) in [
+            (Threat::None, SILENT),
+            (Threat::Low, SILENT),
+            (Threat::Medium, LOUD),
+            (Threat::High, LOUD),
+        ] {
+            let mut engine = watched(1000);
+            assess(&mut engine, Seen::Unclear, Some(Threat::Low), 1010);
+            let sent = assess(&mut engine, Seen::Yes, Some(threat), 1020);
+            assert_eq!(sent.len(), 1);
+            assert_eq!(sent[0].priority, priority, "{threat:?}");
+            assert!(assess(&mut engine, Seen::Yes, Some(threat), 1070).is_empty());
+            assert_eq!(end(&mut engine, 1100)[0].kind, Kind::End);
+            assert!(engine.take_ended()[0].is_told());
         }
     }
 
     #[test]
-    fn a_failure_is_tried_again_each_minute_while_the_incident_is_open() {
-        let mut engine = alerted(1000);
-        engine.review(event("r1", "front_door", Stage::End), 1001, || "b".into());
-        assess(&mut engine, None, 1001);
-        assert!(engine.assessment_due(1060).is_none());
-        let sent = assess(&mut engine, Some(Threat::High), 1061);
-        assert_eq!(sent[0].priority, LOUD);
-        assert!(engine.assessment_due(1120).is_none(), "answered");
-        engine.tick(1121, &me());
-        assert!(engine.open().is_none());
-    }
-
-    #[test]
-    fn a_changed_threat_is_sent_and_sounds_when_it_becomes_high() {
-        let mut engine = alerted(1000);
-        let mut at = 1000;
+    fn a_changed_threat_is_sent_and_not_assessed_never_is() {
+        let mut engine = watched(1000);
+        let mut at = 1010;
         let mut next = |threat| {
-            let sent = assess(&mut engine, threat, at);
             at += 60;
-            engine.tick(at, &me());
-            take_shots(&mut engine, at);
+            let sent = assess(&mut engine, Seen::Yes, threat, at);
             sent.into_iter()
                 .map(|message| (message.title, message.priority, message.body))
                 .collect::<Vec<_>>()
         };
         let low = next(Some(Threat::Low));
         assert_eq!(low[0].0, "Low threat: Alert at Front door");
-        assert_eq!(low[0].1, SILENT);
         assert!(low[0].2.contains("A \\*person\\*.") && low[0].2.contains("They wait."));
-        assert!(next(Some(Threat::Low)).is_empty(), "unchanged");
         assert_eq!(next(Some(Threat::High))[0].1, LOUD);
-        let failed = next(None);
-        assert_eq!(failed[0].0, "Not assessed: Alert at Front door");
-        assert_eq!(failed[0].1, SILENT);
         assert!(next(None).is_empty());
-        assert_eq!(next(Some(Threat::High))[0].1, SILENT);
-        assert_eq!(
-            next(Some(Threat::None))[0].0,
-            "No threat: Alert at Front door"
-        );
+        assert!(next(Some(Threat::High)).is_empty(), "it was sent");
+        assert_eq!(next(Some(Threat::None))[0].1, SILENT);
         assert_eq!(next(Some(Threat::High))[0].1, LOUD);
-        assert_eq!(engine.open().unwrap().assessments.len(), 7);
+        assert!(next(None).is_empty());
+        let ended = end(&mut engine, at + 60);
+        assert!(ended[0].body.contains("Last assessment: High threat."));
+    }
+
+    #[test]
+    fn a_request_sounds_at_once_and_its_answer_follows() {
+        let mut engine = Engine {
+            ai: true,
+            ..Engine::default()
+        };
+        engine.request(&["yard".into()], &request(1), 1000, || "a".into());
+        take_shots(&mut engine, 1000);
+        engine.tick(1000, &me());
+        assert_eq!(deliver(&mut engine, 1000)[0].priority, LOUD);
+        let sent = assess(&mut engine, Seen::No, Some(Threat::Low), 1010);
+        assert_eq!(sent[0].priority, SILENT);
+    }
+
+    #[test]
+    fn another_sensor_s_alarm_is_sent_at_once_with_or_without_an_ai() {
+        for ai in [true, false] {
+            for brief in [None, Some(BRIEF)] {
+                let mut engine = Engine {
+                    ai,
+                    brief,
+                    ..Engine::default()
+                };
+                engine.alarm(&["yard".into()], 1000, || "a".into());
+                engine.tick(1000, &me());
+                let sent = deliver(&mut engine, 1000);
+                assert_eq!(sent.len(), 1);
+                assert_eq!(sent[0].priority, LOUD);
+                assert_eq!(sent[0].title, "The alarm went off");
+                assert!(sent[0].body.contains("Another sensor set the alarm off at"));
+                engine.tick(1003, &me());
+                assert!(deliver(&mut engine, 1003).is_empty(), "once");
+            }
+        }
+        let mut engine = watched(1000);
+        engine.alarm(&["yard".into()], 1020, || "b".into());
+        engine.tick(1020, &me());
+        assert_eq!(deliver(&mut engine, 1020)[0].kind, Kind::Alarm);
+        assert_eq!(engine.open().unwrap().id, "a", "it joins the open one");
+        assert_eq!(end(&mut engine, 1100).last().unwrap().kind, Kind::End);
+    }
+
+    #[test]
+    fn a_lost_ai_is_told_without_starting_the_incident_s_messages() {
+        let mut engine = watched(1000);
+        engine.tell("a", false, "It is <busy>.", 1020);
+        engine.tell("a", true, "", 1030);
+        engine.tick(1030, &me());
+        let sent = deliver(&mut engine, 1030);
+        let told: Vec<_> = sent.iter().map(|m| (m.kind, m.priority)).collect();
+        assert_eq!(told, [(Kind::Notice, LOUD), (Kind::Notice, SILENT)]);
+        assert!(sent[0].body.contains("\\<busy\\>"));
+        engine.tick(1200, &me());
+        assert!(end(&mut engine, 1210).is_empty());
+        assert!(!engine.take_ended()[0].is_told());
     }
 
     #[test]
     fn a_picture_that_misses_a_high_threat_follows_in_an_update() {
         let mut engine = alerted(1000);
-        engine.assessment_begun("a", 1000);
         engine.review(event("r2", "garage", Stage::New), 1009, || "b".into());
-        engine.assessed("a", answered(Some(Threat::High), 1010), 1010);
+        let mut high = answered(Some(Threat::High), 1010);
+        high.result.sighting = Some(sighting(Seen::Yes));
+        engine.assessed("a", high, 1010);
         engine.tick(1010, &me());
         let high = deliver(&mut engine, 1010);
         assert_eq!(high.len(), 1);
@@ -1452,10 +1658,13 @@ mod tests {
     fn an_incident_waits_for_its_answer_and_ends_with_it() {
         let mut engine = alerted(1000);
         engine.review(event("r1", "front_door", Stage::End), 1001, || "b".into());
-        engine.assessment_begun("a", 1100);
+        engine.hold_open(true);
         engine.tick(1130, &me());
         assert!(engine.open().is_some());
-        engine.assessed("a", answered(Some(Threat::High), 1140), 1140);
+        let mut high = answered(Some(Threat::High), 1140);
+        high.result.sighting = Some(sighting(Seen::Yes));
+        engine.assessed("a", high, 1140);
+        engine.hold_open(false);
         assert_eq!(engine.assessment().unwrap().threat, Some(Threat::High));
         engine.tick(1140, &me());
         assert!(engine.open().is_none());
@@ -1468,19 +1677,6 @@ mod tests {
         assert!(engine.assessment().is_some());
         engine.review(event("r9", "yard", Stage::New), 1160, || "c".into());
         assert!(engine.assessment().is_none());
-    }
-
-    #[test]
-    fn an_incident_without_pictures_is_not_assessed_once() {
-        let mut engine = Engine::default();
-        engine.review(event("r1", "yard", Stage::New), 1000, || "a".into());
-        while let Some((id, shot)) = engine.next_shot() {
-            engine.shot_failed(&id, &shot, true);
-        }
-        engine.tick(1000, &me());
-        deliver(&mut engine, 1000);
-        assert_eq!(assess(&mut engine, None, 1000).len(), 1);
-        assert!(engine.assessment_due(1100).is_none());
     }
 
     const BRIEF: Brief = Brief {
@@ -1524,7 +1720,7 @@ mod tests {
     #[test]
     fn a_brief_incident_sends_one_picture_and_joins_its_report() {
         let mut engine = brief_alert();
-        let high = assess(&mut engine, Some(Threat::High), 1001);
+        let high = assess(&mut engine, Seen::Yes, Some(Threat::High), 1001);
         assert!(high[0].title.starts_with("High threat: "));
         assert_eq!((high[0].priority, high[0].pictures.len()), (LOUD, 1));
         engine.review(event("r2", "driveway", Stage::New), 1120, || "b".into());

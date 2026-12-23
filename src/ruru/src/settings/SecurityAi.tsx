@@ -182,7 +182,7 @@ export default function SecurityAi({ agent, saved, draft, invalid, onAi, onRepor
   return (
     <>
       <ol className="ai-steps">
-        <Step title="Looks while it happens" about="Says how serious an incident is when it starts, then at most once a minute." remote={remote}>
+        <Step title="Looks while it happens" about="Says whether a person or vehicle is really there and how serious it is, when an incident starts and then at most once a minute. While the alarm is on, it checks every 5 seconds until it is sure." remote={remote}>
           <div className="field">
             <label className="field-label" htmlFor="security-ai">
               AI

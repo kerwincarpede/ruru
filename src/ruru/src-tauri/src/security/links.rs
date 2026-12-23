@@ -37,6 +37,11 @@ impl Index {
             .map(|(path, _)| path.clone())
     }
 
+    #[cfg(test)]
+    pub fn has(&self, token: &str) -> bool {
+        self.map().contains_key(token)
+    }
+
     fn map(&self) -> std::sync::MutexGuard<'_, HashMap<String, (PathBuf, u64)>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }

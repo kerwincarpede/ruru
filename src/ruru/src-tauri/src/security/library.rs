@@ -100,15 +100,15 @@ pub fn delete(files: &Files, id: &str) -> Result<(), String> {
         .map_err(|err| format!("The report could not be deleted: {err}"))
 }
 
-pub fn letter(files: &Files, report: &Report) -> Result<Letter, String> {
+pub fn letter(files: &Files, report: &Report, ai: bool) -> Result<Letter, String> {
     let store = store(files)?;
     let name = render::file_name(report);
     let short = name.trim_start_matches("ruru-").to_string();
     Ok(Letter {
         id: report.id.clone(),
-        subject: format!("Report: {}", render::headline(report)),
-        text: render::text(report),
-        html: Some((short, html(&store, report))),
+        subject: format!("Report: {}", render::title(report, ai)),
+        text: render::text(report, ai),
+        html: Some((short, render::worded(report, ai, html(&store, report)))),
     })
 }
 
@@ -118,10 +118,11 @@ pub async fn again(
     writers: Writers,
     texts: Texts,
 ) -> Result<Written, String> {
-    let report = load(&store(&files)?, id)?;
+    let mut report = load(&store(&files)?, id)?;
     if report.written.is_none() {
         return Err("That report is still being written.".into());
     }
+    files.config()?.home.keep(&mut report.activity);
     let turn = assess::take_turn(&files, now()).map_err(assess::Refused::explain)?;
     let written = report::write(turn, writers, files, texts, report, |_| {}).await;
     if written.findings.is_some() {
@@ -139,7 +140,7 @@ mod tests {
 
     use super::*;
     use crate::security::{
-        Provider, Threat,
+        Assessment, Provider, Threat,
         ai::Ai,
         report::tests::{ANSWER, finished, incident},
         store::TestDir,
@@ -235,7 +236,7 @@ mod tests {
         let files = Files::at(&dir.0);
         let report = finished();
         assert_eq!(report.responses[0].by.as_deref(), Some("Sam"));
-        let letter = letter(&files, &report).unwrap();
+        let letter = letter(&files, &report, true).unwrap();
         let (_, attached) = letter.html.unwrap();
         for (what, text) in [
             ("a live question", assess::evidence(&incident(), 1300)),
@@ -243,7 +244,7 @@ mod tests {
             ("the subject", letter.subject),
             ("the email", letter.text),
             ("the attached report", attached),
-            ("Gotify", render::gotify(&report, None).to_string()),
+            ("Gotify", render::gotify(&report, None, false).to_string()),
             ("Home Assistant", render::attributes(&report).to_string()),
         ] {
             assert!(!text.contains("Sam"), "{what}: {text}");
@@ -254,10 +255,32 @@ mod tests {
     fn the_email_carries_the_whole_report() {
         let dir = TestDir::new();
         let (files, _, report) = saved(&dir);
-        let letter = letter(&files, &report).unwrap();
+        let letter = letter(&files, &report, true).unwrap();
         assert_eq!(letter.subject, "Report: High threat: Gate *beam*");
         let (name, html) = letter.html.unwrap();
         assert!(name.starts_with("report-") && html.contains("data:image/jpeg"));
         assert!(letter.text.contains("It looks like a break-in."));
+    }
+
+    #[test]
+    fn an_email_with_an_ai_never_says_not_assessed() {
+        let dir = TestDir::new();
+        let (files, _, mut report) = saved(&dir);
+        report.written = Some(Written::failed("It timed out.".into(), "AI".into()));
+        let failed = Assessment::failed(1100, "No answer.".into(), "AI".into());
+        report.assessments.push(failed);
+        for (ai, subject) in [
+            (true, "Report: Gate *beam*"),
+            (false, "Report: Not assessed: Gate *beam*"),
+        ] {
+            let letter = letter(&files, &report, ai).unwrap();
+            let (_, attached) = letter.html.unwrap();
+            assert_eq!(letter.subject, subject);
+            for text in [letter.text, attached] {
+                assert_eq!(text.contains("Not assessed"), !ai, "{text}");
+                assert_eq!(text.contains("No answer from the AI"), ai);
+                assert!(text.contains("It timed out."));
+            }
+        }
     }
 }

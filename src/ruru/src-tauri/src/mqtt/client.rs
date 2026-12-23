@@ -42,7 +42,7 @@ pub fn backoff(attempt: u32) -> Duration {
         .min(MAX_BACKOFF)
 }
 
-fn tls() -> Result<TlsConfiguration, MqttError> {
+pub fn trusted() -> Result<ClientConfig, MqttError> {
     if rustls::crypto::CryptoProvider::get_default().is_none() {
         let _ = rustls::crypto::ring::default_provider().install_default();
     }
@@ -54,10 +54,13 @@ fn tls() -> Result<TlsConfiguration, MqttError> {
             "This computer has no trusted root certificates.".into(),
         ));
     }
-    let config = ClientConfig::builder()
+    Ok(ClientConfig::builder()
         .with_root_certificates(roots)
-        .with_no_client_auth();
-    Ok(TlsConfiguration::Rustls(Arc::new(config)))
+        .with_no_client_auth())
+}
+
+fn tls() -> Result<TlsConfiguration, MqttError> {
+    Ok(TlsConfiguration::Rustls(Arc::new(trusted()?)))
 }
 
 pub fn options(

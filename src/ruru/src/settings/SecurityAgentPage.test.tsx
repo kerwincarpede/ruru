@@ -50,6 +50,7 @@ const off: SecurityAgent = {
     target: "All cameras",
     minutes: 10,
   },
+  home: { url: "", tokenSaved: false, entities: [], alarm: "", cameras: [], checks: 2, checkLimit: 60 },
 };
 const on: SecurityAgent = { ...off, enabled: true, running: true, connected: true };
 const withAi: SecurityAgent = { ...on, aiProvider: "openai", aiModel: "eyes-1", aiKeySaved: true };
@@ -155,6 +156,7 @@ describe("SecurityAgentPage", () => {
             keepDays: 30,
             reviewer: "",
           },
+          home: { url: "", token: null, entities: [], alarm: "", cameras: [] },
         },
       },
     });
@@ -653,5 +655,71 @@ describe("SecurityAgentPage", () => {
     expect(screen.getAllByRole("listitem")).toHaveLength(7);
     click("button", "Show fewer");
     expect(screen.getAllByRole("listitem")).toHaveLength(5);
+  });
+
+  const ha = { url: "http://ha:8123", tokenSaved: true, entities: ["binary_sensor.gate"], alarm: "alarm_control_panel.home", cameras: ["garage"], checks: 2, checkLimit: 60 };
+  const entities = [
+    { id: "alarm_control_panel.home", name: "House alarm" },
+    { id: "binary_sensor.gate", name: "Side gate" },
+    { id: "lock.shed", name: "Shed lock" },
+  ];
+
+  it("connects to Home Assistant and picks the sensors, the alarm and its cameras", async () => {
+    const { calls, onClose } = await open(withAi, { test_security_home: () => entities, save_security_agent: () => withAi });
+    part("Home Assistant and the alarm");
+    const test = screen.getByRole("button", { name: "Test Home Assistant" });
+    expect(test).toBeDisabled();
+    expect(screen.queryByLabelText("Alarm")).not.toBeInTheDocument();
+    type("Home Assistant address", " http://ha:8123 ");
+    type("Home Assistant token", "secret");
+    expect(screen.getByText("Choose Test to list your entities.")).toBeInTheDocument();
+    fireEvent.click(test);
+    expect(await screen.findByText("Connected. The token can only read. Found 3 entities.")).toBeInTheDocument();
+    type("Find an entity", "nothing");
+    expect(screen.getByText("Nothing found.")).toBeInTheDocument();
+    type("Find an entity", "shed");
+    expect(screen.queryByRole("checkbox", { name: "Side gate" })).not.toBeInTheDocument();
+    click("checkbox", "Shed lock");
+    type("Alarm", "alarm_control_panel.home");
+    expect(screen.getByText("2 of 60 alarm checks used in the last hour.")).toBeInTheDocument();
+    fireEvent.click(document.querySelector("#home-every-camera")!);
+    click("button", "Save");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Choose at least one alarm camera");
+    const alarmCameras = within(screen.getByRole("group", { name: "Alarm cameras" }));
+    fireEvent.click(alarmCameras.getByRole("checkbox", { name: "Garage" }));
+    click("button", "Save");
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(calls[calls.length - 1].payload).toMatchObject({
+      input: { home: { url: "http://ha:8123", token: "secret", entities: ["lock.shed"], alarm: "alarm_control_panel.home", cameras: ["garage"] } },
+    });
+  });
+
+  it("says when a token is refused and keeps a saved one only for its own address", async () => {
+    const refused = "This Home Assistant token can control entities, so Ruru does not use it.";
+    const { calls } = await open(
+      { ...withAi, home: ha },
+      {
+        test_security_home: () => {
+          throw new Error(refused);
+        },
+      },
+    );
+    part("Home Assistant and the alarm");
+    expect(screen.getByLabelText("Home Assistant token")).toHaveAttribute("placeholder", "Saved");
+    expect(screen.getByRole("checkbox", { name: "binary_sensor.gate" })).toBeChecked();
+    expect(screen.getByLabelText("Alarm")).toHaveValue("alarm_control_panel.home");
+    click("button", "Test Home Assistant");
+    expect(await screen.findByText(refused)).toBeInTheDocument();
+    expect(calls[calls.length - 1].payload).toMatchObject({ home: { token: null } });
+    type("Home Assistant address", "http://other:8123");
+    expect(screen.queryByText(refused)).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Home Assistant token")).toHaveAttribute("placeholder", "");
+    expect(screen.getByRole("button", { name: "Test Home Assistant" })).toBeDisabled();
+  });
+
+  it("warns that nothing is checked for the alarm without an AI", async () => {
+    await open({ ...on, home: ha });
+    part("Home Assistant and the alarm");
+    expect(screen.getByRole("note")).toHaveTextContent("Threat detected is unavailable");
   });
 });

@@ -9,12 +9,14 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use super::{
-    AiInput, Assessment, MailInput, Provider, ReportInput, ReportSettings, SecurityAgent,
-    SecurityInput,
+    AiInput, Assessment, HomeEntity, HomeInput, HomeSettings, MailInput, Provider, ReportInput,
+    ReportSettings, SecurityAgent, SecurityInput,
     ai::{self, Ai},
     assess::{self, Texts},
     config::{Config, Connection, Files, MAX_MINUTES, Recent},
-    gotify, library, links,
+    gotify,
+    home::{self, Home},
+    library, links,
     mail::{self, Mail},
     now, past,
     report::{self, Writers, Written},
@@ -143,6 +145,15 @@ pub fn describe(files: &Files) -> Result<SecurityAgent, String> {
         assessments: assess::count(files, now()),
         assessment_limit: assess::AN_HOUR,
         report,
+        home: HomeSettings {
+            url: config.home.url,
+            token_saved: !config.home.token.is_empty(),
+            entities: config.home.entities,
+            alarm: config.home.alarm,
+            cameras: config.home.cameras,
+            checks: assess::alarm_count(files, now()),
+            check_limit: assess::ALARM_AN_HOUR,
+        },
     })
 }
 
@@ -194,6 +205,16 @@ fn apply(config: &mut Config, input: SecurityInput) -> Result<(), String> {
     config.ai.set(input.ai)?;
     set_texts(config, &input.instructions, &input.normal)?;
     apply_reports(config, input.report)?;
+    if input.home.cameras.len() > MAX_TILES
+        || !input
+            .home
+            .cameras
+            .iter()
+            .all(|name| valid_camera_name(name))
+    {
+        return Err("A chosen alarm camera is not valid.".into());
+    }
+    config.home.set(input.home)?;
     config.link_address = links::normalise(&input.link_address)?;
     config.enabled = input.enabled;
     config.cameras = input.cameras;
@@ -381,6 +402,7 @@ enum Job {
         texts: Texts,
     },
     Mail(Mail),
+    Home(Home),
     Report {
         id: String,
         ai: Ai,
@@ -449,6 +471,18 @@ pub fn gotify_errors() -> BTreeMap<String, String> {
         .and_then(read_status)
         .map(|status| status.gotify)
         .unwrap_or_default()
+}
+
+const HOME_SECONDS: u8 = 30;
+
+pub fn test_home(files: &Files, input: HomeInput) -> Result<Vec<HomeEntity>, String> {
+    let mut home = files.config()?.home;
+    home.sign_in(&input.url, input.token)?;
+    if home.url.is_empty() || home.token.is_empty() {
+        return Err("Enter the Home Assistant address and token.".into());
+    }
+    let found = run_apart(&Job::Home(home), HOME_SECONDS)?;
+    serde_json::from_slice(&found).map_err(|_| "The test did not finish.".into())
 }
 
 const AI_SECONDS: u8 = 80;
@@ -612,6 +646,7 @@ pub fn run_test() -> Result<(), String> {
                     .await
                     .map(|()| None)
             }
+            Job::Home(home) => wrote(&home::list(&home).await?),
             Job::Mail(mail) => mail.send(mail::test_letter()).await.map(|()| None),
             Job::Report {
                 id,
@@ -648,6 +683,7 @@ mod tests {
 
     fn input() -> SecurityInput {
         SecurityInput {
+            home: HomeInput::default(),
             enabled: true,
             analysis: None,
             cameras: vec!["yard".into()],

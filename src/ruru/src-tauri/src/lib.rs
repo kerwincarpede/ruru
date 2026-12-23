@@ -107,6 +107,7 @@ pub fn run() {
             security::delete_security_report,
             security::analyse_recent_events,
             security::test_security_mail,
+            security::test_security_home,
             security::try_security_report,
         ])
         .run(tauri::generate_context!())

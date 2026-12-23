@@ -1,6 +1,7 @@
 import type { SecurityAgent, SecurityInput } from "../app/api";
 import { cameraLabel } from "../app/frigate";
 import { aiInput, providerName, savedDraft, type AiDraft } from "./aiDraft";
+import { homeInput, savedHomeDraft, type HomeDraft } from "./homeDraft";
 import { modelName, modelProblem } from "./models";
 import { reportInput, savedReportDraft, wholeNumber, type ReportDraft } from "./reportDraft";
 
@@ -14,10 +15,12 @@ export interface SecurityDraft {
   linkAddress: string;
   ai: AiDraft;
   report: ReportDraft;
+  home: HomeDraft;
 }
 
 export const PARTS = [
   { part: "watch", title: "What to watch" },
+  { part: "home", title: "Home Assistant and the alarm" },
   { part: "ai", title: "The AI" },
   { part: "told", title: "What the AI is told" },
   { part: "delivery", title: "Alerts and reports" },
@@ -38,11 +41,12 @@ export function draftOf(saved: SecurityAgent): SecurityDraft {
     linkAddress: saved.linkAddress,
     ai: savedDraft(saved),
     report: savedReportDraft(saved.report),
+    home: savedHomeDraft(saved.home),
   };
 }
 
-export function inputOf({ everyCamera, chosen, ai, report, ...rest }: SecurityDraft): SecurityInput {
-  return { ...rest, cameras: everyCamera ? [] : chosen, ai: aiInput(ai), instructions: ai.instructions, normal: ai.normal, report: reportInput(report) };
+export function inputOf({ everyCamera, chosen, ai, report, home, ...rest }: SecurityDraft): SecurityInput {
+  return { ...rest, cameras: everyCamera ? [] : chosen, ai: aiInput(ai), instructions: ai.instructions, normal: ai.normal, report: reportInput(report), home: homeInput(home) };
 }
 
 export const reportProvider = ({ ai, report }: SecurityDraft) => (report.ai ?? ai).provider;
@@ -60,6 +64,7 @@ function pieces(draft: SecurityDraft): Record<"switch" | Exclude<Part, "sent">, 
   return {
     switch: draft.enabled,
     watch: [draft.analysis, draft.everyCamera || [...draft.chosen].sort(), draft.alerts, draft.detections],
+    home: homeInput({ ...draft.home, entities: [...draft.home.entities].sort(), chosen: [...draft.home.chosen].sort() }),
     ai: [aiInput(ai), own, report.review, reviewer],
     told: [ai.instructions, ai.normal, instructions],
     delivery: [draft.linkAddress, gotify, homeAssistant, email, mail],
@@ -78,9 +83,12 @@ export interface Problem {
   message: string;
 }
 
-export function problemWith({ everyCamera, chosen, alerts, detections, ai, report }: SecurityDraft): Problem | null {
+export function problemWith({ everyCamera, chosen, alerts, detections, ai, report, home }: SecurityDraft): Problem | null {
   if (!alerts && !detections) return { part: "watch", field: "security-alerts", message: "Choose Alerts, Detections or both." };
   if (!everyCamera && chosen.length === 0) return { part: "watch", field: "security-every-camera", message: "Choose at least one camera, or All cameras." };
+  if (home.url.trim() && home.alarm && !home.everyCamera && home.chosen.length === 0) {
+    return { part: "home", field: "home-every-camera", message: "Choose at least one alarm camera, or All cameras." };
+  }
   const spaced = [
     { field: "security-ai-model", model: ai.model, used: ai.provider !== "none" },
     { field: "report-ai-model", model: report.ai?.model ?? "", used: report.ai !== null && report.ai.provider !== "none" },
@@ -93,6 +101,7 @@ export function problemWith({ everyCamera, chosen, alerts, detections, ai, repor
 }
 
 const SIGNS: [RegExp, Part][] = [
+  [/alarm camera|Home Assistant (address|token|entit|alarm)/i, "home"],
   [/\bmail\b|addresses to send/i, "delivery"],
   [/link address/i, "delivery"],
   [/camera is not valid|Alerts, Detections/i, "watch"],
