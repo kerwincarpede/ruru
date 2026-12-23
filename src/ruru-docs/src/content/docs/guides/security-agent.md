@@ -169,7 +169,7 @@ The message and the incident name the sensor: **Alarm: Main gate beam**. Ruru le
 - **An automation set off the alarm.** Ruru names the sensor that started the automation, if you ticked it under **Sensors**. So tick every sensor that can set off your alarm.
 - **Alarmo's own sensor set it off.** Ruru names it, also when you did not tick it. It then has no name from Home Assistant, so Ruru makes one from its entity ID. It does the same when the name in Home Assistant is itself an entity ID.
 
-Ruru never guesses from what moved at about the same time. The incident says **Alarm: Sensor not known**, and the message only that the alarm went off, when:
+Ruru never guesses from what moved at about the same time. The incident says **Alarm: Sensor not known**, and the message that the alarm went off and the sensor is not known, when:
 
 - the sensor that started the automation is not ticked;
 - it was set off by hand, by Node-RED, at a set time, or through a second automation;

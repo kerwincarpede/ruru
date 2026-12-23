@@ -219,7 +219,7 @@ pub fn went_off(alarm: &Alarm) -> (String, String) {
     let at = at(alarm.at);
     let mut names: Vec<String> = alarm.sensors.iter().map(|s| s.name.clone()).collect();
     if names.is_empty() {
-        let lead = format!("Another sensor set the alarm off at {at}.");
+        let lead = format!("It went off at {at}. The sensor is not known.");
         return (ALARM.into(), lead);
     }
     if names.len() > NAMED {

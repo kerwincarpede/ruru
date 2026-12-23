@@ -1673,7 +1673,11 @@ pub(super) mod tests {
                 assert_eq!(sent.len(), 1);
                 assert_eq!(sent[0].priority, LOUD);
                 assert_eq!(sent[0].title, "The alarm went off");
-                assert!(sent[0].body.contains("Another sensor set the alarm off at"));
+                let lead = format!(
+                    "It went off at {}. The sensor is not known. ",
+                    brief::at(1000)
+                );
+                assert!(sent[0].body.starts_with(&lead), "{}", sent[0].body);
                 engine.tick(1003, &me());
                 assert!(deliver(&mut engine, 1003).is_empty(), "once");
             }
