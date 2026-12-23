@@ -135,7 +135,7 @@ Naming a sensor may never make an alarm silent, late or unanalysed. `alarm_is` i
 
 Home Assistant sends only the parts of a context that changed. Anything else is not known, never guessed.
 
-The names are held in `Incident.alarms`. `brief::went_off` is the only place that puts them in a message, and `started_by` in `incidents.rs` the only one that gives them to browsers, where `sensors` is `null` for not shared and empty for not known. The AI's questions, reports and email do not read them.
+The names are held in `Incident.alarms`. `brief::went_off` is the only place that puts them in a message, and `alarms` in `incidents.rs` the only one that gives them to browsers, each alarm with its own time and mode. There `sensors` is `null` for not shared and empty for not known. `startedBy` says what opened the incident, from `Incident.opened_by`, so an alarm that only joined one is in `alarms` alone. The AI's questions, reports and email do not read them.
 
 `checks.rs` decides, without a clock, network or files, what to ask the AI about and when: each camera Frigate sees something on, and a scan of several cameras after a request or an alarm. `package.rs` takes the pictures as it happens, because Frigate's recordings lag; the view from before comes from them only if it is there in time. A failed question keeps its package and is asked again with it. `agent.rs` runs up to three alarm checks at once.
 

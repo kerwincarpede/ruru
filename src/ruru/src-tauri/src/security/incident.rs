@@ -10,7 +10,7 @@ use super::post::Post;
 use super::report::Report;
 use super::wire::Request;
 use super::{
-    AlarmSensor, Assessment, Threat,
+    AlarmSensor, Assessment, StartedKind, Threat,
     home::{Change, Home, remember},
 };
 use crate::mqtt::discovery::camera_label;
@@ -224,6 +224,8 @@ pub struct Incident {
     pub requests: Vec<Asked>,
     #[serde(default)]
     pub alarms: Vec<Alarm>,
+    #[serde(default)]
+    pub opened_by: Option<StartedKind>,
     pub cameras: Vec<String>,
     #[serde(default)]
     pub(super) joined: BTreeMap<String, u64>,
@@ -281,6 +283,7 @@ impl Incident {
             reasons: Vec::new(),
             requests: Vec::new(),
             alarms: Vec::new(),
+            opened_by: None,
             cameras: Vec::new(),
             joined: BTreeMap::new(),
             announced: 0,
@@ -883,11 +886,12 @@ impl Engine {
         out
     }
 
-    fn opened(&mut self, now: u64, id: impl FnOnce() -> String) -> &mut Incident {
+    fn opened(&mut self, by: StartedKind, now: u64, id: impl FnOnce() -> String) -> &mut Incident {
         let index = match self.incidents.iter().position(Incident::is_open) {
             Some(index) => index,
             None => {
-                let incident = Incident::new(id(), now);
+                let mut incident = Incident::new(id(), now);
+                incident.opened_by = Some(by);
                 self.latest = Some((incident.id.clone(), true));
                 self.assessment = None;
                 self.incidents.push(incident);
@@ -944,7 +948,7 @@ impl Engine {
         {
             return;
         }
-        let incident = self.opened(now, id);
+        let incident = self.opened(StartedKind::Camera, now, id);
         incident.last_activity = now;
         incident.severity = incident.severity.max(Some(event.severity));
         let before = incident.reviews.get(&event.id);
@@ -982,7 +986,12 @@ impl Engine {
         now: u64,
         id: impl FnOnce() -> String,
     ) {
-        let incident = self.opened(now, id);
+        let by = if request.minutes == 0 {
+            StartedKind::Alarm
+        } else {
+            StartedKind::Request
+        };
+        let incident = self.opened(by, now, id);
         incident.last_activity = now;
         if incident.reasons.last() != Some(&request.reason) && incident.reasons.len() < 32 {
             incident.reasons.push(request.reason.clone());

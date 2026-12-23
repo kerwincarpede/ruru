@@ -33,10 +33,11 @@ export function cameraNames(cameras: string[]): string {
   return cameras.map(cameraLabel).join(", ");
 }
 
-export function alarmLine({ startedBy: { kind, sensors } }: IncidentItem): string | null {
-  if (kind !== "alarm") return null;
-  if (sensors === null) return "Alarm";
-  return `Alarm: ${sensors.map(({ name }) => name).join(", ") || "Sensor not known"}`;
+export function alarmLine({ alarms }: IncidentItem): string | null {
+  const shared = alarms.flatMap(({ sensors }) => (sensors === null ? [] : [sensors]));
+  if (alarms.length === 0) return null;
+  if (shared.length === 0) return "Alarm";
+  return `Alarm: ${[...new Set(shared.flat().map(({ name }) => name))].join(", ") || "Sensor not known"}`;
 }
 
 export function waits(item: IncidentItem): boolean {

@@ -659,11 +659,17 @@ export interface Doing {
   pictures: number;
 }
 
+export interface IncidentAlarm {
+  at: number;
+  mode: "off" | "home" | "away" | "night" | "vacation" | "custom" | null;
+  sensors: { name: string; at: number }[] | null;
+}
+
 export interface StartedBy {
   kind: "alarm" | "camera" | "request" | "recent";
   camera: string | null;
-  mode: "off" | "home" | "away" | "night" | "vacation" | "custom" | null;
-  sensors: { name: string; at: number }[] | null;
+  mode: IncidentAlarm["mode"];
+  sensors: IncidentAlarm["sensors"];
 }
 
 export interface IncidentItem {
@@ -679,6 +685,7 @@ export interface IncidentItem {
   response: Verdict | null;
   doing: Doing | null;
   startedBy: StartedBy;
+  alarms: IncidentAlarm[];
   moments: { camera: string; at: number }[];
 }
 

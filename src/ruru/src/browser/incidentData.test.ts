@@ -4,7 +4,7 @@ import { alarmLine, camerasIn, clipAddress, eventFor, eventNumbers, eventText, m
 import { dateValue } from "../app/times";
 
 const at = (day: number, hour = 12) => new Date(2026, 0, day, hour).getTime() / 1000;
-const item = (id: string, more: Partial<IncidentItem> = {}): IncidentItem => ({ id, title: "Person at the gate", started: at(5), ended: at(5) + 300, recent: false, cameras: ["front_gate"], threat: "high", picture: null, summary: "", response: null, doing: null, startedBy: { kind: "camera", camera: null, mode: null, sensors: [] }, moments: [], ...more });
+const item = (id: string, more: Partial<IncidentItem> = {}): IncidentItem => ({ id, title: "Person at the gate", started: at(5), ended: at(5) + 300, recent: false, cameras: ["front_gate"], threat: "high", picture: null, summary: "", response: null, doing: null, startedBy: { kind: "camera", camera: null, mode: null, sensors: [] }, alarms: [], moments: [], ...more });
 
 const items = [
   item("a", { threat: null, summary: "Someone carries a ladder." }),
@@ -12,14 +12,14 @@ const items = [
   item("c", { cameras: ["driveway"], threat: "medium", title: "Van on the driveway" }),
 ];
 it("says which sensor set off the alarm, and never guesses", () => {
-  const line = (kind: IncidentItem["startedBy"]["kind"], names: string[] | null) =>
-    alarmLine(item("a", { startedBy: { kind, camera: null, mode: null, sensors: names && names.map((name) => ({ name, at: at(5) })) } }));
-  expect(line("alarm", ["Main gate beam"])).toBe("Alarm: Main gate beam");
-  expect(line("alarm", ["Main gate beam", "Shed"])).toBe("Alarm: Main gate beam, Shed");
-  expect(line("alarm", [])).toBe("Alarm: Sensor not known");
-  expect(line("alarm", null)).toBe("Alarm");
-  expect(line("camera", [])).toBeNull();
-  expect(line("request", [])).toBeNull();
+  const line = (...alarms: (string[] | null)[]) =>
+    alarmLine(item("a", { alarms: alarms.map((names) => ({ at: at(5), mode: null, sensors: names && names.map((name) => ({ name, at: at(5) })) })) }));
+  expect(line(["Main gate beam"])).toBe("Alarm: Main gate beam");
+  expect(line(["Main gate beam", "Shed"])).toBe("Alarm: Main gate beam, Shed");
+  expect(line(["Main gate beam"], [], ["Shed", "Main gate beam"])).toBe("Alarm: Main gate beam, Shed");
+  expect(line([])).toBe("Alarm: Sensor not known");
+  expect(line(null)).toBe("Alarm");
+  expect(line()).toBeNull();
 });
 
 it("marks what a search found, longest word first", () => {

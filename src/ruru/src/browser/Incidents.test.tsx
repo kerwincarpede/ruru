@@ -11,7 +11,7 @@ const settings = { frigateUrl: null, fullScreen: true, wall: DEFAULT_WALL_OPTION
 const started = Math.floor(Date.now() / 1000) - 600;
 const tokens = ["a", "b", "c"].map((letter) => letter.repeat(32));
 
-const gate: IncidentItem = { id: "1000-ab", title: "Person climbed the gate", started, ended: started + 300, recent: false, cameras: ["front_gate", "driveway"], threat: "high", picture: tokens[1], summary: "Someone climbed over.", response: null, doing: null, startedBy: { kind: "camera", camera: null, mode: null, sensors: [] }, moments: [] };
+const gate: IncidentItem = { id: "1000-ab", title: "Person climbed the gate", started, ended: started + 300, recent: false, cameras: ["front_gate", "driveway"], threat: "high", picture: tokens[1], summary: "Someone climbed over.", response: null, doing: null, startedBy: { kind: "camera", camera: null, mode: null, sensors: [] }, alarms: [], moments: [] };
 const cat: IncidentItem = { ...gate, id: "900-ab", title: "Cat on the wall", started: started - 90_000, ended: started - 89_000, cameras: ["yard"], threat: "none", picture: null, summary: "", response: "dismissed" };
 const detail: IncidentDetail = {
   ...gate,
@@ -97,8 +97,12 @@ describe("the list of incidents", () => {
   });
 
   it("says in one line what set off the alarm", async () => {
-    const alarm = (sensors: { name: string; at: number }[]) => ({ kind: "alarm" as const, camera: null, mode: "away" as const, sensors });
-    answers["command/security_incidents"] = () => [{ ...gate, startedBy: alarm([{ name: "Main gate beam", at: started }]) }, { ...cat, startedBy: alarm([]) }];
+    const alarm = (sensors: { name: string; at: number }[]) => ({ at: started, mode: "away" as const, sensors });
+    const beam = alarm([{ name: "Main gate beam", at: started }]);
+    answers["command/security_incidents"] = () => [
+      { ...gate, startedBy: { kind: "alarm", camera: null, ...beam }, alarms: [beam] },
+      { ...cat, startedBy: { kind: "camera", camera: "gate", mode: null, sensors: [] }, alarms: [alarm([])] },
+    ];
     render(<BrowserApp />);
     await listed();
     const [first, second] = rows();

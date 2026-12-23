@@ -7,7 +7,7 @@ use std::{
 };
 
 use super::{
-    AlarmSensor, Cite, DiagramStep, Doing, IncidentAssessment, IncidentDetail, IncidentDiagram,
+    Cite, DiagramStep, Doing, IncidentAlarm, IncidentAssessment, IncidentDetail, IncidentDiagram,
     IncidentEvent, IncidentItem, IncidentMoment, IncidentPicture, IncidentReport, IncidentResponse,
     Recording, StartedBy, StartedKind, Statement, Verdict, brief,
     config::{Files, Given},
@@ -56,28 +56,47 @@ fn started_by(incident: Option<&Incident>) -> StartedBy {
     let Some(incident) = incident else {
         return by(StartedKind::Recent);
     };
-    if !incident.alarms.is_empty() || incident.requests.iter().any(|asked| asked.minutes == 0) {
-        let mut sensors: Vec<AlarmSensor> = Vec::new();
-        for sensor in incident.alarms.iter().flat_map(|alarm| &alarm.sensors) {
-            if !sensors.iter().any(|known| known.name == sensor.name) {
-                sensors.push(sensor.clone());
+    let kind = incident.opened_by.unwrap_or_else(|| {
+        let first = incident.requests.first();
+        match first.filter(|asked| asked.at <= incident.started) {
+            Some(asked) if asked.minutes == 0 => StartedKind::Alarm,
+            Some(_) => StartedKind::Request,
+            None => StartedKind::Camera,
+        }
+    });
+    match kind {
+        StartedKind::Alarm => {
+            let first = alarms(incident).into_iter().next();
+            StartedBy {
+                mode: first.as_ref().and_then(|alarm| alarm.mode),
+                sensors: first.map_or(Some(Vec::new()), |alarm| alarm.sensors),
+                ..by(kind)
             }
         }
-        let first = incident.alarms.first();
-        return StartedBy {
-            mode: first.and_then(|alarm| mode(alarm.mode.as_deref()?)),
-            sensors: Some(sensors),
-            ..by(StartedKind::Alarm)
-        };
+        StartedKind::Camera => StartedBy {
+            camera: incident.cameras.first().cloned(),
+            ..by(kind)
+        },
+        _ => by(kind),
     }
-    let first = incident.requests.first();
-    if first.is_some_and(|asked| asked.at <= incident.started) {
-        return by(StartedKind::Request);
-    }
-    StartedBy {
-        camera: incident.cameras.first().cloned(),
-        ..by(StartedKind::Camera)
-    }
+}
+
+fn alarms(incident: &Incident) -> Vec<IncidentAlarm> {
+    let first = incident.alarms.first().map(|alarm| alarm.at);
+    let asked = incident.requests.iter();
+    let unnamed = asked
+        .filter(|asked| asked.minutes == 0 && first.is_none_or(|first| asked.at < first))
+        .map(|asked| IncidentAlarm {
+            at: asked.at,
+            mode: None,
+            sensors: Some(Vec::new()),
+        });
+    let alarms = incident.alarms.iter().map(|alarm| IncidentAlarm {
+        at: alarm.at,
+        mode: alarm.mode.as_deref().and_then(mode),
+        sensors: Some(alarm.sensors.clone()),
+    });
+    unnamed.chain(alarms).collect()
 }
 
 fn store(files: &Files) -> Result<Store, String> {
@@ -160,6 +179,7 @@ impl Saved {
             response: self.responses().last().map(|last| last.response),
             doing: self.doing.clone(),
             started_by: started_by(incident),
+            alarms: incident.map(alarms).unwrap_or_default(),
             moments: self
                 .stills()
                 .into_iter()
@@ -564,7 +584,9 @@ mod tests {
         let id = || "a".to_string();
         keep(6000, &|engine| {
             engine.alarm(&yard, went_off(6000, &["Main gate beam"]), id);
-            engine.alarm(&yard, went_off(6010, &["Main gate beam", "Shed"]), id);
+            let mut later = went_off(6010, &["Main gate beam", "Shed"]);
+            later.mode = Some("armed_home".into());
+            engine.alarm(&yard, later, id);
         });
         keep(5000, &|engine| {
             engine.review(review(), 5000, id);
@@ -580,6 +602,19 @@ mod tests {
         old.id = "1500-ab".into();
         old.started = 1500;
         old.alarms.clear();
+        old.opened_by = None;
+        old.requests[0].at = 1500;
+        store.save(&old).unwrap();
+        let mut old = store.load("5000-ab").unwrap();
+        old.id = "1200-ab".into();
+        old.started = 1200;
+        old.opened_by = None;
+        store.save(&old).unwrap();
+        let mut old = store.load("1500-ab").unwrap();
+        old.id = "1100-ab".into();
+        old.started = 1100;
+        old.requests[0].at = 1100;
+        old.alarms = vec![went_off(1160, &["Shed"])];
         store.save(&old).unwrap();
         let mut recent = finished();
         recent.id = "1000-ab".into();
@@ -601,23 +636,48 @@ mod tests {
                 "alarm",
                 None,
                 Some("away"),
-                vec![at("Main gate beam", 6000), at("Shed", 6010)],
+                vec![at("Main gate beam", 6000)],
             ),
-            by(
-                "alarm",
-                None,
-                Some("away"),
-                vec![at("Main gate beam", 5010)],
-            ),
+            by("camera", Some("gate"), None, none()),
             by("alarm", None, Some("away"), none()),
             by("camera", Some("gate"), None, none()),
             by("request", None, None, none()),
+            by("alarm", None, None, none()),
+            by("camera", Some("gate"), None, none()),
             by("alarm", None, None, none()),
             by("recent", None, None, none()),
         ];
         assert_eq!(said, wanted.iter().collect::<Vec<_>>());
         let shown = serde_json::to_value(open(&files, "6000-ab").unwrap()).unwrap();
         assert_eq!(shown["startedBy"], wanted[0]);
+        let went_off = |at: u64, mode: Option<&str>, sensors| serde_json::json!({ "at": at, "mode": mode, "sensors": sensors });
+        let both = vec![at("Main gate beam", 6010), at("Shed", 6010)];
+        let joined = went_off(5010, Some("away"), vec![at("Main gate beam", 5010)]);
+        let alarms = serde_json::json!([
+            [
+                went_off(6000, Some("away"), vec![at("Main gate beam", 6000)]),
+                went_off(6010, Some("home"), both)
+            ],
+            [joined.clone()],
+            [went_off(4000, Some("away"), none())],
+            [],
+            [],
+            [went_off(1500, None, none())],
+            [joined],
+            [
+                went_off(1100, None, none()),
+                went_off(1160, Some("away"), vec![at("Shed", 1160)])
+            ],
+            [],
+        ]);
+        let sent: Vec<_> = listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| &item["alarms"])
+            .collect();
+        assert_eq!(serde_json::json!(sent), alarms);
+        assert_eq!(shown["alarms"], alarms[0]);
     }
 
     #[test]

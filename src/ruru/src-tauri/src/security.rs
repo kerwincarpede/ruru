@@ -317,7 +317,7 @@ pub struct Doing {
     pub pictures: usize,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum StartedKind {
     Alarm,
@@ -336,6 +336,13 @@ pub struct AlarmSensor {
 pub struct StartedBy {
     pub kind: StartedKind,
     pub camera: Option<String>,
+    pub mode: Option<&'static str>,
+    pub sensors: Option<Vec<AlarmSensor>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IncidentAlarm {
+    pub at: u64,
     pub mode: Option<&'static str>,
     pub sensors: Option<Vec<AlarmSensor>>,
 }
@@ -361,6 +368,7 @@ pub struct IncidentItem {
     pub doing: Option<Doing>,
     #[serde(rename = "startedBy")]
     pub started_by: StartedBy,
+    pub alarms: Vec<IncidentAlarm>,
     pub moments: Vec<IncidentMoment>,
 }
 

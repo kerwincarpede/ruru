@@ -4,7 +4,7 @@ import { eventOf, FOLD, lane, makeScale, nearest, stops, ticks, untilOf } from "
 
 const event = (at: number, until: number | null, camera = "yard", what = "Alert: Person"): IncidentEvent => ({ at, until, camera, what });
 const picture = (at: number, camera = "yard") => ({ token: `${camera}-${at}`, camera, at });
-const incident = (more: Partial<IncidentDetail>): IncidentDetail => ({ id: "1-a", title: "", started: 1000, ended: 1100, recent: false, cameras: ["yard"], threat: null, picture: null, summary: "", response: null, doing: null, startedBy: { kind: "camera", camera: null, mode: null, sensors: [] }, moments: [], pictures: [], events: [event(1000, 1060)], assessments: [], responses: [], report: null, ...more });
+const incident = (more: Partial<IncidentDetail>): IncidentDetail => ({ id: "1-a", title: "", started: 1000, ended: 1100, recent: false, cameras: ["yard"], threat: null, picture: null, summary: "", response: null, doing: null, startedBy: { kind: "camera", camera: null, mode: null, sensors: [] }, alarms: [], moments: [], pictures: [], events: [event(1000, 1060)], assessments: [], responses: [], report: null, ...more });
 
 describe("the scale", () => {
   it("goes from the first thing to the last, and back", () => {
