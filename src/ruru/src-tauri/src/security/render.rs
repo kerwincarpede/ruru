@@ -271,8 +271,19 @@ fn markdown(report: &Report) -> String {
     out
 }
 
-pub fn gotify(report: &Report, links: Option<&str>) -> Value {
+pub fn gotify(report: &Report, links: Option<&str>, ai: bool) -> Value {
+    let unanswered = ai && report.findings().is_none();
+    let mut title = headline(report);
     let mut text = markdown(report);
+    if unanswered {
+        title = report.heading().into();
+        text = text
+            .replace(
+                "Not assessed does not mean safe",
+                "That does not mean it is safe",
+            )
+            .replace("Not assessed", "No answer from the AI");
+    }
     let mut extras = json!({ "client::display": { "contentType": "text/markdown" } });
     if let Some(base) = links {
         for (index, still) in report.stills.iter().enumerate() {
@@ -292,7 +303,7 @@ pub fn gotify(report: &Report, links: Option<&str>) -> Value {
         }
     }
     json!({
-        "title": format!("Report: {}", headline(report)),
+        "title": format!("Report: {title}"),
         "message": text,
         "priority": 2,
         "extras": extras,
@@ -516,7 +527,7 @@ mod tests {
 
     #[test]
     fn gotify_gets_markdown_that_names_from_outside_cannot_write() {
-        let body = gotify(&finished(), Some("http://wall:8790"));
+        let body = gotify(&finished(), Some("http://wall:8790"), true);
         assert_eq!(body["title"], "Report: High threat: Gate *beam*");
         assert_eq!(body["priority"], 2);
         let text = body["message"].as_str().unwrap();
@@ -524,7 +535,7 @@ mod tests {
         assert!(text.contains("![Picture 2](http://wall:8790/s/"));
         let picture = body["extras"]["client::notification"]["bigImageUrl"].as_str();
         assert!(picture.unwrap().ends_with("424.jpg"), "the key picture");
-        let plain = gotify(&finished(), None);
+        let plain = gotify(&finished(), None, false);
         assert!(!plain["message"].as_str().unwrap().contains("!["));
     }
 

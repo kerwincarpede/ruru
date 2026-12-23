@@ -9,7 +9,95 @@ use tokio::{
     task::JoinHandle,
 };
 
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{Value, json};
+use tokio_tungstenite::tungstenite::Message;
+
 use super::wire::Request;
+
+pub fn answer(person: &str, threat: &str) -> Value {
+    json!({
+        "person": person, "person_where": "at_gate", "vehicle": "no",
+        "vehicle_where": "nowhere", "vehicle_moving": "no", "title": "Person at the gate",
+        "happened": "A person waits.", "uncertain": "", "threat": threat, "confidence": "high",
+    })
+}
+
+pub struct HomeStand {
+    pub url: String,
+    pub send: UnboundedSender<Value>,
+    pub heard: UnboundedReceiver<Value>,
+}
+
+pub async fn home_assistant(reads_only: bool, first: Value) -> HomeStand {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let (hear, heard) = unbounded_channel();
+    let (send, mut events) = unbounded_channel::<Value>();
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+            let hello = json!({ "type": "auth_required" }).to_string();
+            socket.send(Message::text(hello)).await.unwrap();
+            let mut following = None;
+            loop {
+                let answers = tokio::select! {
+                    message = socket.next() => {
+                        let Some(Ok(message)) = message else { break };
+                        let Ok(text) = message.into_text() else { break };
+                        let Ok(asked) = serde_json::from_str::<Value>(text.as_str()) else {
+                            break;
+                        };
+                        let _ = hear.send(asked.clone());
+                        let done = json!({
+                            "id": asked["id"], "type": "result", "success": true, "result": null,
+                        });
+                        match asked["type"].as_str().unwrap() {
+                            "auth" if asked["access_token"] == "good" => {
+                                vec![json!({ "type": "auth_ok" })]
+                            }
+                            "auth" => vec![json!({ "type": "auth_invalid" })],
+                            "call_service" if reads_only => vec![json!({
+                                "id": asked["id"], "type": "result", "success": false,
+                                "error": { "code": "unauthorized" },
+                            })],
+                            "subscribe_entities" => {
+                                following = Some(asked["id"].clone());
+                                vec![done, json!({
+                                    "id": asked["id"], "type": "event", "event": first,
+                                })]
+                            }
+                            "get_states" => vec![json!({
+                                "id": asked["id"], "type": "result", "success": true, "result": [
+                                    { "entity_id": "lock.shed", "attributes": { "friendly_name": "Shed" } },
+                                    { "entity_id": "binary_sensor.gate", "attributes": {} },
+                                    { "entity_id": "../x", "attributes": {} },
+                                ],
+                            })],
+                            _ => vec![done],
+                        }
+                    }
+                    Some(event) = events.recv(), if following.is_some() => {
+                        if event.is_null() {
+                            break;
+                        }
+                        vec![json!({ "id": following, "type": "event", "event": event })]
+                    }
+                };
+                for answer in answers {
+                    if socket
+                        .send(Message::text(answer.to_string()))
+                        .await
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+    });
+    HomeStand { url, send, heard }
+}
 
 pub fn request(reason: &str) -> Request {
     Request {

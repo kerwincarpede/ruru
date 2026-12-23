@@ -7,6 +7,8 @@ mod assess;
 #[cfg(target_os = "linux")]
 mod brief;
 #[cfg(target_os = "linux")]
+mod checks;
+#[cfg(target_os = "linux")]
 mod config;
 #[cfg(target_os = "linux")]
 mod diagram;
@@ -14,6 +16,8 @@ mod diagram;
 mod frigate;
 #[cfg(target_os = "linux")]
 mod gotify;
+#[cfg(target_os = "linux")]
+mod home;
 #[cfg(target_os = "linux")]
 mod incident;
 #[cfg(target_os = "linux")]
@@ -28,6 +32,8 @@ mod live;
 mod mail;
 #[cfg(target_os = "linux")]
 mod map;
+#[cfg(target_os = "linux")]
+mod package;
 #[cfg(target_os = "linux")]
 mod partial;
 #[cfg(target_os = "linux")]
@@ -114,7 +120,7 @@ pub struct AiInput {
     key: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Threat {
     None,
@@ -131,6 +137,63 @@ pub enum Confidence {
     High,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Seen {
+    Yes,
+    No,
+    Unclear,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Place {
+    OnProperty,
+    Entering,
+    AtGate,
+    Outside,
+    Unclear,
+    Nowhere,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sighting {
+    pub person: Seen,
+    pub person_where: Place,
+    pub vehicle: Seen,
+    pub vehicle_where: Place,
+    pub vehicle_moving: Seen,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HomeEntity {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub struct HomeInput {
+    url: String,
+    token: Option<String>,
+    entities: Vec<String>,
+    alarm: String,
+    cameras: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HomeSettings {
+    url: String,
+    token_saved: bool,
+    entities: Vec<String>,
+    alarm: String,
+    cameras: Vec<String>,
+    checks: usize,
+    check_limit: usize,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Assessment {
     pub at: u64,
@@ -141,6 +204,8 @@ pub struct Assessment {
     pub seen: String,
     pub why: String,
     pub model: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sighting: Option<Sighting>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -404,6 +469,7 @@ pub struct SecurityAgent {
     assessments: usize,
     assessment_limit: usize,
     report: ReportSettings,
+    home: HomeSettings,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -420,6 +486,7 @@ pub struct SecurityInput {
     instructions: String,
     normal: String,
     report: ReportInput,
+    home: HomeInput,
 }
 
 #[cfg(target_os = "linux")]
@@ -660,6 +727,19 @@ pub async fn test_security_mail(mail: MailInput) -> Result<(), String> {
     #[cfg(not(target_os = "linux"))]
     {
         let _ = mail;
+        Err(UNSUPPORTED.into())
+    }
+}
+
+#[tauri::command]
+pub async fn test_security_home(home: HomeInput) -> Result<Vec<HomeEntity>, String> {
+    #[cfg(target_os = "linux")]
+    {
+        blocking(move |files| setup::test_home(&files, home)).await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = home;
         Err(UNSUPPORTED.into())
     }
 }

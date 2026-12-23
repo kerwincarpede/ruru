@@ -5,9 +5,9 @@ sidebar:
   order: 3
 ---
 
-The security agent sends you a picture when Frigate raises an alert or Home Assistant asks, then updates until the incident is over. An AI you choose can say how serious it looks. Then it writes a [report](#reports). It is a service of its own: it runs while the wall is closed, and is limited to half a processor core and 1 GB of memory so the wall keeps playing smoothly.
+The security agent sends you a picture when Frigate raises an alert or Home Assistant asks, then updates until the incident is over. An AI you choose can check that a person or vehicle is really there first, and say how serious it looks. It can also give your alarm [one sensor to trust](#check-the-cameras-for-your-alarm). Then it writes a [report](#reports). It is a service of its own: it runs while the wall is closed, and is limited to half a processor core and 1 GB of memory so the wall keeps playing smoothly.
 
-It is off until you turn it on, and only Ubuntu's `.deb` has it. Elsewhere the page is not shown in Settings. It does not trigger or disarm an alarm, recognise people or number plates, or contact emergency services.
+It is off until you turn it on, and only Ubuntu's `.deb` has it. Elsewhere the page is not shown in Settings. It does not control Home Assistant or disarm an alarm, recognise people or number plates, or contact emergency services.
 
 ## Set it up
 
@@ -32,9 +32,9 @@ Each person's messages go out on their own, in order, so a server that is down h
 
 Turn on [remote access](/ruru/guides/remote-access/) and each Gotify message becomes two to four short sentences, at most 300 characters, with one picture. Tap it to open the incident in your browser, with the other pictures, clips, timeline and report. It opens [without a password](/ruru/guides/remote-access/#open-an-alert-without-a-password), until 24 hours after the incident ends.
 
-- **The first alert** says what was seen, when and on which camera.
+- **The first alert** says what was seen, when and on which camera. With an AI, an alert from Frigate waits until the AI [confirms](#what-is-confirmed) it.
 - **A camera joins:** the message names it and the time.
-- **The threat changes:** the message says what the AI saw and how confident it is, or **Not assessed** and why.
+- **The threat changes:** the message says what the AI saw and how confident it is.
 - **It ends:** the message and the report are one, with the threat, the time, the cameras, a summary and what is most uncertain. It waits up to 2 minutes for the report. After that it goes without, and the report is only in Ruru.
 
 The picture still needs a [link address](#link-address). Without one, messages have only the link. Home Assistant and email still get the full report. With remote access off, messages stay as described below.
@@ -46,7 +46,7 @@ Gotify cannot store pictures, so its messages link to them on this computer. The
 ## What happens in an incident
 
 - **It starts** when Frigate reports an alert on a camera you chose, or when a [request](#requests) arrives. Tick **Detections** to start on those too. There is one incident at a time.
-- **The first alert** goes to Gotify at priority 8, which sounds, with a picture from each camera, up to four. It waits up to 3 seconds for them, then goes with the ones it has. **Incident picture** in Home Assistant shows the same picture.
+- **The first alert** goes to Gotify at priority 8, which sounds, with a picture from each camera, up to four. It waits up to 3 seconds for them, then goes with the ones it has. With an AI, that is only so for a [request](#requests): an alert from Frigate sends nothing until the AI [confirms](#what-is-confirmed) it. **Incident picture** in Home Assistant shows the same picture.
 - **Other cameras join** the open incident. Gotify gets a silent update, at most once a minute, naming the cameras that joined, with their pictures. Pictures that missed an earlier message come in the next update. While Frigate still sees something, the agent takes a new picture of those cameras each minute.
 - **It ends** after 2 minutes with nothing new, with a silent message, then a [report](#reports).
 
@@ -56,7 +56,7 @@ Incidents, their pictures, the assessments, the messages sent and the reports ar
 
 ## Let an AI assess it
 
-Choose an AI in **Settings → Security agent → The AI** and it says how serious the incident looks: **No threat**, **Low threat**, **Medium threat** or **High threat**, how confident it is, what it saw and why. No AI is chosen to begin with. It can be wrong in either direction, so look at the pictures yourself.
+Choose an AI in **Settings → Security agent → The AI** and it says whether a person or vehicle is really there, where it is, and how serious the incident looks: **No threat**, **Low threat**, **Medium threat** or **High threat**, how confident it is, what it saw and why. No AI is chosen to begin with. It can be wrong in either direction, so look at the pictures yourself.
 
 | AI | What you enter |
 | --- | --- |
@@ -71,11 +71,22 @@ Run Ollama on another computer. On the one that shows the wall, its work is outs
 
 ### When it assesses
 
-- When an incident starts, and again when there is a new picture, event or camera, at most once a minute. A request's pictures from the last minutes get up to 3 seconds to be part of the first question.
-- One question at a time, and at most 30 in any hour. Reports, the [second AI](#a-second-ai-checks-it)'s check of each, **Test** and **Try on a past incident** count too. Settings and Home Assistant show the last hour's count.
-- Home Assistant gets every result. Gotify gets a message when the threat level changes, at priority 8 when it becomes high and silently otherwise. The last message of the incident repeats the last assessment.
+- When Frigate reports something on a camera, and again a minute later while Frigate still sees it. A request is asked about once, with its pictures from the last minutes.
+- One question at a time, and at most 30 in any hour. Reports, the [second AI](#a-second-ai-checks-it)'s check of each, **Test** and **Try on a past incident** count too. Settings and Home Assistant show the last hour's count. Checks for your alarm are [faster and counted apart](#check-the-cameras-for-your-alarm).
+- Home Assistant gets every result.
 
-When the AI fails, takes longer than 60 seconds, gives an answer Ruru cannot use, or the hour's limit is reached, the result is **Not assessed**, with the reason. Ruru asks again a minute later while the incident is open. **Not assessed** never means it is safe. If the level was high before a failure, high again after it is sent silently.
+When the AI fails, takes longer than 60 seconds, gives an answer Ruru cannot use, or the hour's limit is reached, the result is **Not assessed**, with the reason, in Home Assistant and in Ruru. It is never sent as a message. Ruru asks again a minute later with the same pictures, for up to 10 minutes. **Not assessed** never means it is safe.
+
+### What is confirmed
+
+Frigate sometimes takes a shadow or a plant for a person. The AI looks for itself, and confirms only:
+
+- a person on the property, coming in, or close up at the gate, or
+- a moving vehicle on the property.
+
+People and cars passing in the street, parked vehicles, "no" and "unclear" are not confirmed. The threat level does not count: an ordinary visitor is confirmed with no threat.
+
+With an AI chosen, an incident that Frigate started sends its first message only once something is confirmed. It sounds when the threat is medium or high and is silent otherwise. After that, a message follows when the threat level of something confirmed changes. An incident that is never confirmed sends no message and no report, but is saved, and you can open it [in a browser](/ruru/guides/remote-access/#look-at-incidents). Requests always send their messages and report. Without an AI, every alert is sent as soon as it comes.
 
 ### Tell it about your home
 
@@ -90,7 +101,7 @@ Each can be up to 4,000 characters. **Restore default** brings Ruru's own text b
 
 ### What each AI gets
 
-Every live question has up to 6 still pictures, the camera names and times, what Frigate detected, the reasons in requests, and your two texts. A report has up to 25 pictures, close-ups of what Frigate followed among them, with the path each person, animal or vehicle took through a camera's view, the events, the most serious live assessment and your responses, and **Report instructions** and **What is normal at home**. The second AI gets the same, and the draft. Ruru makes the pictures smaller first, which costs less and answers sooner. It never has clips, addresses, passwords, the names in **Settings → People** or your Gotify or Home Assistant details. The AI gets no tools, so it can only answer.
+A live question about a camera has up to 11 still pictures: the whole view 4 seconds before Frigate first saw something and 1 second after, a close-up of that place before, and 8 close-ups half a second apart. When Frigate does not say where to look, it has whole views only. A question about a request or an alarm has up to three views of each camera, six cameras at a time, and up to 6 pictures from the incident. With them go the camera names and times, what Frigate detected, where and how it moved, the reasons in requests, your two texts, and, if you [connect Home Assistant](#let-it-see-your-sensors), what the entities you chose did from 10 minutes before and their states now. A report has up to 25 pictures, close-ups of what Frigate followed among them, with the path each person, animal or vehicle took through a camera's view, the events, the most serious live assessment and your responses, the same changes from Home Assistant, and **Report instructions** and **What is normal at home**. The second AI gets the same, and the draft. Ruru makes the pictures smaller first, which costs less and answers sooner. It never has clips, addresses, passwords, the names in **Settings → People**, or your Gotify or Home Assistant addresses and tokens. The AI gets no tools, so it can only answer.
 
 | AI | Where that goes |
 | --- | --- |
@@ -99,9 +110,57 @@ Every live question has up to 6 still pictures, the camera names and times, what
 | **OpenAI** | OpenAI, asked not to store the answer. Its own terms say how long it keeps requests. |
 | **Claude Code** | Anthropic, through the `claude` program on this computer, under the terms of the account it is signed in to. |
 
+## Let it see your sensors
+
+A door that opened or a beam that broke helps the AI understand the pictures. Ruru can follow the Home Assistant entities you choose. It only reads them: it refuses a token that can control anything, each time it connects.
+
+1. In Home Assistant, add a user for Ruru under **Settings → People → Users**. Open the user and copy its **ID**.
+2. The user screen has no choice for read-only access, so an administrator sets it with a WebSocket command. Sign in to Home Assistant in a desktop browser as an administrator, open the browser's developer console (`F12`) and run this with the ID:
+
+   ```js
+   await document.querySelector("home-assistant").hass.callWS({
+     type: "config/auth/update",
+     user_id: "<ID>",
+     group_ids: ["system-read-only"],
+   });
+   ```
+
+3. Sign in to Home Assistant as that user, open its profile, and create a long-lived access token under **Security**.
+4. In Ruru, open **Settings → Security agent → Home Assistant and the alarm**. Enter the **Home Assistant address**, such as `http://homeassistant.local:8123`, and the **Home Assistant token**, and choose **Test**.
+5. Tick the **Sensors** that say something about people coming and going, such as doors, locks, beams and motion, and choose **Save**.
+
+Only the entities you choose, and the alarm, are followed or sent to the AI. **Test** reads the full list once, to show it to you. People and their phones are sent as home or away, never by name. Other entities go by their name in Home Assistant, so do not choose one whose name says who someone is.
+
+To find out whether a token can control anything, Ruru asks Home Assistant to update an entity that does not exist. A read-only user is refused. Ruru never calls another action. If Home Assistant accepts it, Ruru reads nothing and turns **Agent fault** on.
+
+When Home Assistant does not answer, **Agent fault** turns on and Ruru keeps trying. Questions do not wait for it: the AI is told that changes may be missing.
+
+## Check the cameras for your alarm
+
+Frigate's own sensors can set off an alarm for a shadow. **Threat detected** is one sensor for your alarm to use instead. It turns on only while the alarm is on and the AI [confirms](#what-is-confirmed) someone.
+
+1. [Choose an AI](#let-an-ai-assess-it) and [connect Home Assistant](#let-it-see-your-sensors).
+2. Under **Home Assistant and the alarm**, choose your **Alarm** and the **Alarm cameras**, and choose **Save**. The same cameras count in every armed mode.
+3. In your alarm, such as Alarmo, add **Threat detected** as a sensor, and take out Frigate's sensors for those cameras.
+
+While the alarm is on:
+
+- **Every alert about a person or vehicle** on those cameras is checked, even with **Incident analysis** off. An answer usually takes 6 to 9 seconds, and Ruru waits for a slow one.
+- **After "no" or "unclear"** it checks again 5 seconds later with new pictures, for as long as Frigate still sees something. After a confirmation it checks again after 45 seconds.
+- **When the AI fails** it asks again with the same pictures after 5 seconds, then less often, for up to 10 minutes. One message, with sound, says that the AI cannot check the cameras, and a silent one says when it answers again.
+- **At most 60 checks an hour**, repeats included. They do not use up the 30 other assessments.
+
+**Threat detected** stays on for 60 seconds after the last confirmation, and turns off at once when the alarm is turned off. It is off after a restart, and unavailable without an AI or an alarm chosen.
+
+On means any armed mode, the entry delay, or an alarm that is going off, but not the time you have to leave. While Home Assistant cannot be reached, also after a restart, the last state Ruru saw counts. If it never saw one, the alarm counts as off.
+
+**When another sensor sets the alarm off**, Ruru sends a message at once with sound, also without an AI, and has the AI look at all the alarm cameras. If **Threat detected** was on when the alarm went off, or when its entry delay began, the alarm is Ruru's own and starts nothing new.
+
+An AI can miss someone, and needs your network and often the internet. Keep the door, window and motion sensors in your alarm.
+
 ## Reports
 
-When an incident ends, the agent writes a report. It is in **Settings → Security agent → Saved reports**, and goes to everyone's Gotify, Home Assistant and by email, each only if you tick it under **Alerts and reports → Send reports to**. Gotify and Home Assistant are ticked to begin with.
+When an incident ends, the agent writes a report, unless an AI is chosen and [confirmed nothing](#what-is-confirmed) that Frigate reported. It is in **Settings → Security agent → Saved reports**, and goes to everyone's Gotify, Home Assistant and by email, each only if you tick it under **Alerts and reports → Send reports to**. Gotify and Home Assistant are ticked to begin with.
 
 A report has:
 
@@ -144,17 +203,18 @@ The Ruru device gains:
 
 | Entity | What it does |
 | --- | --- |
-| **Incident analysis** | Switch. Off, Frigate's reviews start nothing and only requests run. The same setting as in Ruru. |
+| **Incident analysis** | Switch. Off, only requests run, and checks for the alarm while it is on. The same setting as in Ruru. |
 | **Minutes to analyse** | How far **Analyse recent events** looks back, from 1 to 60. 10 to begin with. |
 | **Cameras to analyse** | **All cameras**, one of Frigate's camera groups, or one camera. |
 | **Analyse recent events** | Button. Writes a [report](#analyse-recent-events) on those cameras and minutes. |
 | **Incident** | `none`, `open` or `ended`. Its `id` attribute names the incident. While one is open it also has `cameras`, `objects`, `reasons` and `started`. |
 | **Incident picture** | The newest picture from the incident. |
+| **Threat detected** | On for 60 seconds after the AI last confirmed someone [while the alarm is on](#check-the-cameras-for-your-alarm). Its attributes are `where`, `cameras`, `what` (`person` or `vehicle`), `title`, `why`, `when`, `threat`, `confidence` and `incident`, of the last confirmation. |
 | **Threat level** | `none`, `low`, `medium`, `high` or `not assessed`, for the newest incident. Its attributes are `incident`, `at`, `confidence`, `seen`, `why` and `model`. Treat `not assessed` as unknown, not as safe. |
-| **Assessments in the last hour** | How often the AI was asked. |
+| **Assessments in the last hour** | How often the AI was asked, without the checks for the alarm. |
 | **Last report** | The newest report's threat level and title, or `none`. Its attributes are `id`, `title`, `from`, `to`, `threat`, `confidence`, `summary`, `cameras`, `response` and `report`, which is the report in Markdown, shortened when it is long. |
 | **Last report picture** | The picture that best shows what the report is about. |
-| **Agent fault** | On while something is wrong, such as Frigate, Gotify or the AI not answering. Its `message` attribute says what, and whose Gotify it is. |
+| **Agent fault** | On while something is wrong, such as Frigate, Gotify, Home Assistant or the AI not answering, or a Home Assistant token that can control things. Its `message` attribute says what, and whose Gotify it is. |
 
 ### Requests
 

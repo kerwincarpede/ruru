@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use super::{
     ai::Ai,
     assess::{self, Texts},
+    home::{Home, Memory},
     incident::Response,
     live::Live,
     mail::Mail,
@@ -26,6 +27,7 @@ const CONTROLS: &str = "controls.json";
 const RECENT: &str = "recent.json";
 const RESPONSES: &str = "responses.json";
 const LIVE: &str = "live.json";
+const MEMORY: &str = "alarm.json";
 const ACTIVE: &str = "active";
 
 pub const ALL_CAMERAS: &str = "All cameras";
@@ -91,6 +93,7 @@ pub struct Config {
     pub instructions: Option<String>,
     pub normal: Option<String>,
     pub reports: Reports,
+    pub home: Home,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -152,6 +155,7 @@ impl Default for Config {
             instructions: None,
             normal: None,
             reports: Reports::default(),
+            home: Home::default(),
         }
     }
 }
@@ -254,6 +258,18 @@ impl Files {
 
     pub fn usage(&self) -> PathBuf {
         self.0.join("usage.json")
+    }
+
+    pub fn alarm_usage(&self) -> PathBuf {
+        self.0.join("alarm-usage.json")
+    }
+
+    pub fn memory(&self) -> Memory {
+        read(&self.0.join(MEMORY)).unwrap_or_default()
+    }
+
+    pub fn save_memory(&self, memory: &Memory) -> Result<(), String> {
+        self.write(MEMORY, memory)
     }
 
     pub fn asking(&self) -> PathBuf {

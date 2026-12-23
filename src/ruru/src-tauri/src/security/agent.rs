@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, fs, time::Duration};
+use std::{collections::BTreeMap, fs, sync::Arc, time::Duration};
 
 use rumqttc::{
     AsyncClient, Event as MqttEvent, LastWill, Outgoing as Sent, Packet, Publish, QoS,
@@ -15,13 +15,17 @@ use tokio::{
 use super::{
     Assessment, What, assess,
     brief::{self, Brief},
+    checks::{Check, Checks, Package, Subject, matters},
     config::{Config, Connection, Controls, Files},
     frigate::{self, Layout, MAX_STILL, PastReview, Severity, StillError, Track},
     gotify,
+    home::{self, Activity, Heard, Memory},
     incident::{Assessed, Delivery, Engine, Response, Shot, Still},
     links,
     live::Live,
-    now, render,
+    now,
+    package::{Seen, Taker},
+    render,
     report::{self, Channel, Draft, Progress, Report, Written},
     reporter::Reporter,
     setup,
@@ -44,14 +48,19 @@ const RECENT_LIFE: u64 = 60;
 const STOP_WAIT: Duration = Duration::from_secs(11);
 const RESTART: i32 = 75;
 
-enum Event {
+const CONFIRMED_FOR: u64 = 60;
+const ALARM_CHECKS: usize = 3;
+
+pub enum Event {
+    Home(u64, Heard),
+    Packed(u64, usize),
     Up(u64, AsyncClient),
     Down(u64, Option<String>),
     Acked(u64),
     Heard(u64, Publish),
     Shot(u64, Result<Vec<u8>, StillError>),
     Delivered(String, Result<(), String>),
-    Assessed(u64, Box<Assessed>),
+    Checked(u64, Box<Checked>),
     Layout(u64, Result<Layout, String>),
     Review(String, bool),
     History(String, Result<Vec<PastReview>, String>, Vec<Track>),
@@ -59,6 +68,34 @@ enum Event {
     Written(u64, Box<Written>),
     Reported(String, Result<(), String>),
     Mailed(Result<(), String>),
+}
+
+#[derive(Debug)]
+pub struct Checked {
+    result: Result<Assessed, Failure>,
+    package: Option<Arc<Package>>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Failure {
+    Ai(String),
+    Pictures(String),
+}
+
+struct HomeLink {
+    generation: u64,
+    task: JoinHandle<()>,
+}
+
+impl Drop for HomeLink {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+struct Threatened {
+    until: u64,
+    attributes: serde_json::Value,
 }
 
 struct Link {
@@ -90,6 +127,7 @@ struct Asking {
     incident: String,
     pictures: usize,
     what: What,
+    check: Option<Check>,
     task: JoinHandle<()>,
 }
 
@@ -111,7 +149,12 @@ struct Agent {
     generation: u64,
     fetch: Option<Fetch>,
     sending: BTreeMap<String, (String, usize)>,
-    asking: Option<Asking>,
+    asking: Vec<Asking>,
+    checks: Checks,
+    home: Option<HomeLink>,
+    activity: Activity,
+    memory: Memory,
+    threatened: Option<Threatened>,
     checking: bool,
     reporter: Reporter,
     gathering: bool,
@@ -269,6 +312,11 @@ impl Agent {
             .map_err(|err| format!("Could not read the saved incidents: {err}"))
             .and_then(|(engine, reporter, index)| {
                 Ok(Self {
+                    memory: files.memory(),
+                    checks: Checks::default(),
+                    home: None,
+                    activity: Activity::default(),
+                    threatened: None,
                     layout: fs::read(files.layout())
                         .ok()
                         .and_then(|bytes| serde_json::from_slice(&bytes).ok()),
@@ -288,7 +336,7 @@ impl Agent {
                     generation: 0,
                     fetch: None,
                     sending: BTreeMap::new(),
-                    asking: None,
+                    asking: Vec::new(),
                     checking: false,
                     reporter,
                     gathering: false,
@@ -400,6 +448,7 @@ impl Agent {
                 if config.reports.home_assistant != self.config.reports.home_assistant {
                     self.repicture = true;
                 }
+                self.change_home(&config);
                 self.config = config;
                 self.fault("settings", None);
             }
@@ -416,6 +465,8 @@ impl Agent {
             self.stop_fetch();
             self.stop_asking();
             self.stop_writing();
+            self.home = None;
+            self.threatened = None;
             self.reporter.abandon();
             if self.link.is_none() {
                 if wanted.is_none() || self.link_cleaned() {
@@ -438,6 +489,7 @@ impl Agent {
             Some(_) => {}
             None => self.start_link(),
         }
+        self.follow_home();
         self.fault(
             "connection",
             self.config.connection.is_none().then(|| {
@@ -534,7 +586,8 @@ impl Agent {
 
     fn set_controls(&mut self, controls: Controls) {
         if self.controls.analysis && !controls.analysis {
-            self.engine.drop_reviews(now());
+            self.controls.analysis = false;
+            self.drop_unwatched(now());
         }
         self.controls = controls;
     }
@@ -553,10 +606,131 @@ impl Agent {
     }
 
     fn stop_asking(&mut self) {
-        if let Some(asking) = self.asking.take() {
+        for asking in self.asking.drain(..) {
             asking.task.abort();
         }
-        self.engine.assessment_dropped();
+        self.checks.dropped();
+    }
+
+    fn change_home(&mut self, config: &Config) {
+        let (old, new) = (&self.config.home, &config.home);
+        if !new.same_connection(old) {
+            self.home = None;
+            self.activity.connected = false;
+        }
+        if !new.has_alarm() || new.alarm != old.alarm || new.url != old.url {
+            let known = Memory {
+                ai_down: self.memory.ai_down,
+                ..Memory::default()
+            };
+            self.threatened = None;
+            self.remember(known);
+        }
+    }
+
+    fn follow_home(&mut self) {
+        if !self.config.home.chosen() {
+            self.home = None;
+            self.activity = Activity::default();
+            return self.fault("home", None);
+        }
+        if self.home.is_none() {
+            self.generation += 1;
+            let generation = self.generation;
+            let task = home::follower(self.config.home.clone(), generation, self.events.clone());
+            self.home = Some(HomeLink { generation, task });
+        }
+    }
+
+    fn remember(&mut self, memory: Memory) {
+        if self.memory == memory {
+            return;
+        }
+        self.memory = memory;
+        if let Err(err) = self.files.save_memory(&self.memory) {
+            self.fault("storage", Some(err));
+        }
+    }
+
+    fn armed(&self) -> bool {
+        self.config.home.has_alarm() && self.memory.alarm.as_deref().is_some_and(home::is_armed)
+    }
+
+    fn heard_home(&mut self, heard: Heard) {
+        let now = now();
+        match heard {
+            Heard::Up => {
+                self.activity.connected = true;
+                self.fault("home", None);
+            }
+            Heard::Down(why) => {
+                self.activity.connected = false;
+                self.fault("home", Some(why));
+            }
+            Heard::States(event) => {
+                if let Some(state) = self.activity.apply(&self.config.home, &event, now) {
+                    self.alarm_is(state, now);
+                }
+            }
+        }
+    }
+
+    fn alarm_is(&mut self, state: String, now: u64) {
+        let before = self.memory.alarm.clone();
+        if before.as_ref() == Some(&state) {
+            return;
+        }
+        let mut memory = self.memory.clone();
+        let detected = memory.confirmed.is_some_and(|at| now < at + CONFIRMED_FOR);
+        let went_off = state == "triggered" && before.is_some();
+        let own = match state.as_str() {
+            "pending" => detected,
+            "triggered" => detected || (memory.own && before.as_deref() == Some("pending")),
+            _ => false,
+        };
+        memory.own = own;
+        if !home::is_armed(&state) {
+            memory.confirmed = None;
+            memory.ai_down = false;
+            self.threatened = None;
+        }
+        memory.alarm = Some(state);
+        self.remember(memory);
+        if !self.armed() {
+            self.drop_unwatched(now);
+        }
+        if went_off && !own {
+            self.alarm_went_off(now);
+        }
+    }
+
+    fn drop_unwatched(&mut self, now: u64) {
+        if self.controls.analysis {
+            return;
+        }
+        let guarded = self.armed() && self.config.ai.chosen();
+        let home = &self.config.home;
+        self.engine.drop_reviews(now, |review| {
+            guarded && review.alert && home.watches(&review.camera) && matters(&review.objects)
+        });
+    }
+
+    fn alarm_went_off(&mut self, now: u64) {
+        let known = self.layout.as_ref().map(|layout| layout.cameras.clone());
+        let mut cameras = match (&self.config.home.cameras, known) {
+            (chosen, Some(known)) if chosen.is_empty() => known,
+            (chosen, Some(known)) => {
+                let mut kept = chosen.clone();
+                kept.retain(|camera| known.contains(camera));
+                kept
+            }
+            (chosen, None) => chosen.clone(),
+        };
+        cameras.truncate(crate::settings::MAX_TILES);
+        self.engine.ai = self.config.ai.chosen();
+        self.engine.alarm(&cameras, now, || Store::new_id(now));
+        self.checks.follow(self.engine.open());
+        self.checks.scan(&cameras, true);
     }
 
     fn stop_writing(&mut self) {
@@ -643,13 +817,25 @@ impl Agent {
                     self.gotify_fault(&person, result.err());
                 }
             }
-            Event::Assessed(sequence, assessed) => {
-                if self.asking.as_ref().is_some_and(|a| a.sequence == sequence)
-                    && let Some(asking) = self.asking.take()
+            Event::Home(generation, heard) => {
+                if self
+                    .home
+                    .as_ref()
+                    .is_some_and(|home| home.generation == generation)
                 {
-                    let failed = assessed.result.threat.is_none();
-                    self.fault("ai", failed.then(|| assessed.result.why.clone()));
-                    self.engine.assessed(&asking.incident, *assessed, now());
+                    self.heard_home(heard);
+                }
+            }
+            Event::Packed(sequence, pictures) => {
+                if let Some(asking) = self.asking.iter_mut().find(|a| a.sequence == sequence) {
+                    asking.pictures = pictures;
+                    asking.what = What::Looking;
+                }
+            }
+            Event::Checked(sequence, checked) => {
+                let place = self.asking.iter().position(|a| a.sequence == sequence);
+                if let Some(check) = place.and_then(|at| self.asking.remove(at).check) {
+                    self.checked(&check, *checked, now());
                 }
             }
             Event::Layout(generation, result) => {
@@ -728,6 +914,89 @@ impl Agent {
         }
     }
 
+    fn checked(&mut self, check: &Check, checked: Checked, now: u64) {
+        let id = &check.incident;
+        if let Some(package) = &checked.package {
+            for still in &package.stills {
+                let path = self.store.still_path(id, &still.token);
+                self.index.add(still.token.clone(), path, still.saved);
+            }
+            self.engine.add_stills(id, &package.stills);
+        }
+        let failed = |why: &str| Assessed {
+            result: Assessment::failed(now, why.into(), self.config.ai.label()),
+            evidence: String::new(),
+            stills: Vec::new(),
+        };
+        match checked.result {
+            Ok(assessed) => {
+                self.fault("ai", None);
+                self.fault("pictures", None);
+                let confirmed = assessed.result.confirmed();
+                self.checks.answered(check, confirmed, now);
+                if confirmed && check.alarm && self.armed() {
+                    self.threaten(check, &assessed, now);
+                }
+                self.engine.assessed(id, assessed, now);
+                if self.memory.ai_down {
+                    self.engine.tell(id, true, "", now);
+                    self.remember(Memory {
+                        ai_down: false,
+                        ..self.memory.clone()
+                    });
+                }
+            }
+            Err(Failure::Pictures(why)) => {
+                let assessed = failed(&why);
+                self.fault("pictures", Some(why));
+                self.checks.failed(check, None, now);
+                self.engine.assessed(id, assessed, now);
+            }
+            Err(Failure::Ai(why)) => {
+                let assessed = failed(&why);
+                self.fault("ai", Some(why.clone()));
+                self.checks.failed(check, checked.package, now);
+                self.engine.assessed(id, assessed, now);
+                if self.armed() && check.alarm && !self.memory.ai_down {
+                    self.engine.tell(id, false, &why, now);
+                    self.remember(Memory {
+                        ai_down: true,
+                        ..self.memory.clone()
+                    });
+                }
+            }
+        }
+    }
+
+    fn threaten(&mut self, check: &Check, assessed: &Assessed, now: u64) {
+        let cameras = match &check.subject {
+            Subject::Camera(camera) => vec![camera.clone()],
+            Subject::Scan { cameras, .. } => cameras.clone(),
+        };
+        let person = assessed
+            .result
+            .sighting
+            .is_some_and(super::Sighting::person_confirmed);
+        self.threatened = Some(Threatened {
+            until: now + CONFIRMED_FOR,
+            attributes: json!({
+                "where": super::incident::names(&cameras),
+                "cameras": cameras,
+                "what": if person { "person" } else { "vehicle" },
+                "title": assessed.result.title,
+                "why": format!("{} {}", assessed.result.seen, assessed.result.why),
+                "when": assess::local(now, "%Y-%m-%dT%H:%M:%S%:z"),
+                "threat": assessed.result.threat,
+                "confidence": assessed.result.confidence,
+                "incident": check.incident,
+            }),
+        });
+        self.remember(Memory {
+            confirmed: Some(now),
+            ..self.memory.clone()
+        });
+    }
+
     fn layout_generation(&self) -> u64 {
         use std::hash::{DefaultHasher, Hash, Hasher};
         let mut hasher = DefaultHasher::new();
@@ -746,7 +1015,15 @@ impl Agent {
                 };
                 let chosen =
                     self.config.cameras.is_empty() || self.config.cameras.contains(&event.camera);
-                if self.controls.analysis && wanted && chosen {
+                let analysed = self.controls.analysis && wanted && chosen;
+                let guarded = event.severity == Severity::Alert
+                    && self.config.ai.chosen()
+                    && self.armed()
+                    && self.config.home.watches(&event.camera)
+                    && matters(&event.objects);
+                let over =
+                    event.stage == frigate::Stage::End && self.engine.knows_review(&event.id);
+                if analysed || guarded || over {
                     self.engine.review(event, now, || Store::new_id(now));
                 }
             }
@@ -808,6 +1085,8 @@ impl Agent {
                 let now = now();
                 self.engine
                     .request(&cameras, request, now, || Store::new_id(now));
+                self.checks.follow(self.engine.open());
+                self.checks.scan(&cameras, false);
                 self.fault("request", None);
             }
             Err(err) => self.fault("request", Some(err)),
@@ -837,6 +1116,7 @@ impl Agent {
         })?;
         let id = Store::new_id(now);
         let mut report = Report::on_recent(id, label, cameras, minutes, &incidents, now);
+        report.activity = self.activity.since(from.saturating_sub(home::BEFORE));
         if self.reporter.busy_with(&report.title) {
             return Ok(());
         }
@@ -881,6 +1161,7 @@ impl Agent {
                 camera: shot.camera.clone(),
                 shows: shot.at.unwrap_or(saved),
                 saved,
+                close: false,
             });
         if let Some(still) = &still {
             let path = self.store.still_path(id, &still.token);
@@ -921,11 +1202,13 @@ impl Agent {
                     camera: shot.camera.clone(),
                     shows: shot.at.unwrap_or(saved),
                     saved,
+                    close: false,
                 };
                 self.engine.shot_saved(&incident, &shot, still);
                 if shot.at.is_none() {
                     self.picture = Some(jpeg);
                     self.fault("still", None);
+                    self.fault("pictures", None);
                 }
                 self.fault("storage", None);
             }
@@ -954,9 +1237,18 @@ impl Agent {
             });
             self.engine.holding = !self.people_known;
             self.reporter.holding = !self.people_known;
+            self.engine.ai = self.config.ai.chosen();
+            self.checks.follow(self.engine.open());
+            if let Some(started) = self.engine.open().map(|open| open.started) {
+                let from = started.saturating_sub(home::BEFORE);
+                self.engine.note_activity(self.activity.since(from));
+            }
             self.engine.tick(now, &ids);
+            self.save();
             self.start_fetch();
-            self.start_assessment(now);
+            self.start_checks(now);
+            let busy = self.config.ai.chosen() && self.checks.busy(now);
+            self.engine.hold_open(busy || !self.asking.is_empty());
             self.join_report();
             for (person, gotify) in &receivers {
                 self.send_message(person, gotify, now);
@@ -1118,7 +1410,7 @@ impl Agent {
         let links = (!links.is_empty()).then_some(links.as_str());
         let body = match self.page(&id, person) {
             Some(page) => gotify::brief(&brief::reported(&report), 2, links, Some(&page)),
-            None => render::gotify(&report, links),
+            None => render::gotify(&report, links, self.config.writers().ai.chosen()),
         };
         let (http, events) = (self.gotify_http.clone(), self.events.clone());
         let (whose, gotify) = (person.to_string(), gotify.clone());
@@ -1170,10 +1462,9 @@ impl Agent {
             let why = "There was no picture or event to assess.";
             return self.reporter.written(&report.id, refused(why));
         }
-        let live_first = self.config.ai.chosen()
-            && !self.reporter.is_next()
-            && self.engine.assessment_due(now).is_some();
-        if self.asking.is_some() || live_first {
+        let live_first =
+            self.config.ai.chosen() && !self.reporter.is_next() && !self.due(now).is_empty();
+        if !self.asking.is_empty() || live_first {
             return;
         }
         let turn = match assess::take_turn(&self.files, now) {
@@ -1201,6 +1492,7 @@ impl Agent {
             incident: id,
             pictures,
             what: What::Writing,
+            check: None,
             task,
         });
     }
@@ -1231,6 +1523,9 @@ impl Agent {
         let mut error = None;
         for incident in self.engine.take_ended() {
             if !self.config.enabled || !self.store.has(&incident.id) {
+                continue;
+            }
+            if !incident.is_told() {
                 continue;
             }
             let mut report = Report::of_incident(&incident, now());
@@ -1300,80 +1595,202 @@ impl Agent {
         });
     }
 
-    fn start_assessment(&mut self, now: u64) {
-        let ai = self.config.ai.clone();
-        if !ai.chosen() {
+    fn due(&self, now: u64) -> Vec<Check> {
+        let Some(incident) = self.engine.open() else {
+            return Vec::new();
+        };
+        let armed = self.armed();
+        self.checks.due(incident, now, |camera| {
+            armed && self.config.home.watches(camera)
+        })
+    }
+
+    fn start_checks(&mut self, now: u64) {
+        if !self.config.ai.chosen() {
             self.stop_asking();
             self.fault("ai", None);
             return;
         }
-        let Some(incident) = self.engine.assessment_due(now) else {
-            return;
-        };
-        let id = incident.id.clone();
-        let stills = assess::choose(incident);
-        let refused = |why| Assessed {
-            result: Assessment::failed(now, why, String::new()),
-            evidence: String::new(),
-            stills: Vec::new(),
-        };
-        if stills.is_empty() {
-            let why = "There was no picture to assess.".into();
-            self.engine.assessed(&id, refused(why), now);
-            return;
+        for check in self.due(now) {
+            let started = if check.alarm {
+                self.start_alarm_check(check, now)
+            } else {
+                self.start_quiet_check(check, now)
+            };
+            if !started {
+                break;
+            }
         }
-        if incident.assessments.is_empty()
-            && let Some(unchecked) = self.unchecked.take()
-        {
-            let report = self.writing.as_ref().map(|w| w.incident.clone());
+    }
+
+    fn start_alarm_check(&mut self, check: Check, now: u64) -> bool {
+        let alarms = self
+            .asking
+            .iter()
+            .filter(|asking| asking.check.as_ref().is_some_and(|check| check.alarm))
+            .count();
+        if alarms >= ALARM_CHECKS {
+            return false;
+        }
+        self.free_the_ai();
+        self.ask(check, None, now);
+        true
+    }
+
+    fn free_the_ai(&mut self) {
+        let Some(writing) = &self.writing else {
+            return;
+        };
+        let report = writing.incident.clone();
+        if let Some(unchecked) = self.unchecked.take() {
             self.stop_writing();
             self.fault("report", None);
-            if let Some(report) = report {
-                self.reporter.written(&report, *unchecked);
+            self.reporter.written(&report, *unchecked);
+        } else if writing.what == What::Writing && self.reporter.interrupt(&report) {
+            self.stop_writing();
+        }
+    }
+
+    fn start_quiet_check(&mut self, check: Check, now: u64) -> bool {
+        let quiet = |asking: &Asking| asking.check.as_ref().is_some_and(|check| !check.alarm);
+        if self.asking.iter().any(quiet) || self.reporter.is_next() {
+            return false;
+        }
+        let unasked = self
+            .engine
+            .open()
+            .is_some_and(|open| open.assessments.is_empty());
+        if unasked && self.unchecked.is_some() {
+            self.free_the_ai();
+            return false;
+        }
+        match assess::take_turn(&self.files, now) {
+            Ok(turn) => {
+                self.reporter.went_after();
+                self.ask(check, Some(turn), now);
+                true
             }
-            return;
-        }
-        if self.reporter.is_next() {
-            return;
-        }
-        let evidence = assess::evidence(incident, now);
-        let turn = match assess::take_turn(&self.files, now) {
-            Ok(turn) => turn,
             Err(assess::Refused::Busy) => {
-                if let Some(writing) = &self.writing
-                    && writing.what == What::Writing
-                    && self.reporter.interrupt(&writing.incident)
+                if self
+                    .writing
+                    .as_ref()
+                    .is_some_and(|w| w.what == What::Writing)
                 {
-                    self.stop_writing();
+                    self.free_the_ai();
                 }
-                return;
+                false
             }
             Err(assess::Refused::Spent(why)) => {
-                self.engine.assessed(&id, refused(why), now);
-                return;
+                let package = check.package.clone();
+                self.checks.begun(&check, now);
+                let checked = Checked {
+                    result: Err(Failure::Ai(why)),
+                    package,
+                };
+                self.checked(&check, checked, now);
+                false
             }
+        }
+    }
+
+    fn ask(&mut self, check: Check, turn: Option<assess::Turn>, now: u64) {
+        let Some(incident) = self.engine.open().cloned() else {
+            return;
         };
-        self.engine.assessment_begun(&id, now);
-        self.reporter.went_after();
+        self.checks.begun(&check, now);
         self.generation += 1;
         let sequence = self.generation;
-        let (files, events, texts) = (self.files.clone(), self.events.clone(), self.config.texts());
-        let (incident, pictures) = (id.clone(), stills.len());
+        let taker = Taker {
+            http: self.http.clone(),
+            base: self.config.frigate_url.clone(),
+            files: self.files.clone(),
+        };
+        let (events, ai, texts) = (
+            self.events.clone(),
+            self.config.ai.clone(),
+            self.config.texts(),
+        );
+        let home = self
+            .activity
+            .evidence(&self.config.home, &incident.activity);
+        let (seen, earlier) = match &check.subject {
+            Subject::Camera(camera) => (seen_on(&incident, camera), Vec::new()),
+            Subject::Scan { cameras, .. } => {
+                let mut earlier = assess::choose(&incident);
+                earlier.retain(|still| cameras.contains(&still.camera));
+                (Seen::default(), earlier)
+            }
+        };
+        let pictures = check
+            .package
+            .as_ref()
+            .map_or(0, |package| package.stills.len());
+        let asked = check.clone();
         let task = async_runtime::spawn(async move {
-            let assessed = assess::assess(turn, ai, files, texts, incident, evidence, stills).await;
-            let _ = events.send(Event::Assessed(sequence, Box::new(assessed)));
+            let checked = async {
+                let package = match &asked.package {
+                    Some(package) => package.clone(),
+                    None => {
+                        let evidence = |detected| {
+                            assess::evidence_with(&incident, super::now(), detected, home)
+                        };
+                        match taker.take(&asked, seen, earlier, evidence).await {
+                            Ok(package) => Arc::new(package),
+                            Err(why) => {
+                                return Checked {
+                                    result: Err(Failure::Pictures(why)),
+                                    package: None,
+                                };
+                            }
+                        }
+                    }
+                };
+                if package.stills.is_empty() {
+                    let why = "There was no picture to assess.".into();
+                    return Checked {
+                        result: Err(Failure::Pictures(why)),
+                        package: None,
+                    };
+                }
+                if turn.is_none()
+                    && let Err(why) = assess::count_alarm_check(&taker.files, super::now())
+                {
+                    return Checked {
+                        result: Err(Failure::Ai(why)),
+                        package: Some(package),
+                    };
+                }
+                let _ = events.send(Event::Packed(sequence, package.stills.len()));
+                let (evidence, stills) = (package.evidence.clone(), package.stills.clone());
+                let id = &asked.incident;
+                let assessed = assess::look(ai, taker.files, texts, id, evidence, stills).await;
+                Checked {
+                    result: if assessed.result.threat.is_some() {
+                        Ok(assessed)
+                    } else {
+                        Err(Failure::Ai(assessed.result.why))
+                    },
+                    package: Some(package),
+                }
+            }
+            .await;
+            drop(turn);
+            let _ = events.send(Event::Checked(sequence, Box::new(checked)));
         });
-        self.asking = Some(Asking {
+        self.asking.push(Asking {
             sequence,
-            incident: id,
+            incident: check.incident.clone(),
             pictures,
-            what: What::Looking,
+            what: What::Pictures,
+            check: Some(check),
             task,
         });
     }
 
     fn publish_states(&mut self) {
         let problems = self.problems();
+        let armed = self.armed();
+        let available = self.config.ai.chosen() && self.config.home.has_alarm();
         let Some(link) = &mut self.link else { return };
         if link.client.is_none() || link.closing || !self.config.enabled {
             return;
@@ -1405,6 +1822,10 @@ impl Agent {
             self.engine.assessment(),
             assess::count(&self.files, now()),
         ));
+        let threatened = self.threatened.as_ref();
+        let detected = armed && threatened.is_some_and(|threat| now() < threat.until);
+        let attributes = threatened.map_or(json!({}), |threat| threat.attributes.clone());
+        messages.extend(link.wire.detected(available, detected, &attributes));
         let last = self
             .reporter
             .last()
@@ -1578,6 +1999,19 @@ impl Agent {
             self.save();
         }
     }
+}
+
+fn seen_on(incident: &super::incident::Incident, camera: &str) -> Seen {
+    incident
+        .reviews
+        .values()
+        .filter(|review| review.camera == camera)
+        .max_by_key(|review| (!review.ended, review.alert, review.heard, review.started))
+        .map(|review| Seen {
+            started: review.started,
+            detections: review.detections.clone(),
+        })
+        .unwrap_or_default()
 }
 
 const CLEANED: &str = "#cleaned";
@@ -1786,10 +2220,7 @@ mod tests {
                 }
             })
             .await;
-            let answer = json!({
-                "seen": "Someone forces the door.", "why": "It looks like a break-in.",
-                "threat": "high", "confidence": "medium",
-            });
+            let answer = crate::security::testing::answer("yes", "high");
             let reply = json!({ "choices": [{ "message": { "content": answer.to_string() } }] })
                 .to_string();
             let (ai, mut asked) = server(move |_| reply.clone().into_bytes()).await;
@@ -1840,9 +2271,7 @@ mod tests {
                 .unwrap();
             hear("assessments/state", "1").await;
             hear("threat/state", "high").await;
-            hear("threat/attributes", "break-in").await;
-            let first = within("the alert", messages.recv()).await;
-            assert!(first.contains("Alert at Front door"));
+            hear("threat/attributes", "A person waits.").await;
             let second = within("the assessment", messages.recv()).await;
             assert!(second.contains("High threat: Alert at Front door"));
             assert!(second.contains("\"priority\":8"));
@@ -2162,10 +2591,13 @@ mod tests {
                     camera: "yard".into(),
                     shows: shot.at.unwrap_or(start),
                     saved: start,
+                    close: false,
                 };
                 agent.engine.shot_saved(&id, &shot, still);
             }
             agent.engine.tick(start, &[]);
+            agent.engine.take_changed();
+            agent.checks.follow(agent.engine.open());
             let mut checked = crate::security::report::tests::finished();
             checked.id = Store::new_id(start - 9);
             let draft = checked.written.take().unwrap();
@@ -2178,10 +2610,11 @@ mod tests {
                 incident: checked.id,
                 pictures: 0,
                 what: What::Writing,
+                check: None,
                 task: async_runtime::spawn(std::future::pending()),
             });
             agent.handle(Event::Drafted(1, Progress::Checking(Box::new(draft))));
-            agent.start_assessment(start);
+            agent.start_checks(start);
             assert!(agent.writing.is_none(), "a new incident goes first");
             assert!(agent.reporter.last().unwrap().written.is_some());
 
@@ -2192,24 +2625,27 @@ mod tests {
             agent.reporter.add(report);
             agent.reporter.events(&waiting, Ok(Vec::new()), Vec::new());
 
-            agent.start_assessment(start);
+            agent.start_checks(start);
             agent.start_writing(start);
-            assert!(agent.asking.is_some() && agent.writing.is_none());
-            let failed = within("the failure", events.recv()).await;
-            agent.handle(failed);
-            assert!(agent.asking.is_none() && agent.faults.contains_key("ai"));
+            assert!(agent.asking.len() == 1 && agent.writing.is_none());
+            while !agent.asking.is_empty() {
+                let event = within("the failure", events.recv()).await;
+                agent.handle(event);
+            }
+            assert!(agent.asking.is_empty() && agent.faults.contains_key("ai"));
 
-            assert!(agent.engine.assessment_due(start + 60).is_some());
-            agent.start_assessment(start + 60);
-            agent.start_writing(start + 60);
-            assert!(agent.asking.is_none() && agent.writing.is_some());
-            agent.start_assessment(start + 61);
+            assert!(agent.due(start + 50).is_empty());
+            assert_eq!(agent.due(start + 80).len(), 1);
+            agent.start_checks(start + 80);
+            agent.start_writing(start + 80);
+            assert!(agent.asking.is_empty() && agent.writing.is_some());
+            agent.start_checks(start + 81);
             assert!(agent.writing.is_some(), "it is not interrupted either");
             let written = within("the report", events.recv()).await;
             agent.handle(written);
             assert_eq!(agent.reporter.last().unwrap().level(), "Not assessed");
-            agent.start_assessment(start + 62);
-            assert!(agent.asking.is_some(), "then the live one again");
+            agent.start_checks(start + 82);
+            assert!(!agent.asking.is_empty(), "then the live one again");
         });
     }
 
@@ -2259,6 +2695,7 @@ mod tests {
                 camera: "yard".into(),
                 shows: start,
                 saved: start,
+                close: false,
             };
             agent.engine.shot_saved(&id, &shot, still);
             agent.tell(start);
@@ -2650,6 +3087,7 @@ mod tests {
                 camera: "yard".into(),
                 shows: begun + 9,
                 saved: 0,
+                close: false,
             });
             let review = crate::security::review::tests::answer(&report).to_string();
             let answers = [crate::security::report::tests::ANSWER.to_string(), review];
@@ -2712,6 +3150,283 @@ mod tests {
                 lines.push_str(request.lines().next().unwrap());
             }
             assert!(lines.contains("/api/events/9.a/snapshot.jpg?crop=1"));
+        });
+    }
+
+    fn home_config() -> Config {
+        Config {
+            enabled: true,
+            ai: crate::security::ai::Ai {
+                provider: crate::security::Provider::Ollama,
+                model: "eyes-1".into(),
+                url: "http://127.0.0.1:1".into(),
+                key: String::new(),
+            },
+            home: home::Home {
+                url: "http://127.0.0.1:1".into(),
+                token: "good".into(),
+                alarm: "alarm_control_panel.home".into(),
+                cameras: vec!["gate".into(), "yard".into()],
+                ..home::Home::default()
+            },
+            ..Config::default()
+        }
+    }
+
+    fn guarding(dir: &TestDir) -> (Agent, UnboundedReceiver<Event>) {
+        Files::at(&dir.0).save_config(&home_config()).unwrap();
+        still_agent(dir)
+    }
+
+    fn alarm(state: &str) -> Heard {
+        Heard::States(json!({ "c": { "alarm_control_panel.home": { "+": { "s": state } } } }))
+    }
+
+    fn alert(id: &str, camera: &str, object: &str) -> Input {
+        Input::Review(frigate::ReviewEvent {
+            id: id.into(),
+            camera: camera.into(),
+            severity: Severity::Alert,
+            stage: frigate::Stage::New,
+            objects: vec![object.into()],
+            detections: Vec::new(),
+        })
+    }
+
+    fn answered(person: super::super::Seen) -> Checked {
+        let mut result = Assessment::failed(now(), "why".into(), "AI".into());
+        result.threat = Some(super::super::Threat::Low);
+        result.title = "Person at the gate".into();
+        result.sighting = Some(super::super::Sighting {
+            person,
+            person_where: super::super::Place::AtGate,
+            vehicle: super::super::Seen::No,
+            vehicle_where: super::super::Place::Nowhere,
+            vehicle_moving: super::super::Seen::No,
+        });
+        Checked {
+            result: Ok(Assessed {
+                result,
+                evidence: String::new(),
+                stills: Vec::new(),
+            }),
+            package: None,
+        }
+    }
+
+    fn detected(agent: &Agent, at: u64) -> bool {
+        agent.armed() && agent.threatened.as_ref().is_some_and(|t| at < t.until)
+    }
+
+    fn next_check(agent: &mut Agent, at: u64) -> Check {
+        agent.checks.follow(agent.engine.open());
+        let check = agent.due(at).remove(0);
+        agent.checks.begun(&check, at);
+        check
+    }
+
+    #[test]
+    fn while_armed_alerts_are_checked_even_with_analysis_off() {
+        let dir = TestDir::new();
+        let (mut agent, _events) = guarding(&dir);
+        agent.controls.analysis = false;
+        agent.input(alert("1.a", "gate", "person"));
+        for state in ["disarmed", "arming"] {
+            agent.heard_home(alarm(state));
+            agent.input(alert("1.a", "gate", "person"));
+            assert!(agent.engine.open().is_none(), "{state}");
+        }
+        for state in ["armed_away", "pending", "unavailable"] {
+            agent.heard_home(alarm(state));
+            assert!(agent.armed(), "{state}");
+        }
+        agent.input(alert("1.b", "street", "person"));
+        agent.input(alert("1.c", "gate", "dog"));
+        assert!(agent.engine.open().is_none());
+        agent.input(alert("1.a", "gate", "person"));
+        assert!(next_check(&mut agent, now()).alarm);
+        agent.input(alert("1.d", "yard", "car"));
+        assert_eq!(agent.engine.open().unwrap().cameras, ["gate", "yard"]);
+
+        agent.change_controls(|controls| controls.analysis = false);
+        assert_eq!(agent.due(now() + 60).len(), 1, "still watched");
+        agent.heard_home(alarm("disarmed"));
+        assert!(
+            agent.engine.stale_review(now() + 60, 60).is_none(),
+            "let go"
+        );
+        agent.heard_home(alarm("armed_away"));
+        agent.heard_home(Heard::Down("gone".into()));
+        assert!(agent.armed() && agent.faults.contains_key("home"));
+        let (agent, _events) = still_agent(&dir);
+        assert!(agent.armed(), "the last known state counts after a restart");
+        let (agent, _events) = guarding(&TestDir::new());
+        assert!(!agent.armed(), "with none, it is not armed");
+    }
+
+    #[test]
+    fn a_threat_is_detected_for_sixty_seconds_after_the_last_confirmation() {
+        use super::super::Seen::{No, Unclear, Yes};
+        let dir = TestDir::new();
+        let (mut agent, _events) = guarding(&dir);
+        agent.input(alert("1.a", "gate", "person"));
+        let start = now();
+        let check = next_check(&mut agent, start);
+        agent.checked(&check, answered(Yes), start);
+        assert!(!detected(&agent, start), "the alarm is off");
+
+        agent.heard_home(alarm("armed_home"));
+        let mut at = start + 60;
+        for person in [No, Unclear] {
+            let check = next_check(&mut agent, at);
+            agent.checked(&check, answered(person), at);
+            assert!(!detected(&agent, at));
+            at += 5;
+        }
+        let check = next_check(&mut agent, at);
+        agent.checked(&check, answered(Yes), at + 200);
+        at += 200;
+        assert!(detected(&agent, at), "a late answer counts");
+        assert!(detected(&agent, at + 59) && !detected(&agent, at + 60));
+        let attributes = &agent.threatened.as_ref().unwrap().attributes;
+        assert_eq!(attributes["where"], "Gate");
+        assert_eq!(attributes["what"], "person");
+        let check = next_check(&mut agent, at + 50);
+        agent.checked(&check, answered(Yes), at + 55);
+        assert!(detected(&agent, at + 114) && !detected(&agent, at + 115));
+        agent.heard_home(alarm("disarmed"));
+        assert!(!detected(&agent, at + 56));
+        agent.heard_home(alarm("armed_home"));
+        assert!(!detected(&agent, at + 57), "it takes a new confirmation");
+        let (agent, _events) = still_agent(&dir);
+        assert!(agent.threatened.is_none(), "off after a restart");
+    }
+
+    #[test]
+    fn only_an_alarm_of_another_sensor_starts_an_analysis() {
+        let dir = TestDir::new();
+        let (mut agent, _events) = guarding(&dir);
+        agent.heard_home(alarm("triggered"));
+        assert!(agent.engine.open().is_none(), "it was not seen going off");
+        agent.heard_home(alarm("armed_away"));
+        agent.remember(Memory {
+            confirmed: Some(now()),
+            ..agent.memory.clone()
+        });
+        agent.heard_home(alarm("pending"));
+        agent.remember(Memory {
+            confirmed: Some(now() - 100),
+            ..agent.memory.clone()
+        });
+        agent.heard_home(alarm("triggered"));
+        assert!(agent.engine.open().is_none(), "Ruru's own");
+        agent.heard_home(alarm("armed_away"));
+        agent.heard_home(alarm("triggered"));
+        let check = next_check(&mut agent, now());
+        let cameras = vec!["gate".to_string(), "yard".into()];
+        let subject = Subject::Scan {
+            cameras,
+            alarm: true,
+        };
+        assert_eq!((check.subject, check.alarm), (subject, true));
+        assert_eq!(agent.engine.open().unwrap().messages.len(), 1);
+    }
+
+    #[test]
+    fn one_message_says_the_ai_is_lost_and_one_that_it_is_back() {
+        let dir = TestDir::new();
+        let (mut agent, _events) = guarding(&dir);
+        agent.heard_home(alarm("armed_away"));
+        agent.input(alert("1.a", "gate", "person"));
+        let mut at = now();
+        let failed = || Checked {
+            result: Err(Failure::Ai("No answer.".into())),
+            package: None,
+        };
+        let count = |agent: &Agent| agent.engine.open().unwrap().messages.len();
+        for _ in 0..3 {
+            let check = next_check(&mut agent, at);
+            agent.checked(&check, failed(), at);
+            assert_eq!(count(&agent), 1);
+            assert!(agent.faults.contains_key("ai") && !detected(&agent, at));
+            at += 60;
+        }
+        let check = next_check(&mut agent, at);
+        agent.checked(&check, answered(super::super::Seen::No), at);
+        assert_eq!(count(&agent), 2);
+        assert!(!agent.faults.contains_key("ai"));
+    }
+
+    #[test]
+    fn an_armed_alert_goes_from_frigate_to_the_sensor_and_its_own_alarm_adds_nothing() {
+        async_runtime::block_on(async {
+            for (person, wanted) in [("yes", "ON"), ("unclear", "OFF")] {
+                let mut stand = stand(None).await;
+                let reply = json!({ "choices": [{ "message": { "content":
+                    crate::security::testing::answer(person, "medium").to_string() } }] })
+                .to_string();
+                let (ai, mut asked) = server(move |_| reply.clone().into_bytes()).await;
+                let first = json!({ "a": {
+                    "alarm_control_panel.home": { "s": "armed_away", "a": {} },
+                    "binary_sensor.gate": { "s": "off", "a": { "friendly_name": "Side gate" } },
+                } });
+                let ha = crate::security::testing::home_assistant(true, first).await;
+                let mut config = stand.files.config().unwrap();
+                config.home = home_config().home;
+                config.home.url = ha.url.clone();
+                config.home.entities = vec!["binary_sensor.gate".into()];
+                config.home.cameras = vec!["front_door".into()];
+                config.ai = home_config().ai;
+                config.ai.url = ai;
+                stand.files.save_config(&config).unwrap();
+                stand
+                    .files
+                    .change_controls(|controls| controls.analysis = false)
+                    .unwrap();
+                let agent = tokio::spawn(serve(stand.files.clone()));
+                stand.hear("detected/availability", "online").await;
+                within("the alarm's state", async {
+                    while stand.files.memory().alarm.is_none() {
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                    }
+                    Some(())
+                })
+                .await;
+                ha.send
+                    .send(json!({ "c": { "binary_sensor.gate": { "+": { "s": "on" } } } }))
+                    .unwrap();
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                stand
+                    .publish
+                    .send(("frigate/reviews".into(), review("new")))
+                    .unwrap();
+                let question = within("the question", asked.recv()).await;
+                assert!(question.contains("Work out what happened."));
+                assert!(question.contains("Side gate"));
+                stand.hear("threat/state", "medium").await;
+                if wanted == "ON" {
+                    stand.hear("detected/state", "ON").await;
+                    let message = within("the message", stand.messages.recv()).await;
+                    assert!(
+                        message.contains("Medium threat: ") && message.contains("\"priority\":8")
+                    );
+                    ha.send
+                        .send(json!({ "c": { "alarm_control_panel.home": { "+": { "s": "triggered" } } } }))
+                        .unwrap();
+                    tokio::time::sleep(Duration::from_millis(1500)).await;
+                    assert!(asked.try_recv().is_err(), "no second analysis");
+                    assert!(stand.messages.try_recv().is_err());
+                } else {
+                    within("another try", asked.recv()).await;
+                    assert!(stand.messages.try_recv().is_err());
+                    ha.send
+                        .send(json!({ "c": { "alarm_control_panel.home": { "+": { "s": "triggered" } } } }))
+                        .unwrap();
+                    let message = within("the alarm", stand.messages.recv()).await;
+                    assert!(message.contains("The alarm went off"));
+                }
+                agent.abort();
+            }
         });
     }
 }

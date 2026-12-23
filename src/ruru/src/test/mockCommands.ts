@@ -2,7 +2,7 @@ import type { InvokeArgs } from "@tauri-apps/api/core";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import type { AppInfo } from "../app/api";
 import type { Camera, FrigateStatus } from "../app/frigate";
-import type { Activity, AiInput, Assessment, DeviceLink, DynamicWall, GotifyInput, HostControlsCredentials, HostControlsStatus, IncidentDetail, IncidentItem, MailInput, MqttInput, PastIncident, People, PersonInput, RemoteAccess, RemoteAccessInput, ReportItem, SavedLayout, SecurityAgent, SecurityInput, Settings, StreamPlayback, UpdateChannel, Verdict, WallOptions, WallReport } from "../app/api";
+import type { Activity, AiInput, Assessment, DeviceLink, DynamicWall, GotifyInput, HostControlsCredentials, HomeEntity, HomeInput, HostControlsStatus, IncidentDetail, IncidentItem, MailInput, MqttInput, PastIncident, People, PersonInput, RemoteAccess, RemoteAccessInput, ReportItem, SavedLayout, SecurityAgent, SecurityInput, Settings, StreamPlayback, UpdateChannel, Verdict, WallOptions, WallReport } from "../app/api";
 
 type Commands = {
   app_info: () => AppInfo;
@@ -53,6 +53,7 @@ type Commands = {
   security_incident: (args: { id: string }) => IncidentDetail;
   respond_to_incident: (args: { id: string; response: Verdict }) => IncidentDetail;
   analyse_recent_events: (args: { target: string; minutes: number }) => null;
+  test_security_home: (args: { home: HomeInput }) => HomeEntity[];
   test_security_mail: (args: { mail: MailInput }) => null;
   try_security_report: (args: { id: string; ai: AiInput; reportAi: AiInput | null; reviewer: string; instructions: string; normal: string }) => string;
 };

@@ -121,7 +121,7 @@ export default function Report({ walk, ...props }: ReportProps) {
             <span>{eventText(event)}</span> <Cites {...props} cites={[{ event: index }, ...pictures(incident.pictures.filter((picture) => eventOf(events, picture) === index).map(({ token }) => token))]} />
           </p>
         ))}
-        <p className="muted pending">{last ? `The AI could not answer: ${last.why}` : "The AI has not answered yet. The pictures and events are here as they come."}</p>
+        <p className="muted pending">{last ? `The AI could not answer: ${last.why}` : incident.ended === null || incident.report ? "The AI has not answered yet. The pictures and events are here as they come." : "The AI did not look at this."}</p>
       </>
     );
   };

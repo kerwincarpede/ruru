@@ -25,6 +25,12 @@ describe("what Ruru is doing", () => {
     expect([unfinished(open), unfinished({ ...open, ended: 1090, report }), unfinished(done)]).toEqual([true, true, false]);
   });
 
+  it("waits for no report once an unconfirmed one ended", () => {
+    const quiet = { ...open, ended: 1090 };
+    expect([unfinished(quiet), says(quiet)]).toEqual([false, null]);
+    expect(news(open, quiet)).toBe("It is over. There is no report.");
+  });
+
   it("tells one without an answer yet from one that got none", () => {
     expect([pending(open), pending({ ...open, threat: "low" }), pending(done)]).toEqual([true, false, false]);
     const writing = { ...done, threat: null };

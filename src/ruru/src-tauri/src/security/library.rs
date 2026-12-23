@@ -243,7 +243,7 @@ mod tests {
             ("the subject", letter.subject),
             ("the email", letter.text),
             ("the attached report", attached),
-            ("Gotify", render::gotify(&report, None).to_string()),
+            ("Gotify", render::gotify(&report, None, false).to_string()),
             ("Home Assistant", render::attributes(&report).to_string()),
         ] {
             assert!(!text.contains("Sam"), "{what}: {text}");

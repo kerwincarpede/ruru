@@ -49,8 +49,8 @@ export default function Progress({ incident, now, error, read, grew }: ProgressP
     return (
       <div className="doing is-done">
         <Icon name="tick" />
-        <p>The report is ready. This page is complete.</p>
-        <Stages phase={PHASES.length} />
+        <p>{incident.report ? "The report is ready. This page is complete." : "It is over. The AI confirmed no person or vehicle, so there is no report."}</p>
+        {incident.report && <Stages phase={PHASES.length} />}
       </div>
     );
   }

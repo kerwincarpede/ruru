@@ -1,5 +1,5 @@
 use super::{
-    Confidence,
+    Confidence, Threat,
     assess::{level, local},
     incident::{Assessed, Incident, Still},
     report::Report,
@@ -141,7 +141,7 @@ fn on(cameras: &[String]) -> String {
     list(&names)
 }
 
-fn at(time: u64) -> String {
+pub fn at(time: u64) -> String {
     local(time, "%H:%M")
 }
 
@@ -215,6 +215,20 @@ pub fn start(incident: &Incident, brief: Brief, alone: bool) -> Words {
     words(facts(incident), body(&lead, "", &[others, next]), picture)
 }
 
+pub fn alarm(now: u64, ai: bool, picture: Option<&Still>) -> Words {
+    let lead = format!("Another sensor set the alarm off at {}.", at(now));
+    let next = if ai {
+        "Ruru is checking the cameras."
+    } else {
+        "Open it to see the pictures."
+    };
+    words(
+        "The alarm went off".into(),
+        body(&lead, "", &[next]),
+        picture,
+    )
+}
+
 pub fn assessed(incident: &Incident, new: &Assessed) -> Words {
     let result = &new.result;
     let newest = |stills: &[Still]| stills.iter().max_by_key(|still| still.shows).cloned();
@@ -260,8 +274,8 @@ pub fn joined(incident: &Incident, new: &[String], since: u64, brief: Brief) -> 
     let lead = format!("Now seen on {} at {}{after}.", on(new), at(since));
     let threat = match incident.assessments.last().map(|last| &last.result) {
         Some(last) if last.threat.is_some() => format!("Still {}.", inside(last.level())),
-        Some(last) => format!("Still not assessed: {}", inside(&last.why)),
-        None if brief.ai => "Not assessed yet.".into(),
+        Some(_) => "The AI has not answered yet.".into(),
+        None if brief.ai => "The AI has not answered yet.".into(),
         None => "Open it to see the pictures.".into(),
     };
     let picture = new
@@ -274,6 +288,10 @@ pub fn joined(incident: &Incident, new: &[String], since: u64, brief: Brief) -> 
     )
 }
 
+fn known_level(threat: Option<Threat>) -> &'static str {
+    threat.map_or("", |threat| level(Some(threat)))
+}
+
 fn period(level: &str, from: u64, to: u64, cameras: &[String]) -> String {
     let (from, to) = (at(from), at(to));
     let time = if from == to {
@@ -281,6 +299,9 @@ fn period(level: &str, from: u64, to: u64, cameras: &[String]) -> String {
     } else {
         format!("{from} to {to}")
     };
+    if level.is_empty() {
+        return outside(&format!("{time}, on {}.", on(cameras)));
+    }
     format!("{level}, {time}, on {}.", on(cameras))
 }
 
@@ -296,7 +317,7 @@ pub fn ended(incident: &Incident, now: u64) -> Words {
         None => String::new(),
     };
     let to = incident.ended.unwrap_or(now);
-    let lead = period(level(known), incident.started, to, &incident.cameras);
+    let lead = period(known_level(known), incident.started, to, &incident.cameras);
     words(
         format!("Ended: {}", inside(&incident.subject())),
         body(&lead, &prose, &["The report will be in Ruru."]),
@@ -330,13 +351,13 @@ pub fn ended_with(incident: &Incident, report: &Report) -> Words {
     let known = incident.known_threat();
     let threat = report.findings().map(|found| found.threat).or(known);
     let to = incident.ended.unwrap_or(report.to);
-    let lead = period(level(threat), incident.started, to, &incident.cameras);
+    let lead = period(known_level(threat), incident.started, to, &incident.cameras);
     let heading = match report.written.as_ref().map(|written| &written.title) {
         Some(title) if !title.is_empty() => title.clone(),
         _ => incident.subject(),
     };
     let failed = if known.is_some() {
-        "The report was not assessed. "
+        "The AI could not write the report. "
     } else {
         ""
     };
@@ -348,7 +369,8 @@ pub fn ended_with(incident: &Incident, report: &Report) -> Words {
 }
 
 pub fn reported(report: &Report) -> Words {
-    let lead = period(report.level(), report.from, report.to, &report.cameras);
+    let threat = report.findings().map(|found| found.threat);
+    let lead = period(known_level(threat), report.from, report.to, &report.cameras);
     words(
         format!("Report: {}", inside(report.heading())),
         findings(&lead, report, ""),
@@ -360,7 +382,7 @@ pub fn reported(report: &Report) -> Words {
 mod tests {
     use super::*;
     use crate::security::{
-        Assessment, Threat,
+        Assessment,
         report::{Written, tests as reports},
     };
 
@@ -481,11 +503,7 @@ mod tests {
         let words = joined(&incident, &new, 1010, BRIEF);
         check(&words);
         assert!(words.body.contains("moments after Front gate"));
-        assert!(
-            words
-                .body
-                .ends_with("Still not assessed: the AI did not answer.")
-        );
+        assert!(words.body.ends_with("The AI has not answered yet."));
     }
 
     #[test]
@@ -520,12 +538,12 @@ mod tests {
         assert!(
             words
                 .body
-                .contains("The report was not assessed. OpenAI refused the key.")
+                .contains("The AI could not write the report. OpenAI refused the key.")
         );
         incident.assessments.clear();
         let words = ended_with(&incident, &failed);
         check(&words);
-        assert!(words.body.starts_with("Not assessed, "));
+        assert!(!words.body.contains("ot assessed"));
         check(&reported(&failed));
         check(&ended(&incident, 1200));
         incident.assessments.push(answer(Some(Threat::Medium)));

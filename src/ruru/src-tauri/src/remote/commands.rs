@@ -14,7 +14,7 @@ use crate::{
     host_controls::{self, HostControlsCredentials},
     mqtt::{self, MqttInput},
     people::{GotifyInput, PersonInput},
-    security::{self, AiInput, MailInput, SecurityInput, Verdict},
+    security::{self, AiInput, HomeInput, MailInput, SecurityInput, Verdict},
     settings::{self, DynamicWall, SavedLayout, SharedSettings, UpdateChannel, WallOptions},
     update,
 };
@@ -104,6 +104,9 @@ pub enum Request {
     },
     TestSecurityMail {
         mail: MailInput,
+    },
+    TestSecurityHome {
+        home: HomeInput,
     },
     SecurityPastIncidents,
     TrySecurityIncident {
@@ -350,6 +353,7 @@ async fn answer(app: &AppHandle, request: Request, visitor: &Visitor) -> Result<
             json(security::test_security_ai(ai, reports).await?)
         }
         Request::TestSecurityMail { mail } => json(security::test_security_mail(mail).await?),
+        Request::TestSecurityHome { home } => json(security::test_security_home(home).await?),
         Request::SecurityPastIncidents => json(security::security_past_incidents().await?),
         Request::TrySecurityIncident {
             id,
@@ -511,7 +515,8 @@ mod tests {
         let ai = json!({ "provider": "none", "model": "", "url": "", "key": null });
         let mail = json!({ "host": "", "port": 0, "security": "tls", "username": "", "password": null, "from": "", "to": "" });
         let report = json!({ "ai": null, "instructions": "", "gotify": true, "homeAssistant": true, "email": false, "mail": mail, "keepDays": 30 });
-        let agent = json!({ "enabled": true, "analysis": null, "cameras": [], "alerts": true, "detections": false, "linkAddress": "", "ai": ai, "instructions": "", "normal": "", "report": report });
+        let home = json!({ "url": "", "token": null, "entities": [], "alarm": "", "cameras": [] });
+        let agent = json!({ "enabled": true, "analysis": null, "cameras": [], "alerts": true, "detections": false, "linkAddress": "", "ai": ai, "instructions": "", "normal": "", "report": report, "home": home });
         let options = serde_json::to_value(WallOptions::default()).unwrap();
         let dynamic = serde_json::to_value(DynamicWall::default()).unwrap();
         let layout = json!({ "tiles": [], "hidden": [] });
@@ -552,6 +557,7 @@ mod tests {
             ("save_security_agent", json!({ "input": agent })),
             ("test_security_ai", json!({ "ai": ai, "reports": false })),
             ("test_security_mail", json!({ "mail": mail })),
+            ("test_security_home", json!({ "home": home })),
             ("security_past_incidents", json!({})),
             (
                 "try_security_incident",

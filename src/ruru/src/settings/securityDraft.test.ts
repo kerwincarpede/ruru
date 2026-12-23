@@ -39,6 +39,7 @@ const draft: SecurityDraft = {
   linkAddress: "",
   ai: { provider: "none", model: "", url: "", key: "", instructions: "Judge", normal: "" },
   report: savedReportDraft(settings),
+  home: { url: "", token: "", entities: [], alarm: "", everyCamera: true, chosen: [] },
 };
 const ollama = { provider: "ollama" as const, model: "eyes", url: "http://o", key: "" };
 
@@ -83,6 +84,8 @@ describe("what stops a save", () => {
       ["Enter the mail password again. It is needed when you change the mail server.", "delivery"],
       ["Enter from 1 to 10 addresses to send reports to.", "delivery"],
       ["A chosen camera is not valid.", "watch"],
+      ["A chosen alarm camera is not valid.", "home"],
+      ["Enter the Home Assistant token.", "home"],
       ["Report instructions can have up to 4000 characters.", "told"],
       ["Reports: Enter the AI’s model.", "ai"],
       ["Enter an Ollama URL starting with http:// or https://.", "ai"],

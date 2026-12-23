@@ -4,10 +4,12 @@ import { saveSecurityAgent, securityAgent, type ReportItem, type SecurityAgent }
 import { aiGets, reportAiGets, reviewerGets, type AiDraft } from "./aiDraft";
 import Fold from "./Fold";
 import type { ReportDraft } from "./reportDraft";
+import { homeNow } from "./homeDraft";
 import SaveBar from "./SaveBar";
 import SecurityAi from "./SecurityAi";
 import SecurityDelivery from "./SecurityDelivery";
 import { aiNow, changed, deliveryNow, draftOf, inputOf, PARTS, problemFrom, problemWith, reportProvider, savedNow, sentNow, toldNow, unsavedParts, watchNow, type Part, type Problem, type SecurityDraft } from "./securityDraft";
+import SecurityHome from "./SecurityHome";
 import SecurityReports from "./SecurityReports";
 import { message, type Test } from "./securityText";
 import SecurityTexts from "./SecurityTexts";
@@ -265,6 +267,17 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
               )}
             </fieldset>
           </Fold>
+          <Fold {...fold("home")} now={homeNow(draft.home)}>
+            <SecurityHome
+              agent={agent}
+              saved={saved.home}
+              home={draft.home}
+              noAi={ai.provider === "none"}
+              cameras={cameras}
+              onHome={(part) => change({ home: { ...draft.home, ...part } })}
+              remote={remote}
+            />
+          </Fold>
           <Fold {...fold("ai")} now={aiNow(draft)}>
             <SecurityAi agent={agent} saved={saved} draft={draft} invalid={problem?.field} onAi={changeAi} onReport={changeReport} remote={remote} />
           </Fold>
@@ -290,15 +303,18 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
             <dl className="security-sent">
               <dt>Home Assistant</dt>
               <dd>
-                The newest picture, the incident’s cameras, objects and reasons, the AI’s assessment, any fault{report.homeAssistant && ", and the last report with one picture"}, through
-                your MQTT broker.
+                The newest picture, the incident’s cameras, objects and reasons, the AI’s assessment, whether a threat is detected, any fault{report.homeAssistant && ", and the last report with one picture"}, through
+                your MQTT broker. Ruru only reads the entities you choose there, and cannot control anything.
               </dd>
               <dt>Gotify</dt>
               <dd>The cameras, objects, reason, AI’s assessment{report.gotify && " and report"}, to each person’s server, with links to pictures when a link address is set.</dd>
               <dt>Email</dt>
               <dd>{report.email ? "Each report with its pictures, through your mail server to the addresses you entered." : "Nothing."}</dd>
               <dt>AI</dt>
-              <dd>{aiGets(ai.provider)}</dd>
+              <dd>
+                {aiGets(ai.provider)}
+                {ai.provider !== "none" && draft.home.url.trim() && " It also gets the changes and states of the Home Assistant entities you chose."}
+              </dd>
               <dt>AI for reports</dt>
               <dd>{reportAiGets(writer)}</dd>
               <dt>Second AI</dt>

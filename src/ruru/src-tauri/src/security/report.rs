@@ -15,6 +15,7 @@ use super::{
     config::Files,
     diagram::Diagram,
     frigate::{PastReview, Severity, Track},
+    home::{self, Change},
     incident::{Incident, Response, Shot, Still},
     now, partial,
     post::{Post, Send},
@@ -160,6 +161,8 @@ pub struct Report {
     pub people: Option<Post>,
     #[serde(default)]
     pub tracks: Vec<Track>,
+    #[serde(default)]
+    pub activity: Vec<Change>,
 }
 
 pub fn spread(stills: &[Still], count: usize) -> Vec<Still> {
@@ -218,6 +221,7 @@ impl Report {
             sends: [Send::new(), Send::new(), Send::new()],
             people: None,
             tracks: Vec::new(),
+            activity: Vec::new(),
         }
     }
 
@@ -244,12 +248,13 @@ impl Report {
                     at: asked.at,
                     until: None,
                     camera: String::new(),
-                    what: format!("Request: {}", asked.reason),
+                    what: asked.what(),
                 })
                 .collect(),
             stills: spread(&incident.stills, PICTURES),
             assessments,
             responses: incident.responses.clone(),
+            activity: incident.activity.clone(),
             ..Self::new(incident.id.clone(), incident.headline(), now)
         }
     }
@@ -298,7 +303,7 @@ impl Report {
                         at: asked.at,
                         until: None,
                         camera: String::new(),
-                        what: format!("Request: {}", asked.reason),
+                        what: asked.what(),
                     }),
             );
         }
@@ -561,6 +566,7 @@ impl Report {
                 "zones": track.zones,
                 "path": path(track),
             })).collect::<Vec<_>>(),
+            "sensor_changes_from_home_assistant": home::told(&self.activity),
             "live_warning": self.warning().map(|earlier| json!({
                 "at": hour(earlier.at),
                 "threat": earlier.threat,
@@ -905,6 +911,7 @@ pub mod tests {
             camera: camera.into(),
             shows,
             saved: shows,
+            close: false,
         }
     }
 

@@ -91,6 +91,7 @@ mod tests {
                 camera: "yard".into(),
                 shows: 1000,
                 saved: 1000,
+                close: false,
             };
             incident.stills = vec![still.clone()];
             store.save(&incident).unwrap();
@@ -116,8 +117,7 @@ mod tests {
             assert_eq!(listed[0].title, "Gate beam");
             assert_eq!(listed[0].saved.as_ref().unwrap().why, "It was dark.");
 
-            let answer =
-                r#"{"seen":"A cat.","why":"Cats are normal.","threat":"none","confidence":"high"}"#;
+            let answer = crate::security::testing::answer("no", "none").to_string();
             let reply = json!({ "choices": [{ "message": { "content": answer } }] });
             let (url, mut asked) = server(move |_| reply.to_string().into_bytes()).await;
             let ai = Ai {

@@ -12,6 +12,8 @@ pub const MAX_STILL: usize = 2 * 1024 * 1024;
 const HEIGHT: &str = "720";
 const CLOSE_HEIGHT: &str = "360";
 const TRACKS: usize = 6;
+const MAX_DETECTIONS: usize = 16;
+const FRAME_HEIGHT: &str = "1080";
 const LESSER: usize = 2;
 const POINTS: usize = 6;
 const TRACK_REACH: u64 = 60;
@@ -40,6 +42,7 @@ pub struct ReviewEvent {
     pub severity: Severity,
     pub stage: Stage,
     pub objects: Vec<String>,
+    pub detections: Vec<String>,
 }
 
 impl ReviewEvent {
@@ -68,6 +71,7 @@ struct Segment {
 #[serde(default)]
 struct SegmentData {
     objects: Vec<String>,
+    detections: Vec<String>,
 }
 
 fn valid_review_id(id: &str) -> bool {
@@ -90,10 +94,18 @@ pub fn parse_review(payload: &[u8]) -> Option<ReviewEvent> {
     if !valid_review_id(&id) || !valid_camera_name(&camera) {
         return None;
     }
+    let detections = data
+        .detections
+        .iter()
+        .filter(|id| valid_review_id(id))
+        .take(MAX_DETECTIONS)
+        .cloned()
+        .collect();
     Some(ReviewEvent {
         id,
         camera,
         severity,
+        detections,
         stage: wire.stage,
         objects: labels(data),
     })
@@ -405,6 +417,110 @@ pub async fn tracks(
     parse_tracks(&get(client, base, &path).await?, cameras, from, to)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Area {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Detection {
+    pub label: String,
+    pub started: f64,
+    pub ended: bool,
+    pub score: Option<f64>,
+    pub zones: Vec<String>,
+    pub area: Option<Area>,
+    pub path: Vec<Point>,
+    pub last: Option<(f32, f32)>,
+}
+
+#[derive(Deserialize)]
+struct DetectionItem {
+    label: String,
+    start_time: f64,
+    end_time: Option<f64>,
+    #[serde(default)]
+    zones: Vec<String>,
+    #[serde(default)]
+    data: DetectionData,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct DetectionData {
+    #[serde(rename = "box")]
+    area: Option<(f32, f32, f32, f32)>,
+    score: Option<f64>,
+    top_score: Option<f64>,
+    path_data: Option<Vec<((f32, f32), f64)>>,
+}
+
+fn parse_detection(text: &str) -> Option<Detection> {
+    let item: DetectionItem = serde_json::from_str(text).ok()?;
+    let part = |value: f32| (0.0..=1.0).contains(&value);
+    let path = item.data.path_data.unwrap_or_default();
+    Some(Detection {
+        label: item.label.chars().take(64).collect(),
+        started: item.start_time,
+        ended: item.end_time.is_some(),
+        score: item.data.top_score.or(item.data.score),
+        zones: item
+            .zones
+            .into_iter()
+            .filter(|zone| zone.len() <= 64)
+            .take(8)
+            .collect(),
+        area: item
+            .data
+            .area
+            .filter(|(x, y, w, h)| part(*x) && part(*y) && part(*w) && part(*h))
+            .filter(|(_, _, w, h)| *w > 0.0 && *h > 0.0)
+            .map(|(x, y, w, h)| Area { x, y, w, h }),
+        last: path
+            .last()
+            .map(|(at, _)| *at)
+            .filter(|(x, y)| part(*x) && part(*y)),
+        path: path
+            .into_iter()
+            .map(|((x, y), at)| Point {
+                at: at as u64,
+                x: percent(x),
+                y: percent(y),
+            })
+            .collect(),
+    })
+}
+
+pub async fn detection(client: &reqwest::Client, base: &str, id: &str) -> Option<Detection> {
+    let text = get(client, base, &format!("/api/events/{id}")).await.ok()?;
+    parse_detection(&text)
+}
+
+pub async fn frame(
+    client: &reqwest::Client,
+    base: &str,
+    camera: &str,
+    at: Option<u64>,
+) -> Result<Vec<u8>, StillError> {
+    let shot = at.map_or_else(|| Shot::live(camera), |at| Shot::recorded(camera, at));
+    fetch(client, frame_url(base, &shot), &shot).await
+}
+
+fn frame_url(base: &str, shot: &Shot) -> Result<url::Url, String> {
+    let mut url = still_url(base, shot)?;
+    if shot.at.is_none() {
+        url.set_query(None);
+    } else {
+        url.query_pairs_mut()
+            .clear()
+            .append_pair("height", FRAME_HEIGHT);
+    }
+    Ok(url)
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct StillError {
     pub unreachable: bool,
@@ -448,6 +564,14 @@ pub async fn still(
     base: &str,
     shot: &Shot,
 ) -> Result<Vec<u8>, StillError> {
+    fetch(client, still_url(base, shot), shot).await
+}
+
+async fn fetch(
+    client: &reqwest::Client,
+    url: Result<url::Url, String>,
+    shot: &Shot,
+) -> Result<Vec<u8>, StillError> {
     let failed = |message: String| StillError {
         unreachable: false,
         message: format!("No still from {}: {message}", shot.camera),
@@ -457,7 +581,7 @@ pub async fn still(
         message: format!("No still from {}: {err}", shot.camera),
     };
     let mut response = client
-        .get(still_url(base, shot).map_err(failed)?)
+        .get(url.map_err(failed)?)
         .timeout(if shot.at.is_none() {
             LIVE_TIMEOUT
         } else {
@@ -508,7 +632,7 @@ mod tests {
                     "start_time": 1718987129.3,
                     "end_time": null,
                     "severity": "alert",
-                    "data": { "objects": ["person", "car"], "zones": [] }
+                    "data": { "objects": ["person", "car"], "zones": [], "detections": ["1.a", "../x"] }
                 }
             })
             .to_string()
@@ -519,6 +643,7 @@ mod tests {
         assert_eq!(event.severity, Severity::Alert);
         assert_eq!(event.stage, Stage::New);
         assert_eq!(event.objects, ["person", "car"]);
+        assert_eq!(event.detections, ["1.a"]);
         assert!(parse_review(review("genai", "front_door").as_bytes()).is_none());
         assert!(parse_review(review("new", "").as_bytes()).is_none());
         assert!(parse_review(b"{").is_none());
@@ -608,6 +733,28 @@ mod tests {
         assert_eq!(alert.points(), [at(1010, 12, 100), at(1022, 50, 50)]);
         assert_eq!(alert.moments(), [1015, 1010, 1022]);
         assert!(parse_tracks("{}", &[], 0, 1).is_err());
+    }
+
+    #[test]
+    fn a_detection_gives_its_place_and_path() {
+        let text = serde_json::json!({
+            "label": "person", "start_time": 1000.5, "end_time": null, "zones": ["drive"],
+            "data": { "box": [0.4, 0.2, 0.1, 0.3], "top_score": 0.8,
+                      "path_data": [[[0.45, 0.5], 1000.5], [[0.6, 0.7], 1002.0]] },
+        });
+        let found = parse_detection(&text.to_string()).unwrap();
+        assert!(!found.ended && found.last == Some((0.6, 0.7)));
+        assert_eq!(found.area.map(|area| area.h), Some(0.3));
+        let odd = text.to_string().replace("0.4,", "4.0,");
+        assert_eq!(parse_detection(&odd).unwrap().area, None);
+        assert_eq!(
+            frame_url("http://f", &shot(None)).unwrap().as_str(),
+            "http://f/api/front%20door/latest.jpg"
+        );
+        assert_eq!(
+            frame_url("http://f", &shot(Some(9))).unwrap().as_str(),
+            "http://f/api/front%20door/recordings/9/snapshot.jpg?height=1080"
+        );
     }
 
     #[test]
