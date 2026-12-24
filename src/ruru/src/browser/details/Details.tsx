@@ -17,6 +17,7 @@ import { useSaved } from "../saved";
 import { useAnswered } from "../useAnswer";
 import { useReply } from "../useReply";
 import Cost from "./Cost";
+import Edge from "./Edge";
 import Fold from "./Fold";
 import More from "./More";
 import Recorded from "./Recorded";
@@ -183,6 +184,7 @@ export default function Details({ item, detail, error, onReport, head, spread = 
       <aside ref={panel} className={className} style={style} aria-label="Details" role={phone && sheet ? "dialog" : undefined} aria-modal={phone && sheet && open ? true : undefined} inert={!open || report} tabIndex={-1}>
         {shows && (
           <>
+            {!settled && !sheet && <Edge />}
             {!settled && (
               <header className="details-head" {...handle}>
                 <h2>Details</h2>

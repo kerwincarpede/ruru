@@ -1,8 +1,10 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { IncidentItem } from "../../app/api";
 import { incidentAddress } from "../address";
+import { keepOpen, keptOpen } from "../details/kept";
 import { useDetail, type Details, type Read } from "../details";
 import { closeOver, followPath, keptNow, openPath, visitNow, type Visit } from "../history";
+import { layoutNow } from "../layout";
 import { createPlace, type Place, type PlaceActions, type PlaceStore, type Target } from "./place";
 
 const REST_MS = 140;
@@ -18,6 +20,7 @@ export const PlaceContext = createContext<{ store: PlaceStore; details: Details;
 export function useMakePlace(items: IncidentItem[] | null, details: Details, visit: Visit) {
   const [store] = useState(() =>
     createPlace({
+      panel: layoutNow() === "desk" && keptOpen(),
       detailOf: (id) => details.get(id).detail,
       moved: ({ id, at, camera }) => {
         const now = visitNow();
@@ -41,6 +44,10 @@ export function useMakePlace(items: IncidentItem[] | null, details: Details, vis
   return useMemo(() => {
     const actions: Actions = {
       ...store,
+      showPanel: (open) => {
+        store.showPanel(open);
+        if (layoutNow() === "desk") keepOpen(open);
+      },
       begin: () => {
         const { item, incidents } = store.now();
         const first = item ?? incidents[0];

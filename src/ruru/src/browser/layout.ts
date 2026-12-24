@@ -58,6 +58,8 @@ function refit(): void {
   for (const listener of listeners) listener();
 }
 
+export const layoutNow = () => now.layout;
+
 export function startLayout(): () => void {
   const queries = [COARSE, FOLDED].map((query) => window.matchMedia?.(query));
   refit();
