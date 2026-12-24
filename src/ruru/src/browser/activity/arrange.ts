@@ -295,7 +295,7 @@ function columns(story: IncidentStory, room: Room, desk: boolean): Plan {
   const pad = desk ? 36 : 16;
   const top = desk ? 36 : 10;
   const few = count <= 2;
-  const right = desk ? clamp(width * (few ? (width < 1700 ? 0.345 : 0.375) : 0.31), 380, width > 2200 ? 1060 : few ? 760 : 660) : clamp(width * (few ? 0.42 : 0.38), 320, 540);
+  const right = desk ? clamp(width * (few ? (width < 1700 ? 0.345 : 0.375) : 0.31), 380, width > 2200 ? 1060 : few ? 760 : 660) : clamp(width * (few ? 0.42 : count > 7 ? 0.34 : 0.38), count > 7 ? 292 : 320, 540);
   const need = (story.report ? (desk ? 330 : 262) : desk ? 240 : 200) * scale;
   const high = Math.min((right * 9) / 16, height - top - 24 - need);
   const endsX = width - pad - right;
@@ -368,7 +368,8 @@ function docked(story: IncidentStory, room: Room): Plan {
   const { width, height, measure, scale, layout } = room;
   const { sources, tracks } = story;
   const count = Math.max(1, tracks.length);
-  const phone = layout === "phone";
+  const phone = layout !== "low";
+  const window = phone && layout !== "phone";
   const small = !phone || height < 620 || (count > 1 && height < 860);
   const tile = small ? (phone ? TILE : 50) * Math.min(scale, 1.2) : 90;
   const foot = tile + (small && phone ? 18 : phone ? 12 : 8);
@@ -384,7 +385,19 @@ function docked(story: IncidentStory, room: Room): Plan {
   let left = 0;
   const trunk: Docked["trunk"] = [];
   const toneOf = ({ source }: PlacedSource) => (source.kind === "alarm" ? "alarm" : "accent");
-  if (phone) {
+  if (window) {
+    const side = clamp(width * 0.36, 230, 280);
+    const step = Math.min(TILE + 6, ((width - side - pad * 3) / WIDE + 8) / sources.length);
+    const grid = sources.length > 3 ? slimSources(sources, pad, 8, side) : gridSources(sources, { columns: 1, x: pad, y: 8, width: side, least: step - 8, short: true }, room);
+    placed = grid.placed;
+    const wide = width - side - pad * 3;
+    monitor = { x: side + pad * 2, y: 8, w: wide, h: Math.min(wide / WIDE, height * 0.4) };
+    head = Math.max(grid.bottom, monitor.y + monitor.h) + strip;
+    placed.forEach((one, index) => {
+      const from = midY(one.box);
+      trunk.push({ box: { x: pad + 14.8, y: from, w: 2.4, h: (placed[index + 1]?.box.y ?? head) - from }, tone: toneOf(one), lit: lit[index] });
+    });
+  } else if (phone) {
     const pair = (width - pad * 2 - 8) / 2;
     const many = sources.length > 2 || (sources.length === 2 && sources.every(({ name }) => linesOf(name, pair - 62, 15, 660, measure) <= 2));
     const full = width / WIDE;
@@ -481,7 +494,7 @@ function docked(story: IncidentStory, room: Room): Plan {
 export function arrangeIncident(story: IncidentStory, room: Room): Plan {
   const { width, height, layout } = room;
   const count = story.tracks.length;
-  if (layout === "phone" || layout === "low") return docked(story, room);
+  if (layout === "phone" || layout === "low" || (width < 800 && count * 84 > height * 0.55)) return docked(story, room);
   const lone = (story.moments.length > 0 || !story.known) && story.tracks.filter(({ shots }) => shots.length > 0).length <= 1 && count <= 2 && story.sources.length <= 2;
   let shape: Layout = layout === "desk" && width < 1180 ? "side" : layout;
   if (((shape === "top" && count > 7 && width >= 740) || (shape === "table" && count > 4)) && height < 860) shape = "side";

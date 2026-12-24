@@ -16,7 +16,7 @@ import { useReply } from "../useReply";
 import { arrangeIncident, type PlacedSource, type Plan } from "./arrange";
 import Bar from "./Bar";
 import Drawing, { Scroller } from "./Drawing";
-import type { Lane } from "./lanes";
+import type { Lane, Reach } from "./lanes";
 import { useLeft, type Left } from "./left";
 import { tellIncident, type IncidentStory } from "./model";
 import { Lit, Mark, Reading, Waits } from "./parts";
@@ -52,6 +52,8 @@ interface Seeker {
 }
 
 const onlyAfter = (time: number) => time + 0.005;
+
+const insetBy = ({ top, right, bottom, left }: Reach) => [top, right, bottom, left].map((by) => `${-by.toFixed(1)}px`).join(" ");
 
 const momentAt = ({ moments }: IncidentStory, play: number) => moments.findLastIndex((moment) => moment.play <= play + JUST);
 
@@ -180,7 +182,7 @@ function LaneRow({ lane, item, current, onPin, player, go }: LaneProps) {
             {told && <span className="number">{about}</span>}
           </div>
           {shots.map((hung) => {
-            const { shot, box, shown } = hung;
+            const { shot, box, shown, reach } = hung;
             const now = current?.at === shot.at && current.camera === shot.camera;
             return (
               <Lit key={shot.key} player={player} lit={[shot.play]}>
@@ -188,7 +190,7 @@ function LaneRow({ lane, item, current, onPin, player, go }: LaneProps) {
                   <button
                     type="button"
                     className={`${shown ? "activity-shot" : "activity-spot"}${taken}${now ? " is-shown" : ""}`}
-                    style={boxed(box)}
+                    style={{ ...boxed(box), "--reach": insetBy(reach) } as CSSProperties}
                     tabIndex={-1}
                     aria-label={`${name} ${exactClock(shot.at)}`}
                     aria-pressed={now}
@@ -241,7 +243,7 @@ function Ai({ plan, story, player, go }: Seeker & { plan: Plan; story: IncidentS
         <div className={`activity-looks number is-${side}${box.h < 72 ? " is-short" : ""}`} style={boxed(box)}>
           <b>{title}</b>
           {look && <span>{exactClock(look.at)}</span>}
-          {look && side !== "under" && <ThreatChip threat={look.threat} />}
+          {look && side !== "under" && (report?.finished ? <span>Report took over</span> : <ThreatChip threat={look.threat} />)}
         </div>
       )}
     </>
@@ -417,9 +419,9 @@ export default function IncidentDiagram({ item, detail: read, now, player, from,
       <AnswerCard plan={plan} story={story} item={item} {...seeker} />
     </>
   );
-  const clocks = plan.clocks.map(({ x, y, at }) => (
-    <span key={x} className="activity-time number" style={{ left: x, top: y }} aria-hidden="true">
-      {exactClock(at)}
+  const clocks = plan.clocks.map(({ x, y, text, note }) => (
+    <span key={text} className={note ? "activity-time is-note number" : "activity-time number"} style={{ left: x, top: y }} aria-hidden={!note}>
+      {text}
     </span>
   ));
   const monitor = <Monitor item={item} story={story} player={player} pinned={pinned} plan={plan} onLeave={onLeave} />;
