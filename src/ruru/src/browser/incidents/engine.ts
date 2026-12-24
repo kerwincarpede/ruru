@@ -67,14 +67,15 @@ export function createEngine({ scroller, list, playhead, clock }: Parts, { scrub
       if (near !== (under[index] ?? false)) labels[index]?.classList.toggle("is-under", near);
       under[index] = near;
     });
-    if (mode !== "scroll" && Math.abs(scroll - scrolled) > 0.5) {
+    if (mode !== "scroll" && Math.abs(scroll - scrolled) >= 1) {
       scrolled = scroll;
       scroller.scrollTop = scroll;
     }
   };
 
   const shortened = () => hand === null && scrolled > scroller.scrollTop && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1;
-  const ownScroll = () => mode === "still" && (Math.abs(scroller.scrollTop - scrolled) <= OWN_SCROLL || shortened());
+  const resized = () => hand === null && laid !== null && scroller.clientHeight !== laid.geometry.view;
+  const ownScroll = () => mode === "still" && (Math.abs(scroller.scrollTop - scrolled) <= OWN_SCROLL || shortened() || resized());
 
   const run = (now: number) => {
     const state = drive.tick(last ? (now - last) / 1000 : 1 / 60);
@@ -159,7 +160,9 @@ export function createEngine({ scroller, list, playhead, clock }: Parts, { scrub
     },
     wheel: () => {
       hand = "wheel";
-      if (mode === "still") drive.stop();
+      if (mode !== "still") return;
+      drive.stop();
+      settleSoon(WHEEL_REST);
     },
     grab: (y: number, there: boolean) => {
       clearTimeout(rest);

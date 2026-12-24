@@ -254,7 +254,9 @@ export function createPlace({ detailOf, moved }: Outside) {
       move({ ...first, playing: true });
       run();
     },
-    pause: () => change(still),
+    pause: () => {
+      if (state.playing) change(still);
+    },
     showClip: (clip) => change({ clip, ...still }),
     showPanel: (panel) => change({ panel }),
     filterBy: (kind) => {

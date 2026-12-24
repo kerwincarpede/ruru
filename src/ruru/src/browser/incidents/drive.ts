@@ -146,11 +146,11 @@ export function createDrive() {
       const seconds = Math.min(elapsed, LONGEST_FRAME);
       let still = true;
       if (hold) {
-        const { pointer } = hold;
+        const { pointer, from } = hold;
         const near = pointer < EDGE ? pointer / EDGE - 1 : Math.max(0, (pointer - geometry.view + EDGE) / EDGE);
         const { first, last } = ends();
         const more = near < 0 ? place.value > first : place.value < last;
-        if (near !== 0 && more && hold.pointer !== hold.from && mostOffset(geometry) > 0) {
+        if (near * (pointer - from) > 0 && more && mostOffset(geometry) > 0) {
           hold.extra += near * EDGE_SPEED * seconds;
           follow();
           still = false;
