@@ -526,7 +526,20 @@
     padding: 0 4px;
   }
 
-  :root:is([data-layout="top"], [data-layout="side"]) .timeline-top h2 {
+  :root:is([data-layout="top"], [data-layout="side"]) .scene:not([data-inline]) .timeline-top h2 {
     display: none;
+  }
+
+  :root[data-layout="top"][data-rail] .scene[data-inline] .timeline-top {
+    flex-wrap: wrap;
+    gap: 0;
+    height: auto;
+    padding: 2px 4px 2px 16px;
+  }
+
+  :root[data-layout="top"] .scene[data-inline] .timeline-top .segments {
+    flex: 1 0 100%;
+    order: 1;
+    margin-left: -9px;
   }
 }

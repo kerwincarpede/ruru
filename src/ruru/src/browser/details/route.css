@@ -1,7 +1,6 @@
 .route {
   margin: 4px 0 14px;
   container-type: inline-size;
-  scroll-margin-top: 12px;
 }
 
 .route-keys {

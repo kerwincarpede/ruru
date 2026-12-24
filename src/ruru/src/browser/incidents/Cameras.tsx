@@ -8,7 +8,7 @@ import { pictureKey } from "./pictures";
 import Still from "./Still";
 import { usePlace, usePlaceActions } from "./usePlace";
 
-const FADE = 28;
+const FADE = 40;
 
 function centre(box: HTMLElement): void {
   const now = box.querySelector<HTMLElement>('[aria-pressed="true"]');
@@ -27,8 +27,15 @@ export default function Cameras() {
     const box = strip.current;
     if (!box) return;
     const fade = () => {
-      box.style.setProperty("--fade-left", `${Math.min(FADE, box.scrollLeft)}px`);
-      box.style.setProperty("--fade-right", `${Math.min(FADE, Math.max(0, box.scrollWidth - box.clientWidth - box.scrollLeft))}px`);
+      const before = Math.min(FADE, box.scrollLeft);
+      const after = Math.min(FADE, Math.max(0, box.scrollWidth - box.clientWidth - box.scrollLeft));
+      box.style.setProperty("--fade-left", `${before}px`);
+      box.style.setProperty("--fade-right", `${after}px`);
+      const { left, right } = box.getBoundingClientRect();
+      for (const camera of box.children) {
+        const name = camera.querySelector(".name")?.getBoundingClientRect();
+        camera.classList.toggle("is-cut", name !== undefined && (name.left < left + before / 2 - 1 || name.right > right - after / 2 + 1));
+      }
     };
     const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => {
       centre(box);

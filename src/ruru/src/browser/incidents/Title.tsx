@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { clock, dayName } from "../../app/times";
 import type { IncidentItem } from "../../app/api";
 import AnswerButtons from "../../ui/AnswerButtons";
@@ -17,30 +18,36 @@ import { usePlacePart, usePlaceActions } from "./usePlace";
 
 const LONG = 58;
 
-export default function Title({ item }: { item: IncidentItem }) {
+export function Words({ item }: { item: IncidentItem }) {
+  const cameras = usePlacePart((place) => place.cameras.length);
+  return (
+    <div className="title-words">
+      <h1 className={item.title.length > LONG ? "is-long" : undefined}>{item.title}</h1>
+      <div className="title-about">
+        <CauseLines item={item} named />
+        <div className="title-facts">
+          <span className="title-when">
+            {live(item) && <LiveTag alarm={rang(item)} />}
+            <span className="title-time">{`${dayName(item.started)} ${clock(item.started)}`}</span>
+            {cameras > 1 && <span className="title-cameras">{cameras} cameras</span>}
+          </span>
+          <ThreatChip threat={item.threat} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function Title({ item, children }: { item: IncidentItem; children?: ReactNode }) {
   const linked = useAccess() === "incident";
   const now = useAnswered(item);
   const { reply, question } = useReply(now);
-  const cameras = usePlacePart((place) => place.cameras.length);
   const panel = usePlacePart((place) => place.panel);
   const { showPanel } = usePlaceActions();
   const { layout } = useLayout();
   return (
     <header className="title">
-      <div className="title-words">
-        <h1 className={item.title.length > LONG ? "is-long" : undefined}>{item.title}</h1>
-        <div className="title-about">
-          <CauseLines item={item} named />
-          <div className="title-facts">
-            <span className="title-when">
-              {live(item) && <LiveTag alarm={rang(item)} />}
-              <span className="title-time">{`${dayName(item.started)} ${clock(item.started)}`}</span>
-              {cameras > 1 && <span className="title-cameras">{cameras} cameras</span>}
-            </span>
-            <ThreatChip threat={item.threat} />
-          </div>
-        </div>
-      </div>
+      {children}
       <div className="title-actions">
         <AnswerButtons answer={now.response} onAnswer={reply} />
         {question}

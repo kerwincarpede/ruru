@@ -152,7 +152,7 @@ describe("the plan of a diagram", () => {
   it("keeps long names inside their places", () => {
     const long: PlaceLine[] = FIVE.map(([, ...rest], index) => [["Pavement outside number twenty-two", "Llanfairpwllgwyngyllgogerychwyrndrobwll", "The long gravel driveway beside the hedge", "Double garage", "Path"][index], ...rest]);
     const { places } = clean(draw(long, [[0, 0], [0, 1], [0, 2], [0, 3], [0, 4], [0, 0]]));
-    for (const { lines } of places) expect(lines.length).toBeLessThanOrEqual(3);
+    for (const { lines } of places) expect(lines.length).toBeLessThanOrEqual(4);
   });
 
   it("moves a place whose spot is taken, and leaves out a step without a place", () => {
@@ -197,9 +197,16 @@ describe("a name on the map", () => {
   it("breaks between words, and inside one that is too long", () => {
     expect(wrap("Side path by the shed", 90)).toEqual(["Side path", "by the shed"]);
     expect(wrap("Conservatory", 60)).toEqual(["Conser-", "vatory"]);
-    const lines = wrap("One two three four five six", 40);
-    expect(lines).toHaveLength(3);
-    expect(lines[2]).toMatch(/…$/);
+  });
+
+  it("keeps the part that tells it from another", () => {
+    const others = new Set(["Back yard right", "Back yard right 2"]);
+    expect(wrap("Back yard right 2", 44, others)).toEqual(["Back", "yard", "right", "2"]);
+    const long = "Side path behind the garden shed";
+    const [left, right] = [`${long} left`, `${long} right`].map((name, _, all) => wrap(name, 60, new Set(all)));
+    expect(left.length).toBeLessThanOrEqual(4);
+    expect(left.join(" ")).toContain("…");
+    expect(left).not.toEqual(right);
   });
 });
 

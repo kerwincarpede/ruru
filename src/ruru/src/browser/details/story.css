@@ -106,6 +106,10 @@
   margin-top: 0.7em;
 }
 
+.story-grid section {
+  scroll-margin-top: 14px;
+}
+
 .story-grid h3 {
   margin: 32px 0 8px;
   font-size: var(--size-md);
@@ -330,5 +334,11 @@
   :root[data-layout]:not([data-layout="desk"], [data-layout="phone"]) .story-grid {
     justify-content: center;
     margin: 0 auto;
+  }
+}
+
+@media (pointer: coarse) {
+  .story-grid section > ul li:has(.sources) {
+    margin: 20px 0;
   }
 }

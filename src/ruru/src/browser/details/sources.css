@@ -73,7 +73,7 @@
 
 @media (pointer: coarse) {
   .sources {
-    gap: 6px;
+    gap: 20px 6px;
     margin-left: 4px;
   }
 

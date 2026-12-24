@@ -126,6 +126,11 @@
   top: 12px;
   right: 12px;
   bottom: auto;
+  background: var(--pale);
+  color: var(--on-pale);
+}
+
+.stage-pill.is-now.is-alarm {
   background: var(--red);
   color: var(--on-red);
 }

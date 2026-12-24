@@ -299,8 +299,17 @@ export default function Report({ detail, onClose }: ReportProps) {
         shut.current();
       } else if (HELD.has(event.key) && !(event.ctrlKey || event.metaKey || event.altKey)) event.stopImmediatePropagation();
     };
+    const onWheel = (event: Event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    const timeline = mark.current?.closest(".scene")?.querySelector(".timeline");
     window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
+    timeline?.addEventListener("wheel", onWheel, { capture: true, passive: false });
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      timeline?.removeEventListener("wheel", onWheel, true);
+    };
   }, []);
   const stage = own ? STAGES[stageOf(own)] : undefined;
   return (

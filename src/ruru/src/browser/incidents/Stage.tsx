@@ -4,6 +4,7 @@ import { exactClock } from "../../app/times";
 import Icon from "../../ui/Icon";
 import { showMessage } from "../../ui/message";
 import Name from "../../ui/Name";
+import { rang } from "../cause";
 import { useKeys } from "../keys";
 import Clip from "./Clip";
 import { toggleFullScreen } from "./fullScreen";
@@ -138,7 +139,7 @@ export default function Stage() {
         </button>
       )}
       {live && !following && (
-        <button type="button" className="stage-pill is-now" onClick={actions.follow}>
+        <button type="button" className={item && rang(item) ? "stage-pill is-now is-alarm" : "stage-pill is-now"} onClick={actions.follow}>
           Go to now
         </button>
       )}
