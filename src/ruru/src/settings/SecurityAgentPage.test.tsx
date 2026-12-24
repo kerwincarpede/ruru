@@ -75,6 +75,8 @@ const part = (name: string) => {
   if (head.getAttribute("aria-expanded") === "false") fireEvent.click(head);
 };
 
+const last = <T extends { cmd: string }>(calls: T[]) => calls.filter(({ cmd }) => cmd !== "security_agent").slice(-1)[0];
+
 describe("SecurityAgentPage", () => {
   it("starts off, with alerts on every camera", async () => {
     await open(off);
@@ -134,7 +136,7 @@ describe("SecurityAgentPage", () => {
     type("Link address", "http://wall.local:8790");
     click("button", "Save");
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-    expect(calls[calls.length - 1]).toEqual({
+    expect(last(calls)).toEqual({
       cmd: "save_security_agent",
       payload: {
         input: {
@@ -169,7 +171,7 @@ describe("SecurityAgentPage", () => {
     click("switch", "Incident analysis");
     click("button", "Save");
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-    expect(calls[calls.length - 1].payload).toMatchObject({ input: { analysis: false, cameras: [] } });
+    expect(last(calls).payload).toMatchObject({ input: { analysis: false, cameras: [] } });
   });
 
   it("shows how the service is doing", async () => {
@@ -228,7 +230,7 @@ describe("SecurityAgentPage", () => {
     type("What is normal at home", "The gate squeaks.");
     click("button", "Save");
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-    expect(calls[calls.length - 1].payload).toMatchObject({
+    expect(last(calls).payload).toMatchObject({
       input: { ai: { provider: "openrouter", model: "company/eyes", url: "", key: "secret" }, instructions: "Ruru's instructions", normal: "The gate squeaks." },
     });
   });
@@ -256,7 +258,7 @@ describe("SecurityAgentPage", () => {
     const answer = await screen.findByRole("region", { name: "The AI answered" });
     expect(answer).toHaveTextContent("High threat");
     expect(answer).toHaveTextContent("Confidence: medium");
-    expect(calls[calls.length - 1]).toEqual({ cmd: "test_security_ai", payload: { ai: { provider: "openai", model: "eyes-1", url: "", key: null }, reports: false } });
+    expect(last(calls)).toEqual({ cmd: "test_security_ai", payload: { ai: { provider: "openai", model: "eyes-1", url: "", key: null }, reports: false } });
     fail = true;
     type("API key", "wrong");
     expect(screen.queryByRole("region", { name: "The AI answered" })).not.toBeInTheDocument();
@@ -287,7 +289,7 @@ describe("SecurityAgentPage", () => {
     const answer = await screen.findByRole("region", { name: "New answer" });
     expect(answer).toHaveTextContent("Not assessed");
     expect(answer).toHaveTextContent("did not answer within 60 seconds");
-    expect(calls[calls.length - 1]).toEqual({
+    expect(last(calls)).toEqual({
       cmd: "try_security_incident",
       payload: { id: "2000-ab", ai: { provider: "openai", model: "eyes-1", url: "", key: null }, instructions: "Look harder.", normal: "Ruru's normal" },
     });
@@ -431,7 +433,7 @@ describe("SecurityAgentPage", () => {
     click("button", "Test the mail server");
     expect(await screen.findByText("Sent. Check your inbox.")).toBeInTheDocument();
     const mail = { host: "smtp.home.local", port: 587, security: "starttls", username: "me", password: "secret", from: "ruru@home.local", to: "me@home.local" };
-    expect(calls[calls.length - 1]).toEqual({ cmd: "test_security_mail", payload: { mail } });
+    expect(last(calls)).toEqual({ cmd: "test_security_mail", payload: { mail } });
     type("AI for reports", "claude-code");
     type("Report model", "claude-haiku-5-5");
     type("Report instructions", "Be brief.");
@@ -439,7 +441,7 @@ describe("SecurityAgentPage", () => {
     expect(screen.getByText(/Up to 25 pictures a report.*to Anthropic/)).toBeInTheDocument();
     click("button", "Save");
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-    expect(calls[calls.length - 1].payload).toMatchObject({
+    expect(last(calls).payload).toMatchObject({
       input: {
         report: {
           ai: { provider: "claude-code", model: "claude-haiku-5-5", url: "", key: null },
@@ -477,7 +479,7 @@ describe("SecurityAgentPage", () => {
     const { calls } = await open({ ...on, report: own }, { test_security_ai: () => high });
     click("button", "Test the report AI");
     expect(await screen.findByRole("region", { name: "The report AI answered" })).toHaveTextContent("High threat");
-    expect(calls[calls.length - 1]).toEqual({ cmd: "test_security_ai", payload: { ai: { provider: "openai", model: "eyes-2", url: "", key: null }, reports: true } });
+    expect(last(calls)).toEqual({ cmd: "test_security_ai", payload: { ai: { provider: "openai", model: "eyes-2", url: "", key: null }, reports: true } });
     type("Report instructions", "Be brief.");
     expect(screen.queryByRole("region", { name: "The report AI answered" })).not.toBeInTheDocument();
   });
@@ -576,10 +578,10 @@ describe("SecurityAgentPage", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     click("button", "Test the second AI");
     expect(await screen.findByRole("region", { name: "The second AI answered" })).toHaveTextContent("High threat");
-    expect(calls[calls.length - 1]).toEqual({ cmd: "test_security_ai", payload: { ai: { provider: "openai", model: " eyes-9 ", url: "", key: null }, reports: true } });
+    expect(last(calls)).toEqual({ cmd: "test_security_ai", payload: { ai: { provider: "openai", model: " eyes-9 ", url: "", key: null }, reports: true } });
     click("button", "Save");
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-    expect(calls[calls.length - 1].payload).toMatchObject({ input: { report: { reviewer: "eyes-9" } } });
+    expect(last(calls).payload).toMatchObject({ input: { report: { reviewer: "eyes-9" } } });
   });
 
   it("offers Claude Code's models by name, and any other by typing it", async () => {
@@ -685,7 +687,7 @@ describe("SecurityAgentPage", () => {
     fireEvent.click(alarmCameras.getByRole("checkbox", { name: "Garage" }));
     click("button", "Save");
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-    expect(calls[calls.length - 1].payload).toMatchObject({
+    expect(last(calls).payload).toMatchObject({
       input: { home: { url: "http://ha:8123", token: "secret", entities: ["lock.shed"], alarm: "alarm_control_panel.home", cameras: ["garage"] } },
     });
   });
@@ -706,7 +708,7 @@ describe("SecurityAgentPage", () => {
     expect(screen.getByLabelText("Alarm")).toHaveValue("alarm_control_panel.home");
     click("button", "Test Home Assistant");
     expect(await screen.findByText(refused)).toBeInTheDocument();
-    expect(calls[calls.length - 1].payload).toMatchObject({ home: { token: null } });
+    expect(last(calls).payload).toMatchObject({ home: { token: null } });
     type("Home Assistant address", "http://other:8123");
     expect(screen.queryByText(refused)).not.toBeInTheDocument();
     expect(screen.getByLabelText("Home Assistant token")).toHaveAttribute("placeholder", "");

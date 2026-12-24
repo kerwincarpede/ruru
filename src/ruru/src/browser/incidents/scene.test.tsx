@@ -44,7 +44,7 @@ beforeEach(() => {
   clip = () => new Response(null, { status: 206 });
   pictures = () => new Response(new Blob(["x"]));
   vi.stubGlobal("createImageBitmap", async (_: unknown, options?: { resizeWidth: number }) => ({ width: options?.resizeWidth ?? 1280, height: 720, close: () => {} }));
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage: () => {} } as never);
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(new Proxy({}, { get: () => () => ({ width: 40, addColorStop: () => {} }), set: () => true }) as never);
   vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(async function (this: HTMLMediaElement) {
     fireEvent.play(this);
   });

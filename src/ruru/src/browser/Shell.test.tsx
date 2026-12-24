@@ -131,7 +131,8 @@ describe("Activity over the page", () => {
     const sheet = within(await screen.findByRole("dialog", { name: "Activity" }));
     expect(path()).toBe("/activity/a1");
     expect(document.title).toBe("Activity · Ruru");
-    fireEvent.click(sheet.getAllByRole("button", { name: /Yard|Gate/ })[2]);
+    fireEvent.click(sheet.getByRole("button", { name: /^Yard \d/ }));
+    fireEvent.click(sheet.getByRole("button", { name: /^Open the incident at Yard/ }));
     await waitFor(() => expect(path()).toBe("/incidents/a1"));
     expect(screen.getByRole("button", { name: "Yard", pressed: true })).toBeInTheDocument();
   });

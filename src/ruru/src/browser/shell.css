@@ -19,8 +19,18 @@
 }
 
 .is-behind > .shell {
+  visibility: hidden;
   filter: brightness(0.45);
   transform: scale(0.965);
+  transition:
+    transform 0.45s var(--ease),
+    filter 0.45s,
+    visibility 0s 0.6s;
+}
+
+.is-behind:has(> .sheet.is-dragged) > .shell {
+  visibility: visible;
+  transition: none;
 }
 
 .skip {
