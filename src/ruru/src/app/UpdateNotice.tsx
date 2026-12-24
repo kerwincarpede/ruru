@@ -1,4 +1,6 @@
+import "./update.css";
 import type { UpdateStatus } from "./updates";
+import Button from "../ui/Button";
 
 interface Props {
   status: UpdateStatus;
@@ -9,7 +11,7 @@ export default function UpdateNotice({ status, onClose }: Props) {
   if (status.state === "downloading") {
     const { percent } = status;
     return (
-      <section className="update-prompt" role="status">
+      <section className="update is-status" role="status">
         <p>
           Downloading Ruru {status.version}
           {percent === null ? "…" : `: ${percent}%.`} Ruru will restart when it’s done.
@@ -25,21 +27,21 @@ export default function UpdateNotice({ status, onClose }: Props) {
   }
   if (status.state === "installing") {
     return (
-      <section className="update-prompt" role="status">
+      <section className="update is-status" role="status">
         <p>Installing Ruru {status.version}. Ruru will restart in a moment.</p>
       </section>
     );
   }
   return (
-    <section className="update-prompt" role="alert">
+    <section className="update is-status" role="alert">
       <p>
         Ruru {status.version} could not be installed.{status.automatic ? " Ruru will try again later." : ""}
       </p>
       <p className="update-error">{status.message}</p>
       <div className="update-actions">
-        <button type="button" onClick={onClose}>
+        <Button onClick={onClose}>
           OK
-        </button>
+        </Button>
       </div>
     </section>
   );

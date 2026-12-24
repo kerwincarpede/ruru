@@ -1,0 +1,137 @@
+.wall-notice {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  min-height: 0;
+  padding: 24px;
+  overflow-y: auto;
+  background: var(--well);
+  color: var(--soft);
+  text-align: center;
+}
+
+.wall-notice.is-overlay {
+  position: fixed;
+  z-index: 12;
+  inset: 0;
+}
+
+.wall-notice:has(+ .wall) {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+}
+
+.wall-notice-owl {
+  flex: none;
+  width: 150px;
+  height: 100px;
+}
+
+.wall-notice h2 {
+  margin-top: 14px;
+  color: var(--text);
+  font-size: var(--size-xl);
+}
+
+.wall-notice p {
+  max-width: 34rem;
+  margin: 8px 0 0;
+  text-wrap: pretty;
+}
+
+.wall-notice strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.wall-notice .wall-notice-small {
+  color: var(--faint);
+  font-size: var(--size-sm);
+}
+
+.wall-notice-error {
+  max-width: 34rem;
+  margin-top: 14px;
+  padding: 6px 11px;
+  border-radius: var(--radius-small);
+  background: var(--panel);
+  color: var(--faint);
+  font:
+    var(--size-xs) / 1.5 ui-monospace,
+    "SF Mono",
+    Menlo,
+    Consolas,
+    monospace;
+  overflow-wrap: anywhere;
+}
+
+.wall-notice-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.wall-notice-dots {
+  display: flex;
+  gap: 8px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wall-notice-dots li {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--mute);
+  transition: background-color 0.3s;
+}
+
+.wall-notice-dots li.is-on {
+  background: var(--accent);
+}
+
+.wall-notice-progress {
+  flex: none;
+  width: min(16rem, 80%);
+  height: 5px;
+  margin-top: 18px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--mute);
+}
+
+.wall-notice-progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 0.3s;
+}
+
+@media (max-height: 420px) {
+  .wall-notice-owl {
+    width: 90px;
+    height: 60px;
+  }
+
+  .wall-notice h2 {
+    margin-top: 6px;
+  }
+
+  .wall-notice-buttons {
+    margin-top: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wall-notice-dots li,
+  .wall-notice-progress span {
+    transition: none;
+  }
+}

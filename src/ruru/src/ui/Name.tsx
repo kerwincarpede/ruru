@@ -54,10 +54,11 @@ function measured(element: HTMLElement, words: Words, others: ReadonlySet<string
 interface NameProps {
   children: string | Words;
   oneLine?: boolean;
+  within?: string;
   className?: string;
 }
 
-export default function Name({ children, oneLine = false, className = "" }: NameProps) {
+export default function Name({ children, oneLine = false, within, className = "" }: NameProps) {
   const others = useContext(Names);
   const box = useRef<HTMLSpanElement>(null);
   const words = typeof children === "string" ? { names: [children] } : children;
@@ -75,9 +76,9 @@ export default function Name({ children, oneLine = false, className = "" }: Name
   }, [key, all, others]);
   useLayoutEffect(() => {
     fit();
-    const around = box.current?.parentElement;
+    const around = within ? box.current?.closest(within) : box.current?.parentElement;
     return around ? watch(around, fit) : undefined;
-  }, [fit]);
+  }, [fit, within]);
   return (
     <>
       <span ref={box} className={["name", oneLine && "is-one-line", className].filter(Boolean).join(" ")} title={all} aria-hidden={cut || undefined} />

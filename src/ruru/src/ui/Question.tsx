@@ -17,11 +17,12 @@ interface QuestionProps {
   busy?: boolean;
   onYes?: () => void;
   onNo: () => void;
+  onLeave?: () => void;
   children?: ReactNode;
 }
 
-export default function Question({ title, about, yes, icon, danger = false, disabled = false, no = "Cancel", asks = false, busy = false, onYes, onNo, children }: QuestionProps) {
-  const leave = () => !busy && onNo();
+export default function Question({ title, about, yes, icon, danger = false, disabled = false, no = "Cancel", asks = false, busy = false, onYes, onNo, onLeave = onNo, children }: QuestionProps) {
+  const leave = () => !busy && onLeave();
   const box = useModal<HTMLDivElement>(leave);
   const id = useId();
   const submit = (event: FormEvent) => {

@@ -1,3 +1,4 @@
+import "./notice.css";
 import { useId, type ReactNode } from "react";
 import Owl, { type OwlMood } from "../app/Owl";
 

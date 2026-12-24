@@ -36,6 +36,7 @@ class FakeResizeObserver {
     FakeResizeObserver.last = this;
   }
   observe() {}
+  unobserve() {}
   disconnect() {}
 }
 
