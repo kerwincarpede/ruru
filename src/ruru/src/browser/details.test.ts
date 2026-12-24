@@ -35,6 +35,16 @@ describe("the details read so far", () => {
     await expect(details.load("a")).rejects.toThrow();
     expect(details.get("a").error).toBeNull();
   });
+
+  it("forgets one that was deleted", async () => {
+    const details = createDetails(ask);
+    await Promise.all([details.load("a"), details.load("b")]);
+    const told = vi.fn();
+    details.subscribe(told);
+    details.forget("a");
+    expect([...details.all().keys()]).toEqual(["b"]);
+    expect(told).toHaveBeenCalledOnce();
+  });
 });
 
 describe("reading details on a page", () => {

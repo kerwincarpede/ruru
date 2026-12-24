@@ -21,16 +21,18 @@ export function createDetails(ask = securityIncident) {
   const asked = new Map<string, Promise<IncidentDetail>>();
   const listeners = new Set<() => void>();
 
+  const tell = (next: ReadonlyMap<string, Read>) => {
+    read = next;
+    for (const listener of [...listeners]) listener();
+  };
+  const without = (id: string) => new Map([...read].filter(([known]) => known !== id));
   const put = (id: string, now: Read) => {
-    const next = new Map(read);
-    next.delete(id);
-    next.set(id, now);
+    const next = without(id).set(id, now);
     for (const old of next.keys()) {
       if (next.size <= HELD) break;
       next.delete(old);
     }
-    read = next;
-    for (const listener of [...listeners]) listener();
+    tell(next);
   };
 
   return {
@@ -40,6 +42,7 @@ export function createDetails(ask = securityIncident) {
     },
     all: () => read,
     get: (id: string | null): Read => (id === null ? NOTHING : (read.get(id) ?? NOTHING)),
+    forget: (id: string) => tell(without(id)),
     replace: (detail: IncidentDetail) => put(detail.id, { detail, at: Date.now() / 1000, error: null }),
     load: (id: string): Promise<IncidentDetail> => {
       const already = asked.get(id);
