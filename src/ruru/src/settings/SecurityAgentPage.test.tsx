@@ -62,7 +62,7 @@ async function open(agent: SecurityAgent, handlers: CommandHandlers = {}) {
   const calls = mockCommands({ security_agent: () => agent, security_past_incidents: () => [], security_reports: () => [], security_on_this_computer: () => false, ...handlers });
   const onClose = vi.fn();
   render(<SecurityAgentPage cameras={["front_door", "garage"]} onClose={onClose} />);
-  await screen.findByRole("checkbox", { name: "Turn on the security agent" });
+  await screen.findByRole("switch", { name: "Turn on the security agent" });
   await waitFor(() => expect(calls.map((call) => call.cmd)).toContain("security_past_incidents"));
   await waitFor(() => expect(calls.filter((call) => call.cmd === "security_reports")).toHaveLength(2));
   return { calls, onClose };
@@ -75,10 +75,12 @@ const part = (name: string) => {
   if (head.getAttribute("aria-expanded") === "false") fireEvent.click(head);
 };
 
+const last = <T extends { cmd: string }>(calls: T[]) => calls.filter(({ cmd }) => cmd !== "security_agent").slice(-1)[0];
+
 describe("SecurityAgentPage", () => {
   it("starts off, with alerts on every camera", async () => {
     await open(off);
-    expect(screen.getByRole("checkbox", { name: "Turn on the security agent" })).not.toBeChecked();
+    expect(screen.getByRole("switch", { name: "Turn on the security agent" })).not.toBeChecked();
     part("What to watch");
     expect(screen.getByRole("checkbox", { name: "Alerts" })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: "Detections" })).not.toBeChecked();
@@ -110,6 +112,7 @@ describe("SecurityAgentPage", () => {
     const test = screen.getByRole("button", { name: "Test the mail server" });
     fireEvent.click(test);
     expect(await screen.findByText(again)).toBeInTheDocument();
+    type("Days to keep", "7");
     click("button", "Save");
     await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled());
     expect(screen.getAllByText(again)).toHaveLength(1);
@@ -120,7 +123,7 @@ describe("SecurityAgentPage", () => {
 
   it("turns the agent on with the chosen cameras and severities", async () => {
     const { calls, onClose } = await open(off, { save_security_agent: () => on });
-    click("checkbox", "Turn on the security agent");
+    click("switch", "Turn on the security agent");
     part("What to watch");
     click("checkbox", "Detections");
     click("checkbox", "All cameras");
@@ -133,7 +136,7 @@ describe("SecurityAgentPage", () => {
     type("Link address", "http://wall.local:8790");
     click("button", "Save");
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-    expect(calls[calls.length - 1]).toEqual({
+    expect(last(calls)).toEqual({
       cmd: "save_security_agent",
       payload: {
         input: {
@@ -165,10 +168,10 @@ describe("SecurityAgentPage", () => {
   it("sends Incident analysis only when it was changed here", async () => {
     const { calls, onClose } = await open(on, { save_security_agent: () => on });
     part("What to watch");
-    click("checkbox", "Incident analysis");
+    click("switch", "Incident analysis");
     click("button", "Save");
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-    expect(calls[calls.length - 1].payload).toMatchObject({ input: { analysis: false, cameras: [] } });
+    expect(last(calls).payload).toMatchObject({ input: { analysis: false, cameras: [] } });
   });
 
   it("shows how the service is doing", async () => {
@@ -190,6 +193,8 @@ describe("SecurityAgentPage", () => {
         throw "Save your Frigate URL before turning on the security agent.";
       },
     });
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    click("switch", "Turn on the security agent");
     click("button", "Save");
     expect(await screen.findByRole("alert")).toHaveTextContent("Save your Frigate URL");
     expect(onClose).not.toHaveBeenCalled();
@@ -209,8 +214,7 @@ describe("SecurityAgentPage", () => {
 
   it("saves the AI with its key and the owner's texts, and restores Ruru's", async () => {
     const { calls, onClose } = await open({ ...on, instructions: "Mine" }, { save_security_agent: () => on });
-    part("The AI");
-    expect(screen.getByText("3 of 30 assessments used in the last hour.")).toBeInTheDocument();
+    expect(screen.getByText(/^3 of 30 assessments used in the last hour\./)).toBeInTheDocument();
     expect(screen.queryByLabelText("Model")).not.toBeInTheDocument();
     type("AI", "openrouter");
     expect(screen.getByRole("button", { name: "Test the AI" })).toBeDisabled();
@@ -226,14 +230,13 @@ describe("SecurityAgentPage", () => {
     type("What is normal at home", "The gate squeaks.");
     click("button", "Save");
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-    expect(calls[calls.length - 1].payload).toMatchObject({
+    expect(last(calls).payload).toMatchObject({
       input: { ai: { provider: "openrouter", model: "company/eyes", url: "", key: "secret" }, instructions: "Ruru's instructions", normal: "The gate squeaks." },
     });
   });
 
   it("warns when Ollama is on this computer, and not when it is elsewhere", async () => {
     await open(on, { security_on_this_computer: ({ url }) => url.includes("localhost") });
-    part("The AI");
     type("AI", "ollama");
     type("Ollama URL", "http://localhost:11434");
     expect(await screen.findByRole("note")).toHaveTextContent("can make the cameras stutter");
@@ -250,13 +253,12 @@ describe("SecurityAgentPage", () => {
         return high;
       },
     });
-    part("The AI");
     expect(screen.getByLabelText("API key")).toHaveAttribute("placeholder", "Saved");
     click("button", "Test the AI");
     const answer = await screen.findByRole("region", { name: "The AI answered" });
     expect(answer).toHaveTextContent("High threat");
     expect(answer).toHaveTextContent("Confidence: medium");
-    expect(calls[calls.length - 1]).toEqual({ cmd: "test_security_ai", payload: { ai: { provider: "openai", model: "eyes-1", url: "", key: null }, reports: false } });
+    expect(last(calls)).toEqual({ cmd: "test_security_ai", payload: { ai: { provider: "openai", model: "eyes-1", url: "", key: null }, reports: false } });
     fail = true;
     type("API key", "wrong");
     expect(screen.queryByRole("region", { name: "The AI answered" })).not.toBeInTheDocument();
@@ -287,7 +289,7 @@ describe("SecurityAgentPage", () => {
     const answer = await screen.findByRole("region", { name: "New answer" });
     expect(answer).toHaveTextContent("Not assessed");
     expect(answer).toHaveTextContent("did not answer within 60 seconds");
-    expect(calls[calls.length - 1]).toEqual({
+    expect(last(calls)).toEqual({
       cmd: "try_security_incident",
       payload: { id: "2000-ab", ai: { provider: "openai", model: "eyes-1", url: "", key: null }, instructions: "Look harder.", normal: "Ruru's normal" },
     });
@@ -417,9 +419,9 @@ describe("SecurityAgentPage", () => {
     const { calls, onClose } = await open(on, { save_security_agent: () => on, test_security_mail: () => null });
     part("Alerts and reports");
     const sendTo = within(screen.getByRole("group", { name: "Send reports to" }));
-    fireEvent.click(sendTo.getByRole("checkbox", { name: "Home Assistant" }));
+    fireEvent.click(sendTo.getByRole("switch", { name: "Home Assistant" }));
     expect(screen.queryByLabelText("Mail server")).not.toBeInTheDocument();
-    fireEvent.click(sendTo.getByRole("checkbox", { name: "Email" }));
+    fireEvent.click(sendTo.getByRole("switch", { name: "Email" }));
     expect(screen.getByRole("button", { name: "Test the mail server" })).toBeDisabled();
     fireEvent.change(screen.getByRole("textbox", { name: "Mail server" }), { target: { value: "smtp.home.local" } });
     type("Encryption", "starttls");
@@ -431,7 +433,7 @@ describe("SecurityAgentPage", () => {
     click("button", "Test the mail server");
     expect(await screen.findByText("Sent. Check your inbox.")).toBeInTheDocument();
     const mail = { host: "smtp.home.local", port: 587, security: "starttls", username: "me", password: "secret", from: "ruru@home.local", to: "me@home.local" };
-    expect(calls[calls.length - 1]).toEqual({ cmd: "test_security_mail", payload: { mail } });
+    expect(last(calls)).toEqual({ cmd: "test_security_mail", payload: { mail } });
     type("AI for reports", "claude-code");
     type("Report model", "claude-haiku-5-5");
     type("Report instructions", "Be brief.");
@@ -439,7 +441,7 @@ describe("SecurityAgentPage", () => {
     expect(screen.getByText(/Up to 25 pictures a report.*to Anthropic/)).toBeInTheDocument();
     click("button", "Save");
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-    expect(calls[calls.length - 1].payload).toMatchObject({
+    expect(last(calls).payload).toMatchObject({
       input: {
         report: {
           ai: { provider: "claude-code", model: "claude-haiku-5-5", url: "", key: null },
@@ -475,10 +477,9 @@ describe("SecurityAgentPage", () => {
   it("tests the report AI with its own saved key, and an edit clears the answer", async () => {
     const own = { ...on.report, ownAi: true, aiProvider: "openai" as const, aiModel: "eyes-2", aiKeySaved: true };
     const { calls } = await open({ ...on, report: own }, { test_security_ai: () => high });
-    part("The AI");
     click("button", "Test the report AI");
     expect(await screen.findByRole("region", { name: "The report AI answered" })).toHaveTextContent("High threat");
-    expect(calls[calls.length - 1]).toEqual({ cmd: "test_security_ai", payload: { ai: { provider: "openai", model: "eyes-2", url: "", key: null }, reports: true } });
+    expect(last(calls)).toEqual({ cmd: "test_security_ai", payload: { ai: { provider: "openai", model: "eyes-2", url: "", key: null }, reports: true } });
     type("Report instructions", "Be brief.");
     expect(screen.queryByRole("region", { name: "The report AI answered" })).not.toBeInTheDocument();
   });
@@ -541,27 +542,26 @@ describe("SecurityAgentPage", () => {
     await open({ ...withAi, normal: "The gate squeaks.", report: { ...on.report, reviewer: "eyes-9" } });
     const head = (name: string) => screen.getByRole("button", { name });
     expect(head("What to watch")).toHaveAccessibleDescription("Alerts on every camera");
-    expect(head("The AI")).toHaveAccessibleDescription("OpenAI eyes-1 looks and writes, eyes-9 checks");
-    expect(head("What the AI is told")).toHaveAccessibleDescription("“The gate squeaks.”");
+    expect(head("What the AI is told")).toHaveAccessibleDescription("Ruru’s own instructions");
     expect(head("Alerts and reports")).toHaveAccessibleDescription("Reports go to Gotify and Home Assistant. No pictures in Gotify");
-    expect(head("Saved reports")).toHaveAccessibleDescription("None yet, kept for 30 days");
+    expect(head("Saved reports")).toHaveAccessibleDescription("None yet");
     expect(head("What is sent where")).toHaveAccessibleDescription("Pictures and details go to OpenAI, Home Assistant and Gotify");
-    part("The AI");
+    part("Saved reports");
     part("What to watch");
-    expect(head("The AI")).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByLabelText("Reviewer model")).not.toBeVisible();
+    expect(head("Saved reports")).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByLabelText("Last minutes")).not.toBeVisible();
     click("checkbox", "Detections");
     expect(head("What to watch")).toHaveAccessibleDescription("Unsaved. Alerts and detections on every camera");
     fireEvent.click(head("What to watch"));
-    expect(screen.queryByRole("region")).not.toBeInTheDocument();
+    expect(head("What to watch")).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("region", { name: "What to watch" })).not.toBeInTheDocument();
     expect(screen.getByText("Unsaved: What to watch")).toBeInTheDocument();
   });
 
   it("has a second AI check each report, by a model of the same provider", async () => {
     const own = { ...on.report, ownAi: true, aiProvider: "openai" as const, aiModel: "eyes-2", aiKeySaved: true };
     const { calls, onClose } = await open({ ...on, report: own }, { test_security_ai: () => high, save_security_agent: () => on });
-    part("The AI");
-    const reviewer = () => screen.getByRole("checkbox", { name: "Have a second AI check each report" });
+    const reviewer = () => screen.getByRole("switch", { name: "Have a second AI check each report" });
     expect(reviewer()).not.toBeChecked();
     expect(reviewer()).toHaveAccessibleDescription(/One more question for each report, sent to the same AI provider. If it fails, the first report is kept/);
     expect(screen.queryByLabelText("Reviewer model")).not.toBeInTheDocument();
@@ -578,21 +578,19 @@ describe("SecurityAgentPage", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     click("button", "Test the second AI");
     expect(await screen.findByRole("region", { name: "The second AI answered" })).toHaveTextContent("High threat");
-    expect(calls[calls.length - 1]).toEqual({ cmd: "test_security_ai", payload: { ai: { provider: "openai", model: " eyes-9 ", url: "", key: null }, reports: true } });
+    expect(last(calls)).toEqual({ cmd: "test_security_ai", payload: { ai: { provider: "openai", model: " eyes-9 ", url: "", key: null }, reports: true } });
     click("button", "Save");
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-    expect(calls[calls.length - 1].payload).toMatchObject({ input: { report: { reviewer: "eyes-9" } } });
+    expect(last(calls).payload).toMatchObject({ input: { report: { reviewer: "eyes-9" } } });
   });
 
   it("offers Claude Code's models by name, and any other by typing it", async () => {
     const { calls } = await open({ ...on, aiProvider: "claude-code", aiModel: "sonnet", report: { ...on.report, reviewer: "claude-opus-5-6" } }, { save_security_agent: () => on });
-    part("The AI");
     expect(screen.getByLabelText("Model")).toHaveDisplayValue("Other…");
     expect(screen.getByLabelText("Model name")).toHaveValue("sonnet");
     expect(screen.getByLabelText("Reviewer model")).toHaveDisplayValue("Opus 5.6 (Ruru’s choice)");
     type("Model", "claude-haiku-5-5");
     expect(screen.queryByLabelText("Model name")).not.toBeInTheDocument();
-    expect(screen.getByText("Claude Code Haiku 5.5 looks and writes, Opus 5.6 checks")).toBeInTheDocument();
     type("Reviewer model", "other");
     const name = screen.getByLabelText("Reviewer model name");
     expect(name).toHaveFocus();
@@ -614,8 +612,7 @@ describe("SecurityAgentPage", () => {
 
   it("resets the reviewer when the provider for reports changes", async () => {
     await open({ ...withAi, report: { ...on.report, reviewer: "eyes-9" } });
-    part("The AI");
-    const reviewer = () => screen.getByRole("checkbox", { name: "Have a second AI check each report" });
+    const reviewer = () => screen.getByRole("switch", { name: "Have a second AI check each report" });
     expect(screen.getByLabelText("Reviewer model")).toHaveValue("eyes-9");
     type("AI", "claude-code");
     expect(screen.getByLabelText("Reviewer model")).toHaveValue("claude-opus-5-6");
@@ -675,7 +672,7 @@ describe("SecurityAgentPage", () => {
     expect(screen.getByText("Choose Test to list your entities.")).toBeInTheDocument();
     fireEvent.click(test);
     expect(await screen.findByText("Connected. Found 3 entities.")).toBeInTheDocument();
-    expect(within(screen.getByRole("group", { name: "Sensors" })).getByText(/^Choose the sensors that can set off your alarm/)).toBeInTheDocument();
+    expect(within(screen.getByRole("group", { name: "Sensors" })).getByText(/Choose the sensors that can set off your alarm/)).toBeInTheDocument();
     type("Find an entity", "nothing");
     expect(screen.getByText("Nothing found.")).toBeInTheDocument();
     type("Find an entity", "shed");
@@ -690,7 +687,7 @@ describe("SecurityAgentPage", () => {
     fireEvent.click(alarmCameras.getByRole("checkbox", { name: "Garage" }));
     click("button", "Save");
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-    expect(calls[calls.length - 1].payload).toMatchObject({
+    expect(last(calls).payload).toMatchObject({
       input: { home: { url: "http://ha:8123", token: "secret", entities: ["lock.shed"], alarm: "alarm_control_panel.home", cameras: ["garage"] } },
     });
   });
@@ -711,7 +708,7 @@ describe("SecurityAgentPage", () => {
     expect(screen.getByLabelText("Alarm")).toHaveValue("alarm_control_panel.home");
     click("button", "Test Home Assistant");
     expect(await screen.findByText(refused)).toBeInTheDocument();
-    expect(calls[calls.length - 1].payload).toMatchObject({ home: { token: null } });
+    expect(last(calls).payload).toMatchObject({ home: { token: null } });
     type("Home Assistant address", "http://other:8123");
     expect(screen.queryByText(refused)).not.toBeInTheDocument();
     expect(screen.getByLabelText("Home Assistant token")).toHaveAttribute("placeholder", "");

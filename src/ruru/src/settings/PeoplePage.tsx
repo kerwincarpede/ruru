@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
 import { addDevice, people as readPeople, removePerson, signOutDevice, type Device, type DeviceLink, type People, type Person } from "../app/api";
 import { leave as signOut } from "../browser/answers";
-import Dialog from "../app/Dialog";
 import { ago, clock, dayName } from "../app/times";
+import Button from "../ui/Button";
+import Question from "../ui/Question";
 import DeviceDialog from "./DeviceDialog";
+import Fold from "./Fold";
 import PasswordDialog from "./PasswordDialog";
 import PersonDialog from "./PersonDialog";
+import { Group, Note, Wrong } from "./rows";
 import { message } from "./securityText";
 
 export const PEOPLE_MS = 3000;
 
 interface PeoplePageProps {
-  onClose?: () => void;
   remote?: boolean;
   onPeople?: (people: People) => void;
   onSignedOut?: () => void;
@@ -29,10 +31,10 @@ function until(at: number): string {
   return today ? clock(at) : dayName(at);
 }
 
-export default function PeoplePage({ onClose, remote = false, onPeople, onSignedOut }: PeoplePageProps) {
-  const [Title, Name] = remote ? (["h1", "h2"] as const) : (["h3", "h4"] as const);
+export default function PeoplePage({ remote = false, onPeople, onSignedOut }: PeoplePageProps) {
   const [found, setFound] = useState<People | null>(null);
   const [open, setOpen] = useState<Open | null>(null);
+  const [shown, setShown] = useState<string | null>();
   const [link, setLink] = useState<{ person: Person; link: DeviceLink } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -93,122 +95,109 @@ export default function PeoplePage({ onClose, remote = false, onPeople, onSigned
   const close = () => setOpen(null);
 
   const devices = (person: Person) => (
-    <ul className="people-devices" aria-label={`Devices of ${person.name}`}>
+    <ul className="settings-devices" aria-label={`Devices of ${person.name}`}>
       {person.devices.map((device) => (
         <li key={device.id}>
-          <span className="report-about">
-            <span>
+          <span className="settings-row-about">
+            <b>
               {device.name}
-              {device.current && <span className="people-tag">This browser</span>}
-            </span>
-            <span className="field-hint">
+              {device.current && <span className="settings-tag">This browser</span>}
+            </b>
+            <span>
               Last used {ago(device.lastUsed)}. Signed in until {until(device.until)}.
             </span>
           </span>
-          <span className="report-actions">
-            <button type="button" aria-label={`Sign out ${device.current ? "this browser" : device.name}`} disabled={busy} onClick={() => void leave(device)}>
-              Sign out
-            </button>
-          </span>
+          <Button aria-label={`Sign out ${device.current ? "this browser" : device.name}`} disabled={busy} onClick={() => void leave(device)}>
+            Sign out
+          </Button>
         </li>
       ))}
     </ul>
   );
 
-  const now = link && found?.people.find(({ id }) => id === link.person.id);
+  const everyone = found?.people ?? [];
+  const only = everyone.length === 1 ? everyone[0].id : null;
+  const opened = shown === undefined ? only : shown;
+  const summary = (person: Person) => {
+    const gets = found?.alerts && (person.gotifyUrl ? "gets alerts" : "no alerts");
+    const signedIn = found?.remote && (person.devices.length === 0 ? "no devices" : person.devices.length === 1 ? "1 device" : `${person.devices.length} devices`);
+    return [access(person), gets, signedIn].filter(Boolean).join(", ");
+  };
+  const removing = open?.what === "remove" ? open.person : null;
+  const adding = open?.what === "add" ? open.person : null;
+  const now = link && everyone.find(({ id }) => id === link.person.id);
   return (
-    <div className="settings-body">
-      <Title className="settings-title">People</Title>
-      <div className="settings-content">
-        <p className="field-hint">Who may open Ruru in a browser{found?.alerts !== false && ", and where their alerts go"}. Each device is signed in once and then opens Ruru without a password.</p>
-        {found && !found.remote && (
-          <p className="security-warning" role="note">
-            Turn on Remote access to add devices. People open Ruru through it.
-          </p>
-        )}
-        {found?.people.map((person) => (
-          <section key={person.id} className="settings-section people-person" aria-labelledby={`person-${person.id}`}>
-            <div className="people-head">
-              <Name id={`person-${person.id}`}>{person.name}</Name>
-              <span className="field-hint">{access(person)}</span>
-            </div>
-            {found.alerts && <p className="people-line">{person.gotifyUrl ? `Alerts go to ${person.gotifyUrl}` : "No Gotify server, so no alerts"}</p>}
-            {person.gotifyError && (
-              <p className="test-failed" role="alert">
-                The last message did not arrive. {person.gotifyError}
-              </p>
-            )}
-            {found.remote && (person.devices.length > 0 ? devices(person) : <p className="people-line">No devices yet</p>)}
-            <div className="report-actions">
-              <button type="button" aria-label={`Edit ${person.name}`} onClick={() => setOpen({ what: "edit", person })}>
-                Edit
-              </button>
-              {found.remote && (
-                <button type="button" aria-label={`Add a device for ${person.name}`} disabled={busy} onClick={() => (remote ? setOpen({ what: "add", person }) : void act(() => add(person)))}>
-                  Add a device
-                </button>
-              )}
-              {!person.owner && (
-                <button type="button" className="report-delete" aria-label={`Remove ${person.name}`} onClick={() => setOpen({ what: "remove", person })}>
-                  Remove
-                </button>
-              )}
-            </div>
-          </section>
-        ))}
+    <div className="settings-pane">
+      <div className="settings-groups">
+        {found && !found.remote && <Note warning>Turn on Remote access to add devices. People open Ruru through it.</Note>}
+        {(error ?? loadError) && <Wrong>{error ?? loadError}</Wrong>}
+        {!found && !loadError && <Note>Loading…</Note>}
         {found && (
-          <div className="settings-test people-add">
-            <button type="button" onClick={() => setOpen({ what: "edit", person: null })}>
-              Add a person
-            </button>
-          </div>
+          <Group about={`Who may open Ruru in a browser${found.alerts ? ", and where their alerts go" : ""}. Each device is signed in once and then opens Ruru without a password.`}>
+            {everyone.map((person) => (
+              <Fold
+                key={person.id}
+                id={`person-${person.id}`}
+                title={person.name}
+                face={[...person.name.trim()][0]?.toUpperCase() ?? "?"}
+                now={summary(person)}
+                open={opened === person.id}
+                notice={person.gotifyError && <Wrong>The last message did not arrive. {person.gotifyError}</Wrong>}
+                onToggle={() => setShown(opened === person.id ? null : person.id)}
+              >
+                {found.alerts && <p className="settings-person-line">{person.gotifyUrl ? `Alerts go to ${person.gotifyUrl}` : "No Gotify server, so no alerts"}</p>}
+                {found.remote && (person.devices.length > 0 ? devices(person) : <p className="settings-person-line">No devices yet</p>)}
+                <div className="settings-actions">
+                  <Button aria-label={`Edit ${person.name}`} onClick={() => setOpen({ what: "edit", person })}>
+                    Edit
+                  </Button>
+                  {found.remote && (
+                    <Button aria-label={`Add a device for ${person.name}`} disabled={busy} onClick={() => (remote ? setOpen({ what: "add", person }) : void act(() => add(person)))}>
+                      Add a device
+                    </Button>
+                  )}
+                  {!person.owner && (
+                    <Button kind="flat" className="settings-remove" aria-label={`Remove ${person.name}`} onClick={() => setOpen({ what: "remove", person })}>
+                      Remove
+                    </Button>
+                  )}
+                </div>
+              </Fold>
+            ))}
+          </Group>
         )}
-        {(error ?? loadError) && (
-          <p className="test-failed" role="alert">
-            {error ?? loadError}
-          </p>
+        {found && (
+          <div className="settings-group">
+            <Button icon="plus" onClick={() => setOpen({ what: "edit", person: null })}>
+              Add a person
+            </Button>
+          </div>
         )}
       </div>
-      {!remote && (
-        <footer className="dialog-foot">
-          <button type="button" onClick={onClose}>
-            Close
-          </button>
-        </footer>
-      )}
       {open?.what === "edit" && <PersonDialog person={open.person} alerts={found?.alerts ?? false} remote={remote} onSaved={changed} onClose={close} />}
-      {open?.what === "add" && (
-        <PasswordDialog title={`Add a device for ${open.person.name}`} action="Continue" onConfirm={(password) => add(open.person, password)} onClose={close}>
-          <p>The device can then open Ruru as {open.person.name} without a password.</p>
+      {adding && (
+        <PasswordDialog title={`Add a device for ${adding.name}`} action="Continue" onConfirm={(password) => add(adding, password)} onClose={close}>
+          The device can then open Ruru as {adding.name} without a password.
         </PasswordDialog>
       )}
-      {open?.what === "remove" && remote && (
-        <PasswordDialog title={`Remove ${open.person.name}?`} action="Remove" onConfirm={(password) => remove(open.person, password)} onClose={close}>
-          <p>{REMOVED}</p>
+      {removing && remote && (
+        <PasswordDialog danger title={`Remove ${removing.name}?`} action="Remove" onConfirm={(password) => remove(removing, password)} onClose={close}>
+          {REMOVED}
         </PasswordDialog>
       )}
-      {open?.what === "remove" && !remote && (
-        <Dialog title={`Remove ${open.person.name}?`} className="person-dialog" onClose={close}>
-          <div className="person-form">
-            <p>{REMOVED}</p>
-            <div className="dialog-foot">
-              <button type="button" data-autofocus onClick={close}>
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="primary"
-                disabled={busy}
-                onClick={() => {
-                  close();
-                  void act(() => remove(open.person));
-                }}
-              >
-                Remove
-              </button>
-            </div>
-          </div>
-        </Dialog>
+      {removing && !remote && (
+        <Question
+          danger
+          title={`Remove ${removing.name}?`}
+          about={REMOVED}
+          yes="Remove"
+          disabled={busy}
+          onYes={() => {
+            close();
+            void act(() => remove(removing));
+          }}
+          onNo={close}
+        />
       )}
       {link && <DeviceDialog person={link.person} link={link.link} devices={now?.devices ?? link.person.devices} onClose={() => setLink(null)} />}
     </div>

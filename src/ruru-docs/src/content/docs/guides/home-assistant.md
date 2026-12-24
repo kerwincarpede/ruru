@@ -88,10 +88,10 @@ Both sensors show zero when the wall is stopped. All agent entities show as unav
 
 1. Save the Ruru connection in **Settings → Home Assistant**. The broker must support MQTT 5.
 2. Check that the account has the agent's [broker permissions](#broker-permissions).
-3. Choose **Enable host controls**. **Use Ruru’s Home Assistant account** is ticked, so the agent signs in with the saved account. To give the agent an account of its own, untick it and enter that account's username and password.
+3. Open **Settings → Host controls** and choose **Enable host controls**. **Use Ruru’s Home Assistant account** is on, so the agent signs in with the saved account. To give the agent an account of its own, turn it off and enter that account's username and password.
 4. Choose **Test host controls connection**.
-5. Confirm the startup change and choose **Enable and restart Ruru**. Ruru restarts under `ruru.service` and the agent runs under `ruru-host-agent.service`. Your previous user service file and matching GNOME autostart entries are saved and restored when you turn host controls off.
-6. Open the Home Assistant page again and look for **Host controls connected**. Open the existing Ruru device in Home Assistant to see the new controls and sensors.
+5. Turn on **Let Ruru manage its user service** and choose **Enable and restart Ruru**. Ruru restarts under `ruru.service` and the agent runs under `ruru-host-agent.service`. Your previous user service file and matching GNOME autostart entries are saved and restored when you turn host controls off.
+6. Open **Settings → Host controls** again and look for **Host controls connected**. Open the existing Ruru device in Home Assistant to see the new controls and sensors.
 
 The wall starts whenever you sign into the graphical desktop, even if you turned it off in Home Assistant before signing out. Opening Ruru locally starts the service or raises the running window. The service also handles relaunches after in-app, Home Assistant, and automatic updates. Updates use the usual installer permissions. If you turn the wall off from Home Assistant during installation, the service stays on and reports that it is busy. Try again after the update finishes.
 
@@ -127,30 +127,30 @@ topic read frigate/#
 topic write frigate/onConnect
 ```
 
-A shared account can also send the agent’s commands, so anyone with the wall’s login can stop the wall and, with reboot on, reboot the host. Untick **Use Ruru’s Home Assistant account** and give the agent its own account to keep them apart.
+A shared account can also send the agent’s commands, so anyone with the wall’s login can stop the wall and, with reboot on, reboot the host. Turn off **Use Ruru’s Home Assistant account** and give the agent its own account to keep them apart.
 
 ### Reboot the Ubuntu host
 
-**Enable host reboot** is a separate setting under **Settings → Home Assistant → Host controls**. Turn it on after host controls connect. Before enabling it, add these permissions to the broker ACL:
+**Enable host reboot** is a separate setting under **Settings → Host controls**. Turn it on after host controls connect. Before enabling it, add these permissions to the broker ACL:
 
 - Let the account the agent uses read `ruru/<device id>/agent/command/reboot` and write `<discovery prefix>/button/<device id>/reboot/config`. The agent’s existing state permissions cover `agent/reboot/availability` and `agent/reboot/attributes`. The shared-account ACL above already covers these.
 - Let Home Assistant read that discovery and availability data and publish `PRESS` to `ruru/<device id>/agent/command/reboot` as a non-retained message.
 
 Ruru checks these permissions as you enable reboot. **Reboot host** appears on the same Home Assistant device and is available when the agent is connected and Ubuntu allows a normal reboot.
 
-If the Settings page offers **Authorise host reboot**, choose it with a local administrator present. The agent runs as your desktop account. Its user service can need permission even when the desktop can reboot. If no approval prompt appears, open a terminal in the local desktop and run the following command as the desktop account. It needs the Ubuntu `pkexec` package.
+If the page offers **Authorise host reboot**, choose it with a local administrator present. The agent runs as your desktop account. Its user service can need permission even when the desktop can reboot. If no approval prompt appears, open a terminal in the local desktop and run the following command as the desktop account. It needs the Ubuntu `pkexec` package.
 
 ```sh
 pkexec /usr/share/ruru/host-controls/authorize-reboot
 ```
 
-From a browser, choose **Approve reboot** on **Settings → Host controls** and enter the account's password instead. It must be allowed to use `sudo`. See [Remote access](/ruru/guides/remote-access/#approve-reboot).
+From a browser, choose **Approve reboot** on the same page and enter the account's password instead. It must be allowed to use `sudo`. See [Remote access](/ruru/guides/remote-access/#approve-reboot).
 
 Approval grants only the standard Ubuntu reboot action to that account. It leaves approvals for rebooting with other users signed in and bypassing inhibitors under your existing system policy. Ruru requests a normal reboot and respects inhibitors. If a request fails, see **Reboot host** attributes or the host agent journal for the error.
 
 The button becomes unavailable during reboot. It returns when you sign in and the agent reconnects. Ruru starts at graphical sign-in even if it was stopped in Home Assistant before the reboot. On a slow first sign-in the **Ruru** switch can stay unavailable for up to two minutes while the desktop finishes starting. Set up automatic sign-in in Ubuntu if the wall should return without local input.
 
-Untick **Enable host reboot** to stop accepting MQTT reboot commands and remove **Reboot host** when the broker is reachable. Keep the reboot ACL in place until the button disappears from Home Assistant. If cleanup fails, Ruru retries when the host agent reconnects. The local administrator’s approval is saved separately so Ruru can reuse it. To revoke it, an administrator can delete `/etc/polkit-1/rules.d/90-ruru-reboot-<desktop UID>.rules`. The desktop account’s UID is shown by `id -u`. This also applies if you remove the package.
+Turn off **Enable host reboot** to stop accepting MQTT reboot commands and remove **Reboot host** when the broker is reachable. Keep the reboot ACL in place until the button disappears from Home Assistant. If cleanup fails, Ruru retries when the host agent reconnects. The local administrator’s approval is saved separately so Ruru can reuse it. To revoke it, an administrator can delete `/etc/polkit-1/rules.d/90-ruru-reboot-<desktop UID>.rules`. The desktop account’s UID is shown by `id -u`. This also applies if you remove the package.
 
 ## Streams
 
@@ -160,7 +160,7 @@ You can also right-click the wall and choose **Stop streams** or **Start streams
 
 ## Dynamic wall
 
-The **Dynamic wall** switch turns the [Dynamic wall](/ruru/wall/watch/#dynamic-wall) on and off, such as from an automation that turns it on when everyone leaves home. It is the same setting as **Dynamic wall** in **Settings → Appearance**: Ruru saves a change from either one and shows it in the other. If **Settings → Appearance** is open when the switch changes, its checkbox follows the switch unless you have already changed it there; choose **Save** and your choice wins. The hero slots, hero objects and priority cameras stay as you set them in **Settings → Appearance**.
+The **Dynamic wall** switch turns the [Dynamic wall](/ruru/wall/watch/#dynamic-wall) on and off, such as from an automation that turns it on when everyone leaves home. It is the same setting as **Dynamic wall** in **Settings → Appearance**: Ruru saves a change from either one and shows it in the other. If **Settings → Appearance** is open when the switch changes, the setting there follows the switch unless you have already changed it there; choose **Save** and your choice wins. The hero slots, hero objects and priority cameras stay as you set them in **Settings → Appearance**.
 
 The Dynamic wall needs this connection for Frigate's activity. While Ruru is disconnected, the switch shows as unavailable and Ruru keeps the Dynamic wall as it was. When Ruru connects again, the switch shows the saved setting.
 
@@ -168,7 +168,7 @@ The Dynamic wall needs this connection for Frigate's activity. While Ruru is dis
 
 Frigate publishes what it sees to the same broker. While Ruru is connected, each tile shows its camera's activity:
 
-- **Motion:** the tile is marked in yellow while Frigate sees motion.
+- **Motion:** the tile is marked in orange while Frigate sees motion.
 - **Objects:** a chip at the top right for each kind of object moving in view, such as **Person**, or **Car ×2** for two. Parked and other still objects get no chip.
 - **Alert:** the tile is marked in red, its object chips turn red, and its caption says **Alert**, while Frigate has an alert open for the camera. Which objects and zones raise an alert is set in Frigate's `review` settings.
 
@@ -176,11 +176,11 @@ Choose how tiles are marked with **Activity style** in **Settings → Appearance
 
 | Style | Motion | Alert |
 | --- | --- | --- |
-| **Outline between tiles** (the default) | A yellow outline in the gap round the tile, outside the picture. | A red outline in the gap, and a red caption. |
-| **Thin outline** | A thin yellow outline just inside the picture's edge. | A thin red outline, and a red caption. |
-| **Corner marks** | Yellow marks on the picture's four corners. | Larger red corner marks. |
-| **Top edge** | A thin yellow bar along the top of the picture. | A red bar. |
-| **Name only** | A thin yellow outline. | A red caption with a pulsing dot, and no outline. |
+| **Outline between tiles** (the default) | An orange outline in the gap round the tile, outside the picture. | A red outline in the gap, and a red caption. |
+| **Thin outline** | A thin orange outline just inside the picture's edge. | A thin red outline, and a red caption. |
+| **Corner marks** | Orange marks on the picture's four corners. | Larger red corner marks. |
+| **Top edge** | A thin orange bar along the top of the picture. | A red bar. |
+| **Name only** | A thin orange outline. | A red caption with a pulsing dot, and no outline. |
 
 A maximised tile has no gap round it, so **Outline between tiles** draws a thin outline inside its edge instead.
 

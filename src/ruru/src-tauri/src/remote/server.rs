@@ -592,19 +592,38 @@ async fn wait<B>(
 }
 
 fn is_page(path: &str) -> bool {
-    let name = match path {
-        "/" | DEVICE | "/wall" | "/wall/" | "/settings" | "/incidents" | "/incidents/" => {
-            return true;
-        }
-        _ => path.strip_prefix("/settings/"),
+    let path = match path.strip_suffix('/') {
+        Some(rest) if !rest.is_empty() && rest != DEVICE => rest,
+        _ => path,
     };
-    if let Some(id) = path.strip_prefix("/incidents/") {
-        return files::is_incident(id.trim_end_matches('/'));
+    if let Some(name) = path.strip_prefix("/settings/") {
+        return name
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte == b'-');
     }
-    name.is_some_and(|name| {
-        name.bytes()
-            .all(|byte| byte.is_ascii_lowercase() || byte == b'-')
-    })
+    if let Some(day) = path.strip_prefix("/activity/day/") {
+        return is_day(day);
+    }
+    match path {
+        "/" | DEVICE | "/wall" | "/settings" | "/incidents" | "/incidents/all" | "/activity"
+        | "/activity/day" => true,
+        _ => {
+            let incident = path
+                .strip_prefix("/incidents/")
+                .map(|id| id.strip_suffix("/report").unwrap_or(id));
+            incident
+                .or_else(|| path.strip_prefix("/activity/"))
+                .is_some_and(files::is_incident)
+        }
+    }
+}
+
+fn is_day(day: &str) -> bool {
+    day.len() == 10
+        && day.bytes().enumerate().all(|(place, byte)| match place {
+            4 | 7 => byte == b'-',
+            _ => byte.is_ascii_digit(),
+        })
 }
 
 async fn changes<B: Backend>(shared: &Arc<Shared<B>>, request: &Parts) -> Answer {
@@ -1176,6 +1195,14 @@ mod tests {
             "/wall/x",
             "/incidents/x",
             "/incidents/1000-ab/x",
+            "/incidents/all/report",
+            "/incidents//report",
+            "/device/",
+            "/activity/x",
+            "/activity/1000-ab/report",
+            "/activity/day/today",
+            "/activity/day/2026-1-02",
+            "/activity/day/2026-12-02/x",
             "/other",
         ] {
             assert_eq!(server.get(missing).await.status(), 404, "{missing}");
@@ -1190,7 +1217,15 @@ mod tests {
             "/settings/host-controls",
             "/settings/security-agent",
             "/incidents",
+            "/incidents/",
+            "/incidents/all",
             "/incidents/1000-ab",
+            "/incidents/1000-ab/",
+            "/incidents/1000-ab/report",
+            "/activity",
+            "/activity/1000-ab",
+            "/activity/day",
+            "/activity/day/2026-12-02",
         ] {
             let page = server.get(address).await;
             assert_eq!(page.status(), 200, "{address}");

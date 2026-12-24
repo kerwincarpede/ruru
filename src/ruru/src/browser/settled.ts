@@ -2,8 +2,7 @@ import { useEffect, useState } from "react";
 
 export const TOUCH_MS = 2500;
 export const MOUSE_MS = 10_000;
-const AIMED = ".item, .home-focus, .harmless";
-const SCROLLED = 120;
+const AIMED = ".home-focus, .incident-tile, .grid-row";
 
 export function useNear(): boolean {
   const [near, setNear] = useState(false);
@@ -26,27 +25,16 @@ export function useNear(): boolean {
     window.addEventListener("pointerdown", onPointer);
     window.addEventListener("pointermove", onPointer);
     window.addEventListener("keydown", onKey);
-    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("scroll", onScroll, { capture: true, passive: true });
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener("pointerdown", onPointer);
       window.removeEventListener("pointermove", onPointer);
       window.removeEventListener("keydown", onKey);
-      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("scroll", onScroll, { capture: true });
     };
   }, []);
   return near;
-}
-
-export function useScrolled(): boolean {
-  const [scrolled, setScrolled] = useState(false);
-  useEffect(() => {
-    const look = () => setScrolled(window.scrollY > SCROLLED);
-    look();
-    window.addEventListener("scroll", look, { passive: true });
-    return () => window.removeEventListener("scroll", look);
-  }, []);
-  return scrolled;
 }
 
 interface Item {

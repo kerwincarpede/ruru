@@ -1,12 +1,14 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { saveMqtt, testMqtt, type MqttInput, type MqttSettings, type Settings } from "../app/api";
-import HostControls from "./HostControls";
-import SaveBar from "./SaveBar";
+import { CheckRow, FieldRow, Group, SwitchRow } from "./rows";
+import { message } from "./securityText";
+import SettingsForm from "./SettingsForm";
 
 interface HomeAssistantPageProps {
   mqtt: MqttSettings;
   onSaved: (settings: Settings) => void;
   onClose?: () => void;
+  onDiscard?: () => void;
   remote?: boolean;
 }
 
@@ -15,9 +17,22 @@ const TLS_PORT = 8883;
 
 type Test = { kind: "idle" } | { kind: "testing" } | { kind: "ok"; address: string } | { kind: "failed"; message: string };
 
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+interface Problem {
+  field: string | null;
+  message: string;
 }
+
+const SIGNS: [RegExp, string][] = [
+  [/broker's host name/i, "mqtt-host"],
+  [/enter a port/i, "mqtt-port"],
+  [/password again|password is too long/i, "mqtt-password"],
+  [/discovery prefix/i, "mqtt-discovery"],
+  [/frigate prefix/i, "mqtt-frigate"],
+];
+
+const problemFrom = (text: string): Problem => ({ field: SIGNS.find(([sign]) => sign.test(text))?.[1] ?? null, message: text });
+
+const BAD_PORT: Problem = { field: "mqtt-port", message: "Enter a port from 1 to 65535." };
 
 function parsePort(text: string): number | null {
   if (!/^\d+$/.test(text.trim())) return null;
@@ -25,8 +40,7 @@ function parsePort(text: string): number | null {
   return port >= 1 && port <= 65535 ? port : null;
 }
 
-export default function HomeAssistantPage({ mqtt, onSaved, onClose, remote = false }: HomeAssistantPageProps) {
-  const [Title, Section] = remote ? (["h1", "h2"] as const) : (["h3", "h4"] as const);
+export default function HomeAssistantPage({ mqtt, onSaved, onClose, onDiscard, remote = false }: HomeAssistantPageProps) {
   const [enabled, setEnabled] = useState(mqtt.enabled);
   const [host, setHost] = useState(mqtt.host);
   const [port, setPort] = useState(String(mqtt.port));
@@ -37,16 +51,26 @@ export default function HomeAssistantPage({ mqtt, onSaved, onClose, remote = fal
   const [frigatePrefix, setFrigatePrefix] = useState(mqtt.frigatePrefix);
   const [test, setTest] = useState<Test>({ kind: "idle" });
   const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const form = useRef<HTMLFormElement>(null);
 
   const keychain = remote ? "the keychain on Ruru’s computer" : "this computer’s keychain";
   const saved = mqtt.passwordStorage !== "none" && !password;
+  const storage = {
+    file: `${remote ? "Ruru’s" : "This"} computer has no keychain Ruru can use, so the password is kept in Ruru’s settings file.`,
+    keychain: `The password is kept in ${keychain}.`,
+    none: `Ruru keeps the password in ${keychain} if it has one, or else in Ruru’s settings file.`,
+  }[mqtt.passwordStorage];
 
   const result = useRef<HTMLDivElement>(null);
   const shown = test.kind === "ok" || test.kind === "failed";
   useEffect(() => {
     if (shown) result.current?.scrollIntoView?.({ block: "nearest" });
   }, [shown, test]);
+  useEffect(() => {
+    if (problem?.field) form.current?.querySelector<HTMLElement>(`#${problem.field}`)?.focus();
+  }, [problem]);
+
   const unsaved =
     enabled !== mqtt.enabled ||
     host !== mqtt.host ||
@@ -56,19 +80,22 @@ export default function HomeAssistantPage({ mqtt, onSaved, onClose, remote = fal
     Boolean(password) ||
     discoveryPrefix !== mqtt.discoveryPrefix ||
     frigatePrefix !== mqtt.frigatePrefix;
-  const changed = () => {
-    setTest({ kind: "idle" });
-    setSaveError(null);
-  };
-  const input = (): MqttInput | string => {
+  const changing =
+    <T,>(set: (value: T) => void) =>
+    (value: T) => {
+      set(value);
+      setTest({ kind: "idle" });
+      setProblem(null);
+    };
+  const input = (): MqttInput | null => {
     const number = parsePort(port);
-    if (number === null) return "Enter a port from 1 to 65535.";
-    return { enabled, host, port: number, tls, username, discoveryPrefix, frigatePrefix };
+    return number === null ? null : { enabled, host, port: number, tls, username, discoveryPrefix, frigatePrefix };
   };
+  const wrong = (field: string) => (problem?.field === field ? problem.message : null);
 
   const runTest = async () => {
     const value = input();
-    if (typeof value === "string") return setTest({ kind: "failed", message: value });
+    if (!value) return setProblem(BAD_PORT);
     setTest({ kind: "testing" });
     try {
       await testMqtt(value, password || null);
@@ -78,179 +105,68 @@ export default function HomeAssistantPage({ mqtt, onSaved, onClose, remote = fal
     }
   };
 
-  const save = async (event: FormEvent) => {
-    event.preventDefault();
+  const save = async () => {
     const value = input();
-    if (typeof value === "string") return setSaveError(value);
+    if (!value) return setProblem(BAD_PORT);
     setSaving(true);
-    setSaveError(null);
+    setProblem(null);
     try {
       onSaved(await saveMqtt(value, password || null));
       onClose?.();
     } catch (error) {
-      setSaveError(message(error));
+      setProblem(problemFrom(message(error)));
       setSaving(false);
     }
   };
 
-  const changeTls = (next: boolean) => {
+  const changeTls = changing((next: boolean) => {
     setTls(next);
     if (parsePort(port) === (next ? PLAIN_PORT : TLS_PORT)) setPort(String(next ? TLS_PORT : PLAIN_PORT));
-    changed();
-  };
+  });
 
   return (
-    <form className="settings-body" onSubmit={save}>
-      <Title className="settings-title">Home Assistant</Title>
-      <div className="settings-content">
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={enabled}
-            data-autofocus
-            onChange={(event) => {
-              setEnabled(event.target.checked);
-              changed();
-            }}
+    <SettingsForm
+      form={form}
+      onSave={() => void save()}
+      unsaved={unsaved}
+      error={problem && !problem.field ? problem.message : null}
+      saving={saving}
+      disabled={enabled && !host.trim()}
+      remote={remote}
+      onClose={onClose}
+      onDiscard={onDiscard}
+    >
+      <Group>
+        <SwitchRow
+          id="mqtt-enabled"
+          label="Connect to Home Assistant"
+          hint="Ruru shows up in Home Assistant as a device, through the MQTT broker that Home Assistant uses."
+          checked={enabled}
+          onChange={changing(setEnabled)}
+        />
+      </Group>
+      <Group title="MQTT broker">
+        <FieldRow id="mqtt-host" label="Broker" value={host} placeholder="homeassistant.local" inputMode="url" wrong={wrong("mqtt-host")} onChange={changing(setHost)} />
+        <FieldRow id="mqtt-port" label="Port" size="short" inputMode="numeric" value={port} wrong={wrong("mqtt-port")} onChange={changing(setPort)} />
+        <SwitchRow id="mqtt-tls" label="Use TLS" checked={tls} onChange={changeTls} />
+        <FieldRow id="mqtt-username" label="Username" value={username} onChange={changing(setUsername)} />
+        <FieldRow id="mqtt-password" label="Password" hint={storage} type="password" value={password ?? ""} placeholder={saved ? "Saved" : ""} wrong={wrong("mqtt-password")} onChange={changing(setPassword)} />
+        <div ref={result}>
+          <CheckRow
+            label="Connection"
+            button="Test connection"
+            busy={test.kind === "testing" && "Testing…"}
+            disabled={!host.trim()}
+            well={test.kind === "ok" && `Connected to the broker at ${test.address}.`}
+            failed={test.kind === "failed" ? test.message : null}
+            onRun={() => void runTest()}
           />
-          Connect to Home Assistant
-        </label>
-        <p className="field-hint">
-          Ruru shows up in Home Assistant as a device, through the MQTT broker that Home Assistant uses.
-        </p>
-        <section className="settings-section" aria-labelledby="mqtt-broker-title">
-          <Section id="mqtt-broker-title">MQTT broker</Section>
-          <div className="field-row">
-            <div className="field field-grow">
-              <label className="field-label" htmlFor="mqtt-host">
-                Broker
-              </label>
-              <input
-                id="mqtt-host"
-                type="text"
-                value={host}
-                placeholder="homeassistant.local"
-                autoComplete="off"
-                spellCheck={false}
-                onChange={(event) => {
-                  setHost(event.target.value);
-                  changed();
-                }}
-              />
-            </div>
-            <div className="field field-port">
-              <label className="field-label" htmlFor="mqtt-port">
-                Port
-              </label>
-              <input
-                id="mqtt-port"
-                type="text"
-                inputMode="numeric"
-                value={port}
-                onChange={(event) => {
-                  setPort(event.target.value);
-                  changed();
-                }}
-              />
-            </div>
-            <label className="check field-tls">
-              <input type="checkbox" checked={tls} onChange={(event) => changeTls(event.target.checked)} />
-              Use TLS
-            </label>
-          </div>
-          <div className="field-row">
-            <div className="field field-grow">
-              <label className="field-label" htmlFor="mqtt-username">
-                Username
-              </label>
-              <input
-                id="mqtt-username"
-                type="text"
-                value={username}
-                autoComplete="off"
-                spellCheck={false}
-                onChange={(event) => {
-                  setUsername(event.target.value);
-                  changed();
-                }}
-              />
-            </div>
-            <div className="field field-grow">
-              <label className="field-label" htmlFor="mqtt-password">
-                Password
-              </label>
-              <input
-                id="mqtt-password"
-                type="password"
-                aria-describedby="mqtt-password-hint"
-                value={password ?? ""}
-                placeholder={saved ? "Saved" : ""}
-                autoComplete="off"
-                onChange={(event) => {
-                  setPassword(event.target.value);
-                  changed();
-                }}
-              />
-            </div>
-          </div>
-          <span id="mqtt-password-hint" className="field-hint">
-            {mqtt.passwordStorage === "file" && `${remote ? "Ruru’s" : "This"} computer has no keychain Ruru can use, so the password is kept in Ruru’s settings file.`}
-            {mqtt.passwordStorage === "keychain" && `The password is kept in ${keychain}.`}
-            {mqtt.passwordStorage === "none" && `Ruru keeps the password in ${keychain} if it has one, or else in Ruru’s settings file.`}
-          </span>
-          <div ref={result} className="settings-test" aria-live="polite">
-            <button type="button" onClick={() => void runTest()} disabled={!host.trim() || test.kind === "testing"}>
-              {test.kind === "testing" ? "Testing…" : "Test connection"}
-            </button>
-            {test.kind === "ok" && <p className="test-ok">Connected to the broker at {test.address}.</p>}
-            {test.kind === "failed" && (
-              <p className="test-failed" role="alert">
-                {test.message}
-              </p>
-            )}
-          </div>
-        </section>
-        <section className="settings-section" aria-labelledby="mqtt-topics-title">
-          <Section id="mqtt-topics-title">MQTT topics</Section>
-          <p className="field-hint">Change these only if Home Assistant or Frigate uses others.</p>
-          <div className="field-row">
-            <div className="field field-grow">
-              <label className="field-label" htmlFor="mqtt-discovery">
-                Discovery prefix
-              </label>
-              <input
-                id="mqtt-discovery"
-                type="text"
-                value={discoveryPrefix}
-                autoComplete="off"
-                spellCheck={false}
-                onChange={(event) => {
-                  setDiscoveryPrefix(event.target.value);
-                  changed();
-                }}
-              />
-            </div>
-            <div className="field field-grow">
-              <label className="field-label" htmlFor="mqtt-frigate">
-                Frigate prefix
-              </label>
-              <input
-                id="mqtt-frigate"
-                type="text"
-                value={frigatePrefix}
-                autoComplete="off"
-                spellCheck={false}
-                onChange={(event) => {
-                  setFrigatePrefix(event.target.value);
-                  changed();
-                }}
-              />
-            </div>
-          </div>
-        </section>
-        {!remote && <HostControls mqttEnabled={mqtt.enabled} />}
-      </div>
-      <SaveBar unsaved={unsaved} error={saveError} saving={saving} disabled={enabled && !host.trim()} remote={remote} onClose={onClose} />
-    </form>
+        </div>
+      </Group>
+      <Group title="MQTT topics" about="Change these only if Home Assistant or Frigate uses others.">
+        <FieldRow id="mqtt-discovery" label="Discovery prefix" value={discoveryPrefix} wrong={wrong("mqtt-discovery")} onChange={changing(setDiscoveryPrefix)} />
+        <FieldRow id="mqtt-frigate" label="Frigate prefix" value={frigatePrefix} wrong={wrong("mqtt-frigate")} onChange={changing(setFrigatePrefix)} />
+      </Group>
+    </SettingsForm>
   );
 }

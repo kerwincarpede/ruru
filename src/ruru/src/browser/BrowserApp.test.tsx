@@ -1,10 +1,12 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CAMERAS_RETRY_MS } from "./AdminApp";
+import { CAMERAS_RETRY_MS } from "./useAdmin";
 import BrowserApp from "./BrowserApp";
+import { RETRY_MS } from "./Lone";
 import { DEFAULT_MQTT_SETTINGS, DEFAULT_WALL_OPTIONS, type Device, type HostControlsStatus, type People, type PersonInput, type RemoteAccess, type SecurityAgent, type Settings } from "../app/api";
 import { resetBridge } from "../app/bridge";
 import { INSTALL_POLL_MS } from "../app/updates";
+import { startLayout } from "./layout";
 
 const settings: Settings = { frigateUrl: "http://frigate:5000", fullScreen: true, wall: DEFAULT_WALL_OPTIONS, updateChannel: "stable", autoUpdate: false, mqtt: { ...DEFAULT_MQTT_SETTINGS, passwordStorage: "keychain" }, layouts: {}, dynamicWalls: {} };
 const now = Math.floor(Date.now() / 1000);
@@ -93,7 +95,8 @@ const at = (path: string) => window.history.replaceState(null, "", path);
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 const pages = () => within(screen.getByRole("navigation", { name: "Settings pages" }));
 const go = (name: RegExp) => fireEvent.click(pages().getByRole("link", { name }));
-const title = (name: string) => screen.findByRole("heading", { level: 1, name });
+const title = (name: string) => screen.findByRole("heading", { level: 2, name });
+const inSettings = () => within(screen.getByRole("dialog", { name: "Settings" }));
 
 describe("signing in", () => {
   let signedIn: boolean;
@@ -136,24 +139,24 @@ describe("the pages", () => {
   it("lists them at Settings, with what each is set to", async () => {
     at("/settings");
     render(<BrowserApp />);
-    expect(await title("Settings")).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "Settings" })).toBeInTheDocument();
     await screen.findByText("Connected, 2 cameras");
     await screen.findByText("On, reboot not approved");
     await screen.findByText("2 people");
     expect(pages().getAllByRole("link").map((link) => [link.getAttribute("href"), link.textContent])).toEqual([
-      ["/settings/frigate", "FrigateConnected, 2 cameras"],
-      ["/settings/home-assistant", "Home AssistantOff"],
-      ["/settings/host-controls", "Host controlsOn, reboot not approved"],
       ["/settings/security-agent", "Security agentOn, Claude Code"],
-      ["/settings/appearance", "AppearanceDynamic wall off"],
       ["/settings/people", "People2 people"],
+      ["/settings/home-assistant", "Home AssistantOff"],
+      ["/settings/frigate", "FrigateConnected, 2 cameras"],
+      ["/settings/appearance", "AppearanceDynamic wall off"],
       ["/settings/remote-access", "Remote accessOn"],
+      ["/settings/host-controls", "Host controlsOn, reboot not approved"],
       ["/settings/updates", "UpdatesRuru 1.2.3"],
     ]);
   });
 
   it("asks how the services are doing only for that list, again each time it opens", async () => {
-    const asked = () => calls.filter(({ path }) => path === "command/host_controls_status" || path === "command/security_agent").length;
+    const asked = () => calls.filter(({ path }) => path === "command/host_controls_status").length;
     const section = (name: string) => fireEvent.click(within(screen.getByRole("navigation", { name: "Ruru" })).getByRole("link", { name }));
     at("/wall");
     render(<BrowserApp />);
@@ -161,13 +164,13 @@ describe("the pages", () => {
     expect(asked()).toBe(0);
     section("Settings");
     await screen.findByText("On, reboot not approved");
-    expect(asked()).toBe(2);
+    expect(asked()).toBe(1);
     section("Wall");
     await screen.findByRole("group", { name: "Cameras on the wall" });
     answers["command/host_controls_status"] = () => ({ ...host, enabled: false });
     section("Settings");
     expect(await screen.findByRole("link", { name: "Host controlsOff" })).toBeInTheDocument();
-    expect(asked()).toBe(4);
+    expect(asked()).toBe(2);
   });
 
   it("says when Frigate can't be reached, or isn't set up", async () => {
@@ -180,18 +183,69 @@ describe("the pages", () => {
     expect(await screen.findByText("Not set up")).toBeInTheDocument();
   });
 
-  it("gives each an address, which Back and Forward follow", async () => {
+  it("gives each an address, and Back closes them all", async () => {
+    at("/wall");
     render(<BrowserApp />);
-    await title("Frigate");
+    fireEvent.click(await screen.findByRole("link", { name: "Settings" }));
+    await title("Security agent");
     go(/^Appearance/);
     expect(await title("Appearance")).toBeInTheDocument();
     expect(window.location.pathname).toBe("/settings/appearance");
     expect(document.title).toBe("Appearance · Ruru");
     expect(pages().getByRole("link", { name: /^Appearance/ })).toHaveAttribute("aria-current", "page");
     act(() => window.history.back());
-    expect(await title("Frigate")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(window.location.pathname).toBe("/wall");
+    expect(document.title).toBe("Wall · Ruru");
     act(() => window.history.forward());
     expect(await title("Appearance")).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(window.location.pathname).toBe("/wall"));
+  });
+
+  it("goes from the list to a page and back on a phone", async () => {
+    vi.stubGlobal("innerWidth", 390);
+    const stop = startLayout();
+    at("/");
+    render(<BrowserApp />);
+    const settingsLink = await screen.findByRole("link", { name: "Settings" });
+    fireEvent.click(settingsLink);
+    expect(await screen.findByRole("dialog", { name: "Settings" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/settings");
+    await screen.findByText("Dynamic wall off");
+    go(/^Appearance/);
+    expect(await inSettings().findByRole("heading", { level: 2, name: "Appearance" })).toBeInTheDocument();
+    act(() => window.history.back());
+    await waitFor(() => expect(window.location.pathname).toBe("/settings"));
+    expect(screen.getByRole("dialog", { name: "Settings" })).toBeInTheDocument();
+    act(() => window.history.back());
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(window.location.pathname).toBe("/");
+    stop();
+  });
+
+  it("closes at once after going back to a list opened at its address", async () => {
+    vi.stubGlobal("innerWidth", 390);
+    const stop = startLayout();
+    at("/settings");
+    render(<BrowserApp />);
+    await screen.findByText("Dynamic wall off");
+    go(/^Appearance/);
+    const back = await screen.findByRole("button", { name: "Back to Settings" });
+    await waitFor(() => expect(back).toHaveFocus());
+    fireEvent.click(back);
+    await waitFor(() => expect(pages().getByRole("link", { name: /^Appearance/ })).toHaveFocus());
+    expect(window.location.pathname).toBe("/settings");
+    press("Close settings");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(window.location.pathname).toBe("/");
+    stop();
+  });
+
+  it("puts no focus in the list when a page is opened at its address", async () => {
+    render(<BrowserApp />);
+    await title("Frigate");
+    for (const link of pages().getAllByRole("link")) expect(link).not.toHaveFocus();
   });
 
   it("leaves a new tab to the browser", async () => {
@@ -218,13 +272,16 @@ describe("the pages", () => {
     render(<BrowserApp />);
     fireEvent.change(await screen.findByLabelText("Frigate URL"), { target: { value: "http://new" } });
     press("Save");
-    expect(await screen.findByText("Saved. Ruru is using the new settings.")).toBeInTheDocument();
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
     expect(calls).toContainEqual({ path: "command/save_frigate_url", body: { url: "http://new" } });
     const field = screen.getByLabelText("Frigate URL");
     expect(field).toHaveValue("http://new:5000");
-    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
     fireEvent.change(field, { target: { value: "http://other" } });
-    expect(screen.queryByText(/^Saved/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Saved")).not.toBeInTheDocument();
+    press("Discard");
+    expect(screen.getByLabelText("Frigate URL")).toHaveValue("http://new:5000");
+    fireEvent.change(screen.getByLabelText("Frigate URL"), { target: { value: "http://other" } });
     const read = () => calls.filter((call) => call.path === "command/get_settings").length;
     const before = read();
     go(/^Updates/);
@@ -268,6 +325,7 @@ describe("the pages", () => {
   it("offers the Dynamic wall's choices once Frigate is back", async () => {
     const cameras = answers["command/frigate_cameras"];
     answers["command/frigate_cameras"] = () => new Failure(422, "No route.");
+    answers["command/get_settings"] = () => ({ ...settings, wall: { ...settings.wall, dynamicWall: true } });
     at("/settings/appearance");
     vi.useFakeTimers();
     render(<BrowserApp />);
@@ -301,13 +359,16 @@ describe("the pages", () => {
     answers["command/save_dynamic_wall"] = ({ options }: { options: Settings["wall"] }) => ({ ...settings, wall: options });
     at("/settings/appearance");
     render(<BrowserApp />);
+    const dynamic = await screen.findByRole("switch", { name: "Dynamic wall" });
+    fireEvent.click(dynamic);
     expect(await screen.findByLabelText("Dog")).toBeInTheDocument();
     expect(screen.getByLabelText("Garage")).toBeInTheDocument();
+    fireEvent.click(dynamic);
     fireEvent.click(screen.getByLabelText("Show stream info"));
     press("Save");
     await screen.findByText(/^Saved/);
     expect(calls).toContainEqual({ path: "command/save_wall_options", body: { options: { ...DEFAULT_WALL_OPTIONS, streamInfo: true } } });
-    fireEvent.click(screen.getByRole("checkbox", { name: "Dynamic wall" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Dynamic wall" }));
     press("Save");
     expect(await screen.findByText("Dynamic wall on")).toBeInTheDocument();
   });
@@ -321,10 +382,25 @@ describe("the pages", () => {
     await title("Frigate");
     answers["command/get_settings"] = () => new Failure(502, "");
     go(/^Updates/);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Ruru can’t be reached.");
+    expect(await inSettings().findByRole("alert")).toHaveTextContent("Ruru can’t be reached.");
     answers["command/get_settings"] = () => settings;
     press("Try again");
     expect(await title("Updates")).toBeInTheDocument();
+  });
+});
+
+describe("Ruru out of reach at the start", () => {
+  it("tries again by itself until Ruru is back", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { session } = answers;
+    answers.session = () => new Failure(502, "");
+    render(<BrowserApp />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Ruru can’t be reached.");
+    await act(() => vi.advanceTimersByTimeAsync(RETRY_MS));
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    answers.session = session;
+    await act(() => vi.advanceTimersByTimeAsync(RETRY_MS));
+    await title("Frigate");
   });
 });
 
@@ -334,7 +410,7 @@ describe("signing out", () => {
     render(<BrowserApp />);
     await title("Frigate");
     press("Sign out");
-    expect(await screen.findByRole("alert")).toHaveTextContent("Ruru can’t be reached.");
+    expect(await screen.findAllByText(/^Ruru can’t be reached/)).not.toHaveLength(0);
     answers["sign-out"] = () => null;
     press("Sign out");
     expect(await screen.findByLabelText("Remote access password")).toBeInTheDocument();
@@ -351,7 +427,8 @@ describe("signing out", () => {
 });
 
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
-const dialog = () => within(screen.getByRole("dialog"));
+const dialogs = () => screen.getAllByRole("dialog");
+const dialog = () => within(dialogs()[dialogs().length - 1]);
 
 describe("host controls", () => {
   beforeEach(() => at("/settings/host-controls"));
@@ -374,7 +451,7 @@ describe("host controls", () => {
     answers["command/host_controls_status"] = answers["confirmed/approve_host_reboot"];
     fireEvent.click(approve);
     expect(await screen.findByText("Host reboot enabled")).toBeInTheDocument();
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(dialogs()).toHaveLength(1);
     expect(calls).toContainEqual({ path: "confirmed/approve_host_reboot", body: { password: "right", args: { administratorPassword: "admin" } } });
   });
 
@@ -386,13 +463,13 @@ describe("host controls", () => {
       return off;
     };
     render(<BrowserApp />);
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Enable host reboot" }));
+    fireEvent.click(await screen.findByRole("switch", { name: "Enable host reboot" }));
     await waitFor(() => expect(calls).toContainEqual({ path: "command/set_host_reboot", body: { enabled: false } }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Disable host controls" })).toBeEnabled());
     press("Disable host controls");
     expect(await screen.findByRole("button", { name: "Enable host controls" })).toBeInTheDocument();
     expect(pages().getByRole("link", { name: /^Host controls/ })).toHaveTextContent("Host controlsOff");
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(dialogs()).toHaveLength(1);
   });
 
   it("tests the account and turns them on, then waits for Ruru to restart", async () => {
@@ -404,7 +481,7 @@ describe("host controls", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Enable host controls" }));
     press("Test host controls connection");
     expect(await screen.findByText("Connected with Ruru’s Home Assistant account.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Let Ruru manage its user service" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Let Ruru manage its user service" }));
     press("Enable and restart Ruru");
     expect(await screen.findByText(/^Ruru is restarting/)).toBeInTheDocument();
     const credentials = { shared: true, username: "", password: "" };
@@ -440,7 +517,7 @@ describe("the security agent", () => {
     expect(window.location.search).toBe("?part=watch");
     fireEvent.click(screen.getByRole("checkbox", { name: "Detections" }));
     press("Save");
-    expect(await screen.findByText(/^Saved\. Ruru is using/)).toBeInTheDocument();
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
     expect(pages().getByRole("link", { name: /^Security agent/ })).toHaveTextContent("On, OpenAI");
     expect(calls.find(({ path }) => path === "command/save_security_agent")?.body).toMatchObject({ input: { detections: true } });
     expect(screen.getByRole("button", { name: "What to watch" })).toHaveAttribute("aria-expanded", "true");
@@ -464,17 +541,18 @@ describe("people", () => {
 
   it("signs devices out, this one too", async () => {
     render(<BrowserApp />);
+    fireEvent.click(await screen.findByRole("button", { name: "Alex" }));
     const [first, second] = within(await screen.findByRole("list", { name: "Devices of Alex" })).getAllByRole("listitem");
     expect(first).toHaveTextContent("Safari on iPhoneThis browserLast used just now.");
     expect(second).toHaveTextContent("Chrome on WindowsLast used 2 hours ago.");
     answers["command/sign_out_device"] = () => new Failure(422, "Ruru couldn’t save this.");
     press("Sign out Chrome on Windows");
-    expect(await screen.findByRole("alert")).toHaveTextContent("Ruru couldn’t save this.");
+    expect(await inSettings().findByRole("alert")).toHaveTextContent("Ruru couldn’t save this.");
     const left = { ...everyone, people: [{ ...everyone.people[0], devices: [phone] }, everyone.people[1]] };
     answers["command/sign_out_device"] = () => left;
     answers["command/people"] = () => left;
     press("Sign out Chrome on Windows");
-    await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(1));
+    await waitFor(() => expect(inSettings().getAllByRole("listitem")).toHaveLength(1));
     expect(calls).toContainEqual({ path: "command/sign_out_device", body: { id: "b" } });
     press("Sign out this browser");
     expect(await screen.findByLabelText("Remote access password")).toBeInTheDocument();
@@ -495,10 +573,11 @@ describe("people", () => {
     expect(await dialog().findByRole("alert")).toHaveTextContent("The password is not right.");
     type("Remote access password", "right");
     fireEvent.click(dialog().getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(dialogs()).toHaveLength(1));
     const input = { id: null, name: "Kim", access: "incidents", gotify: { url: "", token: null } };
     expect(calls).toContainEqual({ path: "confirmed/save_person", body: { password: "right", args: { input } } });
 
+    press("Sam");
     press("Add a device for Sam");
     type("Remote access password", "right");
     fireEvent.click(dialog().getByRole("button", { name: "Continue" }));
@@ -523,7 +602,7 @@ describe("adding this device", () => {
       return null;
     };
     render(<BrowserApp />);
-    await title("Add this device");
+    await screen.findByRole("heading", { level: 1, name: "Add this device" });
     expect(calls).toEqual([]);
     press("Sign in");
     await screen.findByRole("navigation", { name: "Ruru" });
@@ -582,7 +661,7 @@ describe("remote access", () => {
   it("warns that turning it off shuts this browser out", async () => {
     answers["confirmed/save_remote_access"] = () => ({ ...remote, enabled: false });
     render(<BrowserApp />);
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Change settings from a browser" }));
+    fireEvent.click(await screen.findByRole("switch", { name: "Change settings from a browser" }));
     press("Save");
     expect(dialog().getByText(/^Every browser loses Ruru/)).toBeInTheDocument();
     type("Remote access password", "right");
@@ -633,7 +712,7 @@ describe("installing an update", () => {
 
   it("shows why it failed", async () => {
     await install([{ state: "failed", message: "No space left." }]);
-    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("No space left."));
+    await waitFor(() => expect(inSettings().getByRole("alert")).toHaveTextContent("No space left."));
     expect(reload).not.toHaveBeenCalled();
   });
 });

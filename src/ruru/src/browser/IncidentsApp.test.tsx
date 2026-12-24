@@ -44,48 +44,60 @@ describe.each(["incidents", "incident"])("access to %s", (access) => {
     answers.session = () => ({ name: "Sam", access });
     at("/incidents/1000-ab");
     render(<BrowserApp />);
-    fireEvent.click(await screen.findByRole("tab", { name: "Timeline" }));
-    expect(screen.getByRole("list", { name: "Timeline" })).toBeInTheDocument();
+    await screen.findByRole("heading", { level: 1, name: "Person at the gate" });
+    fireEvent.keyDown(document.body, { key: "d" });
+    expect(await screen.findByText("What the AI thinks")).toBeInTheDocument();
     expect(screen.queryByText(/AI cost/)).not.toBeInTheDocument();
     expect(asked()).not.toContain("command/incident_cost");
   });
 });
 
+const signsOut = () => {
+  answers["sign-out"] = () => {
+    answers.session = () => new Failure(401, "");
+    return null;
+  };
+};
+
 describe("someone with incidents only", () => {
   it("gets the incidents wherever they go, and nothing else", async () => {
     at("/settings/people");
     render(<BrowserApp />);
-    expect(await screen.findByRole("heading", { level: 1, name: "Incidents" })).toBeInTheDocument();
-    expect(window.location.pathname).toBe("/incidents");
+    expect(await screen.findByRole("heading", { level: 1, name: "Person at the gate" })).toBeInTheDocument();
+    expect(window.location.pathname).toMatch(/^\/incidents/);
     const links = within(screen.getByRole("navigation", { name: "Ruru" })).getAllByRole("link");
-    expect(links.map((link) => link.getAttribute("href"))).toEqual(["/incidents"]);
-    fireEvent.click(await screen.findByRole("link", { name: /Person at the gate/ }));
+    expect(links.map((link) => link.getAttribute("href"))).toEqual(["/incidents/1000-ab", "/activity/1000-ab"]);
     expect(await screen.findByRole("button", { name: "Real concern" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "More" }));
-    expect(screen.getByRole("link", { name: "Export" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
-    expect(asked()).toEqual(new Set(["session", "command/security_incidents", "command/security_incident"]));
+    expect(screen.getByRole("menuitem", { name: "Export" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Delete" })).not.toBeInTheDocument();
+    await waitFor(() => expect(asked()).toEqual(new Set(["session", "command/security_incidents", "command/security_incident"])));
   });
 
   it("can sign out", async () => {
     at("/incidents");
     render(<BrowserApp />);
-    expect(await screen.findByText("Signed in as Sam")).toBeInTheDocument();
+    const signOut = async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Signed in as Sam" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
+    };
     answers["sign-out"] = () => new Failure(502, "");
-    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Ruru can’t be reached.");
-    answers["sign-out"] = () => null;
-    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await signOut();
+    expect(await screen.findAllByText(/^Ruru can’t be reached/)).not.toHaveLength(0);
+    signsOut();
+    await signOut();
     expect(await screen.findByLabelText("Remote access password")).toBeInTheDocument();
     expect(screen.queryByText(/expired/)).not.toBeInTheDocument();
   });
 
   it("saves an answer still to be undone before signing out, and leaves none behind", async () => {
     answers["command/respond_to_incident"] = () => null;
+    signsOut();
     at("/incidents");
     render(<BrowserApp />);
     fireEvent.click(await screen.findByRole("button", { name: /All fine/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    fireEvent.click(screen.getByRole("button", { name: "Signed in as Sam" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("Remote access password")).toBeInTheDocument();
     const paths = calls.map(({ path }) => path);
     expect(paths).toContain("command/respond_to_incident");
@@ -106,13 +118,33 @@ describe("an alert link", () => {
     expect(calls[0]).toEqual({ path: "session", body: { incident: "1000-ab", code: "abc" } });
     expect(window.location.hash).toBe("");
     expect(screen.queryByRole("link", { name: /Incidents|Home|Settings|Ruru/ })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "More" }));
-    expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Export" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^(More|Activity|Delete)$/ })).not.toBeInTheDocument();
     answers["command/respond_to_incident"] = () => ({ ...detail, response: "confirmed", responses: [{ response: "confirmed", at: started + 400, by: "Sam" }] });
-    fireEvent.click(screen.getByRole("button", { name: "Real concern" }));
-    expect(await screen.findByText("says Sam", { exact: false })).toBeInTheDocument();
-    expect(screen.getByText("Saved with the incident. Thank you.")).toBeInTheDocument();
+    const concern = () => screen.getAllByRole("button", { name: "Real concern" })[0];
+    fireEvent.click(concern());
+    expect(concern()).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
     expect(asked()).not.toContain("command/security_incidents");
+  });
+
+  it("shows the answer someone else gave after its own", async () => {
+    vi.useFakeTimers();
+    let response: string | null = null;
+    answers["command/security_incident"] = () => ({ ...detail, ended: null, response });
+    answers["command/respond_to_incident"] = () => {
+      response = "dismissed";
+      return null;
+    };
+    render(<BrowserApp />);
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    const pressed = () => ["All fine", "Real concern"].map((name) => screen.getAllByRole("button", { name })[0].getAttribute("aria-pressed"));
+    fireEvent.click(screen.getAllByRole("button", { name: "All fine" })[0]);
+    await act(() => vi.advanceTimersByTimeAsync(10_000 + LIVE_MS * 2));
+    expect(pressed()).toEqual(["true", "false"]);
+    response = "confirmed";
+    await act(() => vi.advanceTimersByTimeAsync(LIVE_MS * 2));
+    expect(pressed()).toEqual(["false", "true"]);
   });
 
   it("says when it has expired, and opens with a newer one", async () => {

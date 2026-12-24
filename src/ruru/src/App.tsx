@@ -8,6 +8,8 @@ import { DEFAULT_DYNAMIC_WALL, DEFAULT_MQTT_SETTINGS, DEFAULT_WALL_OPTIONS, came
 import UpdateNotice from "./app/UpdateNotice";
 import UpdatePrompt from "./app/UpdatePrompt";
 import { findUpdate, onUpdateStatus, versionLabel, type AvailableUpdate, type UpdateStatus } from "./app/updates";
+import Button from "./ui/Button";
+import { Names } from "./ui/names";
 import SettingsDialog from "./settings/SettingsDialog";
 import { EMPTY_LAYOUT, hideCamera, showCamera, wallPlacements } from "./wall/layout";
 import { tileMenu, type MenuItem, type MenuSection } from "./wall/menu";
@@ -17,26 +19,18 @@ import { useLasting } from "./app/useLasting";
 import { EveryCameraHidden, NoCameras } from "./wall/EmptyWall";
 import StreamsOff from "./wall/StreamsOff";
 import Wall from "./wall/Wall";
+import Toolbar from "./wall/Toolbar";
 import WallMenu from "./wall/WallMenu";
 import type { WallSize } from "./wall/dynamic";
 import { useDynamicWall } from "./wall/useDynamicWall";
 
-export const TOOLBAR_HIDE_MS = 2500;
+const TOOLBAR_HIDE_MS = 2500;
 
 export const CONNECTING_MS = 20_000;
 export const WALL_DOWN_AFTER_MS = 10_000;
 const NO_SETTINGS: Settings = { frigateUrl: null, fullScreen: false, wall: DEFAULT_WALL_OPTIONS, updateChannel: "stable", autoUpdate: false, mqtt: DEFAULT_MQTT_SETTINGS, layouts: {}, dynamicWalls: {} };
 
 const NO_CAMERAS: string[] = [];
-
-function GearIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8">
-      <circle cx="12" cy="12" r="3.2" />
-      <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
-    </svg>
-  );
-}
 
 function App() {
   const [info, setInfo] = useState<AppInfo | null>(null);
@@ -482,157 +476,136 @@ function App() {
   sections.push({ items: wallItems });
   const settingsKey = isMac() ? "⌘ ," : "Ctrl+,";
   const hidden = layout?.hidden ?? [];
+  const nameKey = JSON.stringify((cameras ?? []).map((camera) => cameraLabel(camera.name)));
+  const names = useMemo(() => new Set(JSON.parse(nameKey) as string[]), [nameKey]);
   const showToolbar = toolbar || editing || !url;
   const version = info ? versionLabel(info, settings?.updateChannel ?? "stable") : null;
 
   return (
-    <main
-      className={`window${url ? " has-wall" : " placeholder"}${editing ? " is-editing" : ""}`}
-      onPointerMove={wake}
-      onContextMenu={(event) => {
-        if ((event.target as Element).closest('[role="dialog"]')) return;
-        event.preventDefault();
-        setMenu({ x: event.clientX, y: event.clientY, camera: (event.target as Element).closest<HTMLElement>("[data-camera]")?.dataset.camera });
-      }}
-    >
-      <div className={`toolbar${showToolbar ? " is-shown" : ""}`} role="toolbar" aria-label="Wall">
-        {editing && (
-          <>
-            {version && <span className="toolbar-note toolbar-version">{version}</span>}
-            <span className="toolbar-note">Drag tiles to move them and pull their corners to resize them.</span>
-            <label className="toolbar-note">
-              <input type="checkbox" checked={wallOptions.lockRatio} onChange={(event) => changeWall({ lockRatio: event.target.checked })} /> Lock to 16:9
-            </label>
-            <label className="toolbar-note">
-              <input type="checkbox" checked={wallOptions.fitToWindow} onChange={(event) => changeWall({ fitToWindow: event.target.checked })} /> Fit to window
-            </label>
-            {hidden.map((camera) => (
-              <button key={camera} type="button" onClick={() => changeLayout(showCamera(layout ?? EMPTY_LAYOUT, camera))}>
-                Show {cameraLabel(camera)}
-              </button>
-            ))}
-            <button type="button" onClick={() => changeLayout(EMPTY_LAYOUT)}>
-              Reset to Frigate order
-            </button>
-            <button type="button" className="primary" onClick={() => setEditing(false)}>
-              Done
-            </button>
-          </>
-        )}
-        {!editing && streams && url && cameras && cameras.length > 0 && (
-          <button type="button" onClick={() => setEditing(true)}>
-            Edit layout
-          </button>
-        )}
-        <button
-          type="button"
-          className="icon-button"
-          aria-label="Settings"
-          title={`Settings (${settingsKey})`}
-          onClick={() => setSettingsOpen(true)}
-        >
-          <GearIcon />
-        </button>
-      </div>
-
-      {settings && !url && (
-        <section className="hero">
-          <Owl mood="awake" className="hero-owl" />
-          <h1>Ruru</h1>
-          <p className="tagline">Eyes on every camera</p>
-          <p className="note">Enter your Frigate address to see your cameras.</p>
-          <button type="button" className="connect" onClick={() => setSettingsOpen(true)}>
-            Connect to Frigate
-          </button>
-        </section>
-      )}
-
-      {url && cameras === null && (
-        <Connecting stage="frigate" server={url} error={discoveryError} attempt={attempt} onRetry={() => retry(url)} onSettings={() => setSettingsOpen(true)} />
-      )}
-      {url && cameras && discoveryError && (
-        <p className="wall-error" role="alert">
-          {discoveryError}
-        </p>
-      )}
-      {url && cameras && cameras.length === 0 && <NoCameras onCheck={() => void discover(url)} />}
-      {url && cameras && cameras.length > 0 && streams && onWall?.length === 0 && !editing && (
-        <EveryCameraHidden count={cameras.length} onShowAll={() => changeLayout(EMPTY_LAYOUT)} onEdit={() => setEditing(true)} />
-      )}
-      {url && cameras && cameras.length > 0 && !streams && (
-        <StreamsOff homeAssistant={settings?.mqtt.enabled ?? false} onStart={() => setStreams(true)} />
-      )}
-      {url && cameras && cameras.length > 0 && streams && (
-        <Wall
-          base={url}
-          cameras={cameras}
-          layout={layout}
-          live={live}
+    <Names value={names}>
+      <main
+        className={`window${url ? " has-wall" : ""}`}
+        onPointerMove={wake}
+        onContextMenu={(event) => {
+          if ((event.target as Element).closest('[role="dialog"]')) return;
+          event.preventDefault();
+          setMenu({ x: event.clientX, y: event.clientY, camera: (event.target as Element).closest<HTMLElement>("[data-camera]")?.dataset.camera });
+        }}
+      >
+        <Toolbar
+          shown={showToolbar}
           editing={editing}
-          lockRatio={wallOptions.lockRatio}
-          mainWhenEnlarged={wallOptions.mainWhenEnlarged}
-          fitToWindow={wallOptions.fitToWindow}
-          streamInfo={wallOptions.streamInfo}
-          activity={wallOptions.activity ? activity : undefined}
-          activityStyle={wallOptions.activityStyle}
-          refresh={refresh}
-          maximised={maximised}
-          onMaximise={setMaximised}
-          reconnects={reconnects}
-          onAutomatic={onAutomatic}
-          onProblem={onProblem}
-          onPlaying={onPlaying}
-          onReconnecting={onReconnecting}
-          onLayout={changeLayout}
-          dynamic={dynamicView}
-          heroSlots={dynamicWall.heroSlots}
-          onSize={onWallSize}
+          editable={streams && Boolean(url && cameras?.length)}
+          version={version}
+          options={wallOptions}
+          hidden={hidden}
+          settingsKey={settingsKey}
+          onEdit={setEditing}
+          onOptions={changeWall}
+          onShow={(camera) => changeLayout(showCamera(layout ?? EMPTY_LAYOUT, camera))}
+          onReset={() => changeLayout(EMPTY_LAYOUT)}
+          onSettings={() => setSettingsOpen(true)}
         />
-      )}
 
-      {connectingCameras && onWall && <Connecting stage="cameras" cameras={onWall} connected={connected} />}
-      {showWallDown && onWall && <Connecting stage="reconnecting" cameras={onWall} reconnecting={reconnecting} />}
+        {settings && !url && (
+          <section className="window-start">
+            <Owl mood="awake" className="on-wall" />
+            <h1>Ruru</h1>
+            <p className="window-tagline">Eyes on every camera</p>
+            <p>Enter your Frigate address to see your cameras.</p>
+            <Button kind="main" onClick={() => setSettingsOpen(true)}>
+              Connect to Frigate
+            </Button>
+          </section>
+        )}
 
-      {menu && <WallMenu x={menu.x} y={menu.y} sections={sections} onClose={closeMenu} />}
-      {settingsOpen && settings && (
-        <SettingsDialog
-          settings={settings}
-          info={info}
-          onChannelSaved={(saved) => {
-            channelSwitches.current += 1;
-            setSettings(saved);
-          }}
-          onMqttSaved={setSettings}
-          onWallSaved={(wall) => setSettings((current) => ({ ...(current ?? NO_SETTINGS), wall }))}
-          onDynamicWallSaved={setSettings}
-          wallCameras={onWall ?? []}
-          serverCameras={cameras?.map((camera) => camera.name) ?? NO_CAMERAS}
-          wallObjects={wallObjects}
-          wallLayout={layout}
-          wallSize={wallSize}
-          onAutoUpdateSaved={(saved) => {
-            channelSwitches.current += 1;
-            setSettings(saved);
-          }}
-          onUpdate={setUpdate}
-          onSaved={(saved) => {
-            setSettings(saved);
-            takeUrl(saved);
-          }}
-          onClose={() => setSettingsOpen(false)}
-        />
-      )}
-      {updateStatus ? (
-        <UpdateNotice status={updateStatus} onClose={() => setUpdateStatus(null)} />
-      ) : (
-        update && <UpdatePrompt update={update} onClose={() => setUpdate(null)} />
-      )}
-      {!url && (
-        <footer className="footer" aria-label="About Ruru">
-          {version && <span>{version}</span>}
-        </footer>
-      )}
-    </main>
+        {url && cameras === null && (
+          <Connecting stage="frigate" server={url} error={discoveryError} attempt={attempt} onRetry={() => retry(url)} onSettings={() => setSettingsOpen(true)} />
+        )}
+        {url && cameras && discoveryError && (
+          <p className="window-wrong" role="alert">
+            {discoveryError}
+          </p>
+        )}
+        {url && cameras && cameras.length === 0 && <NoCameras onCheck={() => void discover(url)} />}
+        {url && cameras && cameras.length > 0 && streams && onWall?.length === 0 && !editing && (
+          <EveryCameraHidden count={cameras.length} onShowAll={() => changeLayout(EMPTY_LAYOUT)} onEdit={() => setEditing(true)} />
+        )}
+        {url && cameras && cameras.length > 0 && !streams && (
+          <StreamsOff homeAssistant={settings?.mqtt.enabled ?? false} onStart={() => setStreams(true)} />
+        )}
+        {url && cameras && cameras.length > 0 && streams && (
+          <Wall
+            base={url}
+            cameras={cameras}
+            layout={layout}
+            live={live}
+            editing={editing}
+            lockRatio={wallOptions.lockRatio}
+            mainWhenEnlarged={wallOptions.mainWhenEnlarged}
+            fitToWindow={wallOptions.fitToWindow}
+            streamInfo={wallOptions.streamInfo}
+            activity={wallOptions.activity ? activity : undefined}
+            activityStyle={wallOptions.activityStyle}
+            refresh={refresh}
+            maximised={maximised}
+            onMaximise={setMaximised}
+            reconnects={reconnects}
+            onAutomatic={onAutomatic}
+            onProblem={onProblem}
+            onPlaying={onPlaying}
+            onReconnecting={onReconnecting}
+            onLayout={changeLayout}
+            dynamic={dynamicView}
+            heroSlots={dynamicWall.heroSlots}
+            onSize={onWallSize}
+          />
+        )}
+
+        {connectingCameras && onWall && <Connecting stage="cameras" cameras={onWall} connected={connected} />}
+        {showWallDown && onWall && <Connecting stage="reconnecting" cameras={onWall} reconnecting={reconnecting} />}
+
+        {menu && <WallMenu x={menu.x} y={menu.y} sections={sections} onClose={closeMenu} />}
+        {settingsOpen && settings && (
+          <SettingsDialog
+            settings={settings}
+            info={info}
+            onChannelSaved={(saved) => {
+              channelSwitches.current += 1;
+              setSettings(saved);
+            }}
+            onMqttSaved={setSettings}
+            onWallSaved={(wall) => setSettings((current) => ({ ...(current ?? NO_SETTINGS), wall }))}
+            onDynamicWallSaved={setSettings}
+            wallCameras={onWall ?? []}
+            serverCameras={cameras?.map((camera) => camera.name) ?? NO_CAMERAS}
+            wallObjects={wallObjects}
+            wallLayout={layout}
+            wallSize={wallSize}
+            onAutoUpdateSaved={(saved) => {
+              channelSwitches.current += 1;
+              setSettings(saved);
+            }}
+            onUpdate={setUpdate}
+            onSaved={(saved) => {
+              setSettings(saved);
+              takeUrl(saved);
+            }}
+            onClose={() => setSettingsOpen(false)}
+          />
+        )}
+        {updateStatus ? (
+          <UpdateNotice status={updateStatus} onClose={() => setUpdateStatus(null)} />
+        ) : (
+          update && <UpdatePrompt update={update} onClose={() => setUpdate(null)} />
+        )}
+        {!url && (
+          <footer className="window-foot number" aria-label="About Ruru">
+            {version && <span>{version}</span>}
+          </footer>
+        )}
+      </main>
+    </Names>
   );
 }
 

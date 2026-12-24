@@ -5,7 +5,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::{
     mqtt::{MqttState, WallHealth},
-    security::{self, AgentHealth},
+    security::{self, AgentHealth, House},
     settings::{self, SharedSettings},
 };
 
@@ -25,10 +25,12 @@ pub struct RuruStatus {
     wall: WallHealth,
     home_assistant: Option<bool>,
     agent: Option<AgentHealth>,
+    house: Option<House>,
 }
 
 pub async fn read(app: &AppHandle) -> RuruStatus {
     let agent = security::health().await;
+    let house = security::house(agent.as_ref()).await;
     let enabled = settings::lock(&app.state::<SharedSettings>())
         .current()
         .mqtt
@@ -40,12 +42,14 @@ pub async fn read(app: &AppHandle) -> RuruStatus {
         wall,
         home_assistant: enabled.then_some(connected),
         agent,
+        house,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::security::{AlarmState, Door};
 
     #[test]
     fn it_serialises_as_the_page_expects() {
@@ -55,6 +59,17 @@ mod tests {
             wall: WallHealth::default(),
             home_assistant: Some(false),
             agent: Some(AgentHealth::default()),
+            house: Some(House {
+                alarm: Some(AlarmState {
+                    state: "disarmed".into(),
+                    since: 1000,
+                }),
+                doors: vec![Door {
+                    name: "Back door".into(),
+                    open: Some(true),
+                    since: 2000,
+                }],
+            }),
         };
         assert_eq!(
             serde_json::to_value(status).unwrap(),
@@ -64,6 +79,7 @@ mod tests {
                 "wall": { "reported": false, "cameras": 0, "shown": false, "streams": false, "problems": [], "recovered": [] },
                 "homeAssistant": false,
                 "agent": { "enabled": false, "running": false, "connected": false, "analysis": false, "message": null },
+                "house": { "alarm": { "state": "disarmed", "since": 1000 }, "doors": [{ "name": "Back door", "open": true, "since": 2000 }] },
             })
         );
     }

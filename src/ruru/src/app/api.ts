@@ -187,12 +187,18 @@ export interface AgentHealth {
   message: string | null;
 }
 
+export interface HouseState {
+  alarm: { state: string; since: number } | null;
+  doors: { name: string; open: boolean | null; since: number }[];
+}
+
 export interface RuruStatus {
   version: string;
   up: number;
   wall: WallHealth;
   homeAssistant: boolean | null;
   agent: AgentHealth | null;
+  house: HouseState | null;
 }
 
 export function ruruStatus(): Promise<RuruStatus> {

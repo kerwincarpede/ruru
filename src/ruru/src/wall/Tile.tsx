@@ -7,6 +7,8 @@ import { objectChip } from "./activity";
 import Owl from "../app/Owl";
 import TileDiagnostics from "./TileDiagnostics";
 import { useLasting } from "../app/useLasting";
+import { IconButton } from "../ui/Button";
+import Name from "../ui/Name";
 
 interface TileProps {
   base: string;
@@ -405,14 +407,14 @@ export default function Tile({ base, camera, choice, preferMain = false, live, m
         </ul>
       )}
       <figcaption className="tile-name">
-        {label}
+        <Name oneLine within=".tile">
+          {label}
+        </Name>
         {alert && <span className="tile-status"> · Alert</span>}
         {status && <span className="tile-status"> · {status}</span>}
       </figcaption>
       {editing && onHide && (
-        <button type="button" className="tile-hide" aria-label={`Hide ${label}`} onClick={onHide}>
-          Hide
-        </button>
+        <IconButton icon="eye-off" label={`Hide ${label}`} className="tile-hide" onClick={onHide} />
       )}
     </figure>
   );

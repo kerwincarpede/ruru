@@ -1,0 +1,121 @@
+.alone {
+  display: grid;
+  height: 100dvh;
+  overflow-y: auto;
+  align-content: safe center;
+  justify-items: center;
+  gap: 14px;
+  padding: max(24px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(8vh, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+  color: var(--soft);
+  text-align: center;
+}
+
+.alone .owl {
+  width: min(62vw, 38vh, 300px);
+  height: auto;
+  margin-bottom: 4px;
+  transition: transform 500ms var(--ease);
+}
+
+.alone h1 {
+  color: var(--text);
+  font-size: var(--size-head);
+}
+
+.alone p {
+  max-width: 24rem;
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.alone p[role="alert"] {
+  color: var(--red-text);
+  overflow-wrap: anywhere;
+}
+
+.alone form,
+.alone-ways {
+  display: grid;
+  gap: 14px;
+  width: min(100%, 340px);
+  margin-top: 6px;
+}
+
+.alone form {
+  text-align: left;
+}
+
+.alone .field-box {
+  display: grid;
+  gap: 7px;
+}
+
+.alone .field-box > label {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.alone .button {
+  height: 48px;
+}
+
+.alone-keep {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  align-items: center;
+  gap: 2px 12px;
+  padding: 4px 0;
+  cursor: pointer;
+}
+
+.alone-keep input {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  border: 1px solid var(--mute);
+  border-radius: var(--radius-small);
+  appearance: none;
+  background: var(--panel);
+}
+
+.alone-keep input:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.alone-keep input:checked::after {
+  width: 6px;
+  height: 11px;
+  margin-top: -3px;
+  border: solid var(--on-accent);
+  border-width: 0 2.2px 2.2px 0;
+  content: "";
+  transform: rotate(45deg);
+}
+
+.alone-keep b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.alone-keep small {
+  grid-column: 2;
+  font-size: var(--size-sm);
+}
+
+.alone > :not(.owl) {
+  transition:
+    opacity 300ms,
+    transform 400ms var(--ease);
+}
+
+.alone.is-leaving > :not(.owl) {
+  opacity: 0;
+  transform: translateY(10px);
+}
+
+.alone.is-leaving .owl {
+  transform: scale(1.12);
+}

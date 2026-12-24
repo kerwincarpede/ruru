@@ -106,7 +106,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 
 	<ol class="pc-steps" aria-label="What happens on the wall">
 		<li class="pc-step s1"><small>01 · Frigate</small><h3>Someone comes to the door</h3><p>Frigate sees motion, then a person, and says so over MQTT.</p></li>
-		<li class="pc-step s2"><small>02 · Ruru</small><h3>The tile lights up</h3><p>Yellow for motion, a <b>Person</b> chip, then red when Frigate raises an alert.</p></li>
+		<li class="pc-step s2"><small>02 · Ruru</small><h3>The tile lights up</h3><p>Orange for motion, a <b>Person</b> chip, then red when Frigate raises an alert.</p></li>
 		<li class="pc-step s3"><small>03 · Home Assistant</small><h3>Your automation reacts</h3><p>It can maximise the front door on the wall, and restore the wall when the alert ends.</p></li>
 		<li class="pc-step s4"><small>04 · You</small><h3>Arrange it any time</h3><p>Choose <b>Edit layout</b>, drag and resize tiles, then choose <b>Done</b>. Ruru remembers.</p></li>
 	</ol>
@@ -213,23 +213,14 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 	@property --spill {
 		syntax: '<color>';
 		inherits: true;
-		initial-value: rgba(224, 164, 88, 0.16);
+		initial-value: rgba(255, 154, 31, 0.16);
 	}
 
 	.cr {
 		--loop: 18s;
-		--ru-text: #ece9e3;
-		--ru-muted: #a19c92;
-		--ru-hair: rgb(255 255 255 / 8%);
-		--ru-hair-strong: rgb(255 255 255 / 16%);
-		--ru-cta: linear-gradient(180deg, #f0bd77, #d18f3f);
-		--ru-on-cta: #15171c;
-		--ru-glow: rgb(224 164 88 / 30%);
-		--ru-accent: #e0a458;
 		position: relative;
 		overflow: clip;
-		background: #0a0b0e;
-		color: var(--ru-text);
+		background: var(--ru-bg);
 	}
 	.cr::before {
 		content: '';
@@ -277,9 +268,9 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 		font-size: 13.5px;
 	}
 	.cr-eyebrow a {
-		color: #f3c88d;
+		color: #ff9a1f;
 		font-weight: 600;
-		text-decoration-color: rgb(243 200 141 / 40%);
+		text-decoration-color: rgb(255 154 31 / 40%);
 		text-underline-offset: 3px;
 	}
 	.cr-dot {
@@ -287,21 +278,21 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 		height: 7px;
 		flex: none;
 		border-radius: 50%;
-		background: #4ade80;
-		box-shadow: 0 0 8px #4ade80;
+		background: #6fd69a;
+		box-shadow: 0 0 8px #6fd69a;
 		animation: cr-live 2.8s ease-in-out infinite;
 	}
 	.cr-h1 {
 		margin: 0;
 		font-size: clamp(42px, 6.4vw, 84px);
 		line-height: 1;
-		letter-spacing: -0.04em;
+		letter-spacing: -0.03em;
 		font-weight: 650;
 		text-wrap: balance;
 	}
 	.cr-h1 em {
 		font-style: normal;
-		color: #f3c88d;
+		color: #ff9a1f;
 	}
 	.cr-actions {
 		display: flex;
@@ -391,8 +382,8 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 		height: 480px;
 		padding: 9px;
 		border-radius: 40px;
-		background: #0b0c0f;
-		box-shadow: 0 0 0 1.5px #2b2e35, 0 0 0 4px #101114, 0 50px 90px -30px rgb(0 0 0 / 95%);
+		background: #0b0c0c;
+		box-shadow: 0 0 0 1.5px #2e3033, 0 0 0 4px #121314, 0 50px 90px -30px rgb(0 0 0 / 95%);
 		rotate: y -10deg;
 		transform-origin: left center;
 		animation: cr-float 10s ease-in-out infinite alternate;
@@ -402,7 +393,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 		overflow: hidden;
 		padding: 22px 8px 8px;
 		border-radius: 32px;
-		background: #101216;
+		background: #121314;
 	}
 	.pc-phone-hd {
 		display: flex;
@@ -459,7 +450,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 		height: 9px;
 		flex: none;
 		border-radius: 50%;
-		background: #2c3039;
+		background: #44474b;
 	}
 	.pc-term-h span {
 		margin-left: 6px;
@@ -480,9 +471,9 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 		gap: 8px;
 		padding: 8px 12px;
 		border-radius: 999px;
-		background: rgb(12 14 18 / 92%);
+		background: var(--ru-shade-strong);
 		border: 1px solid rgb(255 255 255 / 14%);
-		color: #e7e2d9;
+		color: #f3f3f2;
 		font: 500 12.5px/1 var(--ru-font-sans);
 		white-space: nowrap;
 		box-shadow: 0 16px 40px -14px rgb(0 0 0 / 90%);
@@ -499,8 +490,8 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 		animation: cr-c1 var(--loop) linear infinite;
 	}
 	.pc-call.k1 i {
-		background: #e8b73f;
-		box-shadow: 0 0 10px #e8b73f;
+		background: #ff9a1f;
+		box-shadow: 0 0 10px #ff9a1f;
 	}
 	.pc-call.k2 {
 		left: 26px;
@@ -508,8 +499,8 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 		animation: cr-c2 var(--loop) linear infinite;
 	}
 	.pc-call.k2 i {
-		background: #f2555a;
-		box-shadow: 0 0 10px #f2555a;
+		background: #f2495a;
+		box-shadow: 0 0 10px #f2495a;
 	}
 	.pc-call.k3 {
 		left: 420px;
@@ -517,8 +508,8 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 		animation: cr-c3 var(--loop) linear infinite;
 	}
 	.pc-call.k3 i {
-		background: #8fb8ff;
-		box-shadow: 0 0 10px #8fb8ff;
+		background: #e9e7e2;
+		box-shadow: 0 0 10px #e9e7e2;
 	}
 	.pc-call.k4 {
 		left: 430px;
@@ -526,7 +517,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 		animation: cr-c4 var(--loop) linear infinite;
 	}
 	.pc-call.k4 i {
-		background: #ece9e3;
+		background: #f3f3f2;
 	}
 
 	.pc-steps {
@@ -545,13 +536,13 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 		position: relative;
 		overflow: hidden;
 		padding: 16px 18px 20px;
-		border: 1px solid var(--ru-hair);
+		border: 1px solid var(--ru-line);
 		border-radius: 14px;
 		background: rgb(255 255 255 / 2.5%);
 	}
 	.pc-step small {
 		display: block;
-		color: #e0a458;
+		color: #ff9a1f;
 		font: 600 11px/1 var(--ru-font-mono);
 		letter-spacing: 0.08em;
 		text-transform: uppercase;
@@ -584,28 +575,28 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 	}
 	.pc-step.s1::after {
 		animation: cr-b1 var(--loop) linear infinite;
-		background: #e8b73f;
+		background: #ff9a1f;
 	}
 	.pc-step.s2 {
 		animation: cr-s2 var(--loop) linear infinite;
 	}
 	.pc-step.s2::after {
 		animation: cr-b2 var(--loop) linear infinite;
-		background: #f2555a;
+		background: #f2495a;
 	}
 	.pc-step.s3 {
 		animation: cr-s3 var(--loop) linear infinite;
 	}
 	.pc-step.s3::after {
 		animation: cr-b3 var(--loop) linear infinite;
-		background: #8fb8ff;
+		background: #e9e7e2;
 	}
 	.pc-step.s4 {
 		animation: cr-s4 var(--loop) linear infinite;
 	}
 	.pc-step.s4::after {
 		animation: cr-b4 var(--loop) linear infinite;
-		background: #e0a458;
+		background: #ff9a1f;
 	}
 
 	.pc-hint {
@@ -616,7 +607,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 		display: flex;
 		align-items: center;
 		gap: 6px;
-		color: #cfc9bf;
+		color: #b0b2b5;
 		font: 500 12px/1 var(--ru-font-mono);
 		letter-spacing: 0.02em;
 		white-space: nowrap;
@@ -675,7 +666,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 		pointer-events: none;
 		opacity: 0;
 		transition: opacity 0.9s ease;
-		background: radial-gradient(60% 40% at 50% 22%, #121a2c, transparent 70%), linear-gradient(#070a12, #05070b 70%);
+		background: radial-gradient(60% 40% at 50% 22%, #242628, transparent 70%), linear-gradient(#0b0c0c, #070808 70%);
 	}
 	.cr-stars {
 		position: absolute;
@@ -706,14 +697,14 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 		height: 320px;
 	}
 	.cr-bush .h1 {
-		fill: #0b1019;
+		fill: #121314;
 	}
 	.cr-bush .h2 {
-		fill: #070a10;
+		fill: #0b0c0c;
 	}
 	.cr-bush .fern {
 		fill: none;
-		stroke: #070a10;
+		stroke: #0b0c0c;
 		stroke-width: 5;
 		stroke-linecap: round;
 	}
@@ -742,7 +733,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 	}
 	.pc-kick {
 		margin: 0;
-		color: #e0a458;
+		color: #ff9a1f;
 		font: 600 12px/1.4 var(--ru-font-mono);
 		letter-spacing: 0.14em;
 		text-transform: uppercase;
@@ -766,13 +757,13 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 		padding: 20px 22px 22px;
 		border: 1px solid rgb(255 255 255 / 9%);
 		border-radius: 18px;
-		background: rgb(12 16 26 / 72%);
+		background: rgb(12 12 13 / 74%);
 		-webkit-backdrop-filter: blur(10px);
 		backdrop-filter: blur(10px);
 	}
 	.pc-col small {
 		display: block;
-		color: #8b867d;
+		color: #8d9094;
 		font: 600 11px/1 var(--ru-font-mono);
 		letter-spacing: 0.1em;
 		text-transform: uppercase;
@@ -785,13 +776,13 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 	}
 	.pc-col p {
 		margin: 0;
-		color: #b9b3a8;
+		color: #b0b2b5;
 		font-size: 14.5px;
 		line-height: 1.55;
 	}
 	.pc-col em {
 		font-style: normal;
-		color: #f3c88d;
+		color: #ff9a1f;
 	}
 	.pc-back {
 		display: inline-flex;
@@ -800,7 +791,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 		min-height: 44px;
 		margin-top: 30px;
 		padding: 0 18px;
-		border: 1px solid var(--ru-hair-strong);
+		border: 1px solid var(--ru-mute);
 		border-radius: 999px;
 		background: rgb(255 255 255 / 4%);
 		color: var(--ru-text);
@@ -819,7 +810,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 	}
 	.rr-call span {
 		position: relative;
-		color: #5c5850;
+		color: #44474b;
 		font: 650 24px/1 var(--ru-font-sans);
 		letter-spacing: -0.01em;
 		animation: cr-n1 3.2s ease-out infinite;
@@ -836,7 +827,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 		height: 44px;
 		margin: -22px 0 0 -22px;
 		border-radius: 50%;
-		border: 1.5px solid #f3c88d;
+		border: 1.5px solid #ff9a1f;
 		opacity: 0;
 		animation: cr-r1 3.2s ease-out infinite;
 	}
@@ -952,7 +943,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 		top: calc(100% + 14px);
 		min-height: 32px;
 		padding: 0 14px;
-		border: 1px solid var(--ru-hair-strong);
+		border: 1px solid var(--ru-mute);
 		border-radius: 999px;
 		background: rgb(255 255 255 / 4%);
 		color: var(--ru-muted);
@@ -1072,7 +1063,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 			padding: 28px clamp(16px, 5vw, 40px) 40px;
 			overflow-y: auto;
 			overscroll-behavior: contain;
-			background: radial-gradient(70% 40% at 50% 12%, #121a2c, transparent 70%), linear-gradient(#070a12, #05070b);
+			background: radial-gradient(70% 40% at 50% 12%, #242628, transparent 70%), linear-gradient(#0b0c0c, #070808);
 			opacity: 0;
 			transition:
 				visibility 0s linear 0.4s,
@@ -1127,23 +1118,23 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 	@keyframes cr-spill {
 		0%,
 		9% {
-			--spill: rgba(224, 164, 88, 0.16);
+			--spill: rgba(255, 154, 31, 0.16);
 		}
 		10.5%,
 		25.5% {
-			--spill: rgba(232, 183, 63, 0.3);
+			--spill: rgba(255, 154, 31, 0.3);
 		}
 		26.5%,
 		55.5% {
-			--spill: rgba(242, 85, 90, 0.34);
+			--spill: rgba(242, 73, 90, 0.34);
 		}
 		56.5%,
 		69.5% {
-			--spill: rgba(232, 183, 63, 0.26);
+			--spill: rgba(255, 154, 31, 0.26);
 		}
 		71%,
 		100% {
-			--spill: rgba(224, 164, 88, 0.16);
+			--spill: rgba(255, 154, 31, 0.16);
 		}
 	}
 	@keyframes cr-live {
@@ -1254,7 +1245,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 		}
 		8.2%,
 		17.6% {
-			border-color: rgb(243 200 141 / 50%);
+			border-color: rgb(255 154 31 / 50%);
 		}
 		18.4%,
 		100% {
@@ -1281,7 +1272,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 		}
 		18.2%,
 		33.6% {
-			border-color: rgb(243 200 141 / 50%);
+			border-color: rgb(255 154 31 / 50%);
 		}
 		34.4%,
 		100% {
@@ -1308,7 +1299,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 		}
 		34.2%,
 		59.6% {
-			border-color: rgb(243 200 141 / 50%);
+			border-color: rgb(255 154 31 / 50%);
 		}
 		60.4%,
 		100% {
@@ -1335,7 +1326,7 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 		}
 		72.2%,
 		93.6% {
-			border-color: rgb(243 200 141 / 50%);
+			border-color: rgb(255 154 31 / 50%);
 		}
 		94.4%,
 		100% {
@@ -1358,29 +1349,29 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, '');
 	@keyframes cr-n1 {
 		0%,
 		4% {
-			color: #5c5850;
+			color: #44474b;
 		}
 		8%,
 		18% {
-			color: #f3c88d;
+			color: #ff9a1f;
 		}
 		30%,
 		100% {
-			color: #5c5850;
+			color: #44474b;
 		}
 	}
 	@keyframes cr-n2 {
 		0%,
 		28% {
-			color: #5c5850;
+			color: #44474b;
 		}
 		32%,
 		42% {
-			color: #f3c88d;
+			color: #ff9a1f;
 		}
 		54%,
 		100% {
-			color: #5c5850;
+			color: #44474b;
 		}
 	}
 	@keyframes cr-r1 {

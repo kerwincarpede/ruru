@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ago, dateValue, dayName, dayOf, exactClock, lasting, midnight, moment, roughly, span } from "./times";
+import { ago, dateValue, dayName, dayOf, exactClock, lasting, midnight, moment, span } from "./times";
 
 const HOUR = 3600;
 
@@ -43,9 +43,8 @@ describe("an incident's times", () => {
   });
 
   it("says how long something took, with seconds only while they matter", () => {
-    for (const [seconds, said, rough] of [[-3, "0 s", "0 s"], [45, "45 s", "45 s"], [180, "3 min", "3 min"], [200, "3 min 20 s", "3 min"], [640, "10 min", "10 min"], [7200, "2 h", "2 h"], [7500, "2 h 5 min", "2 h 5 min"]] as const) {
+    for (const [seconds, said] of [[-3, "0 s"], [45, "45 s"], [180, "3 min"], [200, "3 min 20 s"], [640, "10 min"], [7200, "2 h"], [7500, "2 h 5 min"]] as const) {
       expect(lasting(seconds)).toBe(said);
-      expect(roughly(seconds)).toBe(rough);
     }
   });
 

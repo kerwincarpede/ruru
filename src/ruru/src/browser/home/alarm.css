@@ -1,0 +1,600 @@
+.alarm {
+  --shine: 30%;
+  --glow: rgb(var(--ring) / var(--shine));
+  --tone: var(--red);
+  --on-tone: var(--on-red);
+  --tone-line: var(--red-line);
+  --tone-text: var(--red-text);
+  --ring: 242 73 90;
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: linear-gradient(180deg, var(--glow), transparent 40%);
+  container-type: size;
+  scrollbar-width: none;
+}
+
+.alarm.is-calm {
+  --shine: 9%;
+  --tone: var(--pale);
+  --on-tone: var(--on-pale);
+  --tone-line: rgb(233 231 226 / 45%);
+  --tone-text: var(--pale);
+  --ring: 233 231 226;
+}
+
+.alarm::-webkit-scrollbar {
+  display: none;
+}
+
+.alarm-top,
+.alarm-more {
+  display: contents;
+}
+
+.alarm-head {
+  display: flex;
+  grid-area: head;
+  align-items: center;
+  gap: 15px;
+}
+
+.alarm-head b {
+  display: block;
+  font-size: var(--size-lg);
+  font-weight: 650;
+}
+
+.alarm-head p span {
+  color: var(--tone-text);
+  font-weight: 600;
+}
+
+.alarm-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: var(--radius-control);
+  background: var(--tone);
+  color: var(--on-tone);
+  animation: alarm-ring 1.8s infinite;
+}
+
+@keyframes alarm-ring {
+  0% {
+    box-shadow: 0 0 0 0 rgb(var(--ring) / 60%);
+  }
+  80%,
+  100% {
+    box-shadow: 0 0 0 16px rgb(var(--ring) / 0%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .alarm-icon {
+    animation: none;
+  }
+}
+
+.alarm-what {
+  grid-area: what;
+  min-width: 0;
+}
+
+.alarm-what h1 {
+  font-size: 2.25rem;
+  font-weight: 700;
+  letter-spacing: -0.026em;
+  line-height: 1.08;
+}
+
+.alarm-what .name {
+  line-height: 1.1;
+}
+
+.alarm-what p {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  margin-top: 4px;
+  color: var(--soft);
+}
+
+.alarm-picture {
+  display: block;
+  grid-area: picture;
+  min-width: 0;
+  min-height: 0;
+  border-radius: calc(var(--radius) + 4px);
+  box-shadow: 0 0 0 2px var(--tone-line);
+}
+
+.alarm-picture .picture {
+  height: 100%;
+  aspect-ratio: auto;
+  border-radius: inherit;
+}
+
+.alarm-picture .picture-label {
+  max-width: calc(100% - 134px);
+}
+
+.alarm-none {
+  margin-top: 56px;
+  position: absolute;
+  color: var(--soft);
+}
+
+.alarm .alarm-strip {
+  display: grid;
+  grid-area: strip;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  min-width: 0;
+}
+
+:root[data-layout]:not([data-layout="phone"]) .alarm-strip li:nth-child(n + 6) {
+  display: none;
+}
+
+.alarm-strip button {
+  display: block;
+  position: relative;
+  width: 100%;
+  border-radius: var(--radius-control);
+}
+
+.alarm-strip .picture {
+  border-radius: inherit;
+}
+
+.alarm-strip-when {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--shade);
+  color: var(--on-shade);
+  font-size: var(--size-xs);
+  font-weight: 600;
+}
+
+.alarm-ai {
+  display: flex;
+  grid-area: ai;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  padding: 14px 16px;
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.alarm-ai .owl {
+  flex: none;
+  width: 72px;
+  height: 48px;
+}
+
+.alarm-ai p {
+  margin-top: 6px;
+  color: var(--soft);
+  font-size: var(--size-sm);
+}
+
+.alarm-more {
+  grid-area: more;
+  min-width: 0;
+}
+
+.alarm-others,
+.alarm .home-problems {
+  margin-bottom: 8px;
+}
+
+.alarm .home-problems li,
+.alarm-others li {
+  margin-bottom: 8px;
+}
+
+.alarm .home-problem {
+  background: rgb(18 19 20 / 60%);
+}
+
+.home-problem.is-rung .icon:first-child {
+  color: var(--red-text);
+}
+
+.home-problem.is-live .icon:first-child {
+  color: var(--pale);
+}
+
+.alarm-events li {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  padding: 7px 0;
+}
+
+.alarm-events li + li {
+  border-top: 1px solid var(--line);
+}
+
+.alarm-events li > .number {
+  flex: none;
+  width: 66px;
+  color: var(--soft);
+}
+
+.alarm-events b {
+  font-weight: 600;
+}
+
+.alarm-events .is-alarm b {
+  color: var(--red-text);
+}
+
+.alarm-events em {
+  margin-left: auto;
+  color: var(--tone-text);
+  font-style: normal;
+  font-weight: 600;
+}
+
+.alarm-answer {
+  display: grid;
+  grid-area: answer;
+  gap: 10px;
+}
+
+.alarm-answer .button {
+  height: 54px;
+  font-size: var(--size-lg);
+}
+
+.alarm-answer .answers {
+  gap: 10px;
+}
+
+:root[data-layout="desk"] .alarm {
+  display: grid;
+  grid-template-areas:
+    "picture head"
+    "picture what"
+    "picture ai"
+    "picture more"
+    "strip answer";
+  grid-template-columns: minmax(0, 1fr) 336px;
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+  gap: 0 28px;
+  padding: 26px 28px 26px 30px;
+  background-size: auto;
+}
+
+:root[data-layout="desk"] .alarm-what {
+  margin: 18px 0;
+}
+
+:root[data-layout="desk"] .alarm-what h1 {
+  font-size: 2.625rem;
+}
+
+:root[data-layout="desk"] .alarm-what p {
+  margin-top: 8px;
+  font-size: var(--size-lg);
+}
+
+:root[data-layout="desk"] .alarm-more {
+  display: block;
+  margin: 18px 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+:root[data-layout="desk"] .alarm-strip {
+  align-self: end;
+  margin-top: 14px;
+}
+
+:root[data-layout="desk"] .alarm-answer {
+  align-self: end;
+}
+
+@media (max-width: 1240px) {
+  :root[data-layout="desk"] .alarm {
+    grid-template-columns: minmax(0, 1fr) 290px;
+    gap: 0 20px;
+    padding: 24px 20px;
+  }
+}
+
+:root:is([data-layout="top"], [data-layout="table"], [data-layout="side"]) .alarm {
+  display: grid;
+  grid-template-areas:
+    "head ai"
+    "what more"
+    "picture picture"
+    "strip strip"
+    "answer answer";
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: auto auto minmax(240px, 1fr) auto auto;
+  gap: 0 20px;
+  padding: 16px 16px 0;
+}
+
+:root:is([data-layout="top"], [data-layout="table"], [data-layout="side"]) .alarm-what {
+  padding: 10px 0 14px;
+}
+
+:root:is([data-layout="top"], [data-layout="table"], [data-layout="side"]) .alarm-ai {
+  min-height: 46px;
+  padding: 9px 14px;
+  background: rgb(18 19 20 / 60%);
+}
+
+:root:is([data-layout="top"], [data-layout="table"], [data-layout="side"]) .alarm-ai .owl {
+  width: 60px;
+  height: 40px;
+}
+
+:root:is([data-layout="top"], [data-layout="table"], [data-layout="side"]) .alarm-ai > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+:root:is([data-layout="top"], [data-layout="table"], [data-layout="side"]) .alarm-ai p {
+  margin: 0;
+}
+
+:root:is([data-layout="top"], [data-layout="table"], [data-layout="side"]) .alarm-more {
+  display: block;
+  padding: 8px 0;
+}
+
+:root:is([data-layout="top"], [data-layout="table"], [data-layout="side"]) .alarm-events li {
+  padding: 6px 2px;
+}
+
+:root:is([data-layout="top"], [data-layout="table"], [data-layout="side"]) .alarm-events li:nth-child(n + 3) {
+  display: none;
+}
+
+:root:is([data-layout="top"], [data-layout="table"], [data-layout="side"]) .alarm-picture {
+  width: 100%;
+  max-height: calc((100vw - 32px) * 0.5625);
+}
+
+:root:is([data-layout="top"], [data-layout="table"]) .alarm-strip {
+  margin-top: 10px;
+}
+
+:root:is([data-layout="top"], [data-layout="table"], [data-layout="side"], [data-layout="low"]) .alarm-answer {
+  position: sticky;
+  z-index: 2;
+  bottom: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  align-self: end;
+  margin: 0 -16px;
+  padding: 12px 16px;
+  background: var(--bg);
+}
+
+:root:is([data-layout="top"], [data-layout="table"], [data-layout="side"], [data-layout="low"]) .alarm-answer .answers {
+  order: -1;
+}
+
+:root:is([data-layout="top"], [data-layout="table"], [data-layout="side"], [data-layout="low"]) .alarm-answer .button {
+  font-size: var(--size-md);
+}
+
+:root[data-layout="side"][data-rail] .alarm {
+  grid-template-areas:
+    "head ai ai"
+    "what more more"
+    "picture picture strip"
+    "answer answer answer";
+  grid-template-columns: repeat(2, minmax(0, 1fr)) 172px;
+  grid-template-rows: auto auto minmax(290px, 1fr) auto;
+}
+
+:root[data-layout="side"] .alarm-picture {
+  max-height: calc((100vw - 224px) * 0.5625);
+}
+
+:root[data-layout="side"] .alarm-what {
+  padding: 8px 0 12px;
+}
+
+:root[data-layout="side"] .alarm .alarm-strip {
+  grid-auto-rows: minmax(0, 97px);
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 9px;
+  max-height: calc((100vw - 224px) * 0.5625);
+}
+
+:root[data-layout="side"] .alarm-strip :is(li, button, .picture) {
+  height: 100%;
+}
+
+@media (min-height: 1060px) {
+  :root[data-layout="top"][data-rail] .alarm-strip li:nth-child(n + 6) {
+    display: block;
+  }
+}
+
+@media (min-height: 960px) {
+  :root[data-layout="top"][data-rail] .alarm {
+    grid-template-areas:
+      "head ai"
+      "what ai"
+      "picture picture"
+      "strip strip"
+      "more more"
+      "answer answer";
+    grid-template-rows: auto auto auto auto minmax(0, 1fr) auto;
+  }
+
+  :root[data-layout="top"] .alarm-ai {
+    align-self: start;
+  }
+
+  :root[data-layout="top"] .alarm-picture {
+    aspect-ratio: 16 / 9;
+  }
+
+  :root[data-layout="top"] .alarm-more {
+    padding: 16px 2px 0;
+  }
+
+  :root[data-layout="top"] .alarm-events li:nth-child(n) {
+    display: flex;
+    padding: 11px 2px;
+  }
+}
+
+:root[data-layout="low"] .alarm {
+  display: grid;
+  grid-template-areas:
+    "picture head"
+    "picture what"
+    "picture ai"
+    "picture more"
+    "answer answer";
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+  gap: 0 16px;
+  padding: 10px 16px 0;
+}
+
+:root[data-layout="low"] .alarm-more {
+  display: flex;
+  flex-flow: column wrap;
+  margin-top: 8px;
+  overflow: hidden;
+}
+
+:root[data-layout="low"] .alarm-more::before {
+  width: 100%;
+  height: 0.1px;
+  content: "";
+}
+
+:root[data-layout="low"] .alarm-more > * {
+  width: 100%;
+}
+
+:root[data-layout="low"] :is(.alarm-strip, .alarm-events) {
+  display: none !important;
+}
+
+:root[data-layout="low"] .alarm-what {
+  padding: 8px 0;
+}
+
+:root[data-layout="low"] .alarm-what h1 {
+  font-size: 1.625rem;
+}
+
+:root[data-layout="low"] .alarm-ai {
+  padding: 6px 10px;
+}
+
+:root[data-layout="low"] .alarm-answer {
+  padding-block: 8px;
+}
+
+:root[data-layout="low"] .alarm-answer .button {
+  height: 46px;
+}
+
+:root[data-layout="phone"] .alarm {
+  display: flex;
+  flex-direction: column;
+}
+
+:root[data-layout="phone"] .alarm-top {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+}
+
+:root[data-layout="phone"] .alarm-top > * {
+  flex: none;
+}
+
+:root[data-layout="phone"] .alarm-head {
+  padding: 14px 16px 0;
+}
+
+:root[data-layout="phone"] .alarm-icon {
+  width: 42px;
+  height: 42px;
+}
+
+:root[data-layout="phone"] .alarm-what {
+  padding: 10px 16px 14px;
+}
+
+:root[data-layout="phone"] .alarm-what h1 {
+  font-size: 2rem;
+}
+
+:root[data-layout="phone"] .alarm-picture {
+  height: 56.25vw;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+:root[data-layout="phone"] .alarm .alarm-strip {
+  grid-auto-columns: 104px;
+  grid-auto-flow: column;
+  grid-template-columns: none;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 0 16px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+:root[data-layout="phone"] .alarm-ai {
+  margin: 12px 16px 0;
+  padding: 12px 14px;
+}
+
+:root[data-layout="phone"] .alarm-more {
+  display: block;
+  flex: none;
+  padding: 8px 16px 0;
+}
+
+:root[data-layout="phone"] .alarm-answer {
+  position: sticky;
+  z-index: 2;
+  bottom: 0;
+  margin-top: auto;
+  padding: 12px 16px 14px;
+  background: var(--bg);
+  box-shadow: 0 -10px 12px -2px var(--bg);
+}
+
+:root[data-layout="phone"] .alarm-answer .button {
+  height: 50px;
+}
+
+@container (max-height: 620px) {
+  :root[data-layout="phone"] .alarm .alarm-strip {
+    display: none;
+  }
+}
+
+:root[data-layout="phone"] .alarm .is-tight .alarm-strip {
+  display: none;
+}

@@ -1,5 +1,6 @@
 import { cameraLabel } from "../app/frigate";
 import { frigateProblem } from "./frigateProblem";
+import Button from "../ui/Button";
 import WallNotice from "./WallNotice";
 
 export const MAX_DOTS = 12;
@@ -95,12 +96,12 @@ export default function Connecting(props: ConnectingProps) {
       <p className="wall-notice-small">Ruru keeps trying on its own.</p>
       {error !== title && <code className="wall-notice-error">{error}</code>}
       <div className="wall-notice-buttons">
-        <button type="button" className="primary" onClick={onRetry}>
+        <Button kind="main" onClick={onRetry}>
           Try again
-        </button>
-        <button type="button" onClick={onSettings}>
+        </Button>
+        <Button onClick={onSettings}>
           Settings
-        </button>
+        </Button>
       </div>
     </WallNotice>
   );

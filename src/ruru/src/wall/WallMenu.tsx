@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, type KeyboardEvent } from "react";
+import Icon from "../ui/Icon";
 import type { MenuSection } from "./menu";
 
 export type { MenuItem, MenuSection } from "./menu";
@@ -92,6 +93,7 @@ export default function WallMenu({ x, y, sections, onClose }: WallMenuProps) {
                 }}
               >
                 {item.label}
+                {item.checked && <Icon name="check" />}
               </button>
             ))}
           </div>

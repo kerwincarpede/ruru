@@ -8,7 +8,7 @@ Ruru is built with Rust and [Tauri 2](https://tauri.app/), with a React + TypeSc
 | --- | --- |
 | `package.json` | npm workspace root over `src/*`; holds the one lockfile |
 | `src/ruru/` | The Tauri project |
-| `src/ruru/src/` | Frontend: React + TypeScript + Vite. `settings/` is the Settings dialog, `wall/` the camera wall, its layout and its go2rtc player |
+| `src/ruru/src/` | Frontend: React + TypeScript + Vite. `app/` is what the window and the browser share, with the colours and sizes in `tokens.css`. `ui/` holds the shared parts, such as buttons and menus, `settings/` the settings pages, `wall/` the camera wall, its layout and its go2rtc player, and `browser/` the pages for remote access: `home/`, `incidents/` (timeline and picture), `details/` (with the report), `grid/`, `activity/`, `wall/` and `settings/` |
 | `src/ruru/src-tauri/` | Backend: Rust |
 | `src/ruru/src-tauri/icons/` | App icons, generated from `icons/source/app-icon.svg` (see the README there) |
 | `.github/workflows/release.yml` | Edge releases for code pushes to `main` |
@@ -92,7 +92,7 @@ Only the `.deb` includes the user agent unit and the managed wall unit. The agen
 
 Test on a disposable Ubuntu GNOME Wayland machine with an MQTT 5 broker, Home Assistant and synthetic Frigate streams. Check:
 
-- **Settings → Home Assistant → Enable host controls**, with the wall's account (the default) and with a separate account scoped to the agent topics.
+- **Settings → Host controls → Enable host controls**, with the wall's account (the default) and with a separate account scoped to the agent topics.
 - The display state, after local input as well as after a command.
 - Opening Ruru locally, a remote stop then start, and all three ways to update. The service's main PID changes once per relaunch and stays inside `ruru.service`, and CPU sampling starts over.
 - Turning the feature off restores the previous service and GNOME autostart files.
@@ -155,7 +155,7 @@ The names are held in `Incident.alarms`. `brief::went_off` is the only place tha
 - `server.rs` is the HTTPS server. It drops connections from any address but the proxy's, and checks the `Host`, the `Origin` and the session. A request that takes longer than 20 seconds gets a `202` with a name, and the page asks `/api/work` for its answer, since phones give up after a minute. The answer stays for 10 minutes after it was last asked for.
 - `auth.rs` holds the sessions, each tied to a person, and keeps the ones to remember in `remote-access/sessions.json`, as hashes. It also holds the codes that sign a device in once.
 - `commands.rs` lists every command a browser may call. Anything not in its `Request` stays on Ruru's computer, so add a command there only when it is safe to run from away. A new command is for admins only, unless `allowed` lists it for others too. Those in `needs_password` run only through `/api/confirmed/<command>`, with the remote access password sent again.
-- `status.rs` gathers what **Home** shows.
+- `status.rs` gathers what the tiles and problems on **Home** show.
 - `files.rs` answers `/files/`, an incident's pictures, clips and exported report, with byte ranges.
 - `clips.rs` fetches a whole clip from Frigate to the `remote-clips` folder in Ruru's cache folder first. Frigate sends a clip as it makes it and cannot start in the middle, which an iPhone needs. The last four are kept, and the folder is emptied when the server starts.
 
@@ -163,7 +163,7 @@ A saved change reaches the wall as the `settings-changed` event, and a layout as
 
 An alert link ends in `#` and a code, which is an HMAC of the person and the incident under the link key. Browsers send nothing after the `#`, so no proxy logs it. The agent and the wall both work the code out, so neither keeps a list, and a new remote access password makes a new key. The page sends the code once and gets a cookie for that incident alone, apart from the session cookie, so an alert link never signs anyone out. That cookie lasts 2 days, so opened alerts do not pile up in the `Cookie` header. `server.rs` checks the access again on every command, file and `/changes`.
 
-The page is the same bundle: `main.tsx` shows `App` in Ruru's window and `browser/BrowserApp` in a browser, and `app/bridge.ts` sends commands over HTTPS there. The browser app has its own frame and styles around the same settings pages, which take `remote` there. `is_page` in `server.rs` must answer every address in `browser/address.ts` with the page, or a reload fails. In `npm run tauri dev`, the server reads the page from `dist/`, so run `npm run build` first.
+The page is the same bundle: `main.tsx` shows `App` in Ruru's window and `browser/BrowserApp` in a browser, and `app/bridge.ts` sends commands over HTTPS there. The browser app has its own frame, `Shell.tsx`, around its pages and the same settings pages, which take `remote` there. `is_page` in `server.rs` must answer every address in `browser/address.ts` with the page, or a reload fails. In `npm run tauri dev`, the server reads the page from `dist/`, so run `npm run build` first.
 
 To try it, run Caddy on the same computer with the example in the [remote access guide](https://kerwincarpede.github.io/ruru/guides/remote-access/), `tls internal`, and **Address** set to `https://ruru.localhost:8443`.
 
@@ -221,7 +221,7 @@ Release builds run the Build job in the `release` environment, which holds the u
 
 ## Docs site
 
-The user guide at [kerwincarpede.github.io/ruru](https://kerwincarpede.github.io/ruru/) is a [Starlight](https://starlight.astro.build/) site in `src/ruru-docs/`, a workspace of the root `package.json`. Its pages are Markdown in `src/ruru-docs/src/content/docs/`, and the sidebar groups them by folder (`astro.config.mjs`). The landing page, `src/pages/index.astro`, is its own Astro page. Its wall of tiles plays CSS test patterns, never camera video. Both share the colours in `src/styles/tokens.css`, taken from the app's.
+The user guide at [kerwincarpede.github.io/ruru](https://kerwincarpede.github.io/ruru/) is a [Starlight](https://starlight.astro.build/) site in `src/ruru-docs/`, a workspace of the root `package.json`. Its pages are Markdown in `src/ruru-docs/src/content/docs/`, and the sidebar groups them by folder (`astro.config.mjs`). The landing page, `src/pages/index.astro`, is its own Astro page. Its wall of tiles plays CSS test patterns, never camera video. Both are always dark, like the app. They share the colours in `src/styles/tokens.css`, taken from the app's `tokens.css`, and its font, Hanken Grotesk, from npm. The build fails when the owl no longer matches the app's.
 
 Run it from `src/ruru-docs/` (Astro needs Node 22.23.4 or later):
 

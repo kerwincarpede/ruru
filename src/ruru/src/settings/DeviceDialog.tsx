@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import type { Device, DeviceLink, Person } from "../app/api";
-import Dialog from "../app/Dialog";
 import QrCode from "../app/QrCode";
 import { clock } from "../app/times";
+import Question from "../ui/Question";
+import TextField from "../ui/TextField";
+import { Wrong } from "./rows";
 
 interface DeviceDialogProps {
   person: Person;
@@ -20,6 +22,7 @@ export default function DeviceDialog({ person, link, devices, onClose }: DeviceD
     return () => window.clearTimeout(timer);
   }, [link]);
   const added = devices.find(({ id }) => !before.includes(id));
+  const usable = !added && !over;
   const copy = () => {
     const copying = navigator.clipboard?.writeText(link.link) ?? Promise.reject(new Error());
     copying.then(
@@ -28,41 +31,30 @@ export default function DeviceDialog({ person, link, devices, onClose }: DeviceD
     );
   };
   return (
-    <Dialog title={`Add a device for ${person.name}`} className="person-dialog" onClose={onClose}>
-      <div className="person-form">
+    <Question
+      title={`Add a device for ${person.name}`}
+      about={usable && `Scan this with the device’s camera, or open the link on it. It works once, until ${clock(link.until)}. Whoever opens it is signed in as ${person.name}.`}
+      yes={usable ? (copied ? "Copied" : copied === false ? "Select the link to copy it" : "Copy link") : undefined}
+      no={added ? "Done" : "Close"}
+      onYes={copy}
+      onNo={onClose}
+    >
+      <div className="settings-ask">
         <div aria-live="polite">
           {added && (
-            <p className="test-ok">
+            <p className="settings-well">
               {added.name} is signed in as {person.name}.
             </p>
           )}
-          {!added && over && <p className="test-failed">This code has expired. Close this and add the device again.</p>}
+          {!added && over && <Wrong>This code has expired. Close this and add the device again.</Wrong>}
         </div>
-        {!added && !over && (
+        {usable && (
           <>
-            <p>
-              Scan this with the device’s camera, or open the link on it. It works once, until {clock(link.until)}. Whoever opens it is signed in as {person.name}.
-            </p>
             <QrCode text={link.link} label={`QR code that signs a device in as ${person.name}`} />
-            <div className="field">
-              <label className="field-label" htmlFor="device-link">
-                Link
-              </label>
-              <input id="device-link" type="text" readOnly value={link.link} onFocus={(event) => event.target.select()} />
-            </div>
+            <TextField id="device-link" label="Link" readOnly value={link.link} onChange={() => {}} onFocus={(event) => event.target.select()} />
           </>
         )}
-        <div className="dialog-foot">
-          {!added && !over && (
-            <button type="button" onClick={copy}>
-              {copied ? "Copied" : copied === false ? "Select the link to copy it" : "Copy link"}
-            </button>
-          )}
-          <button type="button" data-autofocus onClick={onClose}>
-            {added ? "Done" : "Close"}
-          </button>
-        </div>
       </div>
-    </Dialog>
+    </Question>
   );
 }

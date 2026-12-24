@@ -67,7 +67,7 @@ If the **Streams** switch, **Version** or **Update** in Home Assistant keep chan
 
 ## Someone gets no alerts
 
-Open **Settings → People**. Below their name, Ruru says when their last message did not arrive, and why. Choose **Edit** and **Test** to try again. If the test is sent but nothing reaches their phone, the application token belongs to another Gotify user: only the user who created the application gets its messages.
+Open **Settings → People**. Below their name, Ruru says when their last message did not arrive, and why. Choose their name, **Edit** and **Test** to try again. If the test is sent but nothing reaches their phone, the application token belongs to another Gotify user: only the user who created the application gets its messages.
 
 ## An alert says **This link has expired**
 

@@ -91,7 +91,7 @@ describe("App", () => {
     fireEvent.click(screen.getByRole("button", { name: "Updates" }));
     fireEvent.change(screen.getByLabelText("Update channel"), { target: { value: "edge" } });
     expect(await screen.findByText("Ruru is up to date.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close settings" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("contentinfo", { name: "About Ruru" })).toHaveTextContent("Ruru 0.1.0 · Edge");
     expect(calls).toContainEqual({ cmd: "set_update_channel", payload: { channel: "edge" } });
@@ -185,9 +185,9 @@ describe("App", () => {
     expect(await screen.findByRole("dialog", { name: "Ruru 0.2.0 is ready. Install and restart?" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Connect to Frigate" }));
     fireEvent.click(screen.getByRole("button", { name: "Updates" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Install updates automatically" }));
-    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Install updates automatically" })).toBeChecked());
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Install updates automatically" }));
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Install updates automatically" })).toBeChecked());
+    fireEvent.click(screen.getByRole("button", { name: "Close settings" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(calls).toContainEqual({ cmd: "set_auto_update", payload: { enabled: true } });
   });
@@ -210,11 +210,11 @@ describe("App", () => {
     await screen.findByRole("button", { name: "Connect to Frigate" });
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     expect(screen.getByRole("dialog", { name: "Settings" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close settings" }));
 
     fireEvent.keyDown(window, { key: ",", ctrlKey: true });
     expect(screen.getByRole("dialog", { name: "Settings" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close settings" }));
 
     await act(() => emit("open-settings"));
     expect(screen.getByRole("dialog", { name: "Settings" })).toBeInTheDocument();
@@ -368,9 +368,9 @@ describe("App", () => {
     expect(screen.getByRole("menuitemcheckbox", { name: "Fit to window" })).toBeChecked();
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Fit to window" }));
     fireEvent.click(screen.getByRole("button", { name: "Edit layout" }));
-    expect(screen.getByRole("checkbox", { name: "Lock to 16:9" })).not.toBeChecked();
-    expect(screen.getByRole("checkbox", { name: "Fit to window" })).not.toBeChecked();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Lock to 16:9" }));
+    expect(screen.getByRole("switch", { name: "Lock to 16:9" })).not.toBeChecked();
+    expect(screen.getByRole("switch", { name: "Fit to window" })).not.toBeChecked();
+    fireEvent.click(screen.getByRole("switch", { name: "Lock to 16:9" }));
     await waitFor(() => expect(calls.filter((call) => call.cmd === "save_wall_options").map((call) => call.payload)).toEqual([
       { options: { lockRatio: false, fitToWindow: true, streamInfo: true, activity: true, activityStyle: "ring", mainWhenEnlarged: true, dynamicWall: false } },
       { options: { lockRatio: false, fitToWindow: false, streamInfo: true, activity: true, activityStyle: "ring", mainWhenEnlarged: true, dynamicWall: false } },
@@ -541,7 +541,7 @@ describe("App", () => {
     const status = await screen.findByRole("status", { name: "Ruru can't reach Frigate" });
     fireEvent.click(within(status).getByRole("button", { name: "Settings" }));
     expect(screen.getByRole("dialog", { name: "Settings" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close settings" }));
     reachable = true;
     fireEvent.click(within(status).getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("figure", { name: "Garage" })).toBeInTheDocument();
@@ -681,7 +681,7 @@ describe("App", () => {
     render(<App />);
     await screen.findByRole("figure", { name: "Garage" });
     fireEvent.click(screen.getByRole("button", { name: "Edit layout" }));
-    expect(screen.getByRole("main")).toHaveClass("is-editing");
+    expect(screen.getByRole("toolbar", { name: "Wall" })).toHaveClass("is-editing");
 
     fireEvent.click(screen.getByRole("button", { name: "Hide Garage" }));
     expect(screen.queryByRole("figure", { name: "Garage" })).not.toBeInTheDocument();
@@ -925,9 +925,9 @@ describe("App streams", () => {
     fireEvent.contextMenu(screen.getByRole("main"));
     fireEvent.click(screen.getByRole("menuitem", { name: "Settings…" }));
     fireEvent.click(await screen.findByRole("button", { name: "Appearance" }));
-    expect(screen.getByRole("checkbox", { name: "Dynamic wall" })).toBeChecked();
+    expect(screen.getByRole("switch", { name: "Dynamic wall" })).toBeChecked();
     await act(() => emit("wall-command", { kind: "dynamicWall", on: false }));
-    expect(screen.getByRole("checkbox", { name: "Dynamic wall" })).not.toBeChecked();
+    expect(screen.getByRole("switch", { name: "Dynamic wall" })).not.toBeChecked();
     await waitFor(() => expect(saves()).toEqual([{ options: { ...DEFAULT_WALL_OPTIONS, dynamicWall: true } }, { options: DEFAULT_WALL_OPTIONS }]));
     await waitFor(() => expect(reports()[reports().length - 1].dynamicWall).toBe(false));
   });
@@ -940,7 +940,7 @@ describe("App streams", () => {
     fireEvent.contextMenu(screen.getByRole("main"));
     fireEvent.click(screen.getByRole("menuitem", { name: "Settings…" }));
     fireEvent.click(await screen.findByRole("button", { name: "Appearance" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Dynamic wall" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Dynamic wall" }));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(reports()[reports().length - 1].dynamicWall).toBe(true));
   });

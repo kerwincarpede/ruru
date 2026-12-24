@@ -878,7 +878,7 @@ mod tests {
             ..Draft::default()
         };
         let doing = BTreeMap::from([(report.id.clone(), (What::Writing, 2))]);
-        live.update(now(), true, doing, Some(&(report.id.clone(), draft)));
+        live.update(now(), true, doing, Some(&(report.id.clone(), draft)), None);
         files.save_live(&live).unwrap();
         let shown = open(&files, &report.id).unwrap();
         let doing = shown.item.doing.unwrap();

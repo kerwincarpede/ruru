@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import SettingsDialog from "./SettingsDialog";
 import { DEFAULT_MQTT_SETTINGS, DEFAULT_WALL_OPTIONS, type Settings } from "../app/api";
 import { mockCommands } from "../test/mockCommands";
@@ -39,10 +39,22 @@ describe("SettingsDialog", () => {
     expect(field).toHaveFocus();
   });
 
-  it("keeps Test connection and Save off until a URL is typed", () => {
-    open();
+  it("keeps Test connection off until a URL is typed, and offers Save only for a change", () => {
+    const { field } = open();
     expect(screen.getByRole("button", { name: "Test connection" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    fireEvent.change(field, { target: { value: " " } });
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    fireEvent.change(field, { target: { value: "http://f" } });
+    expect(screen.getByRole("button", { name: "Test connection" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+  });
+
+  it("sends nothing on Enter while nothing changed", () => {
+    const calls = mockCommands({ save_frigate_url: () => empty });
+    const { field } = open({ ...empty, frigateUrl: "http://f" });
+    fireEvent.submit((field as HTMLInputElement).form as HTMLFormElement);
+    expect(calls).toEqual([]);
   });
 
   it("tests the connection and shows Frigate's version and camera count", async () => {
@@ -100,12 +112,62 @@ describe("SettingsDialog", () => {
     expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
   });
 
-  it("closes on Cancel, Close Settings and Escape", () => {
-    const { onClose } = open();
+  it("closes on Cancel, Close settings and Escape", () => {
+    const { field, onClose } = open();
+    fireEvent.change(field, { target: { value: "http://f" } });
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    fireEvent.click(screen.getByRole("button", { name: "Close Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close settings" }));
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("SettingsDialog on a small window", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("goes from the list to a page and back, asking before a change is lost", () => {
+    vi.stubGlobal("innerWidth", 480);
+    const none = vi.fn();
+    const { unmount } = render(<SettingsDialog settings={empty} info={info} onSaved={none} onChannelSaved={none} onAutoUpdateSaved={none} onMqttSaved={none} onWallSaved={none} onUpdate={none} onClose={none} />);
+    expect(document.documentElement.dataset.layout).toBe("phone");
+    expect(screen.queryByLabelText("Frigate URL")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Appearance" }));
+    const back = screen.getByRole("button", { name: "Back to Settings" });
+    expect(back).toHaveFocus();
+    expect(screen.getByRole("navigation", { hidden: true }).closest("[inert]")).not.toBeNull();
+    fireEvent.click(screen.getByRole("switch", { name: "Show stream info" }));
+    fireEvent.click(back);
+    fireEvent.click(screen.getByRole("button", { name: "Leave" }));
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Appearance" })).toHaveFocus();
+    unmount();
+    expect(document.documentElement.dataset.layout).toBeUndefined();
+  });
+});
+
+describe("SettingsDialog with an on-screen keyboard", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("keeps to the room above it", () => {
+    const view = Object.assign(new EventTarget(), { height: window.innerHeight, offsetTop: 0, scale: 1 });
+    vi.stubGlobal("visualViewport", view);
+    const { classList, style } = document.documentElement;
+    const { field } = open();
+    const shown = vi.fn();
+    field.scrollIntoView = shown;
+    field.focus();
+    expect(classList).not.toContain("has-keyboard");
+    view.height = 250;
+    view.dispatchEvent(new Event("resize"));
+    expect(classList).toContain("has-keyboard");
+    expect(classList).toContain("is-tight");
+    expect(style.getPropertyValue("--visible-height")).toBe("250px");
+    expect(shown).toHaveBeenCalledWith({ block: "center" });
+    view.scale = 2;
+    view.dispatchEvent(new Event("resize"));
+    expect(classList).not.toContain("has-keyboard");
+    cleanup();
+    expect(style.getPropertyValue("--visible-height")).toBe("");
   });
 });
 
@@ -151,22 +213,21 @@ describe("SettingsDialog Appearance page", () => {
   it("saves highlighting and tile details without saving the MQTT connection", async () => {
     const calls = mockCommands({ save_wall_options: () => null });
     const { onWallSaved, onClose } = openAppearance({ ...empty, wall: { ...empty.wall, fitToWindow: false } });
-    const activity = screen.getByRole("checkbox", { name: "Show activity" });
+    const activity = screen.getByRole("switch", { name: "Show activity" });
     const style = screen.getByLabelText("Activity style");
-    const save = screen.getByRole("button", { name: "Save" });
     expect(activity).toBeChecked();
     expect(activity).toHaveAccessibleDescription(/Connect to Home Assistant/);
     expect(style).toHaveValue("ring");
-    expect(save).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
     expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Outline between tiles", "Thin outline", "Corner marks", "Top edge", "Name only"]);
     fireEvent.change(style, { target: { value: "corners" } });
     expect(style).toHaveAccessibleDescription(/four corners only/);
     fireEvent.click(activity);
     expect(style).toBeDisabled();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Use main stream for enlarged cameras" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Show stream info" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Use main stream for enlarged cameras" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Show stream info" }));
     expect(calls).toEqual([]);
-    fireEvent.click(save);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
     const options = { ...empty.wall, fitToWindow: false, activity: false, activityStyle: "corners", mainWhenEnlarged: false, streamInfo: true };
     expect(calls).toEqual([{ cmd: "save_wall_options", payload: { options } }]);
@@ -180,7 +241,7 @@ describe("SettingsDialog Appearance page", () => {
       },
     });
     const { onWallSaved, onClose } = openAppearance({ ...empty, mqtt: { ...empty.mqtt, enabled: true } });
-    const activity = screen.getByRole("checkbox", { name: "Show activity" });
+    const activity = screen.getByRole("switch", { name: "Show activity" });
     expect(activity).toHaveAccessibleDescription("Mark tiles when Frigate detects motion, objects or alerts.");
     fireEvent.click(activity);
     const save = screen.getByRole("button", { name: "Save" });
@@ -197,7 +258,7 @@ describe("SettingsDialog with unsaved changes", () => {
   const change = () => {
     const opened = open();
     fireEvent.click(screen.getByRole("button", { name: "Appearance" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Show stream info" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Show stream info" }));
     return opened;
   };
 
@@ -207,7 +268,7 @@ describe("SettingsDialog with unsaved changes", () => {
     fireEvent.click(screen.getByRole("button", { name: "Updates" }));
     expect(screen.getByRole("dialog", { name: "Leave without saving?" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Stay" }));
-    expect(screen.getByRole("checkbox", { name: "Show stream info" })).toBeChecked();
+    expect(screen.getByRole("switch", { name: "Show stream info" })).toBeChecked();
     fireEvent.click(screen.getByRole("button", { name: "Updates" }));
     fireEvent.click(screen.getByRole("button", { name: "Leave" }));
     expect(screen.getByRole("heading", { name: "Updates" })).toBeInTheDocument();
@@ -334,7 +395,7 @@ describe("SettingsDialog Updates page", () => {
 
   it("installs updates by asking first until automatic updates are turned on", () => {
     openUpdates();
-    const box = screen.getByRole("checkbox", { name: "Install updates automatically" });
+    const box = screen.getByRole("switch", { name: "Install updates automatically" });
     expect(box).not.toBeChecked();
     expect(box).toHaveAccessibleDescription(/installs the update and restarts without asking/);
   });
@@ -348,8 +409,8 @@ describe("SettingsDialog Updates page", () => {
     const { onAutoUpdateSaved, onUpdate } = openUpdates();
     fireEvent.click(screen.getByRole("button", { name: "Check for updates" }));
     expect(await screen.findByText("Ruru 0.4.0 is ready.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Install updates automatically" }));
-    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Install updates automatically" })).toBeChecked());
+    fireEvent.click(screen.getByRole("switch", { name: "Install updates automatically" }));
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Install updates automatically" })).toBeChecked());
     expect(onAutoUpdateSaved).toHaveBeenCalledWith({ ...empty, autoUpdate: true });
     expect(onUpdate).toHaveBeenLastCalledWith(null);
     expect(screen.queryByText("Ruru 0.4.0 is ready.")).not.toBeInTheDocument();
@@ -359,10 +420,10 @@ describe("SettingsDialog Updates page", () => {
   it("turning off automatic updates saves it", async () => {
     const calls = mockCommands({ set_auto_update: ({ enabled }) => ({ ...empty, autoUpdate: enabled }) });
     openUpdates({ ...empty, autoUpdate: true });
-    const box = screen.getByRole("checkbox", { name: "Install updates automatically" });
+    const box = screen.getByRole("switch", { name: "Install updates automatically" });
     expect(box).toBeChecked();
     fireEvent.click(box);
-    await waitFor(() => expect(screen.getByRole("checkbox", { name: "Install updates automatically" })).not.toBeChecked());
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Install updates automatically" })).not.toBeChecked());
     expect(calls).toEqual([{ cmd: "set_auto_update", payload: { enabled: false } }]);
   });
 
@@ -373,15 +434,15 @@ describe("SettingsDialog Updates page", () => {
       },
     });
     const { onAutoUpdateSaved } = openUpdates();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Install updates automatically" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Install updates automatically" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("disk full");
     expect(onAutoUpdateSaved).not.toHaveBeenCalled();
-    expect(screen.getByRole("checkbox", { name: "Install updates automatically" })).not.toBeChecked();
+    expect(screen.getByRole("switch", { name: "Install updates automatically" })).not.toBeChecked();
   });
 
-  it("closes on Close", () => {
+  it("closes at once, with nothing to save", () => {
     const { onClose } = openUpdates();
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close settings" }));
     expect(onClose).toHaveBeenCalledOnce();
   });
 });

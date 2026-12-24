@@ -1,15 +1,18 @@
 import { useEffect, useState } from "react";
 import { signInWithCode } from "../app/bridge";
-import Owl from "../app/Owl";
 import { message } from "../settings/securityText";
-import { HOME, replacePath, takeCode } from "./address";
+import Button from "../ui/Button";
+import { HOME } from "./address";
+import { replacePath, takeCode } from "./history";
+import Lone from "./Lone";
+import { useTitle } from "./title";
 
 export default function NewDevice({ onSignedIn }: { onSignedIn: () => void }) {
   const [{ code, forget }, setLink] = useState(takeCode);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(code ? null : "This link has no code in it. Ask for a new one.");
+  useTitle("Add this device");
   useEffect(() => {
-    document.title = "Add this device · Ruru";
     const onHash = () => {
       if (window.location.hash.length <= 1) return;
       setLink(takeCode());
@@ -37,28 +40,16 @@ export default function NewDevice({ onSignedIn }: { onSignedIn: () => void }) {
     }
   };
   return (
-    <main className="browser browser-alone">
-      <Owl mood={error ? "puzzled" : "awake"} className="browser-owl" />
-      <h1>Add this device</h1>
-      <div className="browser-sign-in">
-        {error ? (
-          <p className="test-failed" role="alert">
-            {error}
-          </p>
-        ) : (
-          <p className="muted">This browser then opens Ruru without a password.</p>
-        )}
+    <Lone mood={error ? "puzzled" : "awake"} title="Add this device">
+      {error ? <p role="alert">{error}</p> : <p>This browser then opens Ruru without a password.</p>}
+      <div className="alone-ways">
         {code && (
-          <button type="button" className="browser-button is-primary" disabled={busy} onClick={() => void add()}>
-            {busy ? "Signing in…" : error ? "Try again" : "Sign in"}
-          </button>
+          <Button kind="main" disabled={busy} onClick={() => void add()}>
+            {busy ? "Signing in" : error ? "Try again" : "Sign in"}
+          </Button>
         )}
-        {error && (
-          <button type="button" className="browser-button" onClick={home}>
-            Open Ruru
-          </button>
-        )}
+        {error && <Button onClick={home}>Open Ruru</Button>}
       </div>
-    </main>
+    </Lone>
   );
 }

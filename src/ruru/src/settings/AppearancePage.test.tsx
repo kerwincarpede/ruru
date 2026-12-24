@@ -35,9 +35,9 @@ const tiles = () => within(screen.getByRole("img", { name: "Dynamic wall preview
 describe("AppearancePage Dynamic wall", () => {
   it("is off by default, and once on previews two heroes above two rows of four", () => {
     page();
-    const toggle = screen.getByRole("checkbox", { name: "Dynamic wall" });
+    const toggle = screen.getByRole("switch", { name: "Dynamic wall" });
     expect(toggle).not.toBeChecked();
-    expect(screen.getByLabelText("First hero slot")).not.toBeVisible();
+    expect(screen.queryByLabelText("First hero slot")).not.toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Priority cameras" })).not.toBeInTheDocument();
     fireEvent.click(toggle);
     expect(screen.getByRole("group", { name: "Priority cameras" })).toBeVisible();
@@ -52,7 +52,7 @@ describe("AppearancePage Dynamic wall", () => {
     const saved: Settings = { ...settings, wall: { ...DEFAULT_WALL_OPTIONS, dynamicWall: true } };
     const calls = mockCommands({ save_dynamic_wall: () => saved });
     const { onDynamicSaved, onSaved, onClose } = page();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Dynamic wall" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Dynamic wall" }));
     fireEvent.change(screen.getByLabelText("First hero slot"), { target: { value: "yard" } });
     const save = screen.getByRole("button", { name: "Save" });
     expect(save).toBeDisabled();
@@ -78,11 +78,10 @@ describe("AppearancePage Dynamic wall", () => {
     expect(within(group).getAllByRole("checkbox").map((input) => input.closest("label")?.textContent)).toEqual(["Car", "Dog", "Person", "Cat"]);
     expect(box("Dog")).toBeChecked();
     expect(box("Cat")).not.toBeChecked();
-    const save = screen.getByRole("button", { name: "Save" });
-    expect(save).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
     fireEvent.click(box("Dog"));
     fireEvent.click(box("Cat"));
-    fireEvent.click(save);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
     expect(calls[0].payload).toMatchObject({ dynamic: { ignoredObjects: ["dog"] } });
   });
@@ -96,10 +95,10 @@ describe("AppearancePage Dynamic wall", () => {
     const calls = mockCommands({ save_dynamic_wall: () => settings });
     const props = { mqttEnabled: true, server: SERVER, dynamic: DEFAULT_DYNAMIC_WALL, cameras: ten, objects: [], layout: undefined, wallSize: { width: 1920, height: 1080 }, onSaved: vi.fn(), onDynamicSaved: vi.fn(), onClose: vi.fn() };
     const { rerender } = render(<AppearancePage {...props} wall={DEFAULT_WALL_OPTIONS} />);
-    const toggle = screen.getByRole("checkbox", { name: "Dynamic wall" });
+    const toggle = screen.getByRole("switch", { name: "Dynamic wall" });
     rerender(<AppearancePage {...props} wall={{ ...DEFAULT_WALL_OPTIONS, dynamicWall: true }} />);
     expect(toggle).toBeChecked();
-    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
     fireEvent.click(toggle);
     rerender(<AppearancePage {...props} wall={{ ...DEFAULT_WALL_OPTIONS, dynamicWall: false }} />);
     rerender(<AppearancePage {...props} wall={{ ...DEFAULT_WALL_OPTIONS, dynamicWall: true }} />);

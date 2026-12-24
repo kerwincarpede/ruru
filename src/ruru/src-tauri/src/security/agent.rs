@@ -1364,9 +1364,11 @@ impl Agent {
 
     fn tell(&mut self, now: u64) {
         let doing = self.doing();
+        let home = &self.config.home;
+        let house = self.config.enabled.then(|| self.activity.house(home));
         if self
             .live
-            .update(now, self.saved, doing, self.draft.as_ref())
+            .update(now, self.saved, doing, self.draft.as_ref(), house.flatten())
         {
             self.saved = false;
             let _ = self.files.save_live(&self.live);

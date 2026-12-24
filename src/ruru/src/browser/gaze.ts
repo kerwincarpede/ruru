@@ -14,7 +14,7 @@ export function glance(eyes: Point, target: Point): Point {
   return { x: (x / far) * REACH.x * part, y: (y / far) * REACH.y * part };
 }
 
-const owls = () => document.querySelectorAll<SVGElement>(".browser .owl");
+const owls = () => document.querySelectorAll<SVGElement>(".owl");
 
 export const calm = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 

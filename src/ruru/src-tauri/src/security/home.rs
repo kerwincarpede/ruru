@@ -18,7 +18,7 @@ use tokio_tungstenite::{
     tungstenite::{Message, protocol::WebSocketConfig},
 };
 
-use super::{AlarmSensor, HomeEntity, HomeInput, assess::local};
+use super::{AlarmSensor, AlarmState, Door, HomeEntity, HomeInput, House, assess::local};
 use crate::settings::normalise_frigate_url;
 
 pub const BEFORE: u64 = 10 * 60;
@@ -580,6 +580,19 @@ impl Known {
         }
     }
 
+    fn door(&self, id: &str) -> bool {
+        match id.split('.').next() {
+            Some("binary_sensor") => matches!(
+                self.class.as_str(),
+                "door" | "window" | "garage_door" | "opening"
+            ),
+            Some("cover") => {
+                matches!(self.class.as_str(), "door" | "garage" | "gate" | "window")
+            }
+            _ => false,
+        }
+    }
+
     fn says(&self, id: &str, state: &str) -> String {
         let domain = id.split('.').next().unwrap_or_default();
         let word = match (domain, self.class.as_str(), state) {
@@ -874,6 +887,32 @@ impl Activity {
             .collect();
         found.sort_by_key(|change| change.at);
         found
+    }
+
+    pub fn house(&self, home: &Home) -> Option<House> {
+        let known = |id: &String| self.known.get(id).filter(|_| self.connected);
+        let alarm = known(&home.alarm)
+            .filter(|known| is_known(&known.state))
+            .map(|known| AlarmState {
+                state: known.state.clone(),
+                since: known.since / SECOND,
+            });
+        let doors: Vec<Door> = home
+            .entities
+            .iter()
+            .filter_map(|id| Some((id, known(id)?)))
+            .filter(|(id, known)| known.door(id))
+            .map(|(id, known)| Door {
+                name: self.label(home, id, known),
+                open: match known.state.as_str() {
+                    "on" | "open" | "opening" | "closing" => Some(true),
+                    "off" | "closed" => Some(false),
+                    _ => None,
+                },
+                since: known.since / SECOND,
+            })
+            .collect();
+        (alarm.is_some() || !doors.is_empty()).then_some(House { alarm, doors })
     }
 
     pub fn evidence(&self, home: &Home, changes: &[Change]) -> Value {
@@ -1596,6 +1635,41 @@ mod tests {
             ],
             "a group of sensors that has to agree"
         );
+    }
+
+    #[test]
+    fn the_house_tells_the_alarm_and_the_chosen_doors_only_while_connected() {
+        let mut home = home("http://ha:8123");
+        home.alarm = "alarm_control_panel.home".into();
+        home.entities = [
+            "binary_sensor.back",
+            "cover.garage",
+            "binary_sensor.shed",
+            "binary_sensor.motion",
+            "person.sam",
+        ]
+        .map(Into::into)
+        .into();
+        let state = |state: &str, class: &str| json!({ "s": state, "a": { "device_class": class, "friendly_name": "Back door" }, "lc": 1000.5 });
+        let event = json!({ "a": {
+            "alarm_control_panel.home": state("armed_night", ""),
+            "binary_sensor.back": state("on", "door"),
+            "cover.garage": state("closed", "garage"),
+            "binary_sensor.shed": state("unavailable", "window"),
+            "binary_sensor.motion": state("on", "motion"),
+            "person.sam": state("home", ""),
+            "binary_sensor.not_chosen": state("on", "door"),
+        } });
+        let mut activity = Activity::default();
+        activity.apply(&home, &Memory::default(), &event, 2000);
+        assert_eq!(activity.house(&home), None);
+        activity.is_up(true, 2000);
+        let house = activity.house(&home).unwrap();
+        let alarm = house.alarm.unwrap();
+        assert_eq!((alarm.state.as_str(), alarm.since), ("armed_night", 1000));
+        let open: Vec<_> = house.doors.iter().map(|door| door.open).collect();
+        assert_eq!(open, [Some(true), Some(false), None]);
+        assert_eq!(house.doors[0].name, "Back door");
     }
 
     #[test]

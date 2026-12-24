@@ -1,0 +1,119 @@
+:root {
+  --bg: #121314;
+  --well: #0b0c0c;
+  --panel: #1a1b1d;
+  --raised: #242628;
+  --hover: #2e3033;
+  --line: #2a2c2f;
+  --mute: #44474b;
+
+  --text: #f3f3f2;
+  --soft: #b0b2b5;
+  --faint: #8d9094;
+
+  --accent: #ff9a1f;
+  --on-accent: #17110a;
+  --wash: rgb(255 154 31 / 13%);
+
+  --red: #d92f3f;
+  --on-red: #fff;
+  --red-line: #f2495a;
+  --red-text: #ff8791;
+  --red-wash: rgb(242 73 90 / 13%);
+  --red-edge: rgb(242 73 90 / 28%);
+
+  --green-text: #6fd69a;
+  --green-wash: rgb(75 200 125 / 14%);
+
+  --pale: #e9e7e2;
+  --on-pale: #1a1a19;
+  --accent-on-pale: #8a4a00;
+
+  --shade: rgb(12 12 13 / 74%);
+  --shade-strong: rgb(12 12 13 / 92%);
+  --on-shade: #fff;
+  --scrim: rgb(6 6 7 / 62%);
+
+  --radius: 14px;
+  --radius-control: 10px;
+  --radius-small: 7px;
+  --radius-dialog: 20px;
+
+  --size-xs: 0.75rem;
+  --size-sm: 0.8125rem;
+  --size-md: 0.875rem;
+  --size-lg: 1rem;
+  --size-xl: 1.25rem;
+  --size-head: 2.125rem;
+
+  --control: 40px;
+  --control-small: 30px;
+
+  --shadow-dialog: 0 30px 90px rgb(0 0 0 / 60%), 0 0 0 1px var(--line);
+  --shadow-menu: 0 18px 60px rgb(0 0 0 / 60%), 0 0 0 1px var(--hover);
+  --shadow-message: 0 8px 30px rgb(0 0 0 / 50%);
+  --shadow-sheet: 0 -12px 40px rgb(0 0 0 / 50%);
+  --ease: cubic-bezier(0.22, 0.9, 0.24, 1);
+
+  --rail-width: 84px;
+  --head-height: max(76px, 4.75rem);
+  --time-width: 66px;
+  --nav-height: 0px;
+  --nav-space: calc(var(--nav-height) + env(safe-area-inset-bottom));
+  --bar-height: 0px;
+  --offline-height: 0px;
+  --page-height: calc(100dvh - var(--offline-height) - env(safe-area-inset-top));
+
+  --font: "Hanken Grotesk Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+:root[data-layout]:not([data-layout="desk"]) {
+  --size-xs: 0.8125rem;
+  --size-sm: 0.875rem;
+  --size-md: 0.9375rem;
+  --size-lg: 1.0625rem;
+  --size-head: 1.75rem;
+  --control: 44px;
+  --control-small: 44px;
+  --rail-width: calc(78px + env(safe-area-inset-left));
+  --head-height: 52px;
+  --time-width: 75px;
+}
+
+:root[data-layout="low"][data-rail] {
+  --rail-width: calc(64px + env(safe-area-inset-left));
+  --head-height: 44px;
+}
+
+:root[data-rail="bottom"] {
+  --nav-height: 62px;
+}
+
+:root[data-unsaved] {
+  --offline-height: 44px;
+}
+
+:root[data-offline] {
+  --offline-height: 30px;
+}
+
+@media (max-width: 1240px) {
+  :root[data-layout="desk"] {
+    --rail-width: 76px;
+  }
+}
+
+@media (min-width: 2200px) {
+  :root[data-layout="desk"] {
+    --head-height: 84px;
+    --rail-width: 96px;
+    font-size: 18px;
+  }
+}
+
+@media (pointer: coarse) {
+  :root {
+    --control: 44px;
+    --control-small: 42px;
+  }
+}

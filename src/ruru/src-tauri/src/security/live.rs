@@ -5,7 +5,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use super::{Doing, What, config::Files, report::Draft};
+use super::{Doing, House, What, config::Files, report::Draft};
 
 const STALE: u64 = 10 * 60;
 
@@ -15,6 +15,7 @@ pub struct Live {
     changes: u64,
     doing: BTreeMap<String, Doing>,
     draft: Option<(String, Draft)>,
+    pub house: Option<House>,
 }
 
 impl Live {
@@ -43,6 +44,7 @@ impl Live {
         saved: bool,
         doing: BTreeMap<String, (What, usize)>,
         draft: Option<&(String, Draft)>,
+        house: Option<House>,
     ) -> bool {
         let doing: BTreeMap<_, _> = doing
             .into_iter()
@@ -60,12 +62,13 @@ impl Live {
                 (id, doing)
             })
             .collect();
-        if !saved && doing == self.doing && draft == self.draft.as_ref() {
+        if !saved && doing == self.doing && draft == self.draft.as_ref() && house == self.house {
             return false;
         }
         self.changes += 1;
         self.doing = doing;
         self.draft = draft.cloned();
+        self.house = house;
         true
     }
 }
@@ -94,18 +97,21 @@ mod tests {
     #[test]
     fn a_step_keeps_the_time_it_began_until_the_next() {
         let mut live = Live::begin(1000);
-        assert!(!live.update(1000, false, BTreeMap::new(), None));
-        assert!(live.update(1001, false, doing(What::Looking, 2), None));
-        assert!(!live.update(1002, false, doing(What::Looking, 2), None));
-        assert!(live.update(1003, false, doing(What::Looking, 3), None));
+        assert!(!live.update(1000, false, BTreeMap::new(), None, None));
+        assert!(live.update(1001, false, doing(What::Looking, 2), None, None));
+        assert!(!live.update(1002, false, doing(What::Looking, 2), None, None));
+        assert!(live.update(1003, false, doing(What::Looking, 3), None, None));
         let now = live.doing("1000-ab", 1003).unwrap();
         assert_eq!((now.since, now.pictures), (1001, 3));
-        assert!(live.update(1004, false, doing(What::Writing, 3), None));
+        assert!(live.update(1004, false, doing(What::Writing, 3), None, None));
         assert_eq!(live.doing("1000-ab", 1004).unwrap().since, 1004);
         assert_eq!(live.doing("2000-ab", 1004), None);
         assert_eq!(live.doing("1000-ab", 1004 + STALE), None, "left over");
+        let house = Some(House::default());
+        assert!(live.update(1004, false, doing(What::Writing, 3), None, house.clone()));
+        assert!(!live.update(1004, false, doing(What::Writing, 3), None, house));
         let before = live.clone();
-        assert!(live.update(1005, true, doing(What::Writing, 3), None));
+        assert!(live.update(1005, true, doing(What::Writing, 3), None, None));
         assert_ne!(live, before, "something was saved");
     }
 
@@ -113,9 +119,9 @@ mod tests {
     fn a_draft_belongs_to_its_own_report() {
         let mut live = Live::begin(1000);
         let draft = ("1000-ab".to_string(), Draft::default());
-        assert!(live.update(1000, false, BTreeMap::new(), Some(&draft)));
+        assert!(live.update(1000, false, BTreeMap::new(), Some(&draft), None));
         assert!(live.draft("1000-ab").is_some() && live.draft("2000-ab").is_none());
-        assert!(live.update(1000, false, BTreeMap::new(), None));
+        assert!(live.update(1000, false, BTreeMap::new(), None, None));
         assert!(live.draft("1000-ab").is_none());
     }
 
@@ -128,7 +134,7 @@ mod tests {
         files.save_live(&live).unwrap();
         stamps.push(stamp(&files));
         assert_eq!(stamp(&files), stamps[1], "nothing changed");
-        live.update(1000, true, BTreeMap::new(), None);
+        live.update(1000, true, BTreeMap::new(), None, None);
         files.save_live(&live).unwrap();
         assert_eq!(files.live_now(), live);
         stamps.push(stamp(&files));

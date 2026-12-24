@@ -7,7 +7,7 @@ sidebar:
 
 Ruru often runs on a wall display without a keyboard. Remote access opens its settings, the wall's layout and the security agent's incidents in a browser on another computer or your phone. It is off until you turn it on.
 
-In the browser, **Home** says whether everything is well, **Wall** arranges the cameras, and **Settings** has every page of Ruru's settings. The wall follows a saved change at once. With Ubuntu's `.deb`, the settings include the [security agent](/ruru/guides/security-agent/) and [host controls](/ruru/guides/home-assistant/#ubuntu-host-controls), and **Incidents** shows what the agent saved. The browser never shows your cameras live. Its pages are always dark, whatever you choose in **Settings → Appearance** for the wall.
+In the browser, **Home** says whether everything is well, **Wall** arranges the cameras, and **Settings** has every page of Ruru's settings. The wall follows a saved change at once. With Ubuntu's `.deb`, the settings include the [security agent](/ruru/guides/security-agent/) and [host controls](/ruru/guides/home-assistant/#ubuntu-host-controls), **Incidents** shows what the agent saved, and **Activity** plays it back step by step. The browser never shows your cameras live.
 
 ## Before you start
 
@@ -21,7 +21,7 @@ Keep the address on your home network or VPN. Don't open it to the internet.
 
 ## Turn it on
 
-1. On Ruru's computer, open **Settings → Remote access** and tick **Change settings from a browser**.
+1. On Ruru's computer, open **Settings → Remote access** and turn on **Change settings from a browser**.
 2. In **Address**, enter the address you will open, such as `https://ruru.example.net`. Ruru refuses requests for any other.
 3. Choose a **Password** of at least 12 characters.
 4. In **Allowed proxy**, enter the proxy's IP address. Ruru refuses connections from every other computer. Use `127.0.0.1` when the proxy runs on Ruru's computer; Ruru then keeps the port off the network.
@@ -51,30 +51,38 @@ With another proxy, do the same: pass on the `Host` header, connect to Ruru over
 
 ## Use it
 
-Open the address and enter the password. That signs the browser in as you, the owner. To let someone else in, or to skip typing the password on a phone, [add a device](#add-people-and-their-devices). Ruru opens at **Home**. On a phone, choose a page from **Settings**; on a computer, the pages stay beside the open one. Each page has its own address, such as `https://ruru.example.net/settings/appearance`, so you can bookmark it. If you need to sign in first, it opens afterwards.
+Open the address and enter the password. That signs the browser in as you, the owner. To let someone else in, or to skip typing the password on a phone, [add a device](#add-people-and-their-devices).
 
-After 5 wrong passwords, signing in pauses for a minute.
+**Home**, **Incidents**, **Activity**, **Wall** and **Settings** are at the side of the screen, or at the bottom on a phone. The number on **Incidents** is how many you still have to check. Each page has its own address, such as `https://ruru.example.net/settings/appearance`, so you can bookmark it. If you need to sign in first, it opens afterwards. Every [keyboard shortcut](/ruru/reference/keyboard-shortcuts/#in-the-browser) is on its own page.
+
+After 5 wrong passwords, signing in pauses for a minute. To sign out, choose **Sign out** at the bottom of **Settings**. Someone who sees incidents only finds it under their name.
 
 ### See how Ruru is doing
 
-With the security agent on, **Home** starts with the state of your home: **Something is happening now**, how many things need you, or **All quiet**. Below that is the incident that matters most, with what else waits for your answer below or beside it. An incident that already has an answer stays there too until it is over. Then come the last 24 hours and the incidents you already answered. You can [answer from there](#answer-incidents).
+**Home** starts with one line about your home: how many incidents are **to check**, or **All quiet**. Below it is the most serious one to check, or the newest when there is none, and the others are under **Lately**. **See all** opens [all incidents](#see-all-incidents). You can [answer from here](#answer-incidents).
 
-**Status**, at the bottom, opens the state of each part of Ruru. When something is wrong, Home lists it further up and marks that line red. The heading says **Ruru needs attention**, unless an incident needs you more:
+Three tiles say how things are. The first two are there when the security agent [follows your Home Assistant](/ruru/guides/security-agent/#let-it-see-your-sensors), and **Home** then shows whichever of the others needs you most:
 
-- **Frigate** is there only when it can't be reached or isn't set up.
-- **Wall** says how long Ruru has been running, or that its streams are stopped or its window is hidden.
-- **Security agent** and **Home Assistant** say whether they are on and connected. While the security agent is off, the heading says **Nobody is watching**.
-- A camera is there from when its tile can't play until its video is back. After that, the line says how often it reconnected today. Ruru forgets this when it restarts.
-- The last line is Ruru's version, and whether there is an update. **Home** checks for one when you open it and every 10 minutes while you look at it.
+- **The alarm:** whether it is off or armed, and since when.
+- **The doors:** **All closed**, or how many are open, of the doors, windows and garage doors among the sensors you chose.
+- **The cameras:** **All playing**, or how many are not. A camera counts as not playing until its video is back. If one reconnected today, the tile says so. Ruru forgets that when it restarts.
+- **The security agent:** **Watching**, **On**, **Off** or **Not working**. While it is off and nothing is left to check, the heading says **Nobody is watching**. Without the agent, this tile is about Home Assistant.
+- **Ruru:** its version, and whether there is an update. **Home** checks for one when you open it and every 10 minutes while you look at it.
+
+When something is wrong, such as a camera that doesn't play or Frigate that can't be reached, a line above the incident says so and opens the page where you can fix it. A door that is open while the alarm is on gets a line too.
+
+**While something is happening**, Home shows only that: **Happening now** or **The alarm went off**, what set it off, the newest picture, and what the AI makes of it so far. **Open** shows the whole incident. It stays until the incident is over, also after you answered. On the other pages, a bar at the top says it and opens it.
 
 ### Arrange the wall
 
-**Wall** shows your cameras as named boxes, where they are on the wall, each with its place and width. Drag a box onto another and the two change places and sizes, while the rest stay put. An empty place, or **Move to the bottom**, takes the box there. A dashed outline shows where it will go, and `Esc` puts it back. Drag a box's corner to resize it. The wall only follows when you choose **Save to wall**.
+**Wall** shows your cameras as boxes, where they are on the wall, each with a picture from its last saved incident. Drag a box onto another and the two change places and sizes, while the rest stay put. An empty place, or **Move to the bottom**, takes the box there. An outline shows where it will go, and `Esc` puts it back. Drag a box's corner to resize it. The wall only follows when you choose **Save to wall**.
 
 On a touch screen, hold a box until it lifts, then drag it. Tap a box to show the corner that resizes it.
 
+- **All equal** and **One large**, at the top, start afresh: every camera the same size, or one of them big.
+- **Smaller** and **Larger** resize the chosen camera, and **Hide** takes it off the wall.
+- **Cameras** lists them all. Beside each are a button to make it the large one, and an eye to hide it or show it again.
 - **Undo** takes back one step at a time, until you save. If you open another page before that, Ruru asks first.
-- **−** and **+** make the chosen camera smaller or larger, and **Hide** takes it off the wall. Hidden cameras are listed below the wall. Choose one, such as **Show Porch**, to put it back.
 - **On a keyboard**, press `Tab` to choose a box, the arrow keys to move it, `Shift` with the arrow keys to resize it, and `Delete` to hide it.
 
 If someone changed the layout on the wall after you opened the page, Ruru asks before it saves. **Replace it** saves yours, and **Use the wall’s layout** drops your changes.
@@ -83,40 +91,71 @@ Under **Display**, **Dynamic wall**, **Keep tiles 16:9**, **Fit to window** and 
 
 ### Look at incidents
 
-With the [security agent](/ruru/guides/security-agent/) on, **Incidents** lists what it saved, newest first. Search it, show only those with **No answer yet**, or narrow it by threat, camera and date. On a phone, threat, camera and date are under **Filters**. The small chart shows the week: choose a day in it to see only that day. Three or more harmless incidents in a row that were all fine fold into one line, which you can open.
+With the [security agent](/ruru/guides/security-agent/) on, **Incidents** opens the newest one, beside a timeline of what the agent saved. Drag the timeline or scroll to move through time, or choose an incident in it. **All**, **Alarm** and **To check** choose which ones it shows. An orange dot marks an incident to check, and a hollow one an incident without an answer that can wait.
 
-While you scroll, a new incident does not move the list. A button at the top names it, and shows it when you choose it.
+The title says what happened, what set it off, and how serious the AI thinks it is. With the picture you can:
+
+- **Move through the pictures** with a swipe, the scroll wheel or the buttons below. After the last one, you go on into the next incident. The play button shows an incident's pictures one after another.
+- **Change camera** with the camera's name on the picture, or with the small pictures below it.
+- **Zoom** with a pinch, a double-tap, or `Ctrl` and the scroll wheel. **Full screen** fills the screen with the picture.
+- **Play the clip** with the button on the picture that names what was seen, such as **Person**.
+
+You can open an incident while it is still going on. New pictures, events and assessments appear as they come. **Go to now** takes you to the newest picture.
 
 #### Answer incidents
 
-**All fine** and **Real concern** are beside each incident without an answer, on **Home** and in the list. On a phone, you can also swipe a row to the right for **All fine**.
+Was it all fine, or a real concern? **All fine** and **Real concern** are with an incident wherever you see it: on **Home**, beside its title, in its details, in the list and in **Activity**. In the list, you can also swipe a row to the right for **All fine**.
 
-- For a high threat, Ruru asks **Mark a high threat as fine?** first, also after a swipe and on the incident’s own page. Choose **Yes, all fine** or **Cancel**.
-- **Undo** is there for 10 seconds, and `Ctrl+Z` does the same. Ruru saves the answer after that, or at once when you leave the page. If it can't be saved, the page says so and offers **Try again**.
-- **Review** shows the incidents that are over, have no answer, and that the AI judged no threat or low. Untick any you want to look at first, then mark the rest all fine together. It never includes one that is medium, high, not assessed or still going on.
+- **Undo** is there for 10 seconds, and `Ctrl+Z` does the same. Ruru saves the answer after that, or at once when you leave Ruru. If it can't be saved, a line at the top says so and offers **Try again**.
+- **To change an answer**, choose the other one.
+- **For a high threat**, Ruru asks **Mark a high threat as fine?** first. Choose **Yes, all fine** or **Cancel**.
+- **Several at once:** **Home**, and **To check** in the list, say how many **can wait**. These are over, and the AI judged them no threat or low. Choose **Clear**, leave out any you want to look at, then mark the rest all fine. It never includes one that is medium, high, not assessed or still going on.
+
+An answer is saved with the incident, like a [response](/ruru/guides/security-agent/#responses) from Home Assistant: **All fine** dismisses it, **Real concern** confirms it. The incident then shows who answered. An answer from Home Assistant has no name.
 
 #### Open an incident
 
-You can open an incident while it is still going on. The page says what Ruru is doing, such as getting pictures or writing the report, and new pictures, events, assessments and each finished sentence of the report appear as they come.
+**Details** opens beside the picture, or over it on a small screen:
 
-An incident starts with what happened, how serious it is and its main picture, and asks **Was this all fine?**, or **Is this fine?** while it is still going on. Below the summary, **Report** shows:
+- **What started it:** the [sensor that set off the alarm](/ruru/guides/security-agent/#which-sensor-set-off-the-alarm), or the camera, and how the alarm was set.
+- **What the AI thinks:** the threat, how sure it is, what happened step by step, and what is **Not known**. **Read the report** opens the [report](#read-the-report).
+- **Recorded by the cameras:** every event. Choose one to go to its picture, or **Clip** to play it.
+- **AI cost:** [what the AI cost](/ruru/guides/security-agent/#what-it-costs), for admins only.
 
-- **How it happened**, for incidents where a second AI checked the report: a map of the places seen from above, with a numbered line for the way each person, animal or vehicle went. A dashed line was worked out and not on camera. Choose a step to see its picture, or **Walk through it** to go through them in order. You can pause it, or go back and forward a step at a time. On a phone, **How it happened** beside **Report** and **Timeline** starts it straight away.
-- **What the cameras recorded**, **What it probably means** and what is **Not certain**.
-- Which AI wrote the report, which one checked it, and what the check corrected.
+**A clip** is Frigate's recording of an event, from 5 seconds before it to 5 seconds after, and at most 5 minutes. A long one takes a moment to start. The button beside the time changes the speed, and the one after it goes on to the next clip when this one ends. Frigate needs up to a minute to save what it records, so you may have to try a new one again. Frigate deletes recordings after the days you set there, and the button then says **No longer kept**.
+
+**More**, the three dots, has:
+
+- **Export**, which downloads one HTML file with the report and its pictures.
+- **Delete**, for admins and once the incident is over. It asks first, then removes the incident with its pictures and report from Ruru's computer. It does not take back messages already sent, and Frigate keeps its own recordings.
+
+#### Read the report
+
+The report opens over the picture. You can already read it while it is being written or checked.
+
+- **What happened** has, when a second AI checked the report, a map of the places seen from above, with a numbered line for the way each person, animal or vehicle went. A dashed line was worked out and not on camera. Choose a step to see its picture, or **Walk through it** to go through them in order. You can pause it, or go back and forward a step at a time.
+- **Seen in the pictures**, **What it may mean** and **Not known** keep what was seen apart from what is likely.
+- At the end is which AI wrote the report, which one checked it and what it corrected, and the pictures they used.
 
 The small numbered marks after a statement are the pictures and events it is based on. Choose one to see it.
 
-**Timeline** lists everything in order. Below it, an admin sees [what the AI cost](/ruru/guides/security-agent/#what-it-costs). The lanes, under the picture on a computer or tablet, have a row for each camera, with its events and pictures. Drag along them, or choose something in them, to go to that moment.
+#### See all incidents
 
-- **All fine** and **Real concern** save your answer with the incident, like a [response](/ruru/guides/security-agent/#responses) from Home Assistant: **All fine** dismisses it, **Real concern** confirms it. The incident then shows who answered. An answer from Home Assistant has no name. **Change** lets you answer again, and **Next** opens the next incident without an answer.
-- **Full screen**, or a press on the picture itself, fills the screen with it, with its time, camera and place in the order. Swipe or use the arrow keys for the picture before and after, and pinch, double-tap or scroll to zoom. `Esc` closes it.
-- **Play clip** plays Frigate's recording of an event, from 5 seconds before it to 5 seconds after, and at most 5 minutes. A long one takes a moment to start. Frigate needs up to a minute to save what it records, so you may have to try a new one again. Frigate deletes recordings after the days you set there, and Ruru then says that it is gone.
-- **Play through** plays the incident's clips one after another. **Speed** makes them faster.
-- The lanes leave out long stretches in which nothing happened. **Show quiet time** puts them back, and the plus and minus buttons zoom.
-- **On a keyboard**, press the left and right arrow keys for the picture or event before and after, `Shift` with them to move by a second, the space bar to play or pause, and `Esc` to close a clip.
-- **Export**, under **More** (the three dots), downloads one HTML file with the report and its pictures.
-- **Delete**, also under **More**, asks first, then removes the incident with its pictures and report from Ruru's computer. It does not take back messages already sent.
+The grid button at the top of the timeline opens every incident as pictures, and **List** shows them as rows. Search them, or narrow them by threat, camera and day. On a small screen, those are under **Filters**. **Timeline** goes back.
+
+While you look, a new incident does not move the others. A button at the top names it, and shows it when you choose it.
+
+### Play back what happened
+
+**Activity** draws an incident from left to right: what set it off, the cameras that saw it, each look the AI took, the report and your answer. It plays by itself, and each part lights up as it happened. Drag the time at the bottom to go to any moment, choose a part to go to it, or choose the picture on the monitor to open the incident there.
+
+- **Incident** and **Whole day** switch between one incident and all of a day. The arrows beside them go to the one before or after.
+- The button at the end of the time bar changes the speed.
+- If your device is set to reduce motion, nothing plays by itself, and you go through the steps with the buttons.
+
+Open it from any page with **Activity**. On a phone you can also pull up the bar at the bottom, and on **Home** on a computer the strip at the bottom, which shows today. Close it with the arrow at the top or by pulling it down. The incident is then at the moment you had reached.
+
+### Short alerts on your phone
 
 The security agent's Gotify messages [become short](/ruru/guides/security-agent/#short-messages-that-open-the-incident) and open the incident here, [without a password](#open-an-alert-without-a-password).
 
@@ -124,12 +163,12 @@ The security agent's Gotify messages [become short](/ruru/guides/security-agent/
 
 **Settings → People** lists who may open Ruru. You are there as the owner, who is always an admin and can't be removed. Choose **Add a person** for anyone else, up to 16 people in all, and pick their access:
 
-- **Incidents only:** they see all incidents, answer them, and download reports. They can't delete an incident or see what the AI cost, and have no other page.
+- **Incidents only:** they see all incidents, answer them, play them back in **Activity**, and export reports. They can't delete an incident or see what the AI cost, and have no other page.
 - **Admin:** they can do everything you can in a browser.
 
 To sign in their phone or computer:
 
-1. Choose **Add a device** beside their name.
+1. Choose their name, then **Add a device**.
 2. Scan the QR code with the device's camera, or open the link on it.
 3. Choose **Sign in** on the device.
 
@@ -141,7 +180,7 @@ With the security agent, each person can also have [their own Gotify](/ruru/guid
 
 ### Open an alert without a password
 
-Tapping a Gotify message from the security agent opens its incident, even on a phone that isn't signed in. There you can look at that incident, answer it, and download its report, but not delete it or open anything else. On a device that is signed in, the link opens Ruru with that device's own access.
+Tapping a Gotify message from the security agent opens its incident, even on a phone that isn't signed in. There you can look at that incident, answer it, and export its report, but not delete it or open anything else. On a device that is signed in, the link opens Ruru with that device's own access.
 
 A link works until 24 hours after its incident ends, or until the remote access password changes, or the person or incident is removed. After that, the page says **This link has expired** and asks for the password. Whoever has the link can open the incident, so don't forward the message.
 
@@ -149,7 +188,7 @@ A link works until 24 hours after its incident ends, or until the remote access 
 
 A device you added stays signed in, and so does a browser where **Keep me signed in** was ticked, as it is to begin with. Each visit renews it, so it ends only after 400 days without one. Untick **Keep me signed in** on a computer that isn't yours: the browser is then signed out after 12 hours, or when Ruru restarts.
 
-**Settings → People** lists each person's devices and when they were last used. Choose **Sign out** beside any of them. If you lose a phone, sign it out there. At most 32 browsers stay signed in; one more signs out the one used longest ago. Alert links do not count.
+**Settings → People** lists each person's devices and when they were last used. Choose a name to see them, and **Sign out** beside any of them. If you lose a phone, sign it out there. At most 32 browsers stay signed in; one more signs out the one used longest ago. Alert links do not count.
 
 To sign everyone out at once, choose a new **Password** in **Settings → Remote access**, in the browser or on Ruru's computer. That also stops every alert link and every device code not yet used. Turning remote access off signs everyone out too.
 
@@ -178,7 +217,7 @@ You can change the address, proxy, port and password on **Settings → Remote ac
 - **Changing the broker:** to change the MQTT broker, its port, or turn off TLS from a browser, enter the MQTT password again. Ruru never sends the saved one somewhere new.
 - **Changing Gotify, email or the AI:** a saved token, password or key also goes only where it was saved for. Enter it again when you change the Gotify URL, the mail server, its port, encryption or username, or the AI.
 - **Turning on host controls:** Ruru closes and opens again. The page waits, or asks you to sign in if you unticked **Keep me signed in**.
-- **Reports:** **Download** saves a report on the phone or computer you are using. Its pictures come from your cameras, so take care where you keep it.
+- **Reports:** **Export** saves a report on the phone or computer you are using. Its pictures come from your cameras, so take care where you keep it.
 - **Installing an update:** the page waits while Ruru installs it and restarts, then opens the new version, or asks you to sign in if you unticked **Keep me signed in**. Where the system asks for an administrator password, such as for the Linux `.deb`, it asks on Ruru's computer.
 
 ## If it doesn't work
