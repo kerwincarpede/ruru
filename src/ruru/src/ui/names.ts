@@ -15,26 +15,30 @@ export function whole({ before = "", names, after = "" }: Words): string {
   return before + names.join(AND) + after;
 }
 
-const LEAST_KEPT = 0.7;
+const ONE_ENDED = 6;
 
-function betweenWords(name: string, length: number, only: (start: string, end: string) => boolean): string | null {
+const alone = (name: string, others: ReadonlySet<string>) => (start: string, end: string) => [...others].every((other) => other === name || !(other.startsWith(start) && other.endsWith(end)));
+
+export function wordCuts(name: string, others: ReadonlySet<string>): string[] {
   const words = name.split(" ");
-  let best: string | null = null;
-  for (let head = 1; head < words.length - 1; head += 1) {
-    for (let tail = head + 1; tail < words.length; tail += 1) {
+  const only = alone(name, others);
+  const cuts: { text: string; worth: number; uneven: number }[] = [];
+  for (let head = 1; head < words.length; head += 1) {
+    for (let tail = 0; head + tail < words.length; tail += 1) {
       const start = words.slice(0, head).join(" ");
-      const end = words.slice(tail).join(" ");
-      const text = `${start} ${CUT} ${end}`;
-      if (text.length <= length && text.length > (best?.length ?? 0) && only(start, end)) best = text;
+      const end = words.slice(words.length - tail).join(" ");
+      if (!only(start, end)) continue;
+      const text = [start, CUT, end].filter(Boolean).join(" ");
+      cuts.push({ text, worth: text.length - (tail ? 0 : ONE_ENDED), uneven: Math.abs(head - tail) });
     }
   }
-  return best && best.length >= length * LEAST_KEPT ? best : null;
+  return cuts.sort((a, b) => b.worth - a.worth || a.uneven - b.uneven).map(({ text }) => text);
 }
 
 export function shorten(name: string, length: number, others: ReadonlySet<string>): string | null {
-  const only = (start: string, end: string) => [...others].every((other) => other === name || !(other.startsWith(start) && other.endsWith(end)));
-  const clean = betweenWords(name, length, only);
-  if (clean) return clean;
+  const between = wordCuts(name, others).find((text) => text.length <= length);
+  if (between) return between;
+  const only = alone(name, others);
   const middle = Math.ceil((length - 1) / 2);
   for (let away = 0; away < length; away += 1) {
     for (const head of away ? [middle - away, middle + away] : [middle]) {
@@ -70,6 +74,11 @@ function cut({ before = "", names, after = "" }: Words, length: number, first: b
 export function fitWords(words: Words, others: ReadonlySet<string>, fits: (text: string) => boolean): string | null {
   const all = whole(words);
   if (fits(all)) return all;
+  if (words.names.length === 1) {
+    const { before = "", names, after = "" } = words;
+    const between = wordCuts(names[0], others).find((text) => fits(before + text + after));
+    if (between) return before + between + after;
+  }
   for (const first of words.names.length > 1 ? [false, true] : [false]) {
     let found: string | null = null;
     let low = 4;

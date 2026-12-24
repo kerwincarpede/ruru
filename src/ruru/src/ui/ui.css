@@ -245,6 +245,10 @@
   white-space: nowrap;
 }
 
+.name.is-measured {
+  align-self: flex-start;
+}
+
 .name.is-whole {
   max-height: none;
   overflow-wrap: anywhere;
@@ -361,23 +365,39 @@
 }
 
 .select {
+  --before: 13px;
+  --after: 34px;
   display: inline-flex;
   position: relative;
   min-width: 0;
+  font-size: var(--size-sm);
+  font-weight: 550;
 }
 
 .select select {
   width: 100%;
   height: var(--control);
-  padding: 0 34px 0 13px;
+  padding: 0 var(--after) 0 var(--before);
   border: 0;
   border-radius: var(--radius-control);
   appearance: none;
   background: var(--raised);
-  font-size: var(--size-sm);
-  font-weight: 550;
-  text-overflow: ellipsis;
+  color: transparent;
+  font-size: inherit;
+  font-weight: inherit;
   cursor: pointer;
+}
+
+.select-value {
+  display: flex;
+  position: absolute;
+  inset: 0 var(--after) 0 var(--before);
+  align-items: center;
+  pointer-events: none;
+}
+
+.select select:disabled + .select-value {
+  opacity: 0.45;
 }
 
 .select select:hover {
@@ -515,6 +535,10 @@ textarea.text-field {
   filter: invert(0.8);
 }
 
+.search input:placeholder-shown::-webkit-search-cancel-button {
+  display: none;
+}
+
 .message {
   display: flex;
   position: fixed;
@@ -532,12 +556,35 @@ textarea.text-field {
   background: var(--text);
   box-shadow: var(--shadow-message);
   color: #151516;
+  font-size: var(--size-sm);
   font-weight: 600;
   animation: message-in 0.22s;
 }
 
 .message.has-undo {
   padding: 0 6px 0 18px;
+  white-space: nowrap;
+}
+
+:root[data-layout]:not([data-layout="desk"]) .message:not(.is-up) {
+  right: calc(12px + env(safe-area-inset-right));
+  left: calc(12px + env(safe-area-inset-left));
+  justify-content: space-between;
+  width: auto;
+  max-width: none;
+  min-height: 48px;
+}
+
+:root[data-rail="left"]:not([data-layout="desk"]) .message:not(.is-up) {
+  left: calc(var(--rail-width) + 12px);
+}
+
+:root .message.is-up {
+  inset: auto;
+  margin: 0;
+  box-shadow: 0 4px 18px rgb(0 0 0 / 45%);
+  animation-name: message-down;
+  white-space: nowrap;
 }
 
 .message button {
@@ -556,6 +603,13 @@ textarea.text-field {
   from {
     opacity: 0;
     transform: translateY(20px);
+  }
+}
+
+@keyframes message-down {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
   }
 }
 

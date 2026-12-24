@@ -191,6 +191,18 @@ describe("the shell", () => {
     expect(asked("command/respond_to_incident")).toBe(0);
   });
 
+  it("offers Undo only while the incident it is about is shown", async () => {
+    render(<BrowserApp />);
+    await title("Person at the gate");
+    fireEvent.click(screen.getByRole("button", { name: "All fine" }));
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+    key("ArrowLeft");
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+    key("ArrowLeft");
+    await title("Cat on the wall");
+    expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+  });
+
   it("saves an answer after the time to undo it, also a changed one", async () => {
     render(<BrowserApp />);
     await title("Person at the gate");

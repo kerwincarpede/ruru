@@ -1,4 +1,5 @@
 import "./alarm.css";
+import { useRef } from "react";
 import type { IncidentItem } from "../../app/api";
 import Owl from "../../app/Owl";
 import { cameraLabel } from "../../app/frigate";
@@ -17,6 +18,7 @@ import { usePlaceActions } from "../incidents/usePlace";
 import PageLink from "../PageLink";
 import { happened, heard, shotsOf, sinceThen, type Shot } from "./front";
 import Reply from "./Reply";
+import { useWhole } from "./useWhole";
 
 function Since({ at }: { at: number }) {
   const now = useNow(true);
@@ -54,8 +56,10 @@ export default function Alarm({ item, others, watching, children }: AlarmProps) 
   const to = incidentAddress(item.id);
   const token = newest?.token ?? item.picture;
   const waiting = !token && (item.doing?.what === "pictures" ? "Getting the first picture" : "No picture yet");
+  const page = useRef<HTMLDivElement>(null);
+  useWhole(page);
   return (
-    <div className="alarm" data-incident={item.id}>
+    <div ref={page} className="alarm" data-incident={item.id}>
       <div className="alarm-top">
         <header className="alarm-head">
           <span className="alarm-icon">

@@ -1,5 +1,8 @@
 import "./ui.css";
+import { useContext, useMemo } from "react";
 import Icon from "./Icon";
+import Name from "./Name";
+import { Names } from "./names";
 
 interface SelectProps<T extends string> {
   label: string;
@@ -14,6 +17,10 @@ interface SelectProps<T extends string> {
 }
 
 export default function Select<T extends string>({ label, value, options, onChange, id, disabled, describedBy, wrong = false, className = "" }: SelectProps<T>) {
+  const others = useContext(Names);
+  const choices = JSON.stringify(options.map((option) => option.label));
+  const names = useMemo(() => new Set([...others, ...(JSON.parse(choices) as string[])]), [others, choices]);
+  const chosen = options.find((option) => option.value === value);
   return (
     <span className={`select ${className}`.trim()}>
       <select id={id} aria-label={label} aria-describedby={describedBy} aria-invalid={wrong || undefined} value={value} disabled={disabled} onChange={(event) => onChange(event.target.value as T)}>
@@ -23,6 +30,11 @@ export default function Select<T extends string>({ label, value, options, onChan
           </option>
         ))}
       </select>
+      <span className="select-value" aria-hidden="true">
+        <Names value={names}>
+          <Name oneLine>{chosen?.label ?? ""}</Name>
+        </Names>
+      </span>
       <Icon name="chevron-down" />
     </span>
   );

@@ -1109,7 +1109,7 @@ label.settings-row-about {
 
 @media (max-width: 760px) {
   .settings-row.is-field:not(.is-short) > .field-box {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 46%);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 54%);
   }
 }
 
@@ -1183,9 +1183,12 @@ label.settings-row-about {
   max-width: none;
 }
 
+:root[data-layout="phone"][data-rail] .settings-row .select {
+  font-size: 16px;
+}
+
 :root[data-layout="phone"][data-rail] .settings-row .select select {
   height: 46px;
-  font-size: 16px;
 }
 
 :root[data-layout="phone"][data-rail] :is(.settings-fold > h4 > button, .settings-fold-about, .settings-sub, .settings-actions, .settings-sent, .settings-about) {

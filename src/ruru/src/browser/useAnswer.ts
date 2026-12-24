@@ -2,12 +2,15 @@ import { useCallback } from "react";
 import type { IncidentItem, Verdict } from "../app/api";
 import { reachNow } from "../app/reach";
 import { showMessage } from "../ui/message";
+import { VERDICTS } from "./incidentData";
 import { answered, useAnswers, type Answers } from "./answers";
 
 function said(count: number, verdict: Verdict): string {
   if (verdict === "confirmed") return "Marked a real concern";
   return count === 1 ? "Marked all fine" : `Marked ${count} all fine`;
 }
+
+const inShort = (count: number, verdict: Verdict) => (count === 1 ? VERDICTS[verdict] : `${count} all fine`);
 
 function offerUndo(answers: Answers): void {
   const newest = answers.newest();
@@ -17,7 +20,7 @@ function offerUndo(answers: Answers): void {
     answers.undo(ids);
     offerUndo(answers);
   };
-  showMessage(said(ids.length, verdict), undo, until - Date.now());
+  showMessage(said(ids.length, verdict), undo, until - Date.now(), inShort(ids.length, verdict));
 }
 
 export function useAnswer(): (items: IncidentItem[], verdict: Verdict) => boolean {
@@ -25,7 +28,7 @@ export function useAnswer(): (items: IncidentItem[], verdict: Verdict) => boolea
   return useCallback(
     (items, verdict) => {
       if (!reachNow().ok) {
-        showMessage("Can’t reach Ruru, so nothing was saved.");
+        showMessage("Can’t reach Ruru, so nothing was saved.", undefined, undefined, "Not saved");
         return false;
       }
       if (!answers.give(items, verdict)) return false;

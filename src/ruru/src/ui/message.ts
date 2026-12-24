@@ -5,6 +5,7 @@ export const SHORT_MS = 2200;
 export interface Shown {
   id: number;
   text: string;
+  short: string;
   action: { label: string; run: () => void } | null;
 }
 
@@ -41,7 +42,7 @@ export function clearUndo(): void {
   if (shown?.action) show(null);
 }
 
-export function showMessage(text: string, undo?: () => void, time = SHORT_MS): void {
+export function showMessage(text: string, undo?: () => void, time = SHORT_MS, short = text): void {
   if (undo) beneath = null;
   else if (shown?.action) beneath = { message: shown, until };
   ids += 1;
@@ -49,7 +50,7 @@ export function showMessage(text: string, undo?: () => void, time = SHORT_MS): v
     clearMessage();
     undo?.();
   };
-  show({ id: ids, text, action: undo ? { label: "Undo", run } : null }, time);
+  show({ id: ids, text, short, action: undo ? { label: "Undo", run } : null }, time);
 }
 
 export function useMessage(): Shown | null {
