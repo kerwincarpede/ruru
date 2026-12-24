@@ -39,9 +39,9 @@ export function useLeft(player: Player, path: string, map: TimeMap, camera: stri
   useEffect(() => {
     if (beneath === undefined) return;
     return landAt(beneath, () => {
-      const { play } = player.now();
+      const { play, playing } = player.now();
       if (!moved.current) return {};
-      return live && play >= map.toPlay(map.last) ? { at: null, camera: null } : { at: map.toTime(play), camera };
+      return live && (playing || play >= map.toPlay(map.last)) ? { at: null } : { at: map.toTime(play), camera };
     });
   }, [beneath, live, player, map, camera]);
   return put;
