@@ -1,5 +1,6 @@
+import { exactClock } from "../../app/times";
 import type { IncidentStory, Shot, Track } from "./model";
-import { WIDE, type Box, type Room } from "./room";
+import { midX, WIDE, type Box, type Room } from "./room";
 import { along, clamp } from "./time";
 
 export interface Hung {
@@ -8,6 +9,14 @@ export interface Hung {
   mark: number;
   below: boolean;
   shown: boolean;
+  reach: Reach;
+}
+
+export interface Reach {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
 }
 
 export interface Lane {
@@ -27,7 +36,8 @@ export interface Lane {
 export interface Clock {
   x: number;
   y: number;
-  at: number;
+  text: string;
+  note: boolean;
 }
 
 export interface Columns {
@@ -71,6 +81,9 @@ const SMALLEST = 24;
 const CLEAR = 7;
 const LONE = 420;
 const GROWN = 1.06;
+const EVEN = 0.5;
+const APART = 14;
+const TOUCH = 44;
 
 function packed(plays: number[], needs: Need[], width: number): number[] | null {
   const least = plays.map(() => 0);
@@ -145,11 +158,14 @@ export function hang(tracks: Track[], { left, right, largest, easy, step, crease
   const knots = [plays[0], ...plays, plays[plays.length - 1]];
   const end = knots.length - 1;
   const knotOf = new Map(plays.map((play, index) => [play, index + 1]));
+  const second = (EVEN * (right - left - INSET * 2)) / (plays[plays.length - 1] - plays[0] || 1);
+  const spread = plays.slice(1).map((play, index): Need => ({ from: index + 1, to: index + 2, space: Math.min(APART, (play - plays[index]) * second) }));
   const lanes = tracks.map(({ shots }) => [...new Map(shots.map((shot) => [knotOf.get(shot.play) as number, shot]).reverse() as [number, Shot][])].sort(([a], [b]) => a - b));
   const solve = (picked: number[][], wide: number) => {
     const needs: Need[] = [
       { from: 0, to: 1, space: INSET },
       { from: end - 1, to: end, space: INSET },
+      ...spread,
     ];
     for (const lane of picked) {
       if (lane.length === 0) continue;
@@ -197,18 +213,51 @@ export function hang(tracks: Track[], { left, right, largest, easy, step, crease
   };
 }
 
-function clocksOf(lanes: Lane[], { map }: IncidentStory, { scale }: Room, desk: boolean, y: number, right: number): Clock[] {
+const share = (missing: number, before: number, after: number): [number, number] => {
+  const first = Math.min(Math.max(0, before), missing / 2);
+  const second = Math.min(Math.max(0, after), missing - first);
+  return [Math.min(Math.max(0, before), missing - second), second];
+};
+
+export function reachOf(box: Box, others: Box[], room: Box): Reach {
+  const nearest = (gaps: number[], most: number) => Math.min(most, ...gaps.filter((gap) => gap >= 0).map((gap) => gap / 2));
+  const [left, right] = share(
+    Math.max(0, TOUCH - box.w),
+    nearest(others.map((other) => box.x - other.x - other.w), box.x - room.x),
+    nearest(others.map((other) => other.x - box.x - box.w), room.x + room.w - box.x - box.w),
+  );
+  const inline = others.filter((other) => other.x < box.x + box.w && other.x + other.w > box.x);
+  const [top, bottom] = share(
+    Math.max(0, TOUCH - box.h),
+    nearest(inline.map((other) => box.y - other.y - other.h), box.y - room.y),
+    nearest(inline.map((other) => other.y - box.y - box.h), room.y + room.h - box.y - box.h),
+  );
+  return { top, right, bottom, left };
+}
+
+function clocksOf(lanes: Lane[], { map }: IncidentStory, { scale, measure }: Room, desk: boolean, y: number, right: number): Clock[] {
   const width = CLOCK * scale;
   const apart = (desk ? 84 : 72) * scale;
-  const shown = lanes.flatMap(({ shots }) => shots.filter((one) => one.shown).map(({ shot }) => shot.play));
-  const others = lanes.flatMap(({ track }) => track.seen.flatMap(({ from, to }) => [from, to]));
+  const [first] = lanes;
+  const shots = lanes.flatMap((lane) => lane.shots);
+  const shown = shots.filter((one) => one.shown);
+  const above = first.shots.filter((one) => one.shown && !one.below);
   const clocks: Clock[] = [];
-  for (const play of [...new Set([...shown.sort((a, b) => a - b), ...others.sort((a, b) => a - b)])]) {
-    const x = lanes[0].x(play);
-    if (x + width / 2 > right || clocks.some((clock) => Math.abs(clock.x - x) < apart)) continue;
-    clocks.push({ x, y, at: map.toTime(play) });
+  let left = 0;
+  if (shown.length < shots.length) {
+    const text = `${shown.length} of ${shots.length} pictures shown`;
+    clocks.push({ x: first.band.x, y, text, note: true });
+    left = first.band.x + measure(text, 13, 450) + 8;
   }
-  return clocks.sort((a, b) => a.x - b.x);
+  const times = [above, shown].map((some) => some.map(({ shot }) => shot.play));
+  times.push(lanes.flatMap(({ track }) => track.seen.flatMap(({ from, to }) => [from, to])));
+  for (const play of new Set(times.flatMap((some) => some.sort((a, b) => a - b)))) {
+    const x = first.x(play);
+    const wrong = above.some(({ shot, box }) => shot.play !== play && Math.abs(midX(box) - x) < box.w / 2 + 3);
+    if (wrong || x - width / 2 < left || x + width / 2 > right || clocks.some((clock) => !clock.note && Math.abs(clock.x - x) < apart)) continue;
+    clocks.push({ x, y, text: exactClock(map.toTime(play)), note: false });
+  }
+  return clocks;
 }
 
 export function layLanes(story: IncidentStory, room: Room, given: Columns): Laned {
@@ -241,7 +290,7 @@ export function layLanes(story: IncidentStory, room: Room, given: Columns): Lane
   const right = given.end;
   const widest = given.most ?? (desk ? clamp(room.width * 0.16, 170, 380) : lone ? LONE : count <= 2 ? 220 : 160);
   const reach = Math.min(given.r, slot / 2 - 3);
-  const easy = desk ? 108 : fixed ? 60 : 76;
+  const easy = desk ? (count > 3 ? 50 : 78) : 36;
   const lasting = tracks.some(({ seen, shots }) => shots.length === 1 && seen.some(({ from, to }) => to > from));
   const single = flat ? slot - UNDER * 2 - 4 : fixed ? slot - label - reach - 12 : slot - label - FOOT - (tall ? 22 : 4);
   const double = tall ? (slot - label - (fixed ? 38 : FOOT + 46)) / 2 : 0;
@@ -268,9 +317,19 @@ export function layLanes(story: IncidentStory, room: Room, given: Columns): Lane
     else if (flat) wire = start + own - UNDER;
     else if (twoSided) wire = start + label + (slot - label) / 2 + 2;
     const order = track.shots.filter((shot) => shown.has(shot));
+    const band = { x: given.x - given.r - 9, y: start + 1.5, w: right - given.x + given.r + 17, h: own - 3 };
+    const hung = track.shots.map((shot): Omit<Hung, "reach"> => {
+      const at = order.indexOf(shot);
+      const mark = x(shot.play);
+      if (at < 0) return { shot, box: { x: mark - 5, y: wire - 5, w: 10, h: 10 }, mark, below: false, shown: false };
+      const below = twoSided && at % 2 === 1;
+      const middle = flat ? start + 3 + high / 2 : twoSided ? wire + (below ? 1 : -1) * ((fixed ? 11 : 16) + high / 2) : centre;
+      return { shot, box: { x: mark - wide / 2, y: middle - high / 2, w: wide, h: high }, mark, below, shown: true };
+    });
+    const pressed = { ...band, x: given.x + TOUCH / 2, w: band.x + band.w - given.x - TOUCH / 2 };
     return {
       track,
-      band: { x: given.x - given.r - 9, y: start + 1.5, w: right - given.x + given.r + 17, h: own - 3 },
+      band,
       label: tall ? { x: left, y: start + pad, w: right - left, h: label } : { x: given.start, y: start + 2, w: given.names - 8, h: flat ? own - 4 : Math.max(16, wire - 8 - start) },
       look: tall ? "above" : flat ? "flat" : "beside",
       told: tall || (!flat && slot >= 54 * room.scale),
@@ -279,14 +338,7 @@ export function layLanes(story: IncidentStory, room: Room, given: Columns): Lane
       from: flat ? left - 2 : given.x + reach,
       to: right - 6,
       x,
-      shots: track.shots.map((shot): Hung => {
-        const at = order.indexOf(shot);
-        const mark = x(shot.play);
-        if (at < 0) return { shot, box: { x: mark - 5, y: wire - 5, w: 10, h: 10 }, mark, below: false, shown: false };
-        const below = twoSided && at % 2 === 1;
-        const middle = flat ? start + 3 + high / 2 : twoSided ? wire + (below ? 1 : -1) * ((fixed ? 11 : 16) + high / 2) : centre;
-        return { shot, box: { x: mark - wide / 2, y: middle - high / 2, w: wide, h: high }, mark, below, shown: true };
-      }),
+      shots: hung.map((one) => ({ ...one, reach: reachOf(one.box, hung.filter((other) => other !== one).map(({ box }) => box), pressed) })),
     };
   });
   return { lanes, clocks: clocksOf(lanes, story, room, desk, given.clocks ?? top - 6, right + 14), bottom: y };

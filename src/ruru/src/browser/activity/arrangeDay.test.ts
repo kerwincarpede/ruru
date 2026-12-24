@@ -36,6 +36,12 @@ describe.each(ROOMS)("on %s", (_, place) => {
     boxes.forEach(([one, a], index) => boxes.slice(index + 1).forEach(([two, b]) => expect.soft(overlap(a, b), `${one} over ${two}`).toBe(false)));
   });
 
+  it.each(DAYS)("puts the headings of %s over what they name, clear of everything", (_name, day) => {
+    const { heads, card, ai, nodes, sources, cameras } = arrangeDay(day, place);
+    const inside = [sources, cameras].flatMap(({ view, nodes: placed }) => placed.map(({ box }) => ({ ...box, x: view.x + box.x, y: view.y + box.y })).filter(({ y }) => y < view.y + view.h));
+    for (const { x, y } of heads) for (const box of [card, ai, ...nodes.map((one) => one.box), ...inside]) expect.soft(overlap({ x: x - 20, y, w: 40, h: 16 }, box)).toBe(false);
+  });
+
   it.each(DAYS)("has whole rows of %s, tall enough to press", (_name, day) => {
     const { sources, cameras } = arrangeDay(day, place);
     for (const { rows, view, nodes } of [sources, cameras]) {
@@ -114,5 +120,32 @@ describe("a quiet day on a phone", () => {
     expect(quiet.look).toBe("stack");
     expect(quiet.h).toBeGreaterThan(200);
     expect(full.look).toBe("row");
+  });
+});
+
+describe("the headings", () => {
+  it.each([
+    ["a phone", room(390, 620, "phone")],
+    ["a Fold", room(859, 706, "top")],
+    ["a turned Fold", room(954, 616, "side")],
+  ])("name every column of a quiet day on %s", (_, place) => {
+    const texts = arrangeDay(DAYS[1][1], place).heads.map(({ text }) => text);
+    for (const text of ["Started by", "Cameras", "Threat", "Answer"]) expect(texts).toContain(text);
+  });
+});
+
+describe("a camera's tile", () => {
+  const { nodes } = arrangeDay(story([camera(0), camera(1), camera(2, { pictures: [] })]), room(859, 706, "top")).cameras;
+
+  it("is low until it has a picture, around the same middle", () => {
+    const [{ box, bare, picture }] = nodes;
+    expect(picture).toBe(true);
+    expect(bare.h).toBeLessThan(box.h / 2);
+    expect(bare.y + bare.h / 2).toBeCloseTo(box.y + box.h / 2);
+  });
+
+  it("stays low when it never gets one", () => {
+    expect(nodes[2].picture).toBe(false);
+    expect(nodes[2].box).toEqual(nodes[2].bare);
   });
 });

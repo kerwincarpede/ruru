@@ -583,7 +583,6 @@
 .activity-shot {
   position: absolute;
   z-index: 2;
-  overflow: hidden;
   border-radius: 6px;
   background: var(--bg);
   box-shadow: 0 0 0 1px rgb(255 255 255 / 20%);
@@ -594,6 +593,7 @@
   display: block;
   width: 100%;
   height: 100%;
+  border-radius: inherit;
   object-fit: cover;
   object-position: 0 0;
   opacity: 0.42;
@@ -625,10 +625,11 @@
   background: var(--mute);
 }
 
+.activity-shot::after,
 .activity-spot::after {
   content: "";
   position: absolute;
-  inset: -12px -4px;
+  inset: var(--reach);
 }
 
 .activity-spot.is-on {
@@ -652,12 +653,15 @@
   pointer-events: none;
 }
 
+.activity-time.is-note {
+  transform: translateY(-100%);
+}
+
 .activity-main.is-docked .activity-time {
   margin-top: -5px;
 }
 
 .activity-column {
-  top: 6px;
   font-size: var(--size-sm);
   font-weight: 550;
   transform: translateX(-50%);
@@ -1002,6 +1006,13 @@
   transition: opacity 0.35s;
 }
 
+.activity-node.may-grow {
+  transition:
+    opacity 0.35s,
+    top 0.25s var(--ease),
+    height 0.25s var(--ease);
+}
+
 .activity-node::after {
   content: "";
   position: absolute;
@@ -1151,10 +1162,6 @@
   overflow: hidden;
   border-radius: var(--radius);
   background: var(--panel);
-}
-
-.activity-card:disabled {
-  cursor: default;
 }
 
 .activity-card-picture {

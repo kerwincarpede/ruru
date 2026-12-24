@@ -60,16 +60,21 @@ interface NodeProps {
   onChoose: (node: DayNode) => void;
 }
 
-const Node = memo(function Node({ placed: { node, box, picture }, player, current, chosen, onChoose }: NodeProps) {
+const Node = memo(function Node({ placed: { node, box, bare, picture }, player, current, chosen, onChoose }: NodeProps) {
   const { lit, faces } = node;
   const count = usePlaying(player, ({ play }) => lit.reduce((all, { at }) => all + Number(at <= play + JUST), 0));
   const now = usePlaying(player, ({ play }) => lit.some(({ incident, at }) => incident === current && at <= play + JUST && play - at < FRESH * 2));
   const face = usePlaying(player, ({ play }) => faces.findLast(({ at }) => at <= play + JUST)?.picture ?? null);
   const { name, icon, look } = wordsOf(node);
-  const state = [picture && "has-picture", count > 0 && "is-on", now && "is-now", chosen && "is-chosen"].filter(Boolean).join(" ");
+  const large = picture && face !== null;
+  const state = [picture && "may-grow", large && "has-picture", count > 0 && "is-on", now && "is-now", chosen && "is-chosen"].filter(Boolean).join(" ");
   return (
-    <button type="button" className={`activity-node ${look} ${state}`} style={boxed(box)} aria-pressed={chosen} aria-label={`${name}: ${lit.length}`} onClick={() => onChoose(node)}>
-      {picture && <span className="activity-node-picture">{face ? <Still picture={face} /> : <Icon name="camera" />}</span>}
+    <button type="button" className={`activity-node ${look} ${state}`} style={boxed(large ? box : bare)} aria-pressed={chosen} aria-label={`${name}: ${lit.length}`} onClick={() => onChoose(node)}>
+      {large && (
+        <span className="activity-node-picture">
+          <Still picture={face} />
+        </span>
+      )}
       <span className="activity-node-name">
         <Icon name={icon} />
         <b>
@@ -81,25 +86,19 @@ const Node = memo(function Node({ placed: { node, box, picture }, player, curren
   );
 });
 
-function Card({ item, plan, onOpen }: { item: IncidentItem | null; plan: DayPlan; onOpen: () => void }) {
+function Card({ item, plan, onOpen }: { item: IncidentItem; plan: DayPlan; onOpen: () => void }) {
   const { look, ...box } = plan.card;
   return (
-    <button type="button" className={`activity-card is-${look}${look === "row" && box.h < SMALL ? " is-low" : ""}`} style={boxed(box)} disabled={!item} onClick={onOpen}>
-      {item ? (
-        <>
-          <span className="activity-card-picture">
-            <Still picture={item.picture && pictureKey(item.id, item.picture)} large={look === "picture"} />
-          </span>
-          <span className="activity-card-text">
-            <b>{item.title}</b>
-            {(look !== "row" || box.w > NARROW) && look !== "picture" && <CauseLines item={item} alarmsOnly oneLine={look !== "tall"} />}
-            <span className="number">{clock(item.started)}</span>
-          </span>
-          <Icon name="chevron-right" />
-        </>
-      ) : (
-        <span className="activity-card-text">Nothing yet</span>
-      )}
+    <button type="button" className={`activity-card is-${look}${look === "row" && box.h < SMALL ? " is-low" : ""}`} style={boxed(box)} onClick={onOpen}>
+      <span className="activity-card-picture">
+        <Still picture={item.picture && pictureKey(item.id, item.picture)} large={look === "picture"} />
+      </span>
+      <span className="activity-card-text">
+        <b>{item.title}</b>
+        {(look !== "row" || box.w > NARROW) && look !== "picture" && <CauseLines item={item} alarmsOnly oneLine={look !== "tall"} />}
+        <span className="number">{clock(item.started)}</span>
+      </span>
+      <Icon name="chevron-right" />
     </button>
   );
 }
@@ -163,11 +162,9 @@ export default function DayDiagram({ inside, detailOf, now, player, first, from,
     const until = incidents[entered]?.opened ?? 0;
     return play < until && play >= until - BEFORE - JUST ? entered : currentAt(story, play);
   });
-  const current = at === null ? null : incidents[at].item;
-  const id = current?.id ?? null;
-  useLayoutEffect(() => {
-    if (id) onCurrent(id);
-  }, [id, onCurrent]);
+  const current = incidents[at ?? 0].item;
+  const { id } = current;
+  useLayoutEffect(() => onCurrent(id), [id, onCurrent]);
 
   const node = [...plan.nodes, ...plan.sources.nodes, ...plan.cameras.nodes].find((one) => one.node.key === picked)?.node;
   const chosen = useMemo(() => (node ? new Set(node.lit.map(({ incident }) => incident)) : null), [node]);
@@ -222,13 +219,13 @@ export default function DayDiagram({ inside, detailOf, now, player, first, from,
       <div ref={box} className={plan.frame ? "activity-main is-day is-gathered" : "activity-main is-day"}>
         <Reading label="The day" lines={lines} />
         <Drawing player={player} scene={scene} still={still} chosen={chosen}>
-          {plan.heads.map(({ x, text }) => (
-            <span key={text} className="activity-column" style={{ left: x }}>
+          {plan.heads.map(({ x, y, text }) => (
+            <span key={text} className="activity-column" style={{ left: x, top: y }}>
               {text}
             </span>
           ))}
           <DayOwl story={story} plan={plan} player={player} />
-          <Card item={current} plan={plan} onOpen={() => id && onIncident(id)} />
+          <Card item={current} plan={plan} onOpen={() => onIncident(id)} />
           {nodes(plan.nodes)}
           {plan.frame && <i className="activity-group" style={boxed(plan.frame)} />}
           {column("sources", "Started by", plan.sources)}

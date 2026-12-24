@@ -7,7 +7,14 @@ import { clamp } from "./time";
 export interface PlacedNode {
   node: DayNode;
   box: Box;
+  bare: Box;
   picture: boolean;
+}
+
+export interface Head {
+  x: number;
+  y: number;
+  text: string;
 }
 
 export interface Column {
@@ -20,7 +27,7 @@ export interface Column {
 export interface DayPlan {
   width: number;
   height: number;
-  heads: { x: number; text: string }[];
+  heads: Head[];
   nodes: PlacedNode[];
   sources: Column;
   cameras: Column;
@@ -46,6 +53,7 @@ const CLOSE = 50;
 const EDGE = 4;
 const THUMB = 6;
 const CAPTION = 76;
+const HEAD = 20;
 const GROUP = "cameras";
 
 const left = ({ x, y, h }: Box): Point => [x, y + h / 2];
@@ -114,11 +122,12 @@ export function dayPaths(story: DayStory, plan: DayPlan, scrolled: Scrolled): Da
 interface Rules {
   tall: number;
   gap: number;
+  plain?: number;
   picture?: boolean;
   grouped?: boolean;
 }
 
-function column(nodes: DayNode[], view: Box, { tall, gap, picture = false, grouped = false }: Rules): Column {
+function column(nodes: DayNode[], view: Box, { tall, gap, plain = tall, picture = false, grouped = false }: Rules): Column {
   const abreast = grouped ? 2 : 1;
   const count = Math.max(1, Math.ceil(nodes.length / abreast));
   const whole = rowsIn(view.h, count, tall + 4, LEAST);
@@ -132,7 +141,13 @@ function column(nodes: DayNode[], view: Box, { tall, gap, picture = false, group
     view,
     rows: { height: step, count, seen: whole.seen },
     abreast,
-    nodes: nodes.map((node, index) => ({ node, picture, box: { x: inset + (index % abreast) * (w + inset), y: start + Math.floor(index / abreast) * step, w, h } })),
+    nodes: nodes.map((node, index) => {
+      const box = { x: inset + (index % abreast) * (w + inset), y: start + Math.floor(index / abreast) * step, w, h };
+      const low = Math.min(plain, h);
+      const bare = { ...box, y: midY(box) - low / 2, h: low };
+      const pictured = picture && node.faces.length > 0;
+      return { node, picture: pictured, box: pictured ? box : bare, bare };
+    }),
   };
 }
 
@@ -144,7 +159,23 @@ function framed(column: Column): Box {
 
 const crowded = (count: number, space: number) => count > 3 && space / count < CLOSE;
 
-const put = (nodes: DayNode[], place: Place): PlacedNode[] => nodes.map((node, index) => ({ node, picture: false, box: place(index, nodes.length) }));
+const startOf = ({ view, nodes: [first] }: Column): Box | undefined => first && { x: view.x, y: view.y + Math.max(0, first.box.y), w: view.w, h: 0 };
+
+function headed(groups: [string, Box | undefined, number][]): Head[] {
+  return groups.flatMap(([text, box, above]) => (box && box.y - HEAD >= above ? [{ x: midX(box), y: box.y - HEAD, text }] : []));
+}
+
+const rowsOf = (space: number, rows: number) => Math.min(rows, Math.floor(space / LEAST));
+const spared = (space: number, rows: number) => rowsOf(space - HEAD, rows) === rowsOf(space, rows);
+
+const startedBy = ({ joined }: DayStory) => (joined ? "Started or joined by" : "Started by");
+
+function put(nodes: DayNode[], place: Place): PlacedNode[] {
+  return nodes.map((node, index) => {
+    const box = place(index, nodes.length);
+    return { node, picture: false, box, bare: box };
+  });
+}
 
 function stacked(x: number, w: number, top: number, room: number, share: number, tall: number, gap: number): Place {
   return (index, count) => {
@@ -156,7 +187,8 @@ function stacked(x: number, w: number, top: number, room: number, share: number,
   };
 }
 
-function wide({ sources, cameras, threats, answers, joined }: DayStory, room: Room): DayPlan {
+function wide(story: DayStory, room: Room): DayPlan {
+  const { sources, cameras, threats, answers } = story;
   const { width, height, scale } = room;
   const pad = width < 1200 ? 20 : 36;
   const top = 40;
@@ -186,18 +218,18 @@ function wide({ sources, cameras, threats, answers, joined }: DayStory, room: Ro
     width,
     height,
     heads: [
-      { x: pad + sourceWide / 2, text: joined ? "Started or joined by" : "Started by" },
-      { x: cameraX + cameraWide / 2, text: "Cameras" },
-      { x: aiX, text: "AI" },
-      { x: threatX + endWide / 2, text: "Threat" },
-      { x: answerX + endWide / 2, text: "Answer" },
+      { x: pad + sourceWide / 2, y: 6, text: startedBy(story) },
+      { x: cameraX + cameraWide / 2, y: 6, text: "Cameras" },
+      { x: aiX, y: 6, text: "AI" },
+      { x: threatX + endWide / 2, y: 6, text: "Threat" },
+      { x: answerX + endWide / 2, y: 6, text: "Answer" },
     ],
     nodes: [
       ...put(threats, stacked(threatX, endWide, top, space, roomy ? 0.46 : 0.42, node, 34)),
       ...put(answers, stacked(answerX, endWide, top, space, roomy ? 0.54 : 0.56, node, 34)),
     ],
     sources: column(sources, { x: pad, y: top, w: sourceWide, h: space }, { tall: node, gap: roomy ? 28 : 18 }),
-    cameras: column(cameras, { x: cameraX, y: top, w: cameraWide, h: space }, { tall: pictured ? picture : 54 * scale, gap: pictured ? 36 : 46, picture: pictured }),
+    cameras: column(cameras, { x: cameraX, y: top, w: cameraWide, h: space }, { tall: pictured ? picture : 54 * scale, gap: pictured ? 36 : 46, plain: 54 * scale, picture: pictured }),
     frame: null,
     ai: { x: aiX - aiWide / 2, y: aiY - aiWide / 3, w: aiWide, h: (aiWide * 2) / 3 },
     card: { x: cardX - cardWide / 2, y: cardY - cardWide / WIDE / 2, w: cardWide, h: cardWide / WIDE, look: "picture" },
@@ -222,7 +254,8 @@ function wide({ sources, cameras, threats, answers, joined }: DayStory, room: Ro
   };
 }
 
-function open({ sources, cameras, threats, answers }: DayStory, room: Room): DayPlan {
+function open(story: DayStory, room: Room): DayPlan {
+  const { sources, cameras, threats, answers } = story;
   const { width, height, scale } = room;
   const pad = 16;
   const lane = 12;
@@ -233,8 +266,8 @@ function open({ sources, cameras, threats, answers }: DayStory, room: Room): Day
   const spare = height - 36 - rows * 48;
   const quiet = height - 60 - Math.max(rows * 84, 84 + ends * 62 + 60);
   const card = single && quiet > 150 ? Math.min(quiet, (width * 0.62) / WIDE + 20) : height > 800 ? 124 : clamp(spare, 72, 108);
-  const top = card + 22;
-  const space = height - top - 12;
+  const top = card + 32;
+  const space = height - top - 8;
   const gap = clamp(width * (grouped ? 0.055 : 0.085), grouped ? 40 : 58, 80);
   const cells = (width - pad * 2 - lane - gap * 2) * (grouped ? 0.29 : 1 / 3);
   const second = pad + cells + gap;
@@ -245,30 +278,42 @@ function open({ sources, cameras, threats, answers }: DayStory, room: Room): Day
   const pictured = !grouped && cameras.length > 1 && space / cameras.length - 10 >= picture;
   const roomy = large && ends <= 5;
   const owl = clamp(space * (roomy ? 0.2 : 0.17), 62, roomy ? 136 : 110);
-  const under = large ? 38 : 22;
-  const rest = (space - owl - under - 22) / ends;
+  const told = (space - owl - 74) / ends >= LEAST + 7;
+  const under = told ? 48 : 22;
+  const between = told ? 28 : 20;
+  const rest = (space - owl - under - between - 2) / ends;
   const h = Math.min(large ? 64 : 52, rest - 7);
   const step = h + (large ? clamp(rest - h - 40, 14, 40) : 7);
-  const block = owl + under + ends * step + 20;
+  const block = owl + under + ends * step + between;
   const aiY = top + Math.max(0, space - block) / 2 + owl / 2;
   const threatY = aiY + owl / 2 + under;
-  const answerY = threatY + threats.length * step + 20;
+  const answerY = threatY + threats.length * step + between - (step - h);
   const ai = { x: third + cells / 2 - owl * 0.75, y: aiY - owl / 2, w: owl * 1.5, h: owl };
   const before = third - 15;
   const after = third + cells + 14;
   const aiX = midX(ai);
-  const shown = column(cameras, { x: second, y: top, w: cameraWide, h: space }, { tall: pictured ? picture : large ? 60 : 52, gap: grouped ? 8 : large ? 40 : 14, picture: pictured, grouped });
+  const plain = large ? 64 : 54;
+  const turn = threatY - (told ? 32 : 14);
+  const started = column(sources, { x: pad, y: top, w: cells, h: space }, { tall: plain, gap: large ? 40 : 14 });
+  const shown = column(cameras, { x: second, y: top, w: cameraWide, h: space }, { tall: pictured ? picture : plain, gap: grouped ? 8 : large ? 40 : 14, plain, picture: pictured, grouped });
+  const frame = grouped ? framed(shown) : null;
   return {
     width,
     height,
-    heads: [],
+    heads: headed([
+      [startedBy(story), startOf(started), card + 8],
+      ["Cameras", frame ?? startOf(shown), card + 8],
+      ["AI", ai, card + 8],
+      ["Threat", { ...ai, y: threatY }, turn + 6],
+      ["Answer", { ...ai, y: answerY }, answerY - between + 4],
+    ]),
     nodes: [
       ...put(threats, (index) => ({ x: third, y: threatY + index * step, w: cells, h })),
       ...put(answers, (index) => ({ x: third, y: answerY + index * step, w: cells, h })),
     ],
-    sources: column(sources, { x: pad, y: top, w: cells, h: space }, { tall: large ? 64 : 54, gap: large ? 40 : 14 }),
+    sources: started,
     cameras: shown,
-    frame: grouped ? framed(shown) : null,
+    frame,
     ai,
     card: { x: pad, y: 8, w: width - pad * 2, h: card, look: "row" },
     ways: {
@@ -277,14 +322,15 @@ function open({ sources, cameras, threats, answers }: DayStory, room: Room): Day
         const [x, y] = right(a);
         return curve([x, y], [x + gap * 0.75, y], [third - gap * 0.35, aiY], [aiX - ai.w * 0.5, aiY]);
       },
-      judged: (b) => elbows([[aiX, aiY + owl / 2 - 4], [aiX, threatY - 14], [before, threatY - 14], [before, left(b)[1]], left(b)], 11),
+      judged: (b) => elbows([[aiX, aiY + owl / 2 - 4], [aiX, turn], [before, turn], [before, left(b)[1]], left(b)], 11),
       skipped: (a, b) => across(right(a), left(b), 0.6),
       answered: (a, b) => elbows([right(a), [after, right(a)[1]], [after, right(b)[1]], right(b)], 11),
     },
   };
 }
 
-function narrow({ sources, cameras, threats, answers }: DayStory, room: Room): DayPlan {
+function narrow(story: DayStory, room: Room): DayPlan {
+  const { sources, cameras, threats, answers } = story;
   const { width, height } = room;
   const scale = Math.min(room.scale, 1.2);
   const pad = 12;
@@ -301,29 +347,36 @@ function narrow({ sources, cameras, threats, answers }: DayStory, room: Room): D
   const spare = free - rows * (short ? 48 : 62);
   const stack = spare >= CAPTION * scale + 130;
   const card = stack ? Math.min(width / WIDE + CAPTION * scale, spare) : least;
-  const top = card + 10;
+  const top = card + (spared(base - under - card - 10, rows) ? HEAD + 6 : 10);
   const space = base - under - top;
   const cells = grouped ? (width - pad * 2) * 0.33 : (width - pad * 2 - 62) / 2;
   const second = pad + cells + (grouped ? 26 : 40);
   const cameraWide = width - (grouped ? 14 : 34) - second;
   const picture = cameraWide / WIDE + NAME * scale;
   const pictured = !grouped && cameras.length > 1 && space / cameras.length - 8 >= picture;
-  const shown = column(cameras, { x: second, y: top, w: cameraWide, h: space }, { tall: pictured ? picture : 54 * scale, gap: grouped ? 6 : 18, picture: pictured, grouped });
+  const plain = 56 * scale;
+  const started = column(sources, { x: pad, y: top, w: cells, h: space }, { tall: plain, gap: grouped ? 6 : 20 });
+  const shown = column(cameras, { x: second, y: top, w: cameraWide, h: space }, { tall: pictured ? picture : plain, gap: grouped ? 6 : 20, plain, picture: pictured, grouped });
+  const frame = grouped ? framed(shown) : null;
   const edge = width - 14;
   const end = (width - pad * 2 - 90 - 22) / 2;
   const aiX = width - 48;
   const aiY = base + endsHigh / 2;
+  const judged = put(threats, stacked(pad + 22 + end, end, base, endsHigh, 0.5, row, 7));
+  const said = put(answers, stacked(pad, end, base, endsHigh, 0.5, row, 7));
   return {
     width,
     height,
-    heads: [],
-    nodes: [
-      ...put(threats, stacked(pad + 22 + end, end, base, endsHigh, 0.5, row, 7)),
-      ...put(answers, stacked(pad, end, base, endsHigh, 0.5, row, 7)),
-    ],
-    sources: column(sources, { x: pad, y: top, w: cells, h: space }, { tall: 58 * scale, gap: grouped ? 6 : 22 }),
+    heads: headed([
+      [startedBy(story), startOf(started), card + 2],
+      ["Cameras", frame ?? startOf(shown), card + 2],
+      ["Threat", judged[0]?.box, base - under + 2],
+      ["Answer", said[0]?.box, base - under + 2],
+    ]),
+    nodes: [...judged, ...said],
+    sources: started,
     cameras: shown,
-    frame: grouped ? framed(shown) : null,
+    frame,
     ai: { x: aiX - 38, y: aiY - 26, w: 76, h: 51 },
     card: stack ? { x: 0, y: 0, w: width, h: card, look: "stack" } : { x: pad, y: 2, w: width - pad * 2, h: card, look: "row" },
     ways: {
@@ -339,12 +392,14 @@ function narrow({ sources, cameras, threats, answers }: DayStory, room: Room): D
   };
 }
 
-function low({ sources, cameras, threats, answers }: DayStory, room: Room): DayPlan {
+function low(story: DayStory, room: Room): DayPlan {
+  const { sources, cameras, threats, answers } = story;
   const { width, height } = room;
   const pad = 12;
-  const top = 2;
-  const space = height - top * 2;
-  const grouped = crowded(cameras.length, space);
+  const grouped = crowded(cameras.length, height - 4);
+  const rows = Math.max(sources.length, grouped ? Math.ceil(cameras.length / 2) : cameras.length);
+  const top = spared(height - 4, rows) ? HEAD + 2 : 2;
+  const space = height - top - 2;
   const cardWide = clamp(width * 0.21, 140, 200);
   const gap = clamp(width * 0.03, 16, 32);
   const rest = width - pad * 2 - cardWide - 16 - gap * 3;
@@ -360,17 +415,23 @@ function low({ sources, cameras, threats, answers }: DayStory, room: Room): DayP
   const aiX = third + threatWide / 2;
   const before = third - 9;
   const shown = column(cameras, { x: second, y: top, w: cameraWide, h: space }, { tall: 50, gap: grouped ? 4 : 12, grouped });
+  const started = column(sources, { x: pad, y: top, w: cells, h: space }, { tall: 50, gap: 12 });
+  const frame = grouped ? framed(shown) : null;
+  const judged = put(threats, stacked(third, threatWide, under, height - under - 6, 0.5, 50, 10));
+  const said = put(answers, stacked(last, answerWide, under, height - under - 6, 0.5, 50, 10));
   return {
     width,
     height,
-    heads: [],
-    nodes: [
-      ...put(threats, stacked(third, threatWide, under, height - under - 6, 0.5, 50, 10)),
-      ...put(answers, stacked(last, answerWide, under, height - under - 6, 0.5, 50, 10)),
-    ],
-    sources: column(sources, { x: pad, y: top, w: cells, h: space }, { tall: 50, gap: 12 }),
+    heads: headed([
+      [startedBy(story), startOf(started), 0],
+      ["Cameras", frame ?? startOf(shown), 0],
+      ["Threat", judged[0]?.box, owl + 9],
+      ["Answer", said[0]?.box, 0],
+    ]),
+    nodes: [...judged, ...said],
+    sources: started,
     cameras: shown,
-    frame: grouped ? framed(shown) : null,
+    frame,
     ai: { x: aiX - owl * 0.75, y: 2, w: owl * 1.5, h: owl },
     card: { x: width - pad - cardWide, y: 4, w: cardWide, h: height - 10, look: "tall" },
     ways: {

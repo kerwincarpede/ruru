@@ -89,6 +89,12 @@ export function paint(context: CanvasRenderingContext2D, scene: Scene, colours: 
     context.globalAlpha = within(busy, now) || (edge && open) ? 0.37 : 0.13;
     context.drawImage(halos(tone), x - wide, y - high, wide * 2, high * 2);
   }
+  for (const { x, from, to } of scene.ticks) {
+    context.beginPath();
+    context.moveTo(x, from);
+    context.lineTo(x, to);
+    stroke(context, "#fff", 0.1, 1);
+  }
   context.lineCap = "round";
   context.lineJoin = "round";
   const cited = scene.cited.findLast((one) => one.play <= now)?.keys;

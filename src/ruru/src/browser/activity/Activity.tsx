@@ -1,5 +1,5 @@
 import "./activity.css";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { cameraLabel } from "../../app/frigate";
 import { clock, dateValue } from "../../app/times";
 import type { IncidentDetail, IncidentItem } from "../../app/api";
@@ -55,6 +55,11 @@ function usePace(on: boolean): number {
   return now;
 }
 
+function spaceToPlay({ currentTarget, target, nativeEvent }: MouseEvent<HTMLDivElement>): void {
+  if ((nativeEvent as PointerEvent).pointerType !== "mouse" || !currentTarget.contains(target as Node)) return;
+  currentTarget.querySelector<HTMLElement>(".activity-play")?.focus({ preventScroll: true });
+}
+
 interface FrameProps {
   incident?: string;
   title: string;
@@ -71,7 +76,7 @@ interface FrameProps {
 function Frame({ incident, title, about, mode, earlier, later, onMode, handle, onClose, children }: FrameProps) {
   useKeys({ ArrowUp: () => later.go?.(), ArrowDown: () => earlier.go?.() }, { over: true });
   return (
-    <div className={`activity is-${mode}`}>
+    <div className={`activity is-${mode}`} onClick={spaceToPlay}>
       <LiveOver besides={incident} />
       <header className="activity-head handle" {...handle}>
         <IconButton className="activity-close" icon="chevron-down" label="Close Activity" hint="Close (Esc)" kind="flat" onClick={onClose} />

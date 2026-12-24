@@ -26,6 +26,7 @@ export interface Scene {
   links: { link: Link; path: Path; faint: boolean }[];
   plan: unknown;
   lanes: Lane[];
+  ticks: { x: number; from: number; to: number }[];
   glows: Glow[];
   cited: { play: number; keys: Set<string> }[];
   cuts: number[];
@@ -42,7 +43,7 @@ function squared(key: string, box: Box, tone: Tone, lit: number[]): Glow {
   return round(key, box.x + box.w / 2, box.y + box.h / 2, box.h * ROUND, tone, { box, lit });
 }
 
-function cutsOf({ links, lanes, glows, cited }: Omit<Scene, "cuts" | "plan" | "width" | "height" | "total" | "live">): number[] {
+function cutsOf({ links, lanes, glows, cited }: Omit<Scene, "cuts" | "ticks" | "plan" | "width" | "height" | "total" | "live">): number[] {
   const cuts = [
     0,
     ...glows.flatMap(({ lit, busy }) => [...lit, ...busy.flat()]),
@@ -70,7 +71,10 @@ export function sceneOfIncident(story: IncidentStory, plan: Plan): Scene {
   }
   const cited = (story.report?.steps ?? []).map(({ play, cameras }) => ({ play, keys: new Set(cameras.map((camera) => `camera:${camera}>report`)) }));
   const parts = { links, lanes: plan.lanes, glows, cited };
-  return { width: plan.width, height: plan.height, total: story.map.total, live: story.live, plan, ...parts, cuts: cutsOf(parts) };
+  const { x: aside, y: over } = plan.docked?.view ?? { x: 0, y: 0 };
+  const foot = Math.max(0, ...plan.lanes.map(({ band }) => band.y + band.h));
+  const ticks = plan.clocks.filter(({ note }) => !note).map(({ x, y }) => ({ x: x - aside, from: y - over, to: foot }));
+  return { width: plan.width, height: plan.height, total: story.map.total, live: story.live, plan, ticks, ...parts, cuts: cutsOf(parts) };
 }
 
 export function sceneOfDay(story: DayStory, plan: DayPlan, scrolled: Scrolled = { sources: 0, cameras: 0 }): Scene {
@@ -84,7 +88,7 @@ export function sceneOfDay(story: DayStory, plan: DayPlan, scrolled: Scrolled = 
   const looked = story.incidents.flatMap((one) => (one.looked === null ? [] : [one.looked])).sort((a, b) => a - b);
   glows.push(round("ai", plan.ai.x + plan.ai.w / 2, plan.ai.y + plan.ai.h / 2, plan.ai.h * ROUND, "ai", { lit: looked }));
   const parts = { links, lanes: [], glows, cited: [] };
-  return { width: plan.width, height: plan.height, total: story.map.total, live: false, plan, ...parts, cuts: cutsOf(parts) };
+  return { width: plan.width, height: plan.height, total: story.map.total, live: false, plan, ticks: [], ...parts, cuts: cutsOf(parts) };
 }
 
 export function atEdge({ live, total }: Pick<Scene, "live" | "total">, play: number): boolean {

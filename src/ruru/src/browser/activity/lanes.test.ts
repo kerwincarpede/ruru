@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { exactClock } from "../../app/times";
 import { arrangeIncident, type Plan } from "./arrange";
 import { axisOf, hang } from "./lanes";
 import { tellIncident, type IncidentStory } from "./model";
@@ -60,6 +61,45 @@ describe.each(ROOMS)("on %s", (_, place) => {
       if (shots.length > 0) expect.soft(shown.length).toBeGreaterThan(0);
     }
   });
+
+  it.each(STORIES)("puts no time of %s over a picture of another, and says when pictures are left out", (_name, story) => {
+    const { lanes, clocks, docked } = arrangeIncident(story, place);
+    const shots = lanes.flatMap((lane) => lane.shots);
+    const shown = shots.filter((one) => one.shown);
+    const note = clocks.find((clock) => clock.note);
+    expect(note?.text).toBe(shown.length < shots.length ? `${shown.length} of ${shots.length} pictures shown` : undefined);
+    for (const { x, text } of clocks.filter((clock) => !clock.note)) {
+      const under = lanes[0].shots.filter(({ box, below, shown: drawn }) => drawn && !below && Math.abs(box.x + box.w / 2 + (docked?.view.x ?? 0) - x) < box.w / 2);
+      for (const { shot } of under) expect.soft(exactClock(shot.at)).toBe(text);
+    }
+  });
+
+  it.each(STORIES)("gives every picture of %s the height of a finger where its lane has it, and none of its neighbours'", (_name, story) => {
+    for (const { shots, band } of arrangeIncident(story, place).lanes) {
+      const pressed = shots.map(({ box, reach }): Box => ({ x: box.x - reach.left, y: box.y - reach.top, w: box.w + reach.left + reach.right, h: box.h + reach.top + reach.bottom }));
+      pressed.forEach((one, index) => {
+        expect.soft(one.y).toBeGreaterThanOrEqual(band.y - 0.01);
+        expect.soft(one.y + one.h).toBeLessThanOrEqual(band.y + band.h + 0.01);
+        if (shots.every(({ shown }) => shown) && !shots.some(({ below }) => below)) expect.soft(one.h).toBeGreaterThanOrEqual(Math.min(44, band.h) - 0.01);
+        pressed.slice(index + 1).forEach((other) => expect.soft(overlap(one, other)).toBe(false));
+      });
+    }
+  });
+});
+
+describe("ten cameras", () => {
+  const ten = STORIES[4][1];
+  const large = ROOMS.filter(([, { layout }]) => layout !== "phone");
+
+  it.each([...large, ["a narrow window", space(700, 656, "top")] as const])("show every picture on %s, each time at a place of its own", (_, place) => {
+    const shots = arrangeIncident(ten, place).lanes.flatMap((lane) => lane.shots);
+    expect(shots.every(({ shown }) => shown)).toBe(true);
+    expect(Math.min(...shots.map(({ box }) => box.w))).toBeGreaterThanOrEqual(36);
+    const sorted = shots.map(({ shot, mark }) => ({ play: shot.play, mark })).sort((one, two) => one.play - two.play);
+    const [first, last] = [sorted[0], sorted[sorted.length - 1]];
+    const pace = (last.mark - first.mark) / (last.play - first.play);
+    sorted.slice(1).forEach(({ play, mark }, index) => expect.soft(mark - sorted[index].mark).toBeGreaterThanOrEqual(Math.min(10, (play - sorted[index].play) * pace * 0.4)));
+  });
 });
 
 describe("on small screens", () => {
@@ -84,7 +124,7 @@ describe("on small screens", () => {
 
 describe("what the AI said at a look", () => {
   it.each(ROOMS.filter(([, { layout }]) => layout !== "phone" && layout !== "low"))("has room beside the owl on %s", (_, place) => {
-    for (const [, story] of STORIES) expect(arrangeIncident(story, place).looks.w).toBeGreaterThanOrEqual(134);
+    for (const { looks } of STORIES.map(([, story]) => arrangeIncident(story, place))) if (looks.side !== "under") expect(looks.w).toBeGreaterThanOrEqual(134);
   });
 });
 

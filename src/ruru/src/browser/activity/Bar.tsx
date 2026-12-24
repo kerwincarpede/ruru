@@ -75,7 +75,7 @@ function Track({ player, timeAt, map, marks, onMove }: Omit<BarProps, "still">) 
   const held = useRef<number | null>(null);
   const onKeyDown = (event: KeyboardEvent) => {
     const { play } = player.now();
-    const to = { Home: 0, End: map.total, PageUp: play + map.total * LEAP, PageDown: play - map.total * LEAP }[event.key];
+    const to = { PageUp: play + map.total * LEAP, PageDown: play - map.total * LEAP }[event.key];
     if (to === undefined) return;
     event.preventDefault();
     onMove();
@@ -126,12 +126,16 @@ export default function Bar({ player, still, onMove, ...rest }: BarProps) {
     onMove();
     player.step(by);
   };
+  const seek = (play: number) => {
+    onMove();
+    player.seek(play);
+  };
   const toggle = () => {
     if (still) return;
     onMove();
     player.toggle();
   };
-  useKeys({ ArrowLeft: () => step(-1), ArrowRight: () => step(1), " ": toggle, s: () => !still && player.faster() }, { over: true });
+  useKeys({ ArrowLeft: () => step(-1), ArrowRight: () => step(1), Home: () => seek(0), End: () => seek(rest.map.total), " ": toggle, s: () => !still && player.faster() }, { over: true });
   return (
     <footer className="activity-bar">
       <IconButton icon="skip-back" label="Step back" kind="flat" onClick={() => step(-1)} />
