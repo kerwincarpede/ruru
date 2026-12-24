@@ -1,26 +1,32 @@
 {
-  "version": "0.33.0",
-  "notes": "- Make the desktop settings dialog larger and blur the page behind it\n- Play all of an incident's clips with one button",
-  "pub_date": "2026-12-24T07:46:16Z",
+  "version": "0.34.0",
+  "notes": "- Show an incident's clips under its picture, with one button to play them all",
+  "pub_date": "2026-12-24T09:14:53Z",
   "platforms": {
     "linux-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2tPRU51VTlqUFhSNEY1Y1M5SkU4bWFtem5Fc3FwcUQxSFNISktqcS9kZ1ptUzdjeGU3WXhaUW82bjVJQmF6am1yOGF4RS9KUzhoVm9zdTdxZ1UwL2dzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDk4MzE5CWZpbGU6UnVydV8wLjMzLjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjMzLjAKWkRoZFZlWkVsdzNVcTRKVDNYYlNIK05UUDg2aTdTc1FnMitBMTBDWXF4Lzc2STQwT0oxcjQwZ1NaWkdIUDIvN1dJK0Rld1o4ZHRwSExWS3JDNkZBQlE9PQo=",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.33.0/Ruru_0.33.0_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3NMMEdUYlpUeXoxKzBjWEUrMDl5Y3A3ajJxTUkyV3NYUEZlVENOS1BuMFA5aVJPMWJRWmZOK1lEcWRwRG9jZ2FLWklDS1cyNVVTSTNnRjF6d2luWVFNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTAzNjY1CWZpbGU6UnVydV8wLjM0LjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjM0LjAKVE9KT1pKd2lLckNTN2h5MTdONGFJcGEvWVNWR0FoTElJTS9HQi9wYnpsNTY2WlR5RS9nVFByY1JITUgvei9hT1YyeGpFZ1FMWmR5c3NYK2tIQy84Q3c9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.34.0/Ruru_0.34.0_amd64.AppImage"
     },
     "linux-x86_64-appimage": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2tPRU51VTlqUFhSNEY1Y1M5SkU4bWFtem5Fc3FwcUQxSFNISktqcS9kZ1ptUzdjeGU3WXhaUW82bjVJQmF6am1yOGF4RS9KUzhoVm9zdTdxZ1UwL2dzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDk4MzE5CWZpbGU6UnVydV8wLjMzLjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjMzLjAKWkRoZFZlWkVsdzNVcTRKVDNYYlNIK05UUDg2aTdTc1FnMitBMTBDWXF4Lzc2STQwT0oxcjQwZ1NaWkdIUDIvN1dJK0Rld1o4ZHRwSExWS3JDNkZBQlE9PQo=",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.33.0/Ruru_0.33.0_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3NMMEdUYlpUeXoxKzBjWEUrMDl5Y3A3ajJxTUkyV3NYUEZlVENOS1BuMFA5aVJPMWJRWmZOK1lEcWRwRG9jZ2FLWklDS1cyNVVTSTNnRjF6d2luWVFNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTAzNjY1CWZpbGU6UnVydV8wLjM0LjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjM0LjAKVE9KT1pKd2lLckNTN2h5MTdONGFJcGEvWVNWR0FoTElJTS9HQi9wYnpsNTY2WlR5RS9nVFByY1JITUgvei9hT1YyeGpFZ1FMWmR5c3NYK2tIQy84Q3c9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.34.0/Ruru_0.34.0_amd64.AppImage"
     },
     "linux-x86_64-deb": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK29QYTJnenczQkRWZG92TlVLMmxDYXZnbnkyWVRSd242b3dzTktxZ0ZKZ3RDU29IY1RGcEFZY1BseFNOaG96Y1VWdWZ2a3ZnUkQrYS9NMHNZRzJxRUFzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDk4MzE5CWZpbGU6UnVydV8wLjMzLjBfYW1kNjQuZGViCXZlcnNpb246MC4zMy4wCmg5YWpJOGVaRmVYUVRRVTF6NTlJNHd2ZzRGSXQ2RndsNE9xczludVhvTTkxTkRSeXRmS0JsSTdCbElXZ0kzZVEvQU9JZzBKdXlpeDZMNCsydUtLb0RnPT0K",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.33.0/Ruru_0.33.0_amd64.deb"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3FZNVB4akhrVXpGTjZxZHRVOENKUXMwOWxzUExEcjRqSHlES1NmQjZHbVJtMVdMZ0dOc3pGNmdKb2JyZGhqTTZpVjczZ25YS2NSeHhDbjZvKzA1V1E4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTAzNjY1CWZpbGU6UnVydV8wLjM0LjBfYW1kNjQuZGViCXZlcnNpb246MC4zNC4wCisyVnJmeDJKL294dEZtTU5IU3Z5UDA2cEw2UEprSFQ5SkIzZ1d0WlNFTnJHeDk1ZEFhSzFVd3VTdWtTb09QOWlLK3pRSlJJeFhZMWJZQy9XTnpYR0FBPT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.34.0/Ruru_0.34.0_amd64.deb"
     },
     "linux-x86_64-rpm": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2xWT250SjR5RVo2TDl2dTFXdXpiNzVFWUhrSjBYaURrNlhSeWFXSGIySEFNNXl1NGtiSWU5MzBlTVd1cFNKdDdpSnhGZndqYVp5eEgwVGx1YW1LS3dFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDk4MzE5CWZpbGU6UnVydS0wLjMzLjAtMS54ODZfNjQucnBtCXZlcnNpb246MC4zMy4wCmM5RFZwZGRPN1NKUzFkL0QxU1JTc1JVejNxby9leERLZ1ZYV1ZXRm53dDJQeUFhNEU3Ni9XR0dtcjl2SmVaWW93eTFoY1lZVVZraXE5bm5CSFJtR0R3PT0K",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.33.0/Ruru-0.33.0-1.x86_64.rpm"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2haVlFUWHY1ZUUzNDdBMUxWNEJXNEsyczFHOXE1Slh4b0NHVnlPUnc4ZVp3RDJVRStpL0xzMmIwdTk2bC9IZlVZOEJNTDlZSTZ4dERBa0N4STJERGd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTAzNjY1CWZpbGU6UnVydS0wLjM0LjAtMS54ODZfNjQucnBtCXZlcnNpb246MC4zNC4wCldpb1Urd3V6SXE2UDhhRk1OTmszV0dhY1VZTTFEbDZ0Umdtd1BwSDFGMzNldG9qS25BZTY2UXBsc2Z5Y1ZXNmtxRmRnL2pZUy82cDU3Y0dzcUVvekJnPT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.34.0/Ruru-0.34.0-1.x86_64.rpm"
     }
   },
   "changes": [
+    {
+      "version": "0.34.0",
+      "items": [
+        "Show an incident's clips under its picture, with one button to play them all"
+      ]
+    },
     {
       "version": "0.33.0",
       "items": [
@@ -326,12 +332,6 @@
       "version": "0.4.0",
       "items": [
         "Switch an installation between Stable and Edge updates"
-      ]
-    },
-    {
-      "version": "0.3.0",
-      "items": [
-        "Fit the camera wall to the window and play every tile smoothly"
       ]
     }
   ]
