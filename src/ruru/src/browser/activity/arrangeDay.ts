@@ -225,6 +225,7 @@ function wide({ sources, cameras, threats, answers, joined }: DayStory, room: Ro
 function open({ sources, cameras, threats, answers }: DayStory, room: Room): DayPlan {
   const { width, height, scale } = room;
   const pad = 16;
+  const lane = 12;
   const grouped = crowded(cameras.length, height - (height < 560 ? 84 : 108) - 34);
   const rows = Math.max(sources.length, grouped ? Math.ceil(cameras.length / 2) : cameras.length);
   const ends = threats.length + answers.length;
@@ -235,24 +236,26 @@ function open({ sources, cameras, threats, answers }: DayStory, room: Room): Day
   const top = card + 22;
   const space = height - top - 12;
   const gap = clamp(width * (grouped ? 0.055 : 0.085), grouped ? 40 : 58, 80);
-  const cells = (width - pad * 2 - gap * 2) * (grouped ? 0.29 : 1 / 3);
+  const cells = (width - pad * 2 - lane - gap * 2) * (grouped ? 0.29 : 1 / 3);
   const second = pad + cells + gap;
-  const third = width - pad - cells;
+  const third = width - pad - lane - cells;
   const cameraWide = third - gap - second;
   const large = space > 600 || (single && space > 330);
   const picture = cells / WIDE + NAME * scale;
   const pictured = !grouped && cameras.length > 1 && space / cameras.length - 10 >= picture;
   const roomy = large && ends <= 5;
   const owl = clamp(space * (roomy ? 0.2 : 0.17), 62, roomy ? 136 : 110);
-  const h = Math.min(large ? 64 : 52, (space - owl - 44) / ends - 7);
-  const step = h + (large ? clamp((space - owl - 44) / ends - h - 40, 14, 40) : 7);
-  const block = owl + 22 + ends * step + 20;
+  const under = large ? 38 : 22;
+  const rest = (space - owl - under - 22) / ends;
+  const h = Math.min(large ? 64 : 52, rest - 7);
+  const step = h + (large ? clamp(rest - h - 40, 14, 40) : 7);
+  const block = owl + under + ends * step + 20;
   const aiY = top + Math.max(0, space - block) / 2 + owl / 2;
-  const threatY = aiY + owl / 2 + 22;
+  const threatY = aiY + owl / 2 + under;
   const answerY = threatY + threats.length * step + 20;
   const ai = { x: third + cells / 2 - owl * 0.75, y: aiY - owl / 2, w: owl * 1.5, h: owl };
   const before = third - 15;
-  const after = third + cells + 11;
+  const after = third + cells + 14;
   const aiX = midX(ai);
   const shown = column(cameras, { x: second, y: top, w: cameraWide, h: space }, { tall: pictured ? picture : large ? 60 : 52, gap: grouped ? 8 : large ? 40 : 14, picture: pictured, grouped });
   return {
@@ -274,7 +277,7 @@ function open({ sources, cameras, threats, answers }: DayStory, room: Room): Day
         const [x, y] = right(a);
         return curve([x, y], [x + gap * 0.75, y], [third - gap * 0.35, aiY], [aiX - ai.w * 0.5, aiY]);
       },
-      judged: (b) => elbows([[aiX, aiY + owl / 2 - 4], [aiX, threatY - 11], [before, threatY - 11], [before, left(b)[1]], left(b)], 11),
+      judged: (b) => elbows([[aiX, aiY + owl / 2 - 4], [aiX, threatY - 14], [before, threatY - 14], [before, left(b)[1]], left(b)], 11),
       skipped: (a, b) => across(right(a), left(b), 0.6),
       answered: (a, b) => elbows([right(a), [after, right(a)[1]], [after, right(b)[1]], right(b)], 11),
     },
