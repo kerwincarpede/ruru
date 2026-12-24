@@ -15,6 +15,7 @@ import { useSaved } from "../saved";
 import { useTitle } from "../title";
 import State, { Loading } from "../../ui/State";
 import Cameras from "./Cameras";
+import Clips from "./Clips";
 import Controls from "./Controls";
 import Frames from "./Frames";
 import Glance from "./Glance";
@@ -57,6 +58,7 @@ function Scene({ item, error }: { item: IncidentItem; error: string | null }) {
   useAhead();
   useSceneKeys(!report);
   const open = panel || linked;
+  const gallery = panel && !linked && layout === "desk";
   const head = useMemo(
     () =>
       inline && (
@@ -75,7 +77,14 @@ function Scene({ item, error }: { item: IncidentItem; error: string | null }) {
         <Stage />
         <Controls />
         {!inline && <Cameras />}
-        {open && !linked && layout === "desk" && <Frames />}
+        {gallery ? (
+          <div className="scene-more">
+            <Clips gallery />
+            <Frames />
+          </div>
+        ) : (
+          <Clips />
+        )}
         {!linked && <Glance />}
         {report && <Report detail={detail} onClose={() => goBackTo(incidentAddress(item.id))} />}
       </div>

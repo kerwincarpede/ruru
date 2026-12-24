@@ -213,3 +213,8 @@ export function carried(before: Laid, after: Laid, y: number): number | null {
   if (into <= was.height) return box.y + (into * box.height) / was.height;
   return Math.min(box.y + box.height + into - was.height, after.geometry.boxes[place + 1]?.y ?? Infinity);
 }
+
+export function playLength(seconds: number): string {
+  const whole = Math.max(0, Math.round(seconds));
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+}

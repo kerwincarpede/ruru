@@ -2,7 +2,7 @@ import type { IncidentDetail, IncidentEvent, IncidentItem } from "../../app/api"
 import type { IconName } from "../../ui/Icon";
 import { live } from "../checks";
 import { pictureKey } from "./pictures";
-import { momentsOf, spanOf, type Moment, type Place, type Shot } from "./place";
+import { during, momentsOf, spanOf, type Moment, type Place, type Shot } from "./place";
 
 const NEAR = 3;
 const MARGIN = 8;
@@ -44,6 +44,12 @@ export function momentsIn(item: IncidentItem, detail: IncidentDetail | null): Mo
 export function eventAt(events: IncidentEvent[], shot: { camera: string; at: number }): number | null {
   const index = events.findIndex(({ at, until, camera }) => camera !== "" && camera === shot.camera && shot.at >= at - NEAR && shot.at <= (until ?? Infinity) + NEAR);
   return index < 0 ? null : index;
+}
+
+export function pictureOf({ pictures, picture }: IncidentDetail, event: IncidentEvent): string | null {
+  const taken = pictures.filter((shot) => during(event, shot)).map(({ token }) => token);
+  if (picture !== null && taken.includes(picture)) return picture;
+  return taken[Math.floor(taken.length / 2)] ?? null;
 }
 
 export function cameraShot(moments: Moment[], camera: string, at: number): Shot | null {

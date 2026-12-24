@@ -434,8 +434,9 @@ describe("the timeline", () => {
   it("opens the details and all pictures, and closes them again", async () => {
     await open();
     key("d");
+    press("3 pictures");
     const all = within(screen.getByRole("group", { name: "All pictures" }));
-    expect(all.getAllByRole("button")).toHaveLength(3);
+    expect(all.getAllByRole("button")).toHaveLength(4);
     fireEvent.click(all.getByRole("button", { name: `Yard ${exactClock(now - 560)}` }));
     expect(track()).toHaveAttribute("aria-valuenow", "3");
     key("Escape");
@@ -521,8 +522,7 @@ describe("a clip", () => {
     const playAll = async (more: Partial<IncidentDetail> = {}) => {
       incidents = [{ ...gate, events: [...events].reverse(), ...more }];
       await open();
-      press("Details");
-      press("Play all clips");
+      press(/^Play all/);
     };
 
     it("goes from the first to the last by itself, and gets the next two while one plays", async () => {
@@ -566,6 +566,54 @@ describe("a clip", () => {
       fireEvent.ended(first);
       await screen.findByRole("alert");
       expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    });
+  });
+
+  describe("in the list under the picture", () => {
+    const list = () => within(screen.getByRole("region", { name: "Clips" }));
+
+    it("is there for every event with a camera, without opening the details", async () => {
+      await open();
+      expect(list().getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent)).toEqual([expect.stringMatching(/^Play all 2\sclips$/), `Person, Gate, ${exactClock(now - 600)}`, `Dog, Yard, ${exactClock(now - 562)}`]);
+      fireEvent.click(list().getByRole("button", { name: /^Dog, Yard/ }));
+      expect(await video("Yard")).toBeInTheDocument();
+      expect(list().getByRole("button", { name: /^Dog, Yard/ })).toHaveAttribute("aria-pressed", "true");
+      fireEvent.click(list().getByRole("button", { name: /^Dog, Yard/ }));
+      expect(screen.queryByLabelText("Clip from Yard")).not.toBeInTheDocument();
+    });
+
+    it("keeps going through them from the one chosen while all play", async () => {
+      await open();
+      press(/^Play all/);
+      await video("Gate");
+      fireEvent.click(list().getByRole("button", { name: /^Dog, Yard/ }));
+      await video("Yard");
+      expect(list().getByRole("button", { name: "Stop" })).toBeInTheDocument();
+      press("Stop");
+      expect(screen.queryByLabelText("Clip from Yard")).not.toBeInTheDocument();
+    });
+
+    it("plays the only one there is, and says when there are none", async () => {
+      incidents = [{ ...gate, events: gate.events.slice(0, 2) }, empty];
+      await open();
+      press("Play clip");
+      expect(await video("Gate")).toBeInTheDocument();
+      press("Stop");
+      press("Older incident");
+      await pass(400);
+      expect(list().getByText("No clips")).toBeInTheDocument();
+    });
+
+    it("folds the pictures away while there are clips, and shows them when there are none", async () => {
+      await open();
+      press("Details");
+      const pictures = () => within(screen.getByRole("group", { name: "All pictures" }));
+      expect(pictures().getByRole("button", { name: "3 pictures" })).toHaveAttribute("aria-expanded", "false");
+      expect(pictures().getAllByRole("button")).toHaveLength(1);
+      press("Older incident");
+      await pass(400);
+      expect(screen.queryByRole("region", { name: "Clips" })).not.toBeInTheDocument();
+      expect(pictures().getAllByRole("button")).toHaveLength(40);
     });
   });
 

@@ -3,12 +3,15 @@ import { cameraLabel } from "../../app/frigate";
 import Icon from "../../ui/Icon";
 import { showMessage } from "../../ui/message";
 import Name from "../../ui/Name";
+import { clipsOf } from "../incidentData";
 import { cameraShot, eventAt, iconFor } from "./moments";
 import { pictureKey } from "./pictures";
 import Still from "./Still";
 import { usePlace, usePlaceActions } from "./usePlace";
 
 const FADE = 40;
+const ONE_ROW = 5;
+const ONE_ROW_WITH_CLIPS = 8;
 
 function centre(box: HTMLElement): void {
   const now = box.querySelector<HTMLElement>('[aria-pressed="true"]');
@@ -52,7 +55,8 @@ export default function Cameras() {
   }, [item?.id, cameras.length]);
   if (!item) return null;
   const at = moment?.at ?? item.started;
-  const row = cameras.length < 6 ? Math.max(cameras.length, 2) : Math.ceil(cameras.length / 2);
+  const most = detail && clipsOf(detail).length > 0 ? ONE_ROW_WITH_CLIPS : ONE_ROW;
+  const row = cameras.length <= most ? Math.max(cameras.length, 2) : Math.ceil(cameras.length / 2);
   return (
     <div ref={strip} className={cameras.length < 2 ? "cameras is-alone" : "cameras"} role="group" aria-label="Camera" style={{ "--camera-row": row } as CSSProperties}>
       {cameras.map((camera) => {

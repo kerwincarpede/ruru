@@ -196,17 +196,211 @@
   opacity: 0;
 }
 
-.frames {
+.scene-more {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  margin: 0 -3px;
+  padding: 0 3px 3px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.scene-more:has(.clips) {
+  flex: 1 0 8.75rem;
+}
+
+.clips {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  height: 64px;
+}
+
+.clips > p {
+  margin: auto;
+  color: var(--faint);
+  font-size: var(--size-sm);
+}
+
+.clips-all .icon {
+  fill: currentColor;
+}
+
+.clips:not(.is-gallery) .clips-all .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.clips-all[aria-pressed="true"] .icon {
+  fill: none;
+}
+
+.clips:not(.is-gallery) .clips-all {
+  gap: 6px;
+  width: 6rem;
+  height: 100%;
+  padding: 0 7px;
+  font-size: var(--size-sm);
+  line-height: 1.2;
+  white-space: normal;
+}
+
+.clips-list {
   display: grid;
   flex: 1;
+  grid-auto-columns: minmax(80px, 114px);
+  grid-auto-flow: column;
+  gap: 6px;
+  min-width: 0;
+  margin: -3px;
+  padding: 3px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+@media (pointer: fine) {
+  .clips-list {
+    scrollbar-color: var(--mute) transparent;
+    scrollbar-width: thin;
+  }
+}
+
+.clips-list button {
+  min-width: 0;
+  color: var(--soft);
+  font-size: var(--size-xs);
+  font-weight: 550;
+  container-type: inline-size;
+}
+
+.clips-picture {
+  display: grid;
+  position: relative;
+  place-items: center;
+  height: 100%;
+  overflow: hidden;
+  border-radius: var(--radius-small);
+  background: var(--raised);
+  color: var(--faint);
+}
+
+.clips-picture canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.clips-list button:hover .clips-picture {
+  filter: brightness(1.15);
+}
+
+.clips-list button[aria-pressed="true"] .clips-picture {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.clips-play,
+.clips-length {
+  position: absolute;
+  bottom: 4px;
+  border-radius: 5px;
+  background: var(--shade);
+  color: var(--on-shade);
+}
+
+.clips-play {
+  display: grid;
+  left: 4px;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+}
+
+.clips-play .icon {
+  width: 9px;
+  height: 9px;
+  fill: currentColor;
+}
+
+.clips-length {
+  right: 4px;
+  padding: 0 5px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+@container (max-width: 72px) {
+  .clips-length {
+    display: none;
+  }
+}
+
+@container (max-width: 100px) {
+  .clips-picture > .icon {
+    width: 18px;
+    height: 18px;
+    margin-bottom: 18px;
+  }
+}
+
+.clips-words {
+  display: none;
+}
+
+.clips.is-gallery {
+  display: block;
+  height: auto;
+}
+
+.clips.is-gallery .clips-head {
+  display: flex;
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 -3px;
+  padding: 0 3px 8px;
+  background: var(--bg);
+}
+
+.clips.is-gallery .clips-list {
+  grid-template-columns: repeat(auto-fill, minmax(6.4rem, 1fr));
+  grid-auto-flow: row;
+  gap: 9px;
+  overflow: visible;
+}
+
+.clips.is-gallery .clips-list button {
+  scroll-margin-top: 56px;
+}
+
+.clips.is-gallery .clips-picture {
+  height: auto;
+  aspect-ratio: 16 / 9;
+}
+
+.clips.is-gallery .clips-words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 5px;
+  margin-top: 4px;
+}
+
+.clips.is-gallery .clips-words .name {
+  color: var(--text);
+}
+
+.frames {
+  display: grid;
+  flex: none;
   grid-template-columns: repeat(auto-fill, minmax(7.4rem, 1fr));
   align-content: start;
   gap: 10px;
-  min-height: 0;
-  margin: 0 -3px;
-  padding: 3px;
-  overflow-y: auto;
-  scrollbar-width: none;
 }
 
 .frames h3 {
@@ -218,7 +412,23 @@
   letter-spacing: 0;
 }
 
-.frames button {
+.frames-fold {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: var(--control-small);
+}
+
+.frames-fold:hover {
+  color: var(--text);
+}
+
+.frames-fold .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.frames-one {
   display: block;
   color: var(--soft);
   font-size: var(--size-xs);
@@ -246,11 +456,11 @@
   object-position: 0 0;
 }
 
-.frames button[aria-current] {
+.frames-one[aria-current] {
   color: var(--text);
 }
 
-.frames button[aria-current] .frames-picture {
+.frames-one[aria-current] .frames-picture {
   box-shadow: 0 0 0 2px var(--accent);
 }
 
@@ -342,6 +552,15 @@
   grid-template-columns: repeat(var(--camera-row, 3), minmax(0, 18.5rem));
   height: auto;
   overflow: visible;
+}
+
+:root[data-layout="desk"] .scene.has-details:has(.is-gallery) .stage {
+  flex-shrink: 1;
+  min-height: 9rem;
+}
+
+:root[data-layout="desk"] .scene.has-details:has(.is-gallery) .cameras {
+  grid-template-columns: repeat(var(--camera-row, 3), minmax(0, 9rem));
 }
 
 :root[data-layout="desk"] .scene.has-details:not(.is-linked) .cameras.is-alone {
@@ -444,7 +663,7 @@
 }
 
 :root[data-layout="desk"] .scene.is-linked .stage {
-  height: min(calc((100vw - var(--details-width) - 36px) * 0.5625), calc(var(--page-height) - 340px));
+  height: min(calc((100vw - var(--details-width) - 36px) * 0.5625), calc(var(--page-height) - 415px));
   aspect-ratio: auto;
 }
 
@@ -511,12 +730,13 @@
 
 :root:is([data-layout="top"], [data-layout="table"], [data-layout="side"], [data-layout="low"]) .scene {
   --timeline-width: clamp(312px, 34vw, 360px);
-  grid-template-rows: auto auto auto minmax(0, 1fr) auto auto;
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto auto auto;
   transition: none;
 }
 
 :root:is([data-layout="top"], [data-layout="table"]) .scene {
-  grid-template-areas: "pic pic" "tl txt" "tl cam" "tl mid" "tl ctl" "tl act";
+  grid-template-areas: "pic pic" "tl txt" "tl cam" "tl mid" "tl ctl" "clp act";
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto auto;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
 
@@ -525,13 +745,13 @@
 }
 
 :root[data-layout="side"] .scene {
-  grid-template-areas: "tl pic" "tl txt" "tl cam" "tl mid" "tl ctl" "tl act";
+  grid-template-areas: "tl pic" "tl txt" "tl cam" "tl mid" "tl ctl" "tl clp" "tl act";
   grid-template-columns: var(--timeline-width) minmax(0, 1fr);
 }
 
 :root[data-layout="side"][data-rail="left"] .scene {
-  grid-template-areas: "tl pic" "tl ctl" "tl txt" "tl cam" "tl mid" "tl act";
-  grid-template-rows: auto auto auto auto minmax(0, 1fr) auto;
+  grid-template-areas: "tl pic" "tl ctl" "tl txt" "tl cam" "tl mid" "tl clp" "tl act";
+  grid-template-rows: auto auto auto auto minmax(0, 1fr) auto auto;
 }
 
 :root[data-layout="low"][data-rail] .scene {
@@ -591,6 +811,43 @@
 
 :root[data-layout="side"][data-rail="left"] .title-actions {
   padding-block: 8px;
+}
+
+:root:not([data-layout="desk"]) .clips {
+  grid-area: clp;
+  height: 110px;
+  padding: 9px 16px 8px;
+}
+
+:root:not([data-layout="desk"]) .clips-list {
+  grid-template-columns: repeat(var(--clips-across), minmax(44px, 165px));
+  gap: 4px;
+  grid-auto-flow: row;
+  grid-auto-rows: minmax(0, 1fr);
+}
+
+:root:is([data-layout="side"], [data-layout="table"]) .clips,
+:root[data-layout="top"] .scene:not([data-inline], [data-spread]) .clips {
+  height: 66px;
+}
+
+:root:is([data-layout="side"], [data-layout="table"]) .clips-list,
+:root[data-layout="top"] .scene:not([data-inline], [data-spread]) .clips-list {
+  grid-template-columns: none;
+  grid-auto-columns: minmax(46px, 114px);
+  grid-auto-flow: column;
+}
+
+@media (max-height: 760px) {
+  :root:not([data-layout="desk"]) .clips {
+    height: 66px;
+  }
+
+  :root:not([data-layout="desk"]) .clips-list {
+    grid-template-columns: none;
+    grid-auto-columns: minmax(46px, 114px);
+    grid-auto-flow: column;
+  }
 }
 
 :root:is([data-layout="top"], [data-layout="table"], [data-layout="side"]) .cameras {
@@ -731,12 +988,12 @@
 }
 
 :root:is([data-layout="top"], [data-layout="side"]) .scene[data-inline] {
-  grid-template-areas: "pic pic" "ctl ctl" "tl mid" "tl act";
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-areas: "pic pic" "ctl ctl" "clp clp" "tl mid" "tl act";
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
 }
 
 :root[data-layout="side"][data-rail] .scene[data-inline] {
-  grid-template-areas: "tl pic" "tl ctl" "tl mid" "tl act";
+  grid-template-areas: "tl pic" "tl ctl" "tl clp" "tl mid" "tl act";
 }
 
 :root[data-layout="side"][data-rail="left"] .controls,
@@ -817,7 +1074,7 @@
   -webkit-line-clamp: 3;
 }
 
-:root[data-layout="low"][data-rail] :is(.glance, .cameras, .title-activity) {
+:root[data-layout="low"][data-rail] :is(.glance, .cameras, .clips, .title-activity) {
   display: none;
 }
 
@@ -914,6 +1171,12 @@
 
 :root[data-layout="phone"] .controls {
   order: 2;
+}
+
+:root[data-layout="phone"] .clips {
+  grid-area: auto;
+  order: 2;
+  padding-bottom: 0;
 }
 
 :root[data-layout="phone"] .title {
@@ -1048,7 +1311,7 @@
   }
 
   :root[data-layout="phone"] .scene-stage {
-    grid-template-areas: "pic txt" "ctl ctl" "act act";
+    grid-template-areas: "pic txt" "ctl ctl" "clp clp" "act act";
     grid-template-columns: 60vw minmax(0, 1fr);
   }
 
@@ -1062,6 +1325,11 @@
 
   :root[data-layout="phone"] .controls {
     grid-area: ctl;
+  }
+
+  :root[data-layout="phone"] .clips {
+    grid-area: clp;
+    padding-bottom: 8px;
   }
 
   :root[data-layout="phone"][data-rail] .title-words {
@@ -1111,17 +1379,17 @@
 }
 
 :root[data-layout="top"] .scene.is-linked[data-spread] {
-  grid-template-areas: "pic pic" "txt cam" "ctl ctl" "act act" "tl tl";
-  grid-template-rows: auto auto auto auto minmax(0, 1fr);
+  grid-template-areas: "pic pic" "txt cam" "ctl ctl" "clp clp" "act act" "tl tl";
+  grid-template-rows: auto auto auto auto auto minmax(0, 1fr);
 }
 
 :root[data-layout="top"] .scene.is-linked[data-spread][data-cameras="none"] {
-  grid-template-areas: "pic pic" "txt txt" "ctl ctl" "act act" "tl tl";
+  grid-template-areas: "pic pic" "txt txt" "ctl ctl" "clp clp" "act act" "tl tl";
 }
 
 :root[data-layout="top"] .scene.is-linked[data-spread][data-own-row] {
-  grid-template-areas: "pic pic" "txt txt" "cam cam" "ctl ctl" "act act" "tl tl";
-  grid-template-rows: auto auto auto auto auto minmax(0, 1fr);
+  grid-template-areas: "pic pic" "txt txt" "cam cam" "ctl ctl" "clp clp" "act act" "tl tl";
+  grid-template-rows: auto auto auto auto auto auto minmax(0, 1fr);
 }
 
 :root[data-layout="top"][data-rail] .scene[data-spread] .title-words {
