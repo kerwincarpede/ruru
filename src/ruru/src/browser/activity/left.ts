@@ -17,7 +17,8 @@ export function leftIn(path: string): Left | null {
   return left?.path === path ? left : null;
 }
 
-export function useLeft(player: Player, path: string, map: TimeMap, camera: string | null = null, beneath: string | null = null): () => void {
+export function useLeft(player: Player, path: string, map: TimeMap, camera: string | null = null, landing: { path: string; live: boolean } | null = null): () => void {
+  const { path: beneath, live = false } = landing ?? {};
   const last = useRef<number | null>(null);
   const moved = useRef(false);
   const put = useCallback(() => {
@@ -36,8 +37,12 @@ export function useLeft(player: Player, path: string, map: TimeMap, camera: stri
     });
   }, [player, put]);
   useEffect(() => {
-    if (beneath === null) return;
-    return landAt(beneath, () => (moved.current ? { at: map.toTime(player.now().play), camera } : {}));
-  }, [beneath, player, map, camera]);
+    if (beneath === undefined) return;
+    return landAt(beneath, () => {
+      const { play } = player.now();
+      if (!moved.current) return {};
+      return live && play >= map.toPlay(map.last) ? { at: null, camera: null } : { at: map.toTime(play), camera };
+    });
+  }, [beneath, live, player, map, camera]);
   return put;
 }

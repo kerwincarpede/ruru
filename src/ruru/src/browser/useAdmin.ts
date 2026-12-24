@@ -57,6 +57,7 @@ export function useAdmin({ page, over, path }: Visit): Admin {
     const opens = asked.page !== page;
     const read = (open !== null && open !== asked.open) || (opens && NEEDS_SETTINGS.includes(page)) ? asked.read + 1 : asked.read;
     setAsked({ page, open, read, opened: opens ? read : asked.opened });
+    if (read !== asked.read) setFailure(null);
   }
   const { read } = asked;
   const url = loaded?.settings.frigateUrl ?? null;

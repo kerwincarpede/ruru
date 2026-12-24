@@ -182,6 +182,24 @@ describe("one incident", () => {
     expect(screen.getByRole("slider", { name: "Moment" })).toHaveAttribute("aria-valuetext", expect.stringContaining(exactClock(START + 32)));
   });
 
+  it("goes on following an incident that is still happening", async () => {
+    incidents = [incidentDetail({ ...night, ended: null })];
+    vi.setSystemTime((START + 60) * 1000);
+    window.history.replaceState(null, "", "/incidents/a1");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    render(<BrowserApp />);
+    await screen.findByRole("heading", { level: 1, name: "People at the gate" });
+    await pass(200);
+    key("a");
+    await screen.findByRole("dialog", { name: "Activity" });
+    await pass(30_000);
+    key("Escape");
+    await waitFor(() => expect(path()).toBe("/incidents/a1"));
+    await pass(600);
+    expect(screen.queryByRole("dialog", { name: "Activity" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Go to now" })).toBeNull();
+  });
+
   it("goes to the incidents beside it, and to its day", async () => {
     const sheet = await open("/activity/a1", "People at the gate");
     expect(sheet.getByRole("button", { name: "Newer incident" })).toBeDisabled();

@@ -65,11 +65,11 @@ Three tiles say how things are. The first two are there when the security agent 
 
 - **The alarm:** whether it is off or armed, and since when.
 - **The doors:** **All closed**, or how many are open, of the doors, windows and garage doors among the sensors you chose.
-- **The cameras:** **All playing**, or how many are not. A camera counts as not playing until its video is back. The cameras that don't play, or that reconnected today, are listed below the tiles. Ruru forgets the count when it restarts.
+- **The cameras:** **All playing**, or how many are not. A camera counts as not playing until its video is back. If one reconnected today, the tile says so. Ruru forgets that when it restarts.
 - **The security agent:** **Watching**, **On**, **Off** or **Not working**. While it is off and nothing is left to check, the heading says **Nobody is watching**. Without the agent, this tile is about Home Assistant.
 - **Ruru:** its version, and whether there is an update. **Home** checks for one when you open it and every 10 minutes while you look at it.
 
-When something is wrong, such as Frigate that can't be reached, a line above the incident says so and opens the page where you can fix it.
+When something is wrong, such as a camera that doesn't play or Frigate that can't be reached, a line above the incident says so and opens the page where you can fix it. A door that is open while the alarm is on gets a line too.
 
 **While something is happening**, Home shows only that: **Happening now** or **The alarm went off**, what set it off, the newest picture, and what the AI makes of it so far. **Open** shows the whole incident. It stays until the incident is over, also after you answered. On the other pages, a bar at the top says it and opens it.
 
@@ -153,7 +153,7 @@ While you look, a new incident does not move the others. A button at the top nam
 - The button at the end of the time bar changes the speed.
 - If your device is set to reduce motion, nothing plays by itself, and you go through the steps with the buttons.
 
-Open it from any page with **Activity**. On a phone you can also pull up the bar at the bottom, and on **Home** on a computer the strip at the bottom, which shows today. Close it with the arrow at the top or by pulling it down.
+Open it from any page with **Activity**. On a phone you can also pull up the bar at the bottom, and on **Home** on a computer the strip at the bottom, which shows today. Close it with the arrow at the top or by pulling it down. The incident is then at the moment you had reached.
 
 ### Short alerts on your phone
 

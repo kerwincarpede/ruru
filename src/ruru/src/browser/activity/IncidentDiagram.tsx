@@ -380,7 +380,7 @@ export default function IncidentDiagram({ item, detail: read, now, player, from,
 
   const onMove = useCallback(() => setPinned(null), []);
   useWheel(player, box, onMove);
-  const onLeave = useLeft(player, activityAddress(item.id), map, pinned?.camera ?? null, incidentAddress(item.id));
+  const onLeave = useLeft(player, activityAddress(item.id), map, pinned?.camera ?? null, { path: incidentAddress(item.id), live });
   const go = (play: number) => player.seek(play);
   const seeker = { player, go };
   const rowAt = useCallback(
