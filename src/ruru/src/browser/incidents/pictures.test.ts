@@ -248,7 +248,7 @@ describe("pictures from Ruru", () => {
       wanted.push(address);
       if (address.includes("gone")) return new Response("", { status: 404 });
       if (address.includes("bad")) return new Response("", { status: 502 });
-      return new Response(new Blob(["x"]));
+      return new Response("x");
     });
     vi.stubGlobal("createImageBitmap", async (_: unknown, options?: { resizeWidth: number }) => image(options?.resizeWidth ?? 1280, 720));
     const pictures = createPictures();
@@ -262,7 +262,7 @@ describe("pictures from Ruru", () => {
   });
 
   it("shrinks by hand where the browser can't", async () => {
-    vi.stubGlobal("fetch", async () => new Response(new Blob(["x"])));
+    vi.stubGlobal("fetch", async () => new Response("x"));
     const draw = vi.fn();
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage: draw } as never);
     vi.stubGlobal("createImageBitmap", async (from: unknown) => (from instanceof HTMLCanvasElement ? image(from.width, from.height) : image(1280, 720)));
