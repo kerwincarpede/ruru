@@ -4,6 +4,7 @@ import { fitWords, Names, whole, type Words } from "./names";
 
 const fits = new Map<string, string | null>();
 const MOST = 4000;
+const LEAST = 0.1;
 let among: ReadonlySet<string> | null = null;
 
 const watched = new Map<Element, Set<() => void>>();
@@ -31,6 +32,8 @@ document.fonts?.ready.then(() => {
   for (const here of watched.values()) for (const refit of here) refit();
 });
 
+const text = document.createRange();
+
 function measured(element: HTMLElement, words: Words, others: ReadonlySet<string>): string | null {
   const all = whole(words);
   element.classList.remove("is-whole");
@@ -38,14 +41,20 @@ function measured(element: HTMLElement, words: Words, others: ReadonlySet<string
   if (!element.clientWidth) return all;
   if (among !== others) fits.clear();
   among = others;
-  const { fontSize, fontWeight, fontFamily, maxHeight } = getComputedStyle(element);
-  const key = [all, element.clientWidth, fontSize, fontWeight, fontFamily, maxHeight].join("|");
+  const { width, fontSize, fontWeight, fontFamily, letterSpacing, lineHeight, maxHeight } = getComputedStyle(element);
+  const key = [all, width, fontSize, fontWeight, fontFamily, letterSpacing, lineHeight, maxHeight].join("|");
   const known = fits.get(key);
   if (known !== undefined) return known;
-  const found = fitWords(words, others, (text) => {
-    element.textContent = text;
-    return element.scrollHeight <= element.clientHeight + 1.5 && element.scrollWidth <= element.clientWidth + 1;
+  const most = parseFloat(maxHeight);
+  element.style.maxHeight = "none";
+  element.classList.add("is-measured");
+  const found = fitWords(words, others, (shown) => {
+    element.textContent = shown;
+    text.selectNodeContents(element);
+    return !(element.offsetHeight > most) && text.getBoundingClientRect().width <= element.getBoundingClientRect().width + LEAST;
   });
+  element.classList.remove("is-measured");
+  element.style.maxHeight = "";
   if (fits.size > MOST) fits.clear();
   fits.set(key, found);
   return found;

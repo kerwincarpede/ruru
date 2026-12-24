@@ -51,7 +51,7 @@
   max-width: 190px;
 }
 
-.grid-select.is-chosen :is(select, .icon) {
+.grid-select.is-chosen :is(.select-value, .icon) {
   color: var(--accent);
 }
 
@@ -185,8 +185,10 @@
 .grid-row-over {
   display: flex;
   position: relative;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 16px;
+  justify-content: flex-end;
+  gap: 8px 16px;
   padding: 9px 0;
 }
 
@@ -197,12 +199,16 @@
 
 .grid-row-link {
   display: flex;
-  flex: 1;
+  flex: 1 1 430px;
   align-items: center;
   gap: 14px;
   min-width: 0;
   border-radius: var(--radius-control);
   text-decoration: none;
+}
+
+.grid-row-link:has(+ .answers) {
+  flex-basis: 520px;
 }
 
 .grid-row-picture {
@@ -221,7 +227,7 @@
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
   font-size: var(--size-lg);
   font-weight: 620;
   letter-spacing: -0.008em;
@@ -287,8 +293,9 @@
     flex-basis: 150px;
   }
 
-  :root[data-layout="desk"] .grid-select select {
-    padding: 0 28px 0 10px;
+  :root[data-layout="desk"] .grid-select {
+    --before: 10px;
+    --after: 28px;
   }
 }
 
@@ -353,7 +360,12 @@
 }
 
 :root[data-layout]:not([data-layout="desk"]) .grid-select {
-  flex: 1;
+  flex: 1 1 auto;
+}
+
+:root[data-layout]:not([data-layout="desk"]) .grid-select:nth-child(2) {
+  flex-shrink: 1000;
+  min-width: calc(5.8em + var(--before) + var(--after));
 }
 
 :root[data-layout]:not([data-layout="desk"]) .grid-select select {
@@ -374,8 +386,15 @@
   clip-path: inset(50%);
 }
 
-:root[data-layout]:not([data-layout="desk"], [data-layout="phone"]) .grid-count:not(.is-some) {
-  display: none;
+:root[data-layout]:not([data-layout="desk"], [data-layout="phone"]) .grid-count {
+  min-width: 54px;
+  text-align: center;
+}
+
+@media (max-width: 640px) {
+  :root[data-layout="top"] .grid-search {
+    min-width: 112px;
+  }
 }
 
 :root[data-layout]:not([data-layout="desk"], [data-layout="phone"]) .grid-kinds {
@@ -391,20 +410,20 @@
   gap: 18px 14px;
 }
 
-:root[data-layout="phone"] .grid-views {
+:root[data-layout="phone"][data-rail] .grid-views {
   order: 1;
 }
 
-:root[data-layout="phone"] .grid-search {
+:root[data-layout="phone"][data-rail] .grid-search {
   flex: 1 1 calc(100% - 60px);
   order: 5;
 }
 
-:root[data-layout="phone"] .grid-more {
+:root[data-layout="phone"][data-rail] .grid-more {
   order: 6;
 }
 
-:root[data-layout="phone"] .grid-kinds {
+:root[data-layout="phone"][data-rail] .grid-kinds {
   flex: 1 0 100%;
   order: 8;
 }
@@ -426,9 +445,25 @@
 }
 
 @media (max-width: 440px) {
-  :root[data-layout="phone"][data-rail] .grid-select select {
-    padding: 0 22px 0 8px;
-    font-size: var(--size-sm);
+  :root[data-layout="phone"][data-rail] .grid-selects {
+    gap: 6px;
+  }
+
+  :root[data-layout="phone"][data-rail] .grid-select {
+    --before: 9px;
+    --after: 22px;
+  }
+
+  :root[data-layout="phone"] .grid-select .icon {
+    right: 5px;
+  }
+}
+
+@media (max-width: 380px) {
+  :root[data-layout="phone"][data-rail] .grid-select {
+    --before: 8px;
+    --after: 21px;
+    font-size: var(--size-xs);
   }
 }
 
@@ -438,7 +473,7 @@
   padding: 12px 0;
 }
 
-:root[data-layout="phone"] .grid-row-link {
+:root[data-layout="phone"] .grid-row .grid-row-link {
   flex-basis: 100%;
   flex-wrap: wrap;
   align-items: flex-start;

@@ -93,14 +93,14 @@ export default function Shell({ agent, name, settings, onSignOut, children }: Sh
     seen.current = newest.id;
   }, [newest]);
 
-  useEffect(() => clearUndo, [page]);
-
   const saved = useMemo(() => ({ items, error }), [items, error]);
   const words = JSON.stringify(namesIn(items ?? []));
   const names = useMemo(() => new Set(JSON.parse(words) as string[]), [words]);
 
   const happening = sorted(items ?? []).live[0] ?? null;
   const looking = page === "incidents" ? (chosen ?? incident) : null;
+  const covering = over?.kind;
+  useEffect(() => clearUndo, [page, looking, covering]);
   const barred = happening !== null && page !== "home" && looking !== happening.id;
 
   const activity = page === "incidents" && (chosen ?? incident) ? activityAddress((chosen ?? incident) as string) : dayAddress();

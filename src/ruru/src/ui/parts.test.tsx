@@ -52,6 +52,12 @@ describe("controls", () => {
     expect(choose.mock.calls).toEqual([["grid"], ["grid"], [true]]);
   });
 
+  it("show what is chosen in full words, and let the list say the whole name", () => {
+    render(<Select label="Camera" value="b" options={[{ value: "a", label: "Any camera" }, { value: "b", label: "Back yard left" }]} onChange={vi.fn()} />);
+    expect(screen.getByRole("combobox", { name: "Camera" })).toHaveDisplayValue("Back yard left");
+    expect(screen.getByTitle("Back yard left").parentElement).toHaveAttribute("aria-hidden", "true");
+  });
+
   it("say beside a field what it is for, and what is wrong with it", () => {
     const type = vi.fn();
     const { rerender } = render(<TextField label="Address" value="" hint="Where Frigate answers" onChange={type} />);
@@ -118,16 +124,15 @@ describe("what an incident shows", () => {
 
   it("keeps the whole name for a reader when a small place cuts it", () => {
     vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(60);
-    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(20);
-    vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(20);
-    vi.spyOn(Element.prototype, "scrollWidth", "get").mockImplementation(function (this: Element) {
-      return (this.textContent?.length ?? 0) * 6;
-    });
-    const { container, rerender } = render(<Name>Back yard right</Name>);
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 60.4, 20));
+    Range.prototype.getBoundingClientRect = function () {
+      return new DOMRect(0, 0, this.toString().length * 6.04, 20);
+    };
+    const { container, rerender } = render(<Name>Back yard left</Name>);
     const cut = container.querySelector(".name") as HTMLElement;
-    expect(cut.textContent).toHaveLength(10);
+    expect(cut).toHaveTextContent("Back …");
     expect(cut).toHaveAttribute("aria-hidden", "true");
-    expect(container.querySelector(".visually-hidden")).toHaveTextContent("Back yard right");
+    expect(container.querySelector(".visually-hidden")).toHaveTextContent("Back yard left");
     rerender(<Name oneLine>Pool</Name>);
     expect(container.querySelector(".name")).toHaveTextContent("Pool");
     expect(container.querySelector(".visually-hidden")).toBeNull();

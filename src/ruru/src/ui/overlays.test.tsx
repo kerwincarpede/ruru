@@ -168,6 +168,52 @@ describe("a message", () => {
   });
 });
 
+describe("where a message sits", () => {
+  const at = (element: Element, left: number, top: number, width: number, height: number) => {
+    element.getBoundingClientRect = () => new DOMRect(left, top, width, height);
+  };
+  const place = (wide: (text: string) => number, picture: [number, number, number, number], inert = false) => {
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return wide(this.textContent ?? "");
+    });
+    const { container } = render(
+      <>
+        <div className="stage" inert={inert} />
+        <Message />
+      </>,
+    );
+    at(container.firstElementChild as Element, ...picture);
+    act(() => showMessage("Marked a real concern", vi.fn(), UNDO_MS, "Real concern"));
+    return screen.getByRole("button", { name: "Undo" }).parentElement as HTMLElement;
+  };
+  afterEach(() => vi.restoreAllMocks());
+
+  it("is in the corner of the picture", () => {
+    const message = place(() => 200, [20, 40, 600, 340]);
+    expect(message).toHaveClass("is-up");
+    expect(message).toHaveStyle({ top: "50px" });
+    expect(message).toHaveTextContent("Marked a real concern");
+  });
+
+  it("says it in fewer words on a small picture", () => {
+    const message = place((text) => text.length * 10, [0, 40, 260, 140]);
+    expect(message).toHaveClass("is-up");
+    expect(message).toHaveTextContent(/^Real concern/);
+  });
+
+  it("is at the foot when no picture has room or can be seen", () => {
+    expect(place(() => 400, [0, 40, 260, 140])).not.toHaveClass("is-up");
+  });
+
+  it("is at the foot when the picture is scrolled away", () => {
+    expect(place(() => 100, [0, -60, 600, 340])).not.toHaveClass("is-up");
+  });
+
+  it("is at the foot when the picture lies under something", () => {
+    expect(place(() => 100, [0, 40, 600, 340], true)).not.toHaveClass("is-up");
+  });
+});
+
 describe("a message with Undo", () => {
   it("goes with its page", () => {
     render(<Message />);
