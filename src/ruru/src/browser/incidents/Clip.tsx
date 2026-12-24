@@ -1,18 +1,18 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { IncidentEvent } from "../../app/api";
 import { fileReady, Gone, SignedOut } from "../../app/bridge";
 import { cameraLabel } from "../../app/frigate";
-import { exactClock, lasting } from "../../app/times";
+import { exactClock } from "../../app/times";
 import { message } from "../../settings/securityText";
 import Button, { IconButton } from "../../ui/Button";
 import { clipAddress, playOf } from "../incidentData";
 import { useKeys } from "../keys";
+import PlayBar from "./PlayBar";
+import { CLIP_BEFORE } from "./reel";
 import { between } from "./timeline";
+import { usePlayKeys } from "./usePlayKeys";
 
-const BEFORE = 5;
-const SKIP = 5;
 const SKIP_MS = 1900;
-const SPEEDS = [1, 2, 4];
 
 interface ClipProps {
   id: string;
@@ -36,7 +36,6 @@ export default function Clip({ id, event, ended, count, through, ahead, speed, o
   const [playing, setPlaying] = useState(true);
   const [{ now, length }, setTime] = useState({ now: 0, length: 0 });
   const video = useRef<HTMLVideoElement>(null);
-  const track = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const asked = new AbortController();
@@ -98,27 +97,10 @@ export default function Clip({ id, event, ended, count, through, ahead, speed, o
     if (element.paused) void element.play()?.catch(() => {});
     else element.pause();
   };
-  const seekTo = ({ clientX }: { clientX: number }) => {
-    const box = track.current?.getBoundingClientRect();
-    if (box?.width) seek(((clientX - box.left) / box.width) * length);
-  };
-  const grab = (down: ReactPointerEvent<HTMLDivElement>) => {
-    if (down.button !== 0) return;
-    down.currentTarget.setPointerCapture?.(down.pointerId);
-    seekTo(down);
-  };
-  useKeys({
-    " ": toggle,
-    ArrowLeft: () => seek(now - SKIP),
-    ArrowRight: () => seek(now + SKIP),
-    Home: () => seek(0),
-    End: () => seek(length),
-    Escape: onClose,
-  });
+  usePlayKeys({ now, length, onToggle: toggle, onSeek: seek });
+  useKeys({ Escape: onClose });
 
   const what = `${event.what}, ${cameraLabel(event.camera)}`;
-  const at = exactClock(event.at - BEFORE + now);
-  const part = length ? between(now / length, 0, 1) : 0;
   return (
     <div className="clip" role="group" aria-label={`Clip: ${what}`} onPointerDown={(down) => down.stopPropagation()} onDoubleClick={(click) => click.stopPropagation()}>
       {failure ? (
@@ -163,30 +145,9 @@ export default function Clip({ id, event, ended, count, through, ahead, speed, o
         <IconButton icon="close" label="Close the clip" hint="Close (Esc)" kind="flat" onClick={onClose} />
       </div>
       {ready && !failure && (
-        <div className="clip-bar">
-          <IconButton icon={playing ? "pause" : "play"} label={playing ? "Pause the clip" : "Resume the clip"} kind="flat" className="clip-play" onClick={toggle} />
-          <div
-            ref={track}
-            className="clip-track"
-            role="slider"
-            tabIndex={0}
-            aria-label="Time in the clip"
-            aria-valuemin={0}
-            aria-valuemax={Math.round(length)}
-            aria-valuenow={Math.round(now)}
-            aria-valuetext={`${at}, ${lasting(now)} of ${lasting(length)}`}
-            onPointerDown={grab}
-            onPointerMove={(move) => move.currentTarget.hasPointerCapture?.(move.pointerId) && seekTo(move)}
-          >
-            <i style={{ transform: `scaleX(${part})` }} />
-            <u style={{ left: `${part * 100}%` }} />
-          </div>
-          <span className="clip-time">{at}</span>
-          <button type="button" className="clip-speed" aria-label={`Speed ${speed}×`} title="Speed" onClick={() => onSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length])}>
-            {speed}×
-          </button>
+        <PlayBar what="clip" playing={playing} now={now} length={length} at={exactClock(event.at - CLIP_BEFORE + now)} speed={speed} onToggle={toggle} onSeek={seek} onSpeed={onSpeed}>
           {count.of > 1 && <IconButton icon="skip-forward" label="Go on to the next clip" hint="Go on to the next clip when this one ends" kind="flat" pressed={through} onClick={() => onThrough(!through)} />}
-        </div>
+        </PlayBar>
       )}
     </div>
   );

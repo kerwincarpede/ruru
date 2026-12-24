@@ -17,11 +17,13 @@ const ONE_ROW = 3;
 function List({ detail, clips }: { detail: IncidentDetail; clips: number[] }) {
   const shown = usePlacePart(({ item, clip }) => (item?.id === detail.id ? clip : null));
   const through = usePlacePart((place) => place.through);
-  const { jump, showClip } = usePlaceActions();
+  const wall = usePlacePart((place) => (place.item?.id === detail.id ? place.wall : null));
+  const { jump, showClip, showWall } = usePlaceActions();
+  const first = shown ?? wall?.on[0] ?? null;
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (shown !== null) list.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-  }, [shown]);
+    if (first !== null) list.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [first]);
   const across = clips.length <= ONE_ROW ? clips.length : Math.ceil(clips.length / 2);
   return (
     <div ref={list} className="clips-list" style={{ "--clips-across": across } as CSSProperties}>
@@ -30,13 +32,15 @@ function List({ detail, clips }: { detail: IncidentDetail; clips: number[] }) {
         const { at, until, camera, what } = event;
         const end = until ?? detail.ended;
         const picture = pictureOf(detail, event);
+        const on = shown === index || (wall?.on.includes(index) ?? false);
         const press = () => {
+          if (wall) return showWall(index);
           if (shown === index) return showClip(null);
           jump(at, camera);
           showClip(index, through);
         };
         return (
-          <button key={`${at} ${camera} ${index}`} type="button" aria-pressed={shown === index} aria-label={`${what}, ${cameraLabel(camera)}, ${exactClock(at)}`} title={`${what}, ${cameraLabel(camera)}`} onClick={press}>
+          <button key={`${at} ${camera} ${index}`} type="button" aria-pressed={on} aria-label={`${what}, ${cameraLabel(camera)}, ${exactClock(at)}`} title={`${what}, ${cameraLabel(camera)}`} onClick={press}>
             <span className="clips-picture">
               {picture ? <Still picture={pictureKey(detail.id, picture)} /> : <Icon name={iconFor(what)} />}
               <span className="clips-play">

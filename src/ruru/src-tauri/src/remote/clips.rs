@@ -12,7 +12,8 @@ use std::{
 use super::cert::private_file;
 
 pub const FOLDER: &str = "remote-clips";
-const KEPT: usize = 6;
+const KEPT: usize = 80;
+const SPACE: u64 = 4 * 1024 * 1024 * 1024;
 const MAX_CLIP: u64 = 1024 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(180);
 const BLOCK: usize = 1024 * 1024;
@@ -67,6 +68,22 @@ impl Clips {
         slot
     }
 
+    fn make_room(&self, space: u64) {
+        let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut used = 0;
+        for at in (0..kept.len()).rev() {
+            let size = kept[at]
+                .1
+                .try_lock()
+                .map_or(0, |held| held.as_ref().map_or(0, |clip| clip.size));
+            used += size;
+            if size > 0 && size < used && used > space {
+                used -= size;
+                kept.remove(at);
+            }
+        }
+    }
+
     pub async fn get(&self, played: &str, url: url::Url) -> Result<Arc<Clip>, Missing> {
         let slot = self.slot(played);
         let mut held = slot.lock_owned().await;
@@ -76,13 +93,15 @@ impl Clips {
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
         let path = self.folder.join(format!("{number}.mp4"));
         let client = self.client.clone();
-        tokio::spawn(async move {
+        let clip = tokio::spawn(async move {
             let clip = Arc::new(fetch(&client, url, path).await?);
             *held = Some(clip.clone());
             Ok(clip)
         })
         .await
-        .map_err(|err| Missing::Failed(err.to_string()))?
+        .map_err(|err| Missing::Failed(err.to_string()))??;
+        self.make_room(SPACE);
+        Ok(clip)
     }
 }
 
@@ -217,6 +236,25 @@ pub mod tests {
         assert_eq!(fs::read_dir(&dir.0).unwrap().count(), KEPT);
         drop(clips);
         assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 0);
+    }
+
+    #[tokio::test]
+    async fn the_oldest_clips_make_room_for_newer_ones() {
+        let dir = TempDir::new();
+        let (base, count) = frigate("200 OK", b"0123456789").await;
+        let clips = Clips::new(dir.0.clone()).unwrap();
+        let get = |name: &'static str| clips.get(name, address(&base, "yard", 0, 20).unwrap());
+        for name in ["a", "b", "c", "a"] {
+            get(name).await.unwrap();
+        }
+        clips.make_room(20);
+        assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 2);
+        for name in ["c", "a"] {
+            get(name).await.unwrap();
+        }
+        assert_eq!(count.load(Ordering::Relaxed), 3, "the oldest one went");
+        clips.make_room(5);
+        assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 1, "one always stays");
     }
 
     #[tokio::test]

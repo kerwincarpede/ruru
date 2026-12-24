@@ -8,6 +8,7 @@ import { rang } from "../cause";
 import { clipsAhead, clipsOf } from "../incidentData";
 import { useKeys } from "../keys";
 import Clip from "./Clip";
+import ClipWall from "./ClipWall";
 import { toggleFullScreen } from "./fullScreen";
 import { eventAt } from "./moments";
 import { pictureKey, pictures } from "./pictures";
@@ -28,8 +29,8 @@ function useFailed(key: string | null): boolean {
 }
 
 function Clips() {
-  const { clip, detail, through } = usePlace();
-  const { showClip, goThrough } = usePlaceActions();
+  const { clip, detail, through, wall } = usePlace();
+  const { showClip, goThrough, showWall, tellWall } = usePlaceActions();
   const [speed, setSpeed] = useState(1);
   const clips = useMemo(() => (detail ? clipsOf(detail) : []), [detail]);
   const ahead = useMemo(() => (detail && through && clip !== null ? clipsAhead(detail, clip) : []), [detail, through, clip]);
@@ -37,6 +38,8 @@ function Clips() {
   const next = place < 0 ? undefined : clips[place + 1];
   const close = useCallback(() => showClip(null), [showClip]);
   const goOn = useMemo(() => (next === undefined ? null : () => showClip(next)), [next, showClip]);
+  const closeWall = useCallback(() => showWall(null), [showWall]);
+  if (detail && wall) return <ClipWall key={detail.id} detail={detail} start={wall.start} speed={speed} onSpeed={setSpeed} onShown={tellWall} onClose={closeWall} />;
   const event = clip === null ? undefined : detail?.events[clip];
   if (!detail || !event || place < 0) return null;
   return (
@@ -64,7 +67,8 @@ export default function Stage() {
   const screen = useRef<Screen>(null);
   const store = usePlaceStore();
   const actions = usePlaceActions();
-  const { item, detail, shot, poster, moment, cameras, live, following, clip } = usePlace();
+  const { item, detail, shot, poster, moment, cameras, live, following, clip, wall } = usePlace();
+  const covered = clip !== null || wall !== null;
   const id = item?.id ?? null;
   const camera = shot?.camera ?? null;
 
@@ -93,7 +97,7 @@ export default function Stage() {
   const size = useCallback(() => screen.current?.size() ?? WIDEST, []);
   const zoom = useHands(root, canvas, { actions, picture: size });
   useEffect(() => zoom.current.whole(), [zoom, id, camera]);
-  useKeys({ "+": () => zoom.current.by(CLOSER / 1.5), "=": () => zoom.current.by(CLOSER / 1.5), "-": () => zoom.current.by(1.5 / CLOSER), "0": () => zoom.current.whole(), f: toggleFullScreen }, { on: clip === null });
+  useKeys({ "+": () => zoom.current.by(CLOSER / 1.5), "=": () => zoom.current.by(CLOSER / 1.5), "-": () => zoom.current.by(1.5 / CLOSER), "0": () => zoom.current.whole(), f: toggleFullScreen }, { on: !covered });
 
   const key = id && poster ? pictureKey(id, poster) : null;
   const failed = useFailed(key);
@@ -104,7 +108,7 @@ export default function Stage() {
   const pick = (value: string) => {
     if (!actions.pick(value)) showMessage(`No picture from ${cameraLabel(value)}`);
   };
-  const classes = ["stage", empty && "is-empty", failed && "is-failed", clip !== null && "is-clip", cameras.length > 1 && "has-cameras"].filter(Boolean).join(" ");
+  const classes = ["stage", empty && "is-empty", failed && "is-failed", covered && "is-clip", cameras.length > 1 && "has-cameras"].filter(Boolean).join(" ");
   return (
     <div ref={root} className={classes}>
       <canvas ref={ambient} className="stage-ambient" width={32} height={18} aria-hidden="true" />

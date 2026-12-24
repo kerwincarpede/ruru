@@ -54,14 +54,15 @@ These work in a browser with [remote access](/ruru/guides/remote-access/) on. `E
 | `+` and `-` | Zoom in or out |
 | `0` | Show the whole picture |
 
-### Play a clip
+### Play clips
 
 | Key | Action |
 | --- | --- |
 | `Space` | Play or pause |
 | `←` and `→` | 5 seconds back or forward |
 | `Home` and `End` | The start or end |
-| `Esc` | Close the clip |
+| `F` | Make all the clips larger, while they play together |
+| `Esc` | Make them smaller again, or close them |
 
 ### In Activity
 

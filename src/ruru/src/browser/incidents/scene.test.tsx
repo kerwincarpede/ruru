@@ -516,17 +516,19 @@ describe("a clip", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  describe("with all of them played", () => {
+  describe("going on to the next one", () => {
     const events = ["gate", "yard", "street", "pool"].map((camera, index) => ({ at: now - 600 + index * 10, until: now - 595 + index * 10, camera, what: "Person" }));
     const asked = () => calls.filter((path) => path.includes("clip-")).map((path) => path.replace(/.*-(\w+)\.mp4$/, "$1"));
-    const playAll = async (more: Partial<IncidentDetail> = {}) => {
+    const goThrough = async (more: Partial<IncidentDetail> = {}) => {
       incidents = [{ ...gate, events: [...events].reverse(), ...more }];
       await open();
-      press(/^Play all/);
+      press(/^Person, Gate/);
+      await video("Gate");
+      press("Go on to the next clip");
     };
 
     it("goes from the first to the last by itself, and gets the next two while one plays", async () => {
-      await playAll();
+      await goThrough();
       const first = await video("Gate");
       await pass(50);
       expect(asked()).toEqual(["gate", "yard", "street"]);
@@ -534,32 +536,23 @@ describe("a clip", () => {
       fireEvent.ended(await video("Yard"));
       await pass(50);
       expect(asked()).toContain("pool");
+      await video("Street");
+      press(/^Person, Yard/);
+      fireEvent.ended(await video("Yard"));
       fireEvent.ended(await video("Street"));
       fireEvent.ended(await video("Pool"));
       expect(screen.getByLabelText("Clip from Pool")).toBeInTheDocument();
     });
 
-    it("gets nothing ahead before the first one is ready", async () => {
-      let ready: (answer: Response) => void = () => {};
-      clip = () => new Promise<Response>((done) => (ready = done)) as never;
-      await playAll();
-      await pass(50);
-      expect(asked()).toEqual(["gate"]);
-      clip = () => new Response(null, { status: 206 });
-      ready(clip());
-      await pass(50);
-      expect(asked()).toEqual(["gate", "yard", "street"]);
-    });
-
     it("leaves an event that is still going on until its turn", async () => {
-      await playAll({ ended: null, events: events.slice(0, 2).map((event, index) => (index ? { ...event, until: null } : event)) });
+      await goThrough({ ended: null, events: events.slice(0, 2).map((event, index) => (index ? { ...event, until: null } : event)) });
       await video("Gate");
       await pass(50);
       expect(asked()).toEqual(["gate"]);
     });
 
     it("lets the last one be tried again when it fails", async () => {
-      await playAll({ events: events.slice(0, 2) });
+      await goThrough({ events: events.slice(0, 2) });
       const first = await video("Gate");
       await pass(50);
       clip = () => new Response("Frigate has not saved this recording yet.", { status: 409 });
@@ -579,17 +572,6 @@ describe("a clip", () => {
       expect(await video("Yard")).toBeInTheDocument();
       expect(list().getByRole("button", { name: /^Dog, Yard/ })).toHaveAttribute("aria-pressed", "true");
       fireEvent.click(list().getByRole("button", { name: /^Dog, Yard/ }));
-      expect(screen.queryByLabelText("Clip from Yard")).not.toBeInTheDocument();
-    });
-
-    it("keeps going through them from the one chosen while all play", async () => {
-      await open();
-      press(/^Play all/);
-      await video("Gate");
-      fireEvent.click(list().getByRole("button", { name: /^Dog, Yard/ }));
-      await video("Yard");
-      expect(list().getByRole("button", { name: "Stop" })).toBeInTheDocument();
-      press("Stop");
       expect(screen.queryByLabelText("Clip from Yard")).not.toBeInTheDocument();
     });
 
@@ -614,6 +596,126 @@ describe("a clip", () => {
       await pass(400);
       expect(screen.queryByRole("region", { name: "Clips" })).not.toBeInTheDocument();
       expect(pictures().getAllByRole("button")).toHaveLength(40);
+    });
+  });
+
+  describe("with all of them on one wall", () => {
+    const events = [
+      { at: now - 600, until: now - 580, camera: "gate", what: "Person" },
+      { at: now - 590, until: now - 570, camera: "yard", what: "Dog" },
+      { at: now - 300, until: now - 290, camera: "street", what: "Car" },
+    ];
+    const played = new Map<HTMLMediaElement, { from: number; since: number | null }>();
+    const time = () => Number(screen.getByRole("slider", { name: "Time in the clips" }).getAttribute("aria-valuenow"));
+    const shown = () => screen.queryAllByLabelText(/^Clip from/).filter((element) => !element.closest("[hidden]")).map((element) => element.getAttribute("aria-label")?.replace("Clip from ", ""));
+    const at = (element: HTMLMediaElement) => {
+      const { from, since } = played.get(element) ?? { from: 0, since: null };
+      return from + (since === null ? 0 : ((performance.now() - since) / 1000) * element.playbackRate);
+    };
+    let unready: string[];
+    const playAll = async (path?: string) => {
+      incidents = [{ ...gate, events }];
+      await open(path);
+      press(/^Play all/);
+      await pass(100);
+    };
+
+    beforeEach(() => {
+      played.clear();
+      unready = [];
+      const set = (name: string, get: (element: HTMLMediaElement) => unknown, put?: (element: HTMLMediaElement, to: number) => void) =>
+        vi.spyOn(HTMLMediaElement.prototype, name as "currentTime", "get").mockImplementation(function (this: HTMLMediaElement) {
+          return get(this) as number;
+        }) && put && vi.spyOn(HTMLMediaElement.prototype, name as "currentTime", "set").mockImplementation(function (this: HTMLMediaElement, to: number) {
+          put(this, to);
+        });
+      set("duration", () => 30);
+      set("seeking", () => false);
+      set("readyState", (element) => (unready.some((camera) => element.getAttribute("aria-label") === `Clip from ${camera}`) ? 1 : 4));
+      set("paused", (element) => (played.get(element)?.since ?? null) === null);
+      set("currentTime", at, (element, to) => played.set(element, { from: to, since: played.get(element)?.since == null ? null : performance.now() }));
+      vi.mocked(HTMLMediaElement.prototype.play).mockImplementation(async function (this: HTMLMediaElement) {
+        played.set(this, { from: at(this), since: performance.now() });
+      });
+      vi.mocked(HTMLMediaElement.prototype.pause).mockImplementation(function (this: HTMLMediaElement) {
+        played.set(this, { from: at(this), since: null });
+      });
+    });
+
+    it("plays those of the same time side by side, skips the time between, and stops at the end", async () => {
+      await playAll();
+      expect(calls.filter((path) => path.includes("clip-"))).toHaveLength(3);
+      expect(shown()).toEqual(["Gate"]);
+      await pass(12_000);
+      expect(shown()).toEqual(["Gate", "Yard"]);
+      expect(at(screen.getByLabelText("Clip from Gate")) - at(screen.getByLabelText("Clip from Yard"))).toBeCloseTo(10, 0);
+      await pass(20_000);
+      expect(shown()).toEqual(["Yard"]);
+      press("Speed 1×");
+      press("Speed 2×");
+      await pass(4000);
+      expect(shown()).toEqual(["Street"]);
+      await pass(6000);
+      expect(time()).toBe(60);
+      expect(screen.getByRole("button", { name: "Resume the clips" })).toBeInTheDocument();
+      key(" ");
+      await pass(100);
+      expect(shown()).toEqual(["Gate"]);
+      press("Stop");
+      expect(shown()).toEqual([]);
+    });
+
+    it("shows which clips play in the list, and goes to the one chosen there", async () => {
+      await playAll();
+      const pressed = () => within(screen.getByRole("region", { name: "Clips" })).getAllByRole("button", { pressed: true }).map((button) => button.getAttribute("aria-label")?.split(",")[1].trim());
+      expect(pressed()).toEqual([undefined, "Gate"]);
+      press(/^Dog, Yard/);
+      await pass(100);
+      expect(pressed()).toEqual([undefined, "Gate", "Yard"]);
+      expect(time()).toBe(10);
+    });
+
+    it("makes one camera larger, or the whole wall", async () => {
+      await playAll();
+      press(/^Dog, Yard/);
+      await pass(100);
+      press("Yard larger");
+      expect(screen.getByRole("button", { name: "Yard larger" })).toHaveAttribute("aria-pressed", "true");
+      press("Yard larger");
+      expect(screen.getByRole("button", { name: "Yard larger" })).toHaveAttribute("aria-pressed", "false");
+      const larger = () => screen.getByRole("button", { name: "Larger" });
+      press("Details");
+      fireEvent.click(larger());
+      expect(larger()).toHaveAttribute("aria-pressed", "true");
+      key("Escape");
+      expect(larger()).toHaveAttribute("aria-pressed", "false");
+      expect(document.querySelector(".scene")).toHaveClass("has-details");
+      key("Escape");
+      expect(screen.queryByRole("group", { name: "All clips" })).not.toBeInTheDocument();
+    });
+
+    it("waits for a slow camera, but not for ever", async () => {
+      await playAll();
+      unready = ["Yard"];
+      await pass(20_000);
+      expect(time()).toBe(10);
+      await pass(10_000);
+      expect(time()).toBeGreaterThan(13);
+    });
+
+    it("goes past a clip that fails, which can be tried again", async () => {
+      let refused = true;
+      clip = () => (refused && calls.at(-1)?.includes("gate") ? new Response("Frigate has not saved this recording yet.", { status: 409 }) : new Response(null, { status: 206 }));
+      await playAll();
+      expect(screen.getByRole("alert")).toHaveTextContent("not saved this recording yet");
+      await pass(3000);
+      expect(time()).toBeGreaterThanOrEqual(10);
+      expect(shown()).toEqual(["Yard"]);
+      refused = false;
+      press("Try again");
+      await pass(100);
+      expect(shown()).toEqual(["Gate"]);
+      expect(time()).toBe(0);
     });
   });
 

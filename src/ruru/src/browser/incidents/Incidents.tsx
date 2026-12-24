@@ -33,7 +33,7 @@ export interface IncidentsProps {
 function useSceneKeys(on: boolean): void {
   const store = usePlaceStore();
   const { choose, walk, skip, play, pause } = usePlaceActions();
-  const clip = usePlacePart((place) => place.clip !== null);
+  const clip = usePlacePart((place) => place.clip !== null || place.wall !== null);
   const end = (at: number) => () => {
     const one = store.now().incidents.at(at);
     if (one) choose(one.id);
