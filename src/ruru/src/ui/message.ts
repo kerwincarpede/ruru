@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 
 export const SHORT_MS = 2200;
 export const UNDO_MS = 10_000;
+const UNDO = "Undo";
 
 export interface Shown {
   id: number;
@@ -24,7 +25,11 @@ export function clearMessage(): void {
   show(null);
 }
 
-export function showMessage(text: string, undo?: () => void, label = "Undo"): void {
+export function clearUndo(): void {
+  if (shown?.action?.label === UNDO) show(null);
+}
+
+export function showMessage(text: string, undo?: () => void, label = UNDO): void {
   ids += 1;
   const run = undo && (() => {
     show(null);

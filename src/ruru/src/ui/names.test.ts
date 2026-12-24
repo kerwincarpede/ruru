@@ -12,6 +12,12 @@ describe("a name that does not fit", () => {
     expect(fit({ names: ["Back yard right 2"] }, 12)).toBe("Back y…ght 2");
   });
 
+  it("is cut between words when enough of it is left", () => {
+    const long = "Main gate infrared beam by the road";
+    expect(shorten(long, 24, new Set([long]))).toBe("Main … beam by the road");
+    expect(shorten(long, 24, new Set([long, "Main light beam by the road"]))).toBe("Main gate … by the road");
+  });
+
   it("never reads like another one, at any length", () => {
     for (let length = 4; length < 24; length += 1) {
       const cuts = names.map((name) => fit({ names: [name] }, length)).filter((text) => text !== null);

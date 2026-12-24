@@ -15,7 +15,26 @@ export function whole({ before = "", names, after = "" }: Words): string {
   return before + names.join(AND) + after;
 }
 
+const LEAST_KEPT = 0.7;
+
+function betweenWords(name: string, length: number, only: (start: string, end: string) => boolean): string | null {
+  const words = name.split(" ");
+  let best: string | null = null;
+  for (let head = 1; head < words.length - 1; head += 1) {
+    for (let tail = head + 1; tail < words.length; tail += 1) {
+      const start = words.slice(0, head).join(" ");
+      const end = words.slice(tail).join(" ");
+      const text = `${start} ${CUT} ${end}`;
+      if (text.length <= length && text.length > (best?.length ?? 0) && only(start, end)) best = text;
+    }
+  }
+  return best && best.length >= length * LEAST_KEPT ? best : null;
+}
+
 export function shorten(name: string, length: number, others: ReadonlySet<string>): string | null {
+  const only = (start: string, end: string) => [...others].every((other) => other === name || !(other.startsWith(start) && other.endsWith(end)));
+  const clean = betweenWords(name, length, only);
+  if (clean) return clean;
   const middle = Math.ceil((length - 1) / 2);
   for (let away = 0; away < length; away += 1) {
     for (const head of away ? [middle - away, middle + away] : [middle]) {
@@ -23,8 +42,7 @@ export function shorten(name: string, length: number, others: ReadonlySet<string
       if (head < 2 || tail < 1) continue;
       const start = name.slice(0, head).trimEnd();
       const end = name.slice(-tail).trimStart();
-      const alone = [...others].every((other) => other === name || !(other.startsWith(start) && other.endsWith(end)));
-      if (alone) return start + CUT + end;
+      if (only(start, end)) return start + CUT + end;
     }
   }
   return null;

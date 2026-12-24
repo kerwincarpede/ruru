@@ -6,6 +6,7 @@ import { clock } from "../app/times";
 import { useReach } from "../app/reach";
 import Icon from "../ui/Icon";
 import Message from "../ui/Message";
+import { clearUndo } from "../ui/message";
 import { Names } from "../ui/names";
 import Sheet from "../ui/Sheet";
 import { useAccess } from "./access";
@@ -112,6 +113,8 @@ export default function Shell({ agent, name, settings, onSignOut, children }: Sh
     if (seen.current !== null && newest.id !== seen.current && newest.ended === null) announce(`New incident: ${newest.title}`);
     seen.current = newest.id;
   }, [newest]);
+
+  useEffect(() => clearUndo, [page]);
 
   const saved = useMemo(() => ({ items, error }), [items, error]);
   const words = JSON.stringify(namesIn(items ?? []));

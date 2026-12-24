@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useKeys } from "../browser/keys";
 import Menu from "./Menu";
 import Message from "./Message";
-import { clearMessage, SHORT_MS, showMessage, UNDO_MS } from "./message";
+import { clearMessage, clearUndo, SHORT_MS, showMessage, UNDO_MS } from "./message";
 import Question from "./Question";
 import Sheet, { SHEET_MS } from "./Sheet";
 
@@ -121,6 +121,18 @@ describe("a message", () => {
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     expect(undo).toHaveBeenCalledOnce();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+});
+
+describe("leaving a page", () => {
+  it("takes Undo away, and keeps what still needs telling", () => {
+    render(<Message />);
+    act(() => showMessage("Marked all fine", vi.fn()));
+    act(clearUndo);
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    act(() => showMessage("Not saved: Person at the gate", vi.fn(), "Try again"));
+    act(clearUndo);
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 });
 

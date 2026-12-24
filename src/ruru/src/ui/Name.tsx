@@ -4,6 +4,7 @@ import { fitWords, Names, whole, type Words } from "./names";
 
 const fits = new Map<string, string | null>();
 const MOST = 4000;
+let among: ReadonlySet<string> | null = null;
 
 const watched = new Map<Element, Set<() => void>>();
 let watcher: ResizeObserver | null = null;
@@ -35,8 +36,10 @@ function measured(element: HTMLElement, words: Words, others: ReadonlySet<string
   element.classList.remove("is-whole");
   if (element.textContent !== all) element.textContent = all;
   if (!element.clientWidth) return all;
+  if (among !== others) fits.clear();
+  among = others;
   const { fontSize, fontWeight, fontFamily, maxHeight } = getComputedStyle(element);
-  const key = [all, element.clientWidth, fontSize, fontWeight, fontFamily, maxHeight, others.size].join("|");
+  const key = [all, element.clientWidth, fontSize, fontWeight, fontFamily, maxHeight].join("|");
   const known = fits.get(key);
   if (known !== undefined) return known;
   const found = fitWords(words, others, (text) => {

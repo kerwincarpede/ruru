@@ -516,17 +516,19 @@ textarea.text-field {
   position: fixed;
   z-index: 80;
   bottom: var(--message-bottom, 28px);
-  left: 50%;
+  right: 0;
+  left: 0;
   align-items: center;
-  gap: 6px;
+  width: fit-content;
   max-width: calc(100vw - 32px);
+  margin-inline: auto;
+  gap: 6px;
   padding: 11px 18px;
   border-radius: var(--radius-control);
   background: var(--text);
   box-shadow: var(--shadow-message);
   color: #151516;
   font-weight: 600;
-  transform: translate(-50%, 0);
   animation: message-in 0.22s;
 }
 
@@ -549,7 +551,7 @@ textarea.text-field {
 @keyframes message-in {
   from {
     opacity: 0;
-    transform: translate(-50%, 20px);
+    transform: translateY(20px);
   }
 }
 
