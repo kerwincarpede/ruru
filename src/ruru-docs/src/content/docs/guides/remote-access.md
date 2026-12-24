@@ -104,9 +104,9 @@ You can open an incident while it is still going on. New pictures, events and as
 
 Was it all fine, or a real concern? **All fine** and **Real concern** are with an incident wherever you see it: on **Home**, beside its title, in its details, in the list and in **Activity**. In the list, you can also swipe a row to the right for **All fine**.
 
-- **Undo** is there for 10 seconds, and `Ctrl+Z` does the same. Ruru saves the answer after that, or at once when you leave Ruru. If it can't be saved, a message says so and offers **Try again**.
+- **Undo** is there for 10 seconds, and `Ctrl+Z` does the same. Ruru saves the answer after that, or at once when you leave Ruru. If it can't be saved, a line at the top says so and offers **Try again**.
 - **To change an answer**, choose the other one.
-- **For a high threat**, **Home** and the list ask **Mark a high threat as fine?** first. Choose **Yes, all fine** or **Cancel**.
+- **For a high threat**, Ruru asks **Mark a high threat as fine?** first. Choose **Yes, all fine** or **Cancel**.
 - **Several at once:** **Home**, and **To check** in the list, say how many **can wait**. These are over, and the AI judged them no threat or low. Choose **Clear**, leave out any you want to look at, then mark the rest all fine. It never includes one that is medium, high, not assessed or still going on.
 
 An answer is saved with the incident, like a [response](/ruru/guides/security-agent/#responses) from Home Assistant: **All fine** dismisses it, **Real concern** confirms it. The incident then shows who answered. An answer from Home Assistant has no name.
