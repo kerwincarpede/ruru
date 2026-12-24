@@ -17,19 +17,22 @@ export default defineConfig({
 				baseUrl: 'https://github.com/kerwincarpede/ruru/edit/main/src/ruru-docs/',
 			},
 			customCss: [
-				'@fontsource-variable/instrument-sans',
+				'@fontsource-variable/hanken-grotesk',
 				'@fontsource-variable/geist-mono',
 				'./src/styles/tokens.css',
 				'./src/styles/theme.css',
 			],
 			components: {
 				SiteTitle: './src/components/starlight/SiteTitle.astro',
+				ThemeProvider: './src/components/starlight/None.astro',
+				ThemeSelect: './src/components/starlight/None.astro',
 			},
 			expressiveCode: {
+				themes: ['starlight-dark'],
 				styleOverrides: {
 					borderRadius: '0.75rem',
-					borderColor: 'var(--ru-hair)',
-					codeBackground: 'var(--ru-code-bg)',
+					borderColor: 'var(--ru-line)',
+					codeBackground: 'var(--ru-well)',
 				},
 			},
 			sidebar: [
