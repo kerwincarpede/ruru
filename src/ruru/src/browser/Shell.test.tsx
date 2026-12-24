@@ -103,6 +103,8 @@ describe("the incidents, as one place", () => {
   it("opens the report over it, and closes it to the same incident", async () => {
     incidents = [{ ...gate, report: { finished: true, threat: "medium", confidence: null, summary: [{ text: "They waited.", cites: [] }], observations: [], conclusions: [], uncertainties: [], diagram: null, reviewer: "", corrected: "", why: "", model: "" } }];
     render(<BrowserApp />);
+    await title("Person at the gate");
+    key("d");
     fireEvent.click(await screen.findByRole("button", { name: "Report" }));
     expect(path()).toBe("/incidents/a1/report");
     expect(screen.getByRole("region", { name: "Report" })).toHaveTextContent("They waited.");

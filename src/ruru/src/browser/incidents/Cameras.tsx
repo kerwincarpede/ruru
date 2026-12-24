@@ -1,20 +1,72 @@
+import { useEffect, useRef, type CSSProperties } from "react";
 import { cameraLabel } from "../../app/frigate";
+import Icon from "../../ui/Icon";
 import { showMessage } from "../../ui/message";
-import Segments from "../../ui/Segments";
+import Name from "../../ui/Name";
+import { cameraShot, eventAt, iconFor } from "./moments";
+import { pictureKey } from "./pictures";
+import Still from "./Still";
 import { usePlace, usePlaceActions } from "./usePlace";
 
+const FADE = 28;
+
 export default function Cameras() {
-  const { cameras, camera, shot } = usePlace();
+  const { item, detail, cameras, shot, moments, moment } = usePlace();
   const { pick } = usePlaceActions();
-  if (cameras.length < 2) return null;
+  const strip = useRef<HTMLDivElement>(null);
+  const chosen = shot?.camera ?? null;
+  useEffect(() => {
+    const box = strip.current;
+    const now = box?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (box && now && box.scrollWidth > box.clientWidth) box.scrollLeft = now.offsetLeft - box.offsetLeft - (box.clientWidth - now.offsetWidth) / 2;
+  }, [chosen, item?.id]);
+  useEffect(() => {
+    const box = strip.current;
+    if (!box) return;
+    const fade = () => {
+      box.style.setProperty("--fade-left", `${Math.min(FADE, box.scrollLeft)}px`);
+      box.style.setProperty("--fade-right", `${Math.min(FADE, Math.max(0, box.scrollWidth - box.clientWidth - box.scrollLeft))}px`);
+    };
+    const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fade);
+    sizes?.observe(box);
+    for (const camera of box.children) sizes?.observe(camera);
+    box.addEventListener("scroll", fade, { passive: true });
+    fade();
+    return () => {
+      sizes?.disconnect();
+      box.removeEventListener("scroll", fade);
+    };
+  }, [item?.id, cameras.length]);
+  if (!item) return null;
+  const at = moment?.at ?? item.started;
+  const row = cameras.length < 6 ? Math.max(cameras.length, 2) : Math.ceil(cameras.length / 2);
   return (
-    <Segments
-      label="Camera"
-      options={cameras.map((value) => ({ value, label: cameraLabel(value) }))}
-      value={camera ?? shot?.camera ?? cameras[0]}
-      onChange={(value) => {
-        if (!pick(value)) showMessage(`No picture from ${cameraLabel(value)}`);
-      }}
-    />
+    <div ref={strip} className={cameras.length < 2 ? "cameras is-alone" : "cameras"} role="group" aria-label="Camera" style={{ "--camera-row": row } as CSSProperties}>
+      {cameras.map((camera) => {
+        const found = cameraShot(moments, camera, at);
+        const event = detail && eventAt(detail.events, { camera, at });
+        const token = found?.token ?? (chosen === camera && !detail ? item.picture : null);
+        return (
+          <button
+            key={`${item.id} ${camera}`}
+            type="button"
+            aria-pressed={camera === chosen}
+            onClick={() => {
+              if (!pick(camera)) showMessage(`No picture from ${cameraLabel(camera)}`);
+            }}
+          >
+            <span className="cameras-picture">
+              <Still picture={token ? pictureKey(item.id, token) : null} />
+              {detail && typeof event === "number" && (
+                <span className="cameras-badge">
+                  <Icon name={iconFor(detail.events[event].what)} />
+                </span>
+              )}
+            </span>
+            <Name>{cameraLabel(camera)}</Name>
+          </button>
+        );
+      })}
+    </div>
   );
 }
