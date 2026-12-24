@@ -103,7 +103,9 @@ describe("the incidents, as one place", () => {
   it("opens the report over it, and closes it to the same incident", async () => {
     incidents = [{ ...gate, report: { finished: true, threat: "medium", confidence: null, summary: [{ text: "They waited.", cites: [] }], observations: [], conclusions: [], uncertainties: [], diagram: null, reviewer: "", corrected: "", why: "", model: "" } }];
     render(<BrowserApp />);
-    fireEvent.click(await screen.findByRole("button", { name: "Report" }));
+    await title("Person at the gate");
+    key("d");
+    fireEvent.click(await screen.findByRole("button", { name: "Read the report" }));
     expect(path()).toBe("/incidents/a1/report");
     expect(screen.getByRole("region", { name: "Report" })).toHaveTextContent("They waited.");
     fireEvent.click(screen.getByRole("button", { name: "Close the report" }));
@@ -161,6 +163,7 @@ describe("the shell", () => {
   it("says when Ruru can't be reached, and saves no answer then", async () => {
     render(<BrowserApp />);
     await title("Person at the gate");
+    key("d");
     down = true;
     await pass(LIVE_MS * 5);
     expect(screen.getByText(/^Can’t reach Ruru. Last updated/)).toBeInTheDocument();
@@ -176,6 +179,7 @@ describe("the shell", () => {
   it("saves an answer after the time to undo it, also a changed one", async () => {
     render(<BrowserApp />);
     await title("Person at the gate");
+    key("d");
     const fine = () => screen.getByRole("button", { name: "All fine" });
     fireEvent.click(fine());
     expect(fine()).toHaveAttribute("aria-pressed", "true");

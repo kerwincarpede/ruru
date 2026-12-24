@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { Diagram, DiagramStep } from "../app/api";
-import { DISC, plan, stepAt, targetOf, wrap, type Box, type Plan, type Point } from "./diagram";
+import type { Diagram, DiagramStep } from "../../app/api";
+import { drawn, gate, started, tokens } from "../../test/detailsScene";
+import { DISC, pictureOf, plan, stepAt, targetOf, wrap, type Box, type Plan, type Point } from "./diagram";
 
 type Kind = Diagram["places"][number]["kind"];
 type PlaceLine = [name: string, kind: Kind, column: number, row: number];
@@ -220,5 +221,22 @@ describe("the step for what is shown", () => {
     expect(targetOf(step(20, { picture: "gone" }, { event: 1 }), incident)).toEqual({ event: 1 });
     expect(targetOf(steps[2], incident)).toEqual({ at: 30 });
     expect(targetOf(step(40, { event: 5 }), incident)).toEqual({ at: 40 });
+  });
+});
+
+describe("the picture of a step", () => {
+  const step = (at: number, ...cites: DiagramStep["cites"]): DiagramStep => ({ ...drawn.diagram!.steps[0], at: started + at, cites });
+
+  it("is the one it cites, or else one its event took while it lasted", () => {
+    expect(pictureOf(step(0, { picture: tokens[1] }), gate)?.token).toBe(tokens[1]);
+    expect(pictureOf(step(100, { event: 1 }), gate)?.token).toBe(tokens[2]);
+    expect(pictureOf(step(50, { event: 2 }), gate)?.token).toBe(tokens[1]);
+    expect(pictureOf(step(10), gate)).toBeUndefined();
+  });
+
+  it("is none when that camera took one only at another time", () => {
+    const events = [{ at: started + 200, until: null, camera: "front_gate", what: "Person" }];
+    expect(pictureOf(step(200, { event: 0 }), { ...gate, events })).toBeUndefined();
+    expect(pictureOf(step(200, { event: 0 }), { ...gate, ended: null, events })).toBeUndefined();
   });
 });
