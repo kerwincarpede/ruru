@@ -42,10 +42,11 @@ function Strip({ item, shots }: { item: IncidentItem; shots: Shot[] }) {
 interface AlarmProps {
   item: IncidentItem;
   others: IncidentItem[];
+  watching: boolean;
   children?: React.ReactNode;
 }
 
-export default function Alarm({ item, others, children }: AlarmProps) {
+export default function Alarm({ item, others, watching, children }: AlarmProps) {
   const { detail } = useDetail(item.id);
   const { newest, earlier } = shotsOf(item, detail);
   const { title, about, since, alarm } = heard(item);
@@ -89,10 +90,10 @@ export default function Alarm({ item, others, children }: AlarmProps) {
         </PageLink>
         {earlier.length > 0 && <Strip item={item} shots={earlier} />}
         <div className="alarm-ai">
-          <Owl mood="searching" />
+          <Owl mood={watching ? "searching" : "puzzled"} />
           <div>
             <ThreatChip threat={item.threat} />
-            <p>{item.doing ? DOING[item.doing.what] : "Watching"}</p>
+            <p>{!watching ? "Not watching" : item.doing ? DOING[item.doing.what] : "Watching"}</p>
           </div>
         </div>
       </div>

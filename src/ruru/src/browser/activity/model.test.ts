@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { incidentDetail } from "../../test/incidents";
 import { NOT_KNOWN, stopsOf, tellIncident } from "./model";
-import { busy, look, picture, report, said, seen, START } from "./samples";
+import { busy, look, picture, report, said, seen, START } from "../../test/activity";
 
 const NOW = START + 5000;
 const tell = (detail: ReturnType<typeof incidentDetail>, now = NOW) => tellIncident(detail, detail, now);

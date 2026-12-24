@@ -6,7 +6,7 @@ import { useLive } from "../useLive";
 
 export const STATUS_MS = 5000;
 export const RELEASE_MS = 10 * 60 * 1000;
-export const KEPT_MS = 60_000;
+const KEPT_MS = 60_000;
 
 let last: { status: RuruStatus; at: number } | null = null;
 

@@ -3,7 +3,7 @@ import type { IncidentDetail } from "../../app/api";
 import { arrangeDay, dayPaths, inView } from "./arrangeDay";
 import { tellDay, type DayStory } from "./day";
 import type { Box } from "./room";
-import { busy, HOUR, picture, ROOMS, room, seen, START } from "./samples";
+import { busy, HOUR, picture, ROOMS, room, seen, START } from "../../test/activity";
 
 const NOW = START + 20 * HOUR;
 const story = (details: IncidentDetail[]) => tellDay(details, (id) => details.find((one) => one.id === id) ?? null, NOW) as DayStory;

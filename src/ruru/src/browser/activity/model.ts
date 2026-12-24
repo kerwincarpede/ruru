@@ -138,7 +138,7 @@ export const makeLink = (from: string, to: string, more: Partial<Link>): Link =>
 
 const statements = ({ summary, observations, conclusions, diagram }: IncidentReport): Statement[] => [...summary, ...observations, ...conclusions, ...(diagram?.steps ?? [])];
 
-export function camerasCited(detail: IncidentDetail, cites: Cite[]): string[] {
+function camerasCited(detail: IncidentDetail, cites: Cite[]): string[] {
   const cameras = cites.map((cite) => ("picture" in cite ? detail.pictures.find(({ token }) => token === cite.picture)?.camera : detail.events[cite.event]?.camera));
   return [...new Set(cameras.filter((camera): camera is string => Boolean(camera)))];
 }

@@ -160,6 +160,14 @@ describe("the shell", () => {
     expect(screen.queryByRole("link", { name: /Alarm: Gate beam/ })).not.toBeInTheDocument();
   });
 
+  it("names the alarm first when more goes on", async () => {
+    incidents = [{ ...cat, ended: null }, alarm, gate];
+    window.history.replaceState(null, "", `/incidents/${gate.id}`);
+    render(<BrowserApp />);
+    await title("Person at the gate");
+    expect(document.querySelector(".live-bar")).toHaveTextContent("Gate beam");
+  });
+
   it("says that an incident is no longer there, and shows no other in its place", async () => {
     window.history.replaceState(null, "", "/incidents/d4");
     render(<BrowserApp />);
@@ -203,7 +211,7 @@ describe("the shell", () => {
     expect(screen.getByText("Not saved: Person at the gate", { selector: ".offline *" })).toBeInTheDocument();
     await pass(UNDO_MS * 3);
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Leave it unanswered" }));
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
 

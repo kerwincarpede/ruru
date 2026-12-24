@@ -3,6 +3,8 @@ import Icon from "../../ui/Icon";
 import { pictures } from "./pictures";
 
 const NEAR = "240px";
+const WIDE = 16 / 9;
+const CLOSE = 0.13;
 
 const watched = new Map<Element, (near: boolean) => void>();
 let watcher: IntersectionObserver | null = null;
@@ -23,9 +25,10 @@ function watch(element: Element, tell: (near: boolean) => void): () => void {
 
 interface StillProps {
   picture: string | null;
+  large?: boolean;
 }
 
-export default function Still({ picture }: StillProps) {
+export default function Still({ picture, large = false }: StillProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [lost, setLost] = useState<string | null>(null);
   useEffect(() => {
@@ -33,13 +36,17 @@ export default function Still({ picture }: StillProps) {
     if (!element || picture === null) return;
     let release = () => {};
     const draw = () => {
-      const { small, failed } = pictures.seen(picture);
-      setLost(failed && !small ? picture : null);
-      if (!small || element.dataset.shown === picture) return;
-      element.width = small.width;
-      element.height = small.height;
-      element.getContext("2d")?.drawImage(small, 0, 0);
-      element.dataset.shown = picture;
+      const { full, small, failed } = pictures.seen(picture);
+      const image = (large && full) || small;
+      setLost(failed && !image ? picture : null);
+      if (!image) return;
+      const drawn = `${picture} ${image.width}`;
+      if (element.dataset.shown === drawn) return;
+      element.width = image.width;
+      element.height = image.height;
+      element.classList.toggle("is-whole", Math.abs(image.width / image.height / WIDE - 1) >= CLOSE);
+      element.getContext("2d")?.drawImage(image, 0, 0);
+      element.dataset.shown = drawn;
     };
     const stop = watch(element, (near) => {
       release();
@@ -50,7 +57,7 @@ export default function Still({ picture }: StillProps) {
         return;
       }
       const forget = pictures.subscribe(picture, draw);
-      const drop = pictures.keep(picture);
+      const drop = pictures.keep(picture, large);
       release = () => {
         forget();
         drop();
@@ -61,7 +68,7 @@ export default function Still({ picture }: StillProps) {
       stop();
       release();
     };
-  }, [picture]);
+  }, [picture, large]);
   const missing = picture === null || lost === picture;
   return (
     <>

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { IncidentItem, Verdict } from "../app/api";
-import { answered, APART_MS, createAnswers, UNDO_MS } from "./answers";
+import { answered, APART_MS, createAnswers, TURN_MS, UNDO_MS } from "./answers";
 
 const sent = vi.hoisted(() => vi.fn<(id: string, verdict: Verdict) => Promise<unknown>>());
 vi.mock("../app/api", () => ({ respondToIncident: sent }));
@@ -12,6 +12,15 @@ function begin(items = [a, b, c]) {
   const answers = createAnswers();
   answers.saw(items);
   return answers;
+}
+function later() {
+  let done = () => {};
+  let fail = () => {};
+  const promise = new Promise<void>((resolve, reject) => {
+    done = resolve;
+    fail = () => reject(new Error("No"));
+  });
+  return { promise, done, fail };
 }
 const states = (answers: ReturnType<typeof createAnswers>) => Object.fromEntries([...answers.given()].map(([id, { state }]) => [id, state]));
 const apart = () => vi.advanceTimersByTimeAsync(APART_MS);
@@ -134,10 +143,34 @@ describe("answers when the page closes", () => {
   it("keeps them for the next visit, still to be undone", async () => {
     begin().give([a, b], "dismissed");
     vi.clearAllTimers();
-    const next = begin([a, { ...b, response: "confirmed" }]);
+    const next = begin([a, { ...b, response: "dismissed" }]);
     expect(states(next)).toEqual({ a: "held" });
-    await vi.advanceTimersByTimeAsync(UNDO_MS);
+    await vi.advanceTimersByTimeAsync(UNDO_MS + TURN_MS);
     expect(sent.mock.calls).toEqual([["a", "dismissed"]]);
+    expect(states(next)).toEqual({ a: "saved" });
+    await vi.advanceTimersByTimeAsync(UNDO_MS);
+    begin([a, { ...b, response: "dismissed" }]);
+    expect(window.localStorage).toHaveLength(0);
+  });
+
+  it("asks before an old answer replaces one that was given since", async () => {
+    begin().give([a, b], "dismissed");
+    vi.clearAllTimers();
+    vi.setSystemTime(Date.now() + 60_000);
+    const next = begin([a, { ...b, response: "confirmed" }]);
+    expect(states(next)).toEqual({ a: "held", b: "failed" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent.mock.calls).toEqual([["a", "dismissed"]]);
+  });
+
+  it("still says that a changed answer was not saved", async () => {
+    const fine = { ...a, response: "dismissed" as const };
+    sent.mockRejectedValueOnce(new Error("No"));
+    begin([fine]).give([fine], "confirmed");
+    await vi.advanceTimersByTimeAsync(UNDO_MS);
+    expect(states(begin([fine]))).toEqual({ a: "failed" });
+    begin([{ ...a, response: "confirmed" }]);
+    expect(window.localStorage).toHaveLength(0);
   });
 
   it("copes with a browser that keeps nothing", async () => {
@@ -151,5 +184,95 @@ describe("answers when the page closes", () => {
     answers.give([a], "dismissed");
     await answers.flush();
     expect(sent).toHaveBeenCalledOnce();
+  });
+});
+
+describe("an answer that is changed", () => {
+  it("is sent after the first, which was still on its way", async () => {
+    const first = later();
+    sent.mockReturnValueOnce(first.promise);
+    const answers = begin();
+    answers.give([a], "dismissed");
+    await vi.advanceTimersByTimeAsync(UNDO_MS);
+    answers.give([a], "confirmed");
+    await vi.advanceTimersByTimeAsync(UNDO_MS);
+    expect(sent).toHaveBeenCalledOnce();
+    first.done();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent.mock.calls).toEqual([
+      ["a", "dismissed"],
+      ["a", "confirmed"],
+    ]);
+    expect(states(answers)).toEqual({ a: "saved" });
+  });
+
+  it("keeps its time to undo when the first arrives meanwhile", async () => {
+    const first = later();
+    sent.mockReturnValueOnce(first.promise);
+    const answers = begin();
+    answers.give([a], "dismissed");
+    await vi.advanceTimersByTimeAsync(UNDO_MS);
+    answers.give([a], "confirmed");
+    first.fail();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(states(answers)).toEqual({ a: "held" });
+    await vi.advanceTimersByTimeAsync(UNDO_MS);
+    expect(sent.mock.calls.at(-1)).toEqual(["a", "confirmed"]);
+  });
+
+  it("is sent when it is changed back before the list was read again", async () => {
+    const fine = { ...a, response: "dismissed" as const };
+    const answers = begin([fine]);
+    answers.give([fine], "confirmed");
+    await vi.advanceTimersByTimeAsync(UNDO_MS);
+    answers.give([fine], "dismissed");
+    await answers.flush();
+    expect(sent.mock.calls).toEqual([
+      ["a", "confirmed"],
+      ["a", "dismissed"],
+    ]);
+  });
+});
+
+describe("answers in two pages", () => {
+  it("leaves an answer to the page that can undo it", async () => {
+    const one = begin();
+    one.give([a], "dismissed");
+    const two = begin();
+    expect(states(two)).toEqual({ a: "held" });
+    await two.flush();
+    expect(sent).not.toHaveBeenCalled();
+    one.undo(["a"]);
+    await vi.advanceTimersByTimeAsync(2 * UNDO_MS);
+    expect(sent).not.toHaveBeenCalled();
+    expect(states(two)).toEqual({});
+  });
+
+  it("follows what the other page undid", () => {
+    const one = begin();
+    one.give([a], "dismissed");
+    const two = begin();
+    one.undo(["a"]);
+    two.follow();
+    expect(states(two)).toEqual({});
+  });
+
+  it("keeps the answers of both", async () => {
+    const [one, two] = [begin(), begin()];
+    one.give([a], "dismissed");
+    two.give([b], "confirmed");
+    vi.clearAllTimers();
+    expect(states(begin())).toEqual({ a: "held", b: "held" });
+    await one.flush();
+    expect(states(begin())).toEqual({ b: "held" });
+  });
+
+  it("sends all and keeps nothing when signing out", async () => {
+    begin().give([a], "dismissed");
+    const two = begin();
+    await two.leave();
+    expect(sent.mock.calls).toEqual([["a", "dismissed"]]);
+    two.clear();
+    expect(window.localStorage).toHaveLength(0);
   });
 });

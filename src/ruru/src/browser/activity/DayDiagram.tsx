@@ -6,7 +6,7 @@ import CauseLines from "../../ui/CauseLines";
 import Icon, { type IconName } from "../../ui/Icon";
 import Name from "../../ui/Name";
 import { rang } from "../cause";
-import { levelLabel, pictureAddress, VERDICTS } from "../incidentData";
+import { levelLabel, VERDICTS } from "../incidentData";
 import { arrangeDay, type Column, type DayPlan, type PlacedNode, type Scrolled } from "./arrangeDay";
 import Bar from "./Bar";
 import { currentAt, tellDay, type DayNode, type DayStory } from "./day";
@@ -17,7 +17,8 @@ import { readDay } from "./reading";
 import { useLeft, type Left } from "./left";
 import { boxed } from "./room";
 import { sceneOfDay } from "./scene";
-import Still from "./Still";
+import { pictureKey } from "../incidents/pictures";
+import Still from "../incidents/Still";
 import { carried, type TimeMap } from "./time";
 import { useRoom } from "./useRoom";
 
@@ -61,12 +62,12 @@ const Node = memo(function Node({ placed: { node, box, picture }, player, curren
   const { lit, faces } = node;
   const count = usePlaying(player, ({ play }) => lit.reduce((all, { at }) => all + Number(at <= play + JUST), 0));
   const now = usePlaying(player, ({ play }) => lit.some(({ incident, at }) => incident === current && at <= play + JUST && play - at < FRESH * 2));
-  const face = usePlaying(player, ({ play }) => faces.findLast(({ at }) => at <= play + JUST)?.src ?? null);
+  const face = usePlaying(player, ({ play }) => faces.findLast(({ at }) => at <= play + JUST)?.picture ?? null);
   const { name, icon, look } = wordsOf(node);
   const state = [picture && "has-picture", count > 0 && "is-on", now && "is-now", chosen && "is-chosen"].filter(Boolean).join(" ");
   return (
     <button type="button" className={`activity-node ${look} ${state}`} style={boxed(box)} aria-pressed={chosen} aria-label={`${name}: ${lit.length}`} onClick={() => onChoose(node)}>
-      {picture && <span className="activity-node-picture">{face ? <Still src={face} alt="" /> : <Icon name="camera" />}</span>}
+      {picture && <span className="activity-node-picture">{face ? <Still picture={face} /> : <Icon name="camera" />}</span>}
       <span className="activity-node-name">
         <Icon name={icon} />
         <b>
@@ -85,7 +86,7 @@ function Card({ item, plan, onOpen }: { item: IncidentItem | null; plan: DayPlan
       {item ? (
         <>
           <span className="activity-card-picture">
-            <Still src={item.picture && pictureAddress(item.id, item.picture)} alt="" />
+            <Still picture={item.picture && pictureKey(item.id, item.picture)} large={look === "picture"} />
           </span>
           <span className="activity-card-text">
             <b>{item.title}</b>

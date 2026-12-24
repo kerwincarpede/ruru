@@ -255,6 +255,27 @@ describe("while something is going on", () => {
     expect(now("All quiet")).toBeInTheDocument();
   });
 
+  it("does not say that it is watched when the security agent has stopped", async () => {
+    incidents = [{ ...gate, ended: null, doing: null }];
+    answers["command/ruru_status"] = () => ({ ...good, agent: { ...good.agent, running: false, connected: false } });
+    render(<BrowserApp />);
+    expect(await screen.findByText("Not watching")).toBeInTheDocument();
+    expect(screen.queryByText("Watching")).toBeNull();
+  });
+
+  it("offers no Undo once the page was hidden, as the answer is sent then", async () => {
+    incidents = [gate];
+    render(<BrowserApp />);
+    await heading("One to check");
+    fireEvent.click(lead().getByRole("button", { name: "Real concern" }));
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    hidden.mockRestore();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    expect(calls).toContain("command/respond_to_incident");
+  });
+
   it("is told in a bar on the other pages", async () => {
     incidents = [alarm({ startedBy: nobody, alarms: [] }), gate];
     window.history.replaceState(null, "", "/incidents/all");

@@ -3,7 +3,6 @@ import { useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Scroller } from "./Drawing";
 import { createPlayer, useWheel, type Player } from "./player";
-import Still from "./Still";
 
 let player: Player;
 let moves: number[];
@@ -84,18 +83,5 @@ describe("the wheel", () => {
     fireEvent.wheel(box, { deltaY: 90, ctrlKey: true });
     expect(player.now().play).toBeCloseTo(0.5);
     expect(onMove).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe("a picture", () => {
-  it("is shown whole when it is not wide, and gives way when it is lost", () => {
-    const { container } = render(<Still src="/one.jpg" alt="Yard" />);
-    const image = screen.getByAltText("Yard");
-    Object.defineProperties(image, { naturalWidth: { value: 480 }, naturalHeight: { value: 640 } });
-    fireEvent.load(image);
-    expect(image).toHaveClass("is-whole");
-    fireEvent.error(image);
-    expect(container.querySelector("img")).toBeNull();
-    expect(container.querySelector("svg")).not.toBeNull();
   });
 });

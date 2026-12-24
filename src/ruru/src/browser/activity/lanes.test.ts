@@ -3,7 +3,7 @@ import { arrangeIncident, type Plan } from "./arrange";
 import { axisOf, hang } from "./lanes";
 import { tellIncident, type IncidentStory } from "./model";
 import { linesOf, rowsIn, type Box } from "./room";
-import { busy, room as space, ROOMS, START } from "./samples";
+import { busy, room as space, ROOMS, START } from "../../test/activity";
 import { incidentDetail } from "../../test/incidents";
 
 const NOW = START + 5000;

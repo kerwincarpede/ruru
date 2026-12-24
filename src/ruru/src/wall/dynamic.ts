@@ -15,7 +15,7 @@ export function spanWidth(width: number, span: number, columns = COLUMNS): numbe
   return span * column + (span - 1) * GAP;
 }
 
-export function heroesSideBySide(size: WallSize): boolean {
+function heroesSideBySide(size: WallSize): boolean {
   return size.width >= size.height;
 }
 

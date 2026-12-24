@@ -1,7 +1,7 @@
 import type { Assessment, IncidentDetail, IncidentItem, Verdict } from "../../app/api";
 import { cameraLabel } from "../../app/frigate";
 import { laterAlarms } from "../cause";
-import { pictureAddress } from "../incidentData";
+import { pictureKey } from "../incidents/pictures";
 import { camerasOf } from "../incidents/place";
 import { answerOf, camerasLookedAt, camerasReported, makeLink, sensorsOf, stopsOf, type Link, type Stop, type Tone } from "./model";
 import { mapOf, type TimeMap } from "./time";
@@ -25,7 +25,7 @@ export interface DayNode {
   verdict?: Verdict | null;
   tone: Tone;
   lit: { incident: number; at: number }[];
-  faces: { at: number; src: string }[];
+  faces: { at: number; picture: string }[];
 }
 
 export interface DayStory {
@@ -188,7 +188,7 @@ export function tellDay(inside: IncidentItem[], detailOf: (id: string) => Incide
   const faceOf = (index: number, camera: string) => {
     const { item, detail } = told[index];
     const picture = detail?.pictures.filter((one) => one.camera === camera).sort((a, b) => a.at - b.at)[0];
-    return picture && pictureAddress(item.id, picture.token);
+    return picture && pictureKey(item.id, picture.token);
   };
   const links = new Map<string, Link>();
   const join = (from: string, to: string, tone: Tone, incident: number, play: number, light: { travel: number; face?: string } | null, dashed = false) => {
@@ -211,7 +211,7 @@ export function tellDay(inside: IncidentItem[], detailOf: (id: string) => Incide
       const there = recorded.has(camera);
       const face = faceOf(index, camera);
       const shown = node(key, { name: cameraLabel(camera), kind: "camera", tone: "accent" }, index, play);
-      if (face) shown.faces.push({ at: play, src: face });
+      if (face) shown.faces.push({ at: play, picture: face });
       for (const source of sources) {
         const arrives = Math.max(play, (mine.get(source.key) as number) + (there ? 0.6 : 0));
         join(source.key, key, source.kind === "alarm" ? "alarm" : "accent", index, arrives, there ? { travel: 0.55, face } : null, !there);

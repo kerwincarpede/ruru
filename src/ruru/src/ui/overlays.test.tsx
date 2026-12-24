@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useKeys } from "../browser/keys";
 import Menu from "./Menu";
 import Message from "./Message";
-import { clearMessage, clearUndo, SHORT_MS, showMessage, UNDO_MS } from "./message";
+import { UNDO_MS } from "../browser/answers";
+import { clearMessage, clearUndo, SHORT_MS, showMessage } from "./message";
 import Question from "./Question";
 import Sheet, { SHEET_MS } from "./Sheet";
 
@@ -159,7 +160,7 @@ describe("a message", () => {
     act(() => void vi.advanceTimersByTime(SHORT_MS));
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
     const undo = vi.fn();
-    act(() => showMessage("Marked all fine", undo));
+    act(() => showMessage("Marked all fine", undo, UNDO_MS));
     act(() => void vi.advanceTimersByTime(UNDO_MS - 1));
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     expect(undo).toHaveBeenCalledOnce();
@@ -170,14 +171,14 @@ describe("a message", () => {
 describe("a message with Undo", () => {
   it("goes with its page", () => {
     render(<Message />);
-    act(() => showMessage("Marked all fine", vi.fn()));
+    act(() => showMessage("Marked all fine", vi.fn(), UNDO_MS));
     act(clearUndo);
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
   it("comes back after a short one, for the time it has left", () => {
     render(<Message />);
-    act(() => showMessage("Marked all fine", vi.fn()));
+    act(() => showMessage("Marked all fine", vi.fn(), UNDO_MS));
     act(() => void vi.advanceTimersByTime(1000));
     act(() => showMessage("No picture from Pool"));
     expect(screen.queryByRole("button")).not.toBeInTheDocument();

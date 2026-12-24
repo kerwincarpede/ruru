@@ -1,7 +1,7 @@
-import type { IncidentDetail, IncidentReport, Statement } from "../../app/api";
-import { incidentDetail } from "../../test/incidents";
-import type { Layout } from "../layout";
-import type { Room } from "./room";
+import type { IncidentDetail, IncidentReport, Statement } from "../app/api";
+import { incidentDetail } from "./incidents";
+import type { Layout } from "../browser/layout";
+import type { Room } from "../browser/activity/room";
 
 export const START = Math.floor(new Date("2026-12-20T14:00:00").getTime() / 1000);
 export const HOUR = 3600;

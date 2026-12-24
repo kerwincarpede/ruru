@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { incidentDetail } from "../../test/incidents";
 import { currentAt, tellDay } from "./day";
 import type { IncidentDetail } from "../../app/api";
-import { busy, HOUR, look, picture, seen, START } from "./samples";
+import { busy, HOUR, look, picture, seen, START } from "../../test/activity";
 
 const NOW = START + 10 * HOUR;
 const tell = (...details: IncidentDetail[]) => {

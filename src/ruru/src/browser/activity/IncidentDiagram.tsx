@@ -10,7 +10,7 @@ import { PictureLabel } from "../../ui/Picture";
 import ThreatChip from "../../ui/ThreatChip";
 import { UNDO_MS, useAnswers } from "../answers";
 import { activityAddress } from "../address";
-import { pictureAddress, VERDICTS } from "../incidentData";
+import { VERDICTS } from "../incidentData";
 import { usePlaceActions } from "../incidents/usePlace";
 import { useReply } from "../useReply";
 import { arrangeIncident, type PlacedSource, type Plan } from "./arrange";
@@ -24,7 +24,8 @@ import { usePlaying, useWheel, type Player } from "./player";
 import { readIncident, shortDate } from "./reading";
 import { around, boxed } from "./room";
 import { EDGE, sceneOfIncident } from "./scene";
-import Still from "./Still";
+import { pictureKey } from "../incidents/pictures";
+import Still from "../incidents/Still";
 import { carried, type TimeMap } from "./time";
 import { useRoom } from "./useRoom";
 
@@ -83,7 +84,7 @@ function Monitor({ item, story, player, pinned, plan, onLeave }: MonitorProps) {
     >
       {shot ? (
         <>
-          <Still src={shot.token && pictureAddress(item.id, shot.token)} alt="" />
+          <Still picture={shot.token && pictureKey(item.id, shot.token)} large />
           <PictureLabel>
             <Icon name="camera" />
             <Name oneLine>{camera as string}</Name>
@@ -186,7 +187,7 @@ function LaneRow({ lane, item, current, onPin, player, go }: LaneProps) {
                     aria-pressed={now}
                     onClick={() => pick(hung)}
                   >
-                    {shown && shot.token && <img src={pictureAddress(item.id, shot.token)} alt="" decoding="async" draggable={false} />}
+                    {shown && shot.token && <Still picture={pictureKey(item.id, shot.token)} />}
                   </button>
                 )}
               </Lit>

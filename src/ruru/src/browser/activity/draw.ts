@@ -26,7 +26,7 @@ const DOTS = 58;
 
 const PROPERTIES: Record<Tone, string> = { accent: "--accent", alarm: "--red-line", ai: "--activity-ai", fine: "--green-text", plain: "--pale" };
 
-export function coloursOf(element: Element): Colours {
+function coloursOf(element: Element): Colours {
   const style = getComputedStyle(element);
   return Object.fromEntries(Object.entries(PROPERTIES).map(([tone, name]) => [tone, style.getPropertyValue(name).trim() || "#fff"])) as Colours;
 }

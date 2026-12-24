@@ -34,7 +34,7 @@ export default function TopLine() {
           <button type="button" className="offline-again" onClick={() => void answers.again()}>
             Try again
           </button>
-          <IconButton icon="close" label="Leave it unanswered" kind="flat" onClick={answers.giveUp} />
+          <IconButton icon="close" label="Dismiss" kind="flat" onClick={answers.giveUp} />
         </>
       )}
     </div>

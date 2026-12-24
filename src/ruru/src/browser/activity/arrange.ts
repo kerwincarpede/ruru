@@ -266,7 +266,7 @@ interface Grid {
   short: boolean;
 }
 
-export function gridSources(sources: Source[], { columns, x, y, width, least, most = 3, short }: Grid, { measure, scale }: Room): { placed: PlacedSource[]; bottom: number } {
+function gridSources(sources: Source[], { columns, x, y, width, least, most = 3, short }: Grid, { measure, scale }: Room): { placed: PlacedSource[]; bottom: number } {
   const text = width - (least < 50 ? 62 : 68);
   const placed: PlacedSource[] = [];
   let top = y;

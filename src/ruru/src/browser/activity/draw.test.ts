@@ -4,10 +4,10 @@ import { arrangeDay } from "./arrangeDay";
 import { tellDay, type DayStory } from "./day";
 import { createBrush, createMovers, cutAt } from "./draw";
 import { tellIncident } from "./model";
-import { busy, HOUR, room, START } from "./samples";
+import { busy, HOUR, room, START } from "../../test/activity";
 import { sceneOfDay, sceneOfIncident } from "./scene";
 import { incidentDetail } from "../../test/incidents";
-import { seen } from "./samples";
+import { seen } from "../../test/activity";
 
 const detail = busy(3, 2);
 const story = tellIncident(detail, detail, START + 900);

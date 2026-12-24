@@ -1,11 +1,13 @@
 import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { respondToIncident, type IncidentItem, type Verdict } from "../app/api";
 import { signOut, SignedOut } from "../app/bridge";
+import { clearUndo } from "../ui/message";
 import { announce } from "./announce";
 import { VERDICTS, waits } from "./incidentData";
 
 export const UNDO_MS = 10_000;
 export const APART_MS = 450;
+export const TURN_MS = 1000;
 const KEPT = "ruru.answers";
 
 export interface Given {
@@ -21,6 +23,9 @@ export interface Given {
 type All = ReadonlyMap<string, Given>;
 type Kept = Record<string, Pick<Given, "verdict" | "title" | "until"> & { failed?: boolean }>;
 
+/** Kept by another page, or by this one before it was loaded again. */
+const elsewhere = ({ state, told }: Given) => state === "held" && !told;
+
 function readKept(): Kept {
   try {
     const kept: unknown = JSON.parse(window.localStorage.getItem(KEPT) ?? "{}");
@@ -30,9 +35,20 @@ function readKept(): Kept {
   }
 }
 
-function writeKept(given: All): void {
-  const kept: Kept = {};
-  for (const [id, { state, verdict, title, until }] of given) if (state !== "saved") kept[id] = { verdict, title, until, failed: state === "failed" };
+function writeKept(before: All, after: All): void {
+  const kept = readKept();
+  for (const id of new Set([...before.keys(), ...after.keys()])) {
+    const mine = after.get(id);
+    if (mine && elsewhere(mine)) continue;
+    if (kept[id]?.until === before.get(id)?.until) delete kept[id];
+    if (!mine || mine.state === "saved" || kept[id]?.until > mine.until) continue;
+    const { verdict, title, until, state } = mine;
+    kept[id] = { verdict, title, until, failed: state === "failed" };
+  }
+  store(kept);
+}
+
+function store(kept: Kept): void {
   try {
     if (Object.keys(kept).length > 0) window.localStorage.setItem(KEPT, JSON.stringify(kept));
     else window.localStorage.removeItem(KEPT);
@@ -44,12 +60,14 @@ export function createAnswers() {
   let known: IncidentItem[] | null = null;
   let groups = 0;
   let last = -Infinity;
+  const sent = new Map<string, Verdict>();
+  const sending = new Map<string, Promise<void>>();
   const timers = new Map<number, number>();
   const listeners = new Set<() => void>();
 
   const change = (next: Map<string, Given>) => {
+    writeKept(given, next);
     given = next;
-    writeKept(next);
     for (const listener of listeners) listener();
   };
   const put = (ids: string[], more: Partial<Given>) => {
@@ -67,20 +85,34 @@ export function createAnswers() {
   };
   const idsOf = (wanted: (one: Given) => boolean) => [...given].filter(([, one]) => wanted(one)).map(([id]) => id);
 
+  const isSaved = (id: string, verdict: Verdict) => known?.find((item) => item.id === id)?.response === verdict && (sent.get(id) ?? verdict) === verdict;
+  const sendOne = async (id: string, { verdict, title, group }: Given, lost: string[]): Promise<void> => {
+    await sending.get(id);
+    const ended = (state: "saved" | "failed") => {
+      const now = given.get(id);
+      const same = now?.group === group && now.state === "sending";
+      if (same) put([id], { state });
+      return same;
+    };
+    try {
+      if (!isSaved(id, verdict)) {
+        sent.set(id, verdict);
+        await respondToIncident(id, verdict);
+      }
+      ended("saved");
+    } catch (problem) {
+      if (ended("failed") && !(problem instanceof SignedOut)) lost.push(title);
+    }
+  };
   const send = async (ids: string[]): Promise<void> => {
     if (ids.length === 0) return;
     put(ids, { state: "sending" });
     const lost: string[] = [];
     await Promise.all(
-      ids.map(async (id) => {
-        const { verdict, title } = given.get(id) as Given;
-        try {
-          if (known?.find((item) => item.id === id)?.response !== verdict) await respondToIncident(id, verdict);
-          put([id], { state: "saved" });
-        } catch (problem) {
-          put([id], { state: "failed" });
-          if (!(problem instanceof SignedOut)) lost.push(title);
-        }
+      ids.map((id) => {
+        const one = sendOne(id, given.get(id) as Given, lost);
+        sending.set(id, one);
+        return one.finally(() => sending.get(id) === one && sending.delete(id));
       }),
     );
     if (lost.length > 0) announce(lost.length === 1 ? `Your answer was not saved: ${lost[0]}` : `${lost.length} answers were not saved.`);
@@ -88,11 +120,25 @@ export function createAnswers() {
   const due = (group: number) => {
     window.clearTimeout(timers.get(group));
     timers.delete(group);
+    follow();
     return send(idsOf((one) => one.group === group && one.state === "held"));
   };
   const wait = (group: number, time: number) => {
     window.clearTimeout(timers.get(group));
     timers.set(group, window.setTimeout(() => void due(group), time));
+  };
+  const follow = (wanted = elsewhere) => {
+    const kept = readKept();
+    const gone = idsOf(wanted).filter((id) => kept[id]?.until !== given.get(id)?.until);
+    if (gone.length > 0) drop(gone);
+  };
+  const flush = (all: boolean) => {
+    const ids = idsOf((one) => one.state === "held" && (all || one.told));
+    for (const group of new Set(ids.map((id) => given.get(id)?.group ?? 0))) {
+      window.clearTimeout(timers.get(group));
+      timers.delete(group);
+    }
+    return send(ids);
   };
   const undo = (ids: string[]) => {
     const held = ids.filter((id) => given.get(id)?.state === "held");
@@ -133,12 +179,15 @@ export function createAnswers() {
     },
     again: () => send(idsOf((one) => one.state === "failed")),
     giveUp: () => drop(idsOf((one) => one.state === "failed")),
-    flush: () => {
+    flush: () => flush(false),
+    follow: () => follow(({ state }) => state === "held"),
+    leave: () => flush(true),
+    clear: () => {
       for (const timer of timers.values()) window.clearTimeout(timer);
       timers.clear();
-      return send(idsOf((one) => one.state === "held"));
+      change(new Map());
+      store({});
     },
-    clear: () => change(new Map()),
     forget: () => {
       const answered = new Set(known?.filter((item) => item.response !== null).map((item) => item.id));
       const old = [...given].filter(([id, { state }]) => state === "saved" && answered.has(id)).map(([id]) => id);
@@ -152,14 +201,22 @@ export function createAnswers() {
         if (settled.length > 0) put(settled.map(({ id }) => id), { settled: true });
         return;
       }
-      const open = new Set(items.filter(waits).map((item) => item.id));
+      const now = Date.now();
       const next = new Map(given);
-      for (const [id, { verdict, title, until, failed }] of Object.entries(readKept())) {
-        if (!open.has(id) || next.has(id)) continue;
+      const kept = readKept();
+      for (const [id, { verdict, title, until, failed }] of Object.entries(kept)) {
+        const item = items.find((one) => one.id === id);
+        if (next.has(id) || until > now + UNDO_MS) continue;
+        if (!item || item.response === verdict) {
+          if (until <= now) delete kept[id];
+          continue;
+        }
+        const over = until <= now && !waits(item);
         groups += 1;
-        next.set(id, { verdict, title, until, state: failed ? "failed" : "held", group: groups, told: false, settled: false });
-        if (!failed) wait(groups, Math.min(UNDO_MS, Math.max(0, until - Date.now())));
+        next.set(id, { verdict, title, until, state: failed || over ? "failed" : "held", group: groups, told: false, settled: false });
+        if (!failed && !over) wait(groups, until > now ? until - now + TURN_MS : 0);
       }
+      store(kept);
       change(next);
     },
   };
@@ -170,7 +227,7 @@ export type Answers = ReturnType<typeof createAnswers>;
 let mounted: Answers | null = null;
 
 export async function leave(): Promise<void> {
-  await mounted?.flush();
+  await mounted?.leave();
   await signOut();
   mounted?.clear();
 }
@@ -203,7 +260,14 @@ export function useAnswering(items: IncidentItem[] | null, listed: boolean, path
     if (items && listed) answers.saw(items);
   }, [answers, items, listed]);
   useEffect(() => {
-    const leave = () => void (document.hidden && answers.flush());
+    const leave = () => {
+      if (!document.hidden) return;
+      clearUndo();
+      void answers.flush();
+    };
+    const follow = ({ key }: StorageEvent) => {
+      if (key === KEPT || key === null) answers.follow();
+    };
     const undo = (event: KeyboardEvent) => {
       const typing = event.target instanceof Element && event.target.closest("input, select, textarea, [role=dialog]");
       if (typing || event.key !== "z" || event.shiftKey || !(event.ctrlKey || event.metaKey)) return;
@@ -211,9 +275,11 @@ export function useAnswering(items: IncidentItem[] | null, listed: boolean, path
     };
     document.addEventListener("visibilitychange", leave);
     window.addEventListener("keydown", undo);
+    window.addEventListener("storage", follow);
     return () => {
       document.removeEventListener("visibilitychange", leave);
       window.removeEventListener("keydown", undo);
+      window.removeEventListener("storage", follow);
     };
   }, [answers]);
   useEffect(

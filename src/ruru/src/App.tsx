@@ -24,7 +24,7 @@ import WallMenu from "./wall/WallMenu";
 import type { WallSize } from "./wall/dynamic";
 import { useDynamicWall } from "./wall/useDynamicWall";
 
-export const TOOLBAR_HIDE_MS = 2500;
+const TOOLBAR_HIDE_MS = 2500;
 
 export const CONNECTING_MS = 20_000;
 export const WALL_DOWN_AFTER_MS = 10_000;

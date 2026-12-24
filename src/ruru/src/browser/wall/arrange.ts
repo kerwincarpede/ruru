@@ -1,7 +1,7 @@
 import type { SavedLayout } from "../../app/api";
 import { COLUMNS, defaultPlacements, fromGridItems, GAP, gridRows, ROW_RATIO, rowHeight, toGridItems, wallPlacements, type GridItem } from "../../wall/layout";
 
-export const MAX_ROWS = 48;
+const MAX_ROWS = 48;
 const MAGNET = 1.5;
 
 export type Direction = "left" | "right" | "up" | "down";

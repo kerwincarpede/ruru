@@ -4,7 +4,7 @@ import { arrangeDay } from "./arrangeDay";
 import { tellDay, type DayStory } from "./day";
 import { tellIncident } from "./model";
 import { across, elbows, pointAt } from "./paths";
-import { busy, room, START } from "./samples";
+import { busy, room, START } from "../../test/activity";
 import { atEdge, EDGE, sceneOfDay, sceneOfIncident, within } from "./scene";
 
 const detail = busy(3, 2);

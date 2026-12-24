@@ -232,9 +232,9 @@
   border-radius: 0;
 }
 
-.activity-monitor img,
-.activity-card img,
-.activity-node-picture img {
+.activity-monitor canvas,
+.activity-card canvas,
+.activity-node-picture canvas {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -243,7 +243,7 @@
   object-position: 0 0;
 }
 
-.activity-monitor img.is-whole {
+.activity-monitor canvas.is-whole {
   object-fit: contain;
   object-position: center;
 }
@@ -544,7 +544,7 @@
   transition: transform 0.25s var(--ease);
 }
 
-.activity-shot img {
+.activity-shot canvas {
   display: block;
   width: 100%;
   height: 100%;
@@ -558,7 +558,7 @@
   box-shadow: none;
 }
 
-.activity-shot.is-on img {
+.activity-shot.is-on canvas {
   opacity: 1;
 }
 

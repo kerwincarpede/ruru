@@ -3,7 +3,7 @@ import { incidentDetail } from "../../test/incidents";
 import { tellDay, type DayStory } from "./day";
 import { tellIncident } from "./model";
 import { readDay, readIncident, shortDate } from "./reading";
-import { busy, picture, report, said, seen, START } from "./samples";
+import { busy, picture, report, said, seen, START } from "../../test/activity";
 
 describe("the diagram in words", () => {
   it("tells an incident in order, with its times", () => {
@@ -42,6 +42,9 @@ describe("a short date", () => {
     expect(shortDate(START)).toBe("Today");
     expect(shortDate(START - 86_400)).toBe("Yesterday");
     expect(shortDate(START - 5 * 86_400)).toBe("Tue 15 Dec");
+    expect(shortDate(START)).toBe("Today");
+    vi.setSystemTime((START + 86_400) * 1000);
+    expect(shortDate(START)).toBe("Yesterday");
     vi.useRealTimers();
   });
 });

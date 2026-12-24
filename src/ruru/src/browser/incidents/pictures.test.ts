@@ -117,6 +117,25 @@ describe("pictures", () => {
     expect(asked).toHaveLength(1);
   });
 
+  it("makes a large one too for a list that shows it large, from the one file", async () => {
+    const pictures = createPictures(source());
+    const small = pictures.keep(key(1));
+    await giveAll();
+    expect(pictures.seen(key(1)).full).toBeNull();
+    const drop = pictures.keep(key(1), true);
+    await flush();
+    expect(pictures.seen(key(1)).full).toMatchObject({ width: 1280 });
+    pictures.aim(Array.from({ length: 30 }, (_, n) => key(n + 2)));
+    await giveAll();
+    expect(pictures.seen(key(1)).full).not.toBeNull();
+    expect(asked.filter((one) => token(one) === token(asked[0]))).toHaveLength(1);
+    drop();
+    small();
+    pictures.aim(Array.from({ length: 30 }, (_, n) => key(n + 40)));
+    await giveAll();
+    expect(pictures.seen(key(1)).full).toBeNull();
+  });
+
   it("says when one is not there, and never asks again", async () => {
     const pictures = createPictures(source());
     pictures.aim([key(1)]);

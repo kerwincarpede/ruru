@@ -13,9 +13,10 @@ import { activityAddress, dayAddress } from "./address";
 import { announce, useAnnounced } from "./announce";
 import { AnswersContext, useAnswering, useAnswers } from "./answers";
 import { namesIn, rang } from "./cause";
-import { live, toCheck } from "./checks";
+import { toCheck } from "./checks";
 import { createDetails, DetailsContext, useKnownDetail } from "./details";
 import { closeOver, openPath, useVisit } from "./history";
+import { sorted } from "./home/front";
 import LiveBar from "./home/LiveBar";
 import { PlaceContext, useMakePlace } from "./incidents/usePlace";
 import { useKeys } from "./keys";
@@ -98,7 +99,7 @@ export default function Shell({ agent, name, settings, onSignOut, children }: Sh
   const words = JSON.stringify(namesIn(items ?? []));
   const names = useMemo(() => new Set(JSON.parse(words) as string[]), [words]);
 
-  const happening = items?.find(live) ?? null;
+  const happening = sorted(items ?? []).live[0] ?? null;
   const looking = page === "incidents" ? (chosen ?? incident) : null;
   const barred = happening !== null && page !== "home" && looking !== happening.id;
 

@@ -75,7 +75,7 @@ export default function Home({ settings, info, reachable, release, onRelease }: 
   }
   if (live.length > 0) {
     return (
-      <Alarm item={live[0]} others={live.slice(1)}>
+      <Alarm item={live[0]} others={live.slice(1)} watching={status === null || watching}>
         <Problems house={house} off={off} />
       </Alarm>
     );

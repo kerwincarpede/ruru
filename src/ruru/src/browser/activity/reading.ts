@@ -40,7 +40,7 @@ export function readIncident(story: IncidentStory): Line[] {
   return lines.sort((a, b) => (a.at === b.at ? 0 : a.at - b.at)).map(({ time, text }) => ({ time, text }));
 }
 
-export function readDayIncident(item: IncidentItem): Line {
+function readDayIncident(item: IncidentItem): Line {
   const { words, later, alarm } = causeOf(item);
   const cause = [`${alarm ? "Alarm: " : "Started by "}${whole(words)}`, ...later.map(whole)].join(". ");
   const seen = item.cameras.length > 0 ? ` Cameras: ${item.cameras.map(cameraLabel).join(", ")}.` : "";
@@ -52,12 +52,13 @@ export const readDay = (story: DayStory): Line[] => story.incidents.map(({ item 
 
 const DAY = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short" });
 const MINUTE = 60;
-let last = { minute: -1, text: "" };
+let last = { minute: -1, asked: -1, text: "" };
 
 export function shortDate(at: number): string {
   const minute = Math.floor(at / MINUTE);
-  if (minute === last.minute) return last.text;
+  const asked = Math.floor(Date.now() / 1000 / MINUTE);
+  if (minute === last.minute && asked === last.asked) return last.text;
   const name = dayName(at);
-  last = { minute, text: /^(Today|Yesterday)$/.test(name) ? name : DAY.format(at * 1000).replace(",", "") };
+  last = { minute, asked, text: /^(Today|Yesterday)$/.test(name) ? name : DAY.format(at * 1000).replace(",", "") };
   return last.text;
 }

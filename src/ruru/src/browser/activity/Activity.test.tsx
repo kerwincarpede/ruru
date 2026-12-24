@@ -5,7 +5,7 @@ import { resetBridge } from "../../app/bridge";
 import { exactClock } from "../../app/times";
 import { incidentDetail } from "../../test/incidents";
 import BrowserApp from "../BrowserApp";
-import { busy, look, picture, report, room, said, seen, START } from "./samples";
+import { busy, look, picture, report, room, said, seen, START } from "../../test/activity";
 import type { Room } from "./room";
 
 let space: Room;
