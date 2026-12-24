@@ -1,24 +1,13 @@
 .owl {
-  --owl-brow: #7a5532;
-  --owl-beak: #b08a55;
-  --owl-glow: 0.22;
+  --owl-brow: #ece0c8;
+  --owl-beak: #cdb48a;
+  --owl-glow: 0.38;
   --owl-bg: var(--bg);
   display: block;
   overflow: visible;
 }
 
-@media (prefers-color-scheme: dark) {
-  .owl {
-    --owl-brow: #ece0c8;
-    --owl-beak: #cdb48a;
-    --owl-glow: 0.38;
-  }
-}
-
 .owl.on-wall {
-  --owl-brow: #ece0c8;
-  --owl-beak: #cdb48a;
-  --owl-glow: 0.38;
   --owl-bg: var(--wall);
 }
 
