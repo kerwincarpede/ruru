@@ -33,6 +33,7 @@ export interface DetailsProps {
   error: string | null;
   onReport: () => void;
   inline?: boolean;
+  spread?: boolean;
 }
 
 function Given({ detail }: { detail: IncidentDetail }) {
@@ -159,11 +160,11 @@ function useNews(detail: IncidentDetail | null): void {
   }, [detail]);
 }
 
-export default function Details({ item, detail, error, onReport, inline = false }: DetailsProps) {
+export default function Details({ item, detail, error, onReport, inline = false, spread = false }: DetailsProps) {
   const linked = useAccess() === "incident";
   const { report } = useVisit();
   const settled = linked || inline;
-  const { open, shows, sheet, phone, columns, foot, panel, close, reveal, className, style, handle } = usePanel({ linked, inline, quiet: report });
+  const { open, shows, sheet, phone, columns, foot, panel, close, reveal, className, style, handle } = usePanel({ linked, inline, spread, quiet: report });
   const act = useRef({ onReport, reveal });
   useEffect(() => {
     act.current = { onReport, reveal };
@@ -179,10 +180,11 @@ export default function Details({ item, detail, error, onReport, inline = false 
             {!settled && (
               <header className="details-head" {...handle}>
                 <h2>Details</h2>
+                {sheet && <More key={item.id} item={item} />}
                 <IconButton icon="close" label="Close details" kind="flat" onClick={close} />
               </header>
             )}
-            <Body key={`${item.id} body`} item={item} detail={own} error={error} menu={linked} columns={columns} {...stable} />
+            <Body key={`${item.id} body`} item={item} detail={own} error={error} menu={settled} columns={columns} {...stable} />
             {foot && <Foot key={`${item.id} foot`} item={item} />}
           </>
         )}

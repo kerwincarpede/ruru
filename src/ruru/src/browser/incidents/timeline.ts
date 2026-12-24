@@ -151,6 +151,8 @@ export function layOut(rows: Row[], cards: number[], view: number, now: number):
   return { points, boxes, gaps, rests, height, view };
 }
 
+export const shortDay = (day: string) => day.replace(/^(\d+ \p{L}{3})\p{L}+/u, "$1");
+
 export function roundly(seconds: number): string {
   if (seconds < HOUR) return lasting(Math.max(1, Math.round(seconds / 60)) * 60);
   const hours = Math.round(seconds / HOUR);

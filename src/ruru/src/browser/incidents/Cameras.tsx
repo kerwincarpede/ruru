@@ -10,15 +10,18 @@ import { usePlace, usePlaceActions } from "./usePlace";
 
 const FADE = 28;
 
+function centre(box: HTMLElement): void {
+  const now = box.querySelector<HTMLElement>('[aria-pressed="true"]');
+  if (now && box.scrollWidth > box.clientWidth) box.scrollLeft = now.offsetLeft - box.offsetLeft - (box.clientWidth - now.offsetWidth) / 2;
+}
+
 export default function Cameras() {
   const { item, detail, cameras, shot, moments, moment } = usePlace();
   const { pick } = usePlaceActions();
   const strip = useRef<HTMLDivElement>(null);
   const chosen = shot?.camera ?? null;
   useEffect(() => {
-    const box = strip.current;
-    const now = box?.querySelector<HTMLElement>('[aria-pressed="true"]');
-    if (box && now && box.scrollWidth > box.clientWidth) box.scrollLeft = now.offsetLeft - box.offsetLeft - (box.clientWidth - now.offsetWidth) / 2;
+    if (strip.current) centre(strip.current);
   }, [chosen, item?.id]);
   useEffect(() => {
     const box = strip.current;
@@ -27,7 +30,10 @@ export default function Cameras() {
       box.style.setProperty("--fade-left", `${Math.min(FADE, box.scrollLeft)}px`);
       box.style.setProperty("--fade-right", `${Math.min(FADE, Math.max(0, box.scrollWidth - box.clientWidth - box.scrollLeft))}px`);
     };
-    const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fade);
+    const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => {
+      centre(box);
+      fade();
+    });
     sizes?.observe(box);
     for (const camera of box.children) sizes?.observe(camera);
     box.addEventListener("scroll", fade, { passive: true });

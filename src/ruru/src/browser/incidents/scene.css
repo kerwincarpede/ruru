@@ -63,7 +63,8 @@
   color: var(--soft);
 }
 
-.title-facts {
+.title-facts,
+.title-when {
   display: flex;
   align-items: center;
   gap: 4px 10px;
@@ -98,10 +99,11 @@
   display: flex;
   flex: none;
   gap: 8px;
-  height: 94px;
+  height: calc(72px + 2.4 * var(--size-xs));
   padding: 3px 3px 0;
   overflow-x: auto;
   scrollbar-width: none;
+  mask: linear-gradient(90deg, transparent, #000 var(--fade-left, 0px) calc(100% - var(--fade-right, 0px)), transparent);
 }
 
 .cameras::-webkit-scrollbar {
@@ -171,6 +173,7 @@
 }
 
 .cameras .name {
+  flex: none;
   line-height: 1.2;
   text-align: center;
 }
@@ -280,6 +283,33 @@
   height: 17px;
 }
 
+:root[data-layout="desk"] .title-about {
+  height: 1.3em;
+  overflow: hidden;
+  line-height: 1.3;
+}
+
+:root[data-layout="desk"] .title-about:has(.cause + .cause) {
+  height: 2.6em;
+}
+
+:root[data-layout="desk"] .title-about .cause {
+  max-width: 100%;
+}
+
+:root[data-layout="desk"] .title-about .name {
+  --lines: 1;
+}
+
+:root[data-layout="desk"] .title-words:has(.cause + .cause) h1 {
+  font-size: var(--size-lg);
+  -webkit-line-clamp: 2;
+}
+
+:root[data-layout="desk"] .title-words:has(.cause + .cause) h1.is-long {
+  font-size: var(--size-md);
+}
+
 :root[data-layout="desk"] .scene.has-details .stage {
   flex: 0 0 auto;
   aspect-ratio: 16 / 9;
@@ -327,6 +357,12 @@
 
   :root[data-layout="desk"] .title h1 {
     font-size: var(--size-lg);
+  }
+
+  :root[data-layout="desk"] .title h1.is-long {
+    font-size: var(--size-md);
+    line-height: 1.16;
+    -webkit-line-clamp: 3;
   }
 
   :root[data-layout="desk"] .title-facts {
@@ -400,11 +436,14 @@
 }
 
 :root[data-layout]:not([data-layout="desk"]) .title-facts {
-  position: relative;
+  flex-wrap: wrap;
+  margin-top: 5px;
+}
+
+:root[data-layout]:not([data-layout="desk"]) .title-when {
+  flex: 1 0 min-content;
   flex-wrap: wrap;
   height: 26px;
-  margin-top: 5px;
-  padding-right: 138px;
   overflow: hidden;
   line-height: 26px;
 }
@@ -415,9 +454,6 @@
 
 :root[data-layout]:not([data-layout="desk"]) .title-facts .chip {
   display: inline-flex;
-  position: absolute;
-  top: 0;
-  right: 0;
 }
 
 :root[data-layout]:not([data-layout="desk"]) .title .answers {
@@ -477,6 +513,11 @@
   grid-area: pic;
   aspect-ratio: 16 / 9;
   border-radius: 0;
+}
+
+:root[data-layout="side"] .stage {
+  width: 100%;
+  max-height: 100%;
 }
 
 :root[data-layout="top"] {
@@ -552,11 +593,7 @@
 
 :root:is([data-layout="top"], [data-layout="table"], [data-layout="side"]) .scene[data-cameras="names"] .cameras {
   gap: 7px;
-  padding: 4px 18px 0;
-}
-
-:root:is([data-layout="top"], [data-layout="table"], [data-layout="side"]) .cameras {
-  mask: linear-gradient(90deg, transparent, #000 var(--fade-left, 0px) calc(100% - var(--fade-right, 0px)), transparent);
+  padding: calc(4px + var(--camera-space, 0px)) 18px 0;
 }
 
 :root:is([data-layout="top"], [data-layout="table"], [data-layout="side"]) .scene[data-cameras="names"] .cameras button {
@@ -654,10 +691,6 @@
   display: none;
 }
 
-:root[data-layout="side"][data-rail="left"] .title-facts {
-  padding-right: 0;
-}
-
 :root[data-layout="side"][data-rail="left"][data-layout] .scene:not(.is-linked) .glance {
   display: grid;
   grid-area: txt;
@@ -719,16 +752,7 @@
 }
 
 :root[data-layout="low"][data-rail] .title-facts {
-  flex-wrap: nowrap;
-  height: auto;
-  min-height: 26px;
   margin: 0;
-  padding: 0;
-}
-
-:root[data-layout="low"][data-rail] .title-facts .chip {
-  position: static;
-  margin-left: auto;
 }
 
 :root[data-layout="low"] :is(.title-cameras, .live-tag ~ .title-time) {
@@ -838,40 +862,12 @@
     padding: 7px 16px 8px;
   }
 
-  :root[data-layout="phone"][data-rail] .title-words {
-    min-height: 3.9rem;
-  }
-
   :root[data-layout="phone"][data-rail] .title h1 {
     font-size: 1.125rem;
   }
 
   :root[data-layout="phone"][data-rail] .title h1.is-long {
     font-size: 0.875rem;
-  }
-
-  :root[data-layout="phone"] .title-about {
-    position: relative;
-    margin-top: 2px;
-    padding-right: 134px;
-  }
-
-  :root[data-layout="phone"] .title-about .cause {
-    padding-right: 8px;
-  }
-
-  :root[data-layout="phone"][data-rail] .title-facts {
-    position: absolute;
-    top: -2px;
-    right: 0;
-    width: 132px;
-    margin: 0;
-    padding: 0;
-    overflow: visible;
-  }
-
-  :root[data-layout="phone"] .title-facts > :not(.chip) {
-    display: none;
   }
 
   :root[data-layout="phone"][data-rail] .title-actions {
@@ -884,48 +880,43 @@
 }
 
 @media (max-height: 760px) and (max-width: 499px) {
+  :root[data-layout="phone"][data-rail] .title-words {
+    min-height: 3.9rem;
+  }
+
+  :root[data-layout="phone"][data-rail] .title-about {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 2px 8px;
+    margin-top: 2px;
+  }
+
   :root[data-layout="phone"] .title-about .cause + .cause {
-    margin-right: -134px;
-    padding-top: 4px;
-    padding-right: 0;
+    grid-column: 1 / -1;
+  }
+
+  :root[data-layout="phone"][data-rail] .title-facts {
+    grid-row: 1;
+    grid-column: 2;
+    margin: 0;
+  }
+
+  :root[data-layout="phone"][data-rail] .title-when {
+    display: none;
   }
 }
 
 @media (min-width: 500px) {
-  :root[data-layout="phone"] .title-about {
-    position: static;
-    margin-top: 3px;
-    padding: 0;
-  }
-
-  :root[data-layout="phone"][data-rail] .title-facts {
-    position: relative;
-    top: 0;
-    gap: 4px 8px;
-    width: auto;
-    padding-right: 0;
-  }
-
-  :root[data-layout="phone"][data-rail] .title-facts > :not(.chip) {
-    display: inline;
-  }
-
-  :root[data-layout="phone"][data-rail] .title-facts .chip {
-    position: static;
-    margin-left: auto;
-  }
-
-  :root[data-layout="phone"] .title-cameras::before {
-    margin-right: 8px;
-  }
-
   :root[data-layout="phone"][data-rail] .title-words {
     min-height: 0;
   }
 
   :root[data-layout="phone"][data-rail] .title-actions {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 46px 46px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-auto-columns: 46px;
+    grid-auto-flow: column;
     gap: 7px;
   }
 
@@ -952,7 +943,6 @@
   }
 
   :root[data-layout="phone"][data-rail] .title-facts {
-    flex-wrap: nowrap;
     margin-top: 6px;
   }
 
@@ -988,29 +978,12 @@
     padding: 10px 14px 0;
   }
 
+  :root[data-layout="phone"][data-rail] .title h1 {
+    -webkit-line-clamp: 3;
+  }
+
   :root[data-layout="phone"][data-rail] .title-facts {
-    gap: 0 8px;
-    height: auto;
-    margin-top: 6px;
-    line-height: 1.4;
-    overflow: visible;
-    white-space: normal;
-  }
-
-  :root[data-layout="phone"][data-rail] .title-time {
-    flex: 1 0 100%;
-  }
-
-  :root[data-layout="phone"][data-rail] .title-facts .chip {
-    margin: 0;
-  }
-
-  :root[data-layout="phone"] .title-cameras {
-    order: 1;
-  }
-
-  :root[data-layout="phone"] .title-cameras::before {
-    display: none;
+    gap: 5px 10px;
   }
 
   :root[data-layout="phone"][data-rail] .title-actions {
@@ -1044,6 +1017,33 @@
 :root[data-layout]:not([data-layout="desk"]) .scene.is-linked > .details.is-inline {
   grid-area: tl;
   margin: 0;
+}
+
+:root[data-layout="top"] .scene.is-linked[data-spread] {
+  grid-template-areas: "pic pic" "txt cam" "ctl ctl" "act act" "tl tl";
+  grid-template-rows: auto auto auto auto minmax(0, 1fr);
+}
+
+:root[data-layout="top"] .scene.is-linked[data-spread][data-cameras="none"] {
+  grid-template-areas: "pic pic" "txt txt" "ctl ctl" "act act" "tl tl";
+}
+
+:root[data-layout="top"] .scene.is-linked[data-spread][data-own-row] {
+  grid-template-areas: "pic pic" "txt txt" "cam cam" "ctl ctl" "act act" "tl tl";
+  grid-template-rows: auto auto auto auto auto minmax(0, 1fr);
+}
+
+:root[data-layout="top"][data-rail] .scene[data-spread] .title-words {
+  min-height: 0;
+}
+
+:root[data-layout="top"][data-rail] .scene[data-spread] .cameras {
+  align-self: center;
+  padding-bottom: 8px;
+}
+
+:root[data-layout="top"][data-rail] .scene[data-spread] .title-when {
+  flex: 0 1 auto;
 }
 
 :root[data-layout="phone"] .scene.is-linked > .details.is-inline {

@@ -21,7 +21,7 @@ function Where() {
   return <output data-testid="where" onClick={() => older && choose(older.id)}>{`${shot?.camera ?? "none"} ${time === null ? "" : exactClock(time)}${clip === null ? "" : ` clip ${clip}`}`}</output>;
 }
 
-function View({ inline }: { inline?: boolean }) {
+function View({ inline, spread }: { inline?: boolean; spread?: boolean }) {
   const { item, detail } = usePlace();
   const { error } = useReadPlace();
   const visit = useVisit();
@@ -35,7 +35,7 @@ function View({ inline }: { inline?: boolean }) {
         {!linked && <More item={item} />}
         {visit.report && <Report detail={detail} onClose={() => goBackTo(incidentAddress(item.id))} />}
       </div>
-      <Details item={item} detail={detail} error={error} inline={inline} onReport={() => openPath(reportAddress(item.id))} />
+      <Details item={item} detail={detail} error={error} inline={inline} spread={spread} onReport={() => openPath(reportAddress(item.id))} />
     </div>
   );
 }
@@ -45,9 +45,10 @@ export interface SceneProps {
   ask: (id: string) => Promise<IncidentDetail>;
   access: Session["access"];
   inline?: boolean;
+  spread?: boolean;
 }
 
-export default function Scene({ read, ask, access, inline }: SceneProps) {
+export default function Scene({ read, ask, access, inline, spread }: SceneProps) {
   const visit = useVisit();
   const [details] = useState(() => createDetails(ask));
   const [items] = useState(read);
@@ -61,7 +62,7 @@ export default function Scene({ read, ask, access, inline }: SceneProps) {
           <DetailsContext value={details}>
             <PlaceContext value={place}>
               <main id="page">
-                <View inline={inline} />
+                <View inline={inline} spread={spread} />
               </main>
               <Where />
               <Message />

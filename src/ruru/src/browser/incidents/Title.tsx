@@ -9,6 +9,7 @@ import { activityAddress } from "../address";
 import { live } from "../checks";
 import More from "../details/More";
 import { openPath } from "../history";
+import { useLayout } from "../layout";
 import { useAnswered } from "../useAnswer";
 import { useReply } from "../useReply";
 import { usePlacePart, usePlaceActions } from "./usePlace";
@@ -22,6 +23,7 @@ export default function Title({ item }: { item: IncidentItem }) {
   const cameras = usePlacePart((place) => place.cameras.length);
   const panel = usePlacePart((place) => place.panel);
   const { showPanel } = usePlaceActions();
+  const { layout } = useLayout();
   return (
     <header className="title">
       <div className="title-words">
@@ -29,9 +31,11 @@ export default function Title({ item }: { item: IncidentItem }) {
         <div className="title-about">
           <CauseLines item={item} named />
           <div className="title-facts">
-            {live(item) && <LiveTag />}
-            <span className="title-time">{`${dayName(item.started)} ${clock(item.started)}`}</span>
-            {cameras > 1 && <span className="title-cameras">{cameras} cameras</span>}
+            <span className="title-when">
+              {live(item) && <LiveTag />}
+              <span className="title-time">{`${dayName(item.started)} ${clock(item.started)}`}</span>
+              {cameras > 1 && <span className="title-cameras">{cameras} cameras</span>}
+            </span>
             <ThreatChip threat={item.threat} />
           </div>
         </div>
@@ -41,7 +45,7 @@ export default function Title({ item }: { item: IncidentItem }) {
         {question}
         {!linked && <IconButton className="title-activity" icon="activity" label="Activity" hint="Activity (A)" onClick={() => openPath(activityAddress(item.id))} />}
         <IconButton className="title-details" icon="panel" label="Details" hint="Details (D)" pressed={panel} onClick={() => showPanel(!panel)} />
-        {!linked && <More key={item.id} item={item} />}
+        {!linked && layout === "desk" && <More key={item.id} item={item} />}
       </div>
     </header>
   );

@@ -56,7 +56,7 @@
   --ease: cubic-bezier(0.22, 0.9, 0.24, 1);
 
   --rail-width: 84px;
-  --head-height: 76px;
+  --head-height: max(76px, 4.75rem);
   --time-width: 66px;
   --nav-height: 0px;
   --nav-space: calc(var(--nav-height) + env(safe-area-inset-bottom));
