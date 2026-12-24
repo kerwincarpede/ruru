@@ -1,7 +1,3 @@
-import "../App.css";
-import "../settings/settings.css";
-import "./theme.css";
-import "./browser.css";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { connectBrowser, Gone, openSession, SignedOut, type Session } from "../app/bridge";
 import { message } from "../settings/securityText";

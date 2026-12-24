@@ -8,7 +8,7 @@
 }
 
 .owl.on-wall {
-  --owl-bg: var(--wall);
+  --owl-bg: var(--well);
 }
 
 .owl-glow {
@@ -355,4 +355,21 @@
     animation: none !important;
     transition: none !important;
   }
+}
+
+:root.is-browser .owl {
+  flex: none;
+}
+
+:root.is-browser .owl:is(.is-awake, .is-puzzled) .owl-pupil {
+  transform: translate(var(--look-x, 0), var(--look-y, 0));
+  transition: transform 280ms ease-out;
+}
+
+:root.is-browser .owl :is(.owl-eye, .owl-lash, .owl-glow) {
+  transition: opacity 180ms ease;
+}
+
+:root.is-browser .owl.is-closed .owl-r :is(.owl-eye, .owl-lash) {
+  animation: none;
 }

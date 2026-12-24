@@ -1,7 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { signIn } from "../app/bridge";
-import Owl, { type OwlMood } from "../app/Owl";
+import type { OwlMood } from "../app/Owl";
+import Button from "../ui/Button";
+import TextField from "../ui/TextField";
 import { calm, gesture, lookAt } from "./gaze";
+import Lone from "./Lone";
 
 const WAKE_MS = 650;
 const LEAVE_MS = 520;
@@ -13,6 +16,7 @@ export default function SignIn({ onSignedIn, expired = false }: { onSignedIn: ()
   const [error, setError] = useState<string | null>(null);
   const [mood, setMood] = useState<OwlMood>("asleep");
   const [leaving, setLeaving] = useState(false);
+  const id = useId();
   const field = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -52,49 +56,30 @@ export default function SignIn({ onSignedIn, expired = false }: { onSignedIn: ()
     }
   };
   return (
-    <main className={`browser browser-alone${leaving ? " is-leaving" : ""}`}>
-      <Owl mood={mood} className="browser-owl" />
-      <h1>{expired ? "This link has expired" : "Ruru"}</h1>
-      {expired && (
-        <p className="browser-expired muted">
-          Alert links stop working 24 hours after their incident ends, or sooner after a new remote access password or when the person or incident is removed. Sign in to open Ruru.
-        </p>
-      )}
-      <form className="browser-sign-in" onSubmit={submit}>
-        <div className="field">
-          <label className="field-label" htmlFor="sign-in-password">
-            Remote access password
-          </label>
-          <input
-            ref={field}
-            id="sign-in-password"
-            type="password"
-            autoComplete="current-password"
-            autoFocus
-            aria-invalid={error !== null || undefined}
-            aria-describedby={error === null ? undefined : "sign-in-error"}
-            value={password}
-            onChange={(event) => type(event.target.value)}
-            onBlur={() => setMood((now) => (now === "closed" ? "awake" : now))}
-            onFocus={() => password && setMood((now) => (now === "awake" ? "closed" : now))}
-          />
-        </div>
-        <label className="browser-tick">
-          <input type="checkbox" checked={keep} aria-describedby="sign-in-keep-hint" onChange={(event) => setKeep(event.target.checked)} />
-          Keep me signed in
+    <Lone mood={mood} title={expired ? "This link has expired" : "Ruru"} leaving={leaving}>
+      {expired && <p>Links in alerts work for up to 24 hours after their incident ends. Sign in to open Ruru.</p>}
+      <form onSubmit={submit}>
+        <TextField
+          label="Remote access password"
+          field={field}
+          type="password"
+          autoComplete="current-password"
+          autoFocus
+          wrong={error}
+          value={password}
+          onChange={type}
+          onBlur={() => setMood((now) => (now === "closed" ? "awake" : now))}
+          onFocus={() => password && setMood((now) => (now === "awake" ? "closed" : now))}
+        />
+        <label className="alone-keep">
+          <input type="checkbox" checked={keep} aria-labelledby={`${id}-keep`} aria-describedby={`${id}-how-long`} onChange={(event) => setKeep(event.target.checked)} />
+          <b id={`${id}-keep`}>Keep me signed in</b>
+          <small id={`${id}-how-long`}>{keep ? "Until you stay away for 400 days" : "For 12 hours"}</small>
         </label>
-        <p id="sign-in-keep-hint" className="field-hint">
-          Until you have not opened Ruru here for 400 days. Otherwise for 12 hours.
-        </p>
-        {error && (
-          <p className="test-failed" role="alert" id="sign-in-error">
-            {error}
-          </p>
-        )}
-        <button type="submit" className="browser-button is-primary" disabled={!password || busy}>
-          {busy ? "Signing in…" : "Sign in"}
-        </button>
+        <Button submit kind="main" disabled={!password || busy}>
+          {busy ? "Signing in" : "Sign in"}
+        </Button>
       </form>
-    </main>
+    </Lone>
   );
 }

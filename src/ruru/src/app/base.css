@@ -42,6 +42,11 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+:where(button:disabled) {
+  cursor: default;
+  opacity: 0.6;
+}
+
 :where(a) {
   color: inherit;
 }
@@ -74,12 +79,6 @@ body {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-
-:root .owl {
-  --owl-brow: #ece0c8;
-  --owl-beak: #cdb48a;
-  --owl-glow: 0.38;
 }
 
 :root.is-browser,
