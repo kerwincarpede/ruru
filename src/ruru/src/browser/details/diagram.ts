@@ -1,4 +1,4 @@
-import type { Cite, Diagram, DiagramPlace, DiagramStep, IncidentPicture } from "../app/api";
+import type { Cite, Diagram, DiagramPlace, DiagramStep, IncidentDetail, IncidentPicture } from "../../app/api";
 
 export const DISC = 12;
 const GRID = 20;
@@ -20,6 +20,7 @@ const ASIDE = 5;
 const NUDGE = 7;
 const MOST_LINES = 3;
 const MOST_GUTTERS = 8;
+const NEAR = 3;
 
 export interface Point {
   x: number;
@@ -520,6 +521,16 @@ export function targetOf(step: DiagramStep, { pictures, events }: { pictures: In
   if (shown) return { picture: shown.picture };
   const event = step.cites.find((cite): cite is Extract<Cite, { event: number }> => "event" in cite && cite.event < events.length);
   return event ?? { at: step.at };
+}
+
+export function pictureOf(step: DiagramStep, detail: IncidentDetail): IncidentPicture | undefined {
+  const target = targetOf(step, detail);
+  if ("picture" in target) return detail.pictures.find(({ token }) => token === target.picture);
+  if (!("event" in target)) return undefined;
+  const { at, until, camera } = detail.events[target.event];
+  const end = until ?? detail.ended ?? Infinity;
+  const during = detail.pictures.filter((picture) => picture.camera === camera && picture.at >= at - NEAR && picture.at <= end + NEAR);
+  return during.sort((a, b) => Math.abs(a.at - step.at) - Math.abs(b.at - step.at))[0];
 }
 
 export function stepAt(steps: DiagramStep[], at: number, picture: string | null): number | null {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { IncidentDetail } from "../app/api";
 import { announce } from "./announce";
-import { stepAt, targetOf, type Target } from "./diagram";
+import { stepAt, targetOf, type Target } from "./details/diagram";
 import type { Watching } from "./watching";
 
 export const STEP_MS = 2600;

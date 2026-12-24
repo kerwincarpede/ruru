@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef } from "react";
 import type { Diagram as Drawing, DiagramActor, DiagramStep, IncidentDetail } from "../app/api";
 import { exactClock } from "../app/times";
 import Cites, { type CitesProps } from "./Cites";
-import { DISC, plan, type PlannedPlace } from "./diagram";
+import { DISC, plan, type PlannedPlace } from "./details/diagram";
 import { useWidth } from "./hooks";
 import Icon from "./Icon";
 import { pictureAddress } from "./incidentData";

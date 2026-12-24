@@ -1,0 +1,344 @@
+.route {
+  margin: 4px 0 14px;
+  container-type: inline-size;
+  scroll-margin-top: 12px;
+}
+
+.route-keys {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.route-keys [aria-disabled="true"] {
+  opacity: 0.45;
+}
+
+.route-count {
+  flex: 1;
+  padding-left: 8px;
+  color: var(--soft);
+}
+
+.route-body {
+  display: grid;
+  gap: 14px 28px;
+  margin-top: 12px;
+}
+
+.route-drawing {
+  min-width: 0;
+  max-width: 420px;
+}
+
+.route-rem {
+  width: 1rem;
+  height: 0;
+}
+
+.route .route-who {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.route .route-who li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  line-height: 1.25;
+}
+
+.route-portrait {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  overflow: hidden;
+  border: 2.5px solid var(--way);
+  border-radius: 50%;
+  background: var(--raised);
+}
+
+.route-portrait:is(.is-actor-1, .is-actor-3) {
+  border-radius: 10px;
+}
+
+.route-portrait img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.route-portrait,
+.route-leg,
+.route-stop,
+.route-number {
+  --way: var(--text);
+}
+
+:is(.route-portrait, .route-leg, .route-stop, .route-number).is-actor-1 {
+  --way: var(--green-text);
+}
+
+:is(.route-portrait, .route-leg, .route-stop, .route-number).is-actor-2 {
+  --way: var(--soft);
+}
+
+:is(.route-portrait, .route-leg, .route-stop, .route-number).is-actor-3 {
+  --way: var(--faint);
+}
+
+:is(.route-stop, .route-number).is-place {
+  --way: var(--soft);
+}
+
+.route-map {
+  display: block;
+  max-width: 100%;
+}
+
+.route-map text {
+  fill: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.route-wall {
+  fill: var(--panel);
+  stroke: var(--line);
+  stroke-width: 2;
+}
+
+.route-place rect {
+  fill: var(--bg);
+}
+
+.route-place path {
+  fill: none;
+}
+
+.route-place.is-open rect {
+  fill: var(--raised);
+}
+
+.route-place.is-outside rect {
+  fill: var(--well);
+}
+
+.route-place.is-building rect {
+  fill: var(--bg);
+  stroke: var(--mute);
+  stroke-width: 1.5;
+}
+
+.route-place .route-roof,
+.route-place.is-building .route-roof {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.route-rail {
+  stroke: var(--mute);
+  stroke-width: 2;
+}
+
+.route-place .route-post {
+  fill: var(--mute);
+}
+
+.route-leg {
+  transition: opacity 0.24s;
+}
+
+.route-leg path {
+  fill: none;
+}
+
+.route-line {
+  stroke: var(--way);
+  stroke-width: 3;
+  stroke-linejoin: round;
+}
+
+.route-leg.is-unseen .route-line {
+  stroke-dasharray: 5 4;
+}
+
+.route-leg .route-tip {
+  fill: var(--way);
+}
+
+.route-leg.is-here {
+  --way: var(--accent);
+}
+
+.route-leg.is-here:not(.is-unseen) .route-line {
+  stroke-dasharray: 1;
+  animation: route-go 0.7s ease-in-out;
+}
+
+.route-leg.is-here :is(.route-tip, .is-unseen .route-line) {
+  animation: fade 0.3s 0.4s backwards;
+}
+
+@keyframes route-go {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+
+.route-map .is-later {
+  opacity: 0.28;
+}
+
+.route-stop {
+  cursor: pointer;
+  transition: opacity 0.24s;
+}
+
+.route-reach {
+  fill: transparent;
+}
+
+.route-mark {
+  fill: var(--way);
+  stroke: var(--way);
+  stroke-width: 1.5;
+}
+
+:is(.route-stop, .route-number) .is-unseen,
+:is(.route-stop, .route-number).is-place .route-mark {
+  fill: var(--bg);
+}
+
+:is(.route-stop, .route-number) .is-unseen {
+  stroke-dasharray: 3 2.5;
+}
+
+.route .route-stop text,
+.route-number text {
+  fill: var(--bg);
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.route .route-stop .is-unseen ~ text,
+.route .route-stop.is-place text,
+.route-number .is-unseen ~ text,
+.route-number.is-place text {
+  fill: var(--way);
+}
+
+.route .route-stop.is-here,
+.route-number.is-here {
+  --way: var(--accent);
+}
+
+:is(.route-stop, .route-number).is-here .route-mark {
+  fill: var(--accent);
+  stroke-dasharray: none;
+}
+
+.route .route-stop.is-here text,
+.route-number.is-here text {
+  fill: var(--on-accent);
+}
+
+.route-ring {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+
+.route-stop:hover .route-mark {
+  stroke: var(--accent);
+}
+
+.route-number {
+  flex: none;
+  width: 1.625rem;
+  height: 1.625rem;
+}
+
+.route .route-key {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 0;
+  color: var(--soft);
+  font-size: var(--size-sm);
+}
+
+.route-key svg {
+  width: 34px;
+  height: 8px;
+}
+
+.route-key path {
+  stroke: var(--soft);
+  stroke-width: 3;
+  stroke-dasharray: 5 4;
+}
+
+.route-shown {
+  min-width: 0;
+}
+
+.route-shown > button {
+  display: block;
+  width: 100%;
+  border-radius: var(--radius-control);
+}
+
+.route-shown .picture {
+  border-radius: var(--radius-control);
+  cursor: zoom-in;
+}
+
+.route-shown > .picture {
+  align-content: center;
+  gap: 8px;
+  cursor: default;
+}
+
+.route-none {
+  color: var(--soft);
+  font-size: var(--size-sm);
+}
+
+.route .route-shown p {
+  margin: 9px 0 0;
+  line-height: 1.4;
+}
+
+.route-shown b {
+  display: block;
+  font-weight: 600;
+}
+
+.route-shown p span {
+  color: var(--soft);
+  font-size: var(--size-sm);
+}
+
+.route-body.is-shown .route-shown {
+  order: -1;
+}
+
+@container (min-width: 560px) {
+  .route-body.is-shown {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .route-body.is-shown .route-shown {
+    order: 0;
+  }
+}
