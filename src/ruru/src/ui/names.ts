@@ -10,6 +10,7 @@ export interface Words {
 
 const CUT = "…";
 const AND = " and ";
+const IN_A_WORD = /\S…|…\S/;
 
 export function whole({ before = "", names, after = "" }: Words): string {
   return before + names.join(AND) + after;
@@ -70,6 +71,7 @@ function cut({ before = "", names, after = "" }: Words, length: number, first: b
 export function fitWords(words: Words, others: ReadonlySet<string>, fits: (text: string) => boolean): string | null {
   const all = whole(words);
   if (fits(all)) return all;
+  const cuts: string[] = [];
   for (const first of words.names.length > 1 ? [false, true] : [false]) {
     let found: string | null = null;
     let low = 4;
@@ -83,7 +85,7 @@ export function fitWords(words: Words, others: ReadonlySet<string>, fits: (text:
         low = length + 1;
       }
     }
-    if (found) return found;
+    if (found) cuts.push(found);
   }
-  return null;
+  return cuts.find((text) => !IN_A_WORD.test(text)) ?? cuts[0] ?? null;
 }

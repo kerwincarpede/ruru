@@ -42,8 +42,9 @@ describe("a line with names in it", () => {
     expect(fit({ names: ["Driveway person sensor"], after: " and 2 more" }, 24)).toBe("Drivew…sensor and 2 more");
   });
 
-  it("cuts both of two names, or names the first and counts the other", () => {
-    expect(fit({ names: ["Driveway person sensor", "Front door motion"] }, 29)).toBe("Drivew…ensor and Front…otion");
+  it("cuts both of two names between words, or names the first and counts the other", () => {
+    expect(fit({ names: ["Main gate beam by the road", "Front door beam by the path"] }, 41)).toMatch(/^Main .*… .* and Front .*… .*path$/);
+    expect(fit({ names: ["Back door", "Kitchen motion"] }, 22)).toBe("Back door +1");
     expect(fit({ names: ["Front door motion", "Driveway person sensor"] }, 12)).toBe("Fron…tion +1");
   });
 });
