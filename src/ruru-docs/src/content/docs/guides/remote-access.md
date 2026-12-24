@@ -61,8 +61,10 @@ After 5 wrong passwords, signing in pauses for a minute. To sign out, choose **S
 
 **Home** starts with one line about your home: how many incidents are **to check**, or **All quiet**. Below it is the most serious one to check, or the newest when there is none, and the others are under **Lately**. **See all** opens [all incidents](#see-all-incidents). You can [answer from here](#answer-incidents).
 
-Three tiles say how Ruru is:
+Three tiles say how things are. The first two are there when the security agent [follows your Home Assistant](/ruru/guides/security-agent/#let-it-see-your-sensors), and **Home** then shows whichever of the others needs you most:
 
+- **The alarm:** whether it is off or armed, and since when.
+- **The doors:** **All closed**, or how many are open, of the doors, windows and garage doors among the sensors you chose.
 - **The cameras:** **All playing**, or how many are not. A camera counts as not playing until its video is back. The cameras that don't play, or that reconnected today, are listed below the tiles. Ruru forgets the count when it restarts.
 - **The security agent:** **Watching**, **On**, **Off** or **Not working**. While it is off and nothing is left to check, the heading says **Nobody is watching**. Without the agent, this tile is about Home Assistant.
 - **Ruru:** its version, and whether there is an update. **Home** checks for one when you open it and every 10 minutes while you look at it.

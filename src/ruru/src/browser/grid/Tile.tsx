@@ -1,6 +1,6 @@
 import "./tile.css";
 import type { IncidentItem } from "../../app/api";
-import { causeOf } from "../cause";
+import { causeOf, rang } from "../cause";
 import CauseLines from "../../ui/CauseLines";
 import Icon from "../../ui/Icon";
 import Name from "../../ui/Name";
@@ -51,7 +51,7 @@ export default function Tile({ item, now, bare = false, sought = "" }: TileProps
   return (
     <PageLink to={incidentAddress(item.id)} incident={item.id} className="incident-tile">
       <Picture src={item.picture && pictureAddress(item.id, item.picture)} className="incident-tile-picture">
-        {live(item) ? <LiveTag /> : !quiet && <ThreatChip threat={item.threat} />}
+        {live(item) ? <LiveTag alarm={rang(item)} /> : !quiet && <ThreatChip threat={item.threat} />}
         {!bare && pictures > 0 && (
           <span className="incident-tile-count number">
             <Icon name="picture" />

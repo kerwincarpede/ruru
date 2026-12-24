@@ -365,6 +365,16 @@
   background: var(--hover);
 }
 
+@container (max-width: 420px) {
+  .settings-row:has(> .settings-row-about + .button) {
+    flex-wrap: wrap;
+  }
+
+  .settings-row > .settings-row-about:has(+ .button) {
+    flex-basis: 60%;
+  }
+}
+
 .settings-row-about {
   flex: 1;
   min-width: 0;

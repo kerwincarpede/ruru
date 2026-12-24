@@ -10,6 +10,7 @@ import Name from "../../ui/Name";
 import Picture, { PictureLabel } from "../../ui/Picture";
 import ThreatChip from "../../ui/ThreatChip";
 import { incidentAddress } from "../address";
+import { rang } from "../cause";
 import { useDetail } from "../details";
 import { DOING } from "../following";
 import { useNow } from "../hooks";
@@ -59,7 +60,7 @@ export default function Alarm({ item, others, watching, children }: AlarmProps) 
   const page = useRef<HTMLDivElement>(null);
   useWhole(page);
   return (
-    <div ref={page} className="alarm" data-incident={item.id}>
+    <div ref={page} className={alarm ? "alarm" : "alarm is-calm"} data-incident={item.id}>
       <div className="alarm-top">
         <header className="alarm-head">
           <span className="alarm-icon">
@@ -106,8 +107,8 @@ export default function Alarm({ item, others, watching, children }: AlarmProps) 
           <ul className="alarm-others" aria-label="Also happening now">
             {others.map((other) => (
               <li key={other.id}>
-                <PageLink to={incidentAddress(other.id)} incident={other.id} className="home-problem is-live">
-                  <Icon name="siren" />
+                <PageLink to={incidentAddress(other.id)} incident={other.id} className={rang(other) ? "home-problem is-rung" : "home-problem is-live"}>
+                  <Icon name={rang(other) ? "siren" : "camera"} />
                   <span>
                     <b>Also now</b> {other.title}
                   </span>

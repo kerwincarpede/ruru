@@ -87,7 +87,7 @@ export default function BrowserApp({ reload = () => window.location.reload() }: 
   if (gate.at === "failed") {
     return (
       <Lone mood="puzzled">
-        <Problem text={gate.why} onRetry={retry} />
+        <Problem text={gate.why} onRetry={retry} quietly={again} />
       </Lone>
     );
   }

@@ -582,6 +582,40 @@ pub struct AgentHealth {
     message: Option<String>,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct House {
+    pub alarm: Option<AlarmState>,
+    pub doors: Vec<Door>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AlarmState {
+    pub state: String,
+    pub since: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Door {
+    pub name: String,
+    pub open: Option<bool>,
+    pub since: u64,
+}
+
+pub async fn house(agent: Option<&AgentHealth>) -> Option<House> {
+    if !agent.is_some_and(|agent| agent.running) {
+        return None;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        blocking(|files| Ok(files.live_now().house)).await.ok()?
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
 pub async fn health() -> Option<AgentHealth> {
     match security_agent().await {
         Ok(agent) => agent.supported.then_some(AgentHealth {

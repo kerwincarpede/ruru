@@ -15,6 +15,19 @@
   text-decoration: none;
 }
 
+.live-bar.is-calm {
+  background: var(--pale);
+  color: var(--on-pale);
+}
+
+.live-bar.is-calm em {
+  background: rgb(0 0 0 / 10%);
+}
+
+.live-bar.is-calm:focus-visible {
+  outline-color: var(--on-pale);
+}
+
 .activity > .live-bar {
   position: relative;
   flex: none;

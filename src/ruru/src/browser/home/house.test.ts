@@ -8,7 +8,7 @@ const settings: Settings = { frigateUrl: "http://f", fullScreen: true, wall: DEF
 const info = { name: "Ruru", version: "1.2.3", securityAgent: true };
 const agent = { enabled: true, running: true, connected: true, analysis: true, message: null };
 const wall = { reported: true, cameras: 6, shown: true, streams: true, problems: [], recovered: [] };
-const good: RuruStatus = { version: "1.2.3", up: 50_400, wall, homeAssistant: true, agent };
+const good: RuruStatus = { version: "1.2.3", up: 50_400, wall, homeAssistant: true, agent, house: null };
 const upToDate: Release = { channel: "stable", installed: "1.2.3", at: 0, version: null };
 
 const house = (status: RuruStatus | null, release: Release | null = upToDate, known = info) => houseOf(status, settings, known, true, release, 0);
@@ -49,6 +49,19 @@ describe("the state of the house", () => {
     expect(tile(good, 2, { ...upToDate, version: "2.0.0" })[0]).toBe("2.0.0 is ready");
     expect(tile(good, 2, { ...upToDate, version: undefined })[0]).toBe("Update not checked");
     expect(tile(good, 2, null)[0]).toBe("Checking");
+  });
+
+  it("puts the alarm and the doors first, and keeps what is wrong or new beside them", () => {
+    const door = (name: string, open: boolean | null) => ({ name, open, since: 0 });
+    const on = (state: string, doors: ReturnType<typeof door>[], more: Partial<RuruStatus> = {}, release?: Release) =>
+      house({ ...good, house: { alarm: { state, since: new Date(1970, 0, 1, 8, 5).getTime() / 1000 }, doors }, ...more }, release).tiles.map(({ value, about }) => [value, about]);
+    const playing = ["All playing", "6 cameras"];
+    expect(on("disarmed", [door("Back door", false)])).toEqual([["Alarm off", "Since 08:05"], ["All closed", "Back door"], playing]);
+    expect(on("armed_night", [door("Back door", true), door("Gate", null)])[1]).toEqual(["1 open", "Back door"]);
+    expect(on("armed_custom_bypass", [door("Back door", null), door("Gate", null)]).slice(0, 2)).toEqual([["Armed", "Since 08:05"], ["2 not known", "Of 2 doors"]]);
+    expect(on("triggered", []).map(([value]) => value)).toEqual(["Alarm went off", "All playing", "Watching"]);
+    expect(on("disarmed", [door("Gate", false)], {}, { ...upToDate, version: "2.0.0" })[2][0]).toBe("2.0.0 is ready");
+    expect(on("disarmed", [door("Gate", false)], { agent: { ...agent, running: false } })[2][0]).toBe("Not working");
   });
 
   it("knows when something is wrong, and that a stopped wall is not", () => {

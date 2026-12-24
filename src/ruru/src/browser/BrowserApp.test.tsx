@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CAMERAS_RETRY_MS } from "./useAdmin";
 import BrowserApp from "./BrowserApp";
+import { RETRY_MS } from "./Lone";
 import { DEFAULT_MQTT_SETTINGS, DEFAULT_WALL_OPTIONS, type Device, type HostControlsStatus, type People, type PersonInput, type RemoteAccess, type SecurityAgent, type Settings } from "../app/api";
 import { resetBridge } from "../app/bridge";
 import { INSTALL_POLL_MS } from "../app/updates";
@@ -385,6 +386,21 @@ describe("the pages", () => {
     answers["command/get_settings"] = () => settings;
     press("Try again");
     expect(await title("Updates")).toBeInTheDocument();
+  });
+});
+
+describe("Ruru out of reach at the start", () => {
+  it("tries again by itself until Ruru is back", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { session } = answers;
+    answers.session = () => new Failure(502, "");
+    render(<BrowserApp />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Ruru can’t be reached.");
+    await act(() => vi.advanceTimersByTimeAsync(RETRY_MS));
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    answers.session = session;
+    await act(() => vi.advanceTimersByTimeAsync(RETRY_MS));
+    await title("Frigate");
   });
 });
 

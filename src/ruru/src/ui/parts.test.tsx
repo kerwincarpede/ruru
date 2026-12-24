@@ -105,7 +105,7 @@ describe("what an incident shows", () => {
         {([null, "none", "low", "medium", "high"] as const).map((threat) => (
           <ThreatChip key={threat} threat={threat} />
         ))}
-        <LiveTag />
+        <LiveTag alarm />
       </>,
     );
     for (const text of ["Not assessed", "No threat", "Low threat", "Medium threat", "High threat", "Happening now"]) expect(screen.getByText(text)).toBeInTheDocument();

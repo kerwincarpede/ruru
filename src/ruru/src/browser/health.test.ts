@@ -7,7 +7,7 @@ const info = { name: "Ruru", version: "1.2.3", securityAgent: true };
 const now = new Date(2026, 0, 21, 12).getTime() / 1000;
 const agent = { enabled: true, running: true, connected: true, analysis: true, message: null };
 const wall = { reported: true, cameras: 2, shown: true, streams: true, problems: [], recovered: [] };
-const good: RuruStatus = { version: "1.2.3", up: 50_400, wall, homeAssistant: true, agent };
+const good: RuruStatus = { version: "1.2.3", up: 50_400, wall, homeAssistant: true, agent, house: null };
 const upToDate: Release = { channel: "stable", installed: "1.2.3", at: 0, version: null };
 
 const rows = (status: Partial<RuruStatus>, release: Release | null = upToDate, reachable = true, changed: Partial<Settings> = {}) =>

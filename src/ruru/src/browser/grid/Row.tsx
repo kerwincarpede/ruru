@@ -6,6 +6,7 @@ import Icon from "../../ui/Icon";
 import Picture from "../../ui/Picture";
 import ThreatChip, { LiveTag } from "../../ui/ThreatChip";
 import { incidentAddress } from "../address";
+import { rang } from "../cause";
 import { useReply } from "../useReply";
 import { marked, pictureAddress, VERDICTS, waits } from "../incidentData";
 import PageLink from "../PageLink";
@@ -52,7 +53,7 @@ export default function Row({ item, sought }: { item: IncidentItem; sought: stri
               )}
             </span>
             <span className="grid-row-threat">
-              {item.ended === null && <LiveTag />}
+              {item.ended === null && <LiveTag alarm={rang(item)} />}
               <ThreatChip threat={item.threat} />
             </span>
           </PageLink>

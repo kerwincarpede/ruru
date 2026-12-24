@@ -194,7 +194,7 @@ export default function Activity({ incident, day, handle, onClose }: ActivityPro
             found && (
               <>
                 <CauseLines item={found} alarmsOnly oneLine />
-                {live(found) && <LiveTag />}
+                {live(found) && <LiveTag alarm={rang(found)} />}
                 <span className="number">{`${shortDate(found.started)} ${clock(found.started)}`}</span>
               </>
             )

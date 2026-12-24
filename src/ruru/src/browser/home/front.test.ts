@@ -18,7 +18,7 @@ describe("the time in words", () => {
   });
 
   it("counts from when it began", () => {
-    expect([-3, 7, 65, 3600, 3725].map(sinceThen)).toEqual(["0:00 ago", "0:07 ago", "1:05 ago", "1:00:00 ago", "1:02:05 ago"]);
+    expect([-3, 7, 65, 3600, 3725].map(sinceThen)).toEqual(["0 s ago", "7 s ago", "1 min ago", "1 h 0 min ago", "1 h 2 min ago"]);
   });
 });
 

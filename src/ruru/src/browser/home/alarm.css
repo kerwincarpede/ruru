@@ -1,11 +1,26 @@
 .alarm {
-  --glow: rgb(217 47 63 / 34%);
+  --shine: 30%;
+  --glow: rgb(var(--ring) / var(--shine));
+  --tone: var(--red);
+  --on-tone: var(--on-red);
+  --tone-line: var(--red-line);
+  --tone-text: var(--red-text);
+  --ring: 242 73 90;
   height: 100%;
   overflow-y: auto;
   overscroll-behavior: contain;
   background: linear-gradient(180deg, var(--glow), transparent 40%);
   container-type: size;
   scrollbar-width: none;
+}
+
+.alarm.is-calm {
+  --shine: 9%;
+  --tone: var(--pale);
+  --on-tone: var(--on-pale);
+  --tone-line: rgb(233 231 226 / 45%);
+  --tone-text: var(--pale);
+  --ring: 233 231 226;
 }
 
 .alarm::-webkit-scrollbar {
@@ -31,7 +46,7 @@
 }
 
 .alarm-head p span {
-  color: var(--red-text);
+  color: var(--tone-text);
   font-weight: 600;
 }
 
@@ -42,18 +57,18 @@
   width: 46px;
   height: 46px;
   border-radius: var(--radius-control);
-  background: var(--red);
-  color: var(--on-red);
+  background: var(--tone);
+  color: var(--on-tone);
   animation: alarm-ring 1.8s infinite;
 }
 
 @keyframes alarm-ring {
   0% {
-    box-shadow: 0 0 0 0 rgb(242 73 90 / 60%);
+    box-shadow: 0 0 0 0 rgb(var(--ring) / 60%);
   }
   80%,
   100% {
-    box-shadow: 0 0 0 16px rgb(242 73 90 / 0%);
+    box-shadow: 0 0 0 16px rgb(var(--ring) / 0%);
   }
 }
 
@@ -94,7 +109,7 @@
   min-width: 0;
   min-height: 0;
   border-radius: calc(var(--radius) + 4px);
-  box-shadow: 0 0 0 2px var(--red-line);
+  box-shadow: 0 0 0 2px var(--tone-line);
 }
 
 .alarm-picture .picture {
@@ -190,8 +205,12 @@
   background: rgb(18 19 20 / 60%);
 }
 
-.home-problem.is-live .icon:first-child {
+.home-problem.is-rung .icon:first-child {
   color: var(--red-text);
+}
+
+.home-problem.is-live .icon:first-child {
+  color: var(--pale);
 }
 
 .alarm-events li {
@@ -215,15 +234,15 @@
   font-weight: 600;
 }
 
-.alarm-events .is-alarm b,
-.alarm-events em {
+.alarm-events .is-alarm b {
   color: var(--red-text);
-  font-style: normal;
-  font-weight: 600;
 }
 
 .alarm-events em {
   margin-left: auto;
+  color: var(--tone-text);
+  font-style: normal;
+  font-weight: 600;
 }
 
 .alarm-answer {
@@ -242,7 +261,6 @@
 }
 
 :root[data-layout="desk"] .alarm {
-  --glow: rgb(217 47 63 / 20%);
   display: grid;
   grid-template-areas:
     "picture head"

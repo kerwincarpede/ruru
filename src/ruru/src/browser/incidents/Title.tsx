@@ -6,6 +6,7 @@ import CauseLines from "../../ui/CauseLines";
 import ThreatChip, { LiveTag } from "../../ui/ThreatChip";
 import { useAccess } from "../access";
 import { activityAddress } from "../address";
+import { rang } from "../cause";
 import { live } from "../checks";
 import More from "../details/More";
 import { openPath } from "../history";
@@ -32,7 +33,7 @@ export default function Title({ item }: { item: IncidentItem }) {
           <CauseLines item={item} named />
           <div className="title-facts">
             <span className="title-when">
-              {live(item) && <LiveTag />}
+              {live(item) && <LiveTag alarm={rang(item)} />}
               <span className="title-time">{`${dayName(item.started)} ${clock(item.started)}`}</span>
               {cameras > 1 && <span className="title-cameras">{cameras} cameras</span>}
             </span>

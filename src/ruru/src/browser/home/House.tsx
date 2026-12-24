@@ -1,6 +1,6 @@
 import Icon from "../../ui/Icon";
 import Name from "../../ui/Name";
-import { WALL } from "../address";
+import { settingsAddress, WALL } from "../address";
 import type { Row } from "../health";
 import PageLink from "../PageLink";
 import type { House as HouseData, HouseTile } from "./house";
@@ -8,17 +8,27 @@ import type { House as HouseData, HouseTile } from "./house";
 const CAMERAS = 3;
 
 function Tile({ tile: { icon, value, about, to, wrong = false } }: { tile: HouseTile }) {
+  const className = wrong ? "home-tile is-wrong" : "home-tile";
+  const inside = (
+    <>
+      <span className="home-tile-icon">
+        <Icon name={icon} />
+      </span>
+      <span className="home-tile-words">
+        <b>{value}</b>
+        <span className="number">{about}</span>
+      </span>
+    </>
+  );
   return (
     <li>
-      <PageLink to={to} className={wrong ? "home-tile is-wrong" : "home-tile"}>
-        <span className="home-tile-icon">
-          <Icon name={icon} />
-        </span>
-        <span className="home-tile-words">
-          <b>{value}</b>
-          <span className="number">{about}</span>
-        </span>
-      </PageLink>
+      {to ? (
+        <PageLink to={to} className={className}>
+          {inside}
+        </PageLink>
+      ) : (
+        <div className={className}>{inside}</div>
+      )}
     </li>
   );
 }
@@ -59,8 +69,7 @@ export function Problems({ house, off }: { house: HouseData; off: boolean }) {
   const lines = house.problems.map(({ name, value, to = "" }) => ({ name, value, to, tiled: false }));
   const lost = house.cameras.filter(({ problem }) => problem);
   if (lost.length > 0) lines.push({ name: lost.length === 1 ? lost[0].name : `${lost.length} cameras`, value: "Not playing", to: WALL, tiled: true });
-  const agent = house.tiles.find(({ key }) => key === "agent");
-  if (off && agent) lines.push({ name: "The security agent is off", value: "", to: agent.to, tiled: false });
+  if (off) lines.push({ name: "The security agent is off", value: "", to: settingsAddress("security-agent"), tiled: false });
   if (lines.length === 0) return null;
   return (
     <ul className="home-problems" aria-label="Problems">

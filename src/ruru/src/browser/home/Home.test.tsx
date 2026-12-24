@@ -21,6 +21,7 @@ const good: RuruStatus = {
   wall: { reported: true, cameras: 2, shown: true, streams: true, problems: [], recovered: [] },
   homeAssistant: true,
   agent: { enabled: true, running: true, connected: true, analysis: true, message: null },
+  house: null,
 };
 
 let answers: Record<string, (body: never) => unknown>;
@@ -213,7 +214,7 @@ describe("while something is going on", () => {
     expect(await heading("Gate beam and Yard door")).toBeInTheDocument();
     expect(screen.getByText("The alarm went off")).toBeInTheDocument();
     expect(screen.getByText("Someone outside")).toBeInTheDocument();
-    expect(screen.getByText(/^10:0\d ago$/)).toBeInTheDocument();
+    expect(screen.getByText("10 min ago")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Lately" })).not.toBeInTheDocument();
     const strip = within(await screen.findByRole("list", { name: "Earlier pictures" }));
     expect(strip.getAllByRole("button")).toHaveLength(2);

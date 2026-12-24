@@ -203,11 +203,16 @@
 .live-tag {
   padding: 1px 8px;
   border-radius: var(--radius-small);
-  background: var(--red);
-  color: var(--on-red);
+  background: var(--pale);
+  color: var(--on-pale);
   font-size: var(--size-sm);
   font-weight: 650;
   white-space: nowrap;
+}
+
+.live-tag.is-alarm {
+  background: var(--red);
+  color: var(--on-red);
 }
 
 .cause {

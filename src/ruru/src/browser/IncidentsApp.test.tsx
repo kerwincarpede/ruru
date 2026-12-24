@@ -52,6 +52,13 @@ describe.each(["incidents", "incident"])("access to %s", (access) => {
   });
 });
 
+const signsOut = () => {
+  answers["sign-out"] = () => {
+    answers.session = () => new Failure(401, "");
+    return null;
+  };
+};
+
 describe("someone with incidents only", () => {
   it("gets the incidents wherever they go, and nothing else", async () => {
     at("/settings/people");
@@ -77,7 +84,7 @@ describe("someone with incidents only", () => {
     answers["sign-out"] = () => new Failure(502, "");
     await signOut();
     expect(await screen.findAllByText(/^Ruru can’t be reached/)).not.toHaveLength(0);
-    answers["sign-out"] = () => null;
+    signsOut();
     await signOut();
     expect(await screen.findByLabelText("Remote access password")).toBeInTheDocument();
     expect(screen.queryByText(/expired/)).not.toBeInTheDocument();
@@ -85,6 +92,7 @@ describe("someone with incidents only", () => {
 
   it("saves an answer still to be undone before signing out, and leaves none behind", async () => {
     answers["command/respond_to_incident"] = () => null;
+    signsOut();
     at("/incidents");
     render(<BrowserApp />);
     fireEvent.click(await screen.findByRole("button", { name: /All fine/ }));

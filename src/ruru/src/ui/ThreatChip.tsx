@@ -21,6 +21,6 @@ export default function ThreatChip({ threat }: { threat: Assessment["threat"] })
   );
 }
 
-export function LiveTag() {
-  return <span className="live-tag">Happening now</span>;
+export function LiveTag({ alarm }: { alarm: boolean }) {
+  return <span className={alarm ? "live-tag is-alarm" : "live-tag"}>Happening now</span>;
 }

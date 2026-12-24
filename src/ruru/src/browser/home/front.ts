@@ -26,7 +26,7 @@ export function dayWords(at: number, now: number): string {
 
 export const when = (at: number, now: number) => `${dayWords(at, now)} ${clock(at)}`;
 
-function inWords(at: number, now: number): string {
+export function inWords(at: number, now: number): string {
   return when(at, now).replace("Today ", "").replace("Yesterday", "yesterday");
 }
 
@@ -109,10 +109,10 @@ export function heard(item: IncidentItem): Heard {
 
 export function sinceThen(seconds: number): string {
   const all = Math.max(0, Math.round(seconds));
-  const two = (part: number) => String(part).padStart(2, "0");
   const hours = Math.floor(all / HOUR);
   const minutes = Math.floor(all / 60) % 60;
-  return hours > 0 ? `${hours}:${two(minutes)}:${two(all % 60)} ago` : `${minutes}:${two(all % 60)} ago`;
+  if (hours > 0) return `${hours} h ${minutes} min ago`;
+  return minutes > 0 ? `${minutes} min ago` : `${all} s ago`;
 }
 
 export interface Shot {
