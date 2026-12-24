@@ -1,4 +1,6 @@
 import type { AppInfo, RuruStatus, Settings } from "../../app/api";
+import { cameraLabel } from "../../app/frigate";
+import { dateValue } from "../../app/times";
 import { versionLabel } from "../../app/updates";
 import type { IconName } from "../../ui/Icon";
 import { settingsAddress, WALL } from "../address";
@@ -17,7 +19,7 @@ export interface HouseTile {
 
 export interface House {
   tiles: HouseTile[];
-  cameras: Row[];
+  brief: string;
   problems: Row[];
 }
 
@@ -54,7 +56,31 @@ function home({ house }: RuruStatus, now: number): HouseTile[] {
   return tiles;
 }
 
-function cameras(status: RuruStatus | null): HouseTile {
+const isOn = (state: string | undefined) => state !== undefined && state.startsWith("armed");
+
+function ajar({ house }: RuruStatus): Row[] {
+  const open = house?.doors.filter((door) => door.open) ?? [];
+  if (open.length === 0 || !isOn(house?.alarm?.state)) return [];
+  return [{ name: open.length === 1 ? open[0].name : `${open.length} doors`, value: "Open while the alarm is on", problem: true }];
+}
+
+function briefly(status: RuruStatus): string {
+  const { house } = status;
+  const open = house?.doors.filter((door) => door.open) ?? [];
+  const shut = house && house.doors.length > 0 && house.doors.every((door) => door.open === false) ? "doors closed" : null;
+  const doors = open.length > 1 ? `${open.length} doors open` : open.length === 1 ? `${open[0].name} open` : shut;
+  const alarm = house?.alarm ? (ALARM[house.alarm.state] ?? "Armed") : null;
+  const said = [alarm, ajar(status).length === 0 && doors].filter(Boolean).join(", ");
+  return said.charAt(0).toUpperCase() + said.slice(1);
+}
+
+function lost(status: RuruStatus): Row[] {
+  const down = wallPlays(status) ? status.wall.problems : [];
+  if (down.length === 0) return [];
+  return [{ name: down.length === 1 ? `${cameraLabel(down[0])} camera` : `${down.length} cameras`, value: "Not playing", problem: true, to: WALL }];
+}
+
+function cameras(status: RuruStatus | null, now: number): HouseTile {
   const tile = { key: "cameras", icon: "camera" as const, to: WALL };
   if (!status) return { ...tile, value: WAITING, about: "Cameras" };
   const { wall } = status;
@@ -63,7 +89,10 @@ function cameras(status: RuruStatus | null): HouseTile {
   if (!wall.streams) return { ...tile, value: "Not showing", about: "The wall’s streams are stopped" };
   if (!wall.shown) return { ...tile, value: "Not showing", about: "Ruru’s window is hidden" };
   const down = wall.problems.length;
-  return down > 0 ? { ...tile, value: `${down} not playing`, about: `Of ${count}`, wrong: true } : { ...tile, value: wall.cameras === 0 ? "None on the wall" : "All playing", about: count };
+  if (down > 0) return { ...tile, value: `${down} not playing`, about: `Of ${count}`, wrong: true };
+  const back = wall.recovered.filter(({ at }) => at.some((time) => dateValue(time) === dateValue(now)));
+  const about = back.length === 0 ? count : `${back.length === 1 ? cameraLabel(back[0].camera) : back.length} reconnected`;
+  return { ...tile, value: wall.cameras === 0 ? "None on the wall" : "All playing", about };
 }
 
 function agent(status: RuruStatus | null): HouseTile {
@@ -93,13 +122,13 @@ export function houseOf(status: RuruStatus | null, settings: Settings, info: App
   const rows = status ? statusRows(status, settings, info, reachable, release, now) : [];
   const first = status ? home(status, now) : [];
   const weight = ({ wrong, news }: HouseTile) => (wrong ? 2 : news ? 1 : 0);
-  const rest = [cameras(status), info.securityAgent ? agent(status) : homeAssistant(status), ruru(status, settings, info, release)];
+  const rest = [cameras(status, now), info.securityAgent ? agent(status) : homeAssistant(status), ruru(status, settings, info, release)];
   const kept = [...rest].sort((a, b) => weight(b) - weight(a)).slice(0, TILES - first.length);
   return {
     tiles: [...first, ...rest.filter((tile) => kept.includes(tile))],
-    cameras: rows.filter(({ to }) => !to),
-    problems: rows.filter(({ problem, to }) => problem && to),
+    brief: status ? briefly(status) : "",
+    problems: status ? [...ajar(status), ...rows.filter(({ problem, to }) => problem && to), ...lost(status)] : [],
   };
 }
 
-export const wrongIn = (status: RuruStatus | null, { problems }: House) => problems.length > 0 || (status !== null && wallPlays(status) && status.wall.problems.length > 0);
+export const wrongIn = ({ problems }: House) => problems.length > 0;

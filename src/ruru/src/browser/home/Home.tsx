@@ -80,7 +80,7 @@ export default function Home({ settings, info, reachable, release, onRelease }: 
       </Alarm>
     );
   }
-  const { title, mood } = greeting({ check: check.length, agent, watching, wrong: error !== null || wrongIn(status, house), told: status !== null, reached: ok });
+  const { title, mood } = greeting({ check: check.length, agent, watching, wrong: error !== null || wrongIn(house), told: status !== null, reached: ok });
   return (
     <div ref={page} className={["home", !main && "is-bare", main && lately.length === 0 && "is-single"].filter(Boolean).join(" ")} onPointerOver={look}>
       <header className="home-hello">
@@ -90,6 +90,7 @@ export default function Home({ settings, info, reachable, release, onRelease }: 
             {title}
           </h1>
           {agent && <p className="number">{lastSeen(items, watching, now)}</p>}
+          {house.brief && <p className="home-brief">{house.brief}</p>}
           <Clear items={wait} more={asks} onCleared={start} />
         </div>
       </header>

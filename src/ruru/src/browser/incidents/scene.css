@@ -651,6 +651,10 @@
   display: none;
 }
 
+:root:is([data-layout="top"], [data-layout="table"], [data-layout="side"]) .scene[data-cameras="names"] .cameras .name {
+  opacity: 1;
+}
+
 :root:is([data-layout="top"], [data-layout="table"], [data-layout="side"]) .glance {
   display: none;
   grid-area: mid;

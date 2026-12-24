@@ -134,7 +134,7 @@ export function LiveAi({ agent, saved, draft: { ai }, problem, onAi, remote = fa
       <SelectRow
         id="security-ai"
         label="AI"
-        hint="Says whether a person or vehicle is really there and how serious it is, at most once a minute. While the alarm is on, every 5 seconds until it is sure."
+        hint="Looks at most once a minute. While the alarm is on, every 5 seconds until it is sure."
         value={ai.provider}
         options={providers}
         onChange={choose}
@@ -164,7 +164,7 @@ export function ReportAi({ saved, draft, problem, onReport, remote = false }: Om
       <SelectRow
         id="report-ai"
         label="AI for reports"
-        hint="Says what happened once it is over. Without an AI, a report has only the facts Ruru collected."
+        hint="Says what happened once it is over. Without an AI, a report has only the facts."
         value={own?.provider ?? "same"}
         options={[{ value: "same", label: "Same as above" }, ...providers]}
         onChange={choose}

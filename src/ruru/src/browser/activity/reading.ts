@@ -23,9 +23,10 @@ export function readIncident(story: IncidentStory): Line[] {
     const said = kind === "alarm" ? (later ? "The alarm went off as well" : "The alarm went off") : kind === "camera" ? "Started by a camera" : "Asked for";
     add(at, name === "Alarm" ? said : `${said}: ${name}`);
   }
-  for (const { name, about, shots, lit, id } of tracks) {
+  for (const { name, about, shots, seen, lit, id } of tracks) {
     const pictures = shots.length > 0 && !about.startsWith(some(shots.length)) ? `, ${some(shots.length)}` : "";
-    const first = lit.length > 0 ? story.map.toTime(lit[0]) : null;
+    const begun = seen[0]?.from ?? lit[0];
+    const first = begun === undefined ? null : story.map.toTime(begun);
     if (about) add(first, `${name}: ${about}${pictures}`);
     const uses = links.filter(({ from }) => from === `camera:${id}`).map(({ to }) => to);
     if (uses.includes("report")) lines.push({ at: Infinity, time: null, text: `The report uses ${name}` });

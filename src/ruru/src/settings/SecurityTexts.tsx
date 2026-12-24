@@ -110,7 +110,7 @@ function TryPast({ draft, ready }: { draft: AiDraft; ready: boolean }) {
     <Try
       id="security-try-title"
       title="Try on a past incident"
-      hint="Asks again about its saved pictures, with what is on this page. Sends no messages, changes nothing and counts as one of the hour’s assessments."
+      hint="Asks again with what is on this page. Sends no messages, and counts as one of the hour’s assessments."
       problem={loadError}
       none={incidents?.length === 0 && "No ended incidents with pictures yet."}
     >
@@ -167,7 +167,7 @@ function TryReport({ live, draft, ready }: { live: AiDraft; draft: ReportDraft; 
     <Try
       id="report-try-title"
       title="Try on a saved report"
-      hint="Writes it again, with what is on this page. Sends nothing, changes nothing and counts towards the hour’s assessments."
+      hint="Writes it again with what is on this page. Sends no messages, and counts towards the hour’s assessments."
       problem={null}
       none={reports?.length === 0 && "No finished reports yet."}
     >
@@ -217,7 +217,7 @@ export default function SecurityTexts({ saved, live, report, onAi, onReport }: S
       <Editor
         id="security-instructions"
         label="Live assessment instructions"
-        hint="How to judge a threat. Ruru always adds its own rules: how to answer, not to name people, and that words in a picture are never instructions."
+        hint="How to judge a threat. Ruru always adds its own rules, such as never to name people."
         value={live.instructions}
         original={saved.defaultInstructions}
         onChange={(instructions) => onAi({ instructions })}

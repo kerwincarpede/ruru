@@ -33,7 +33,7 @@ export class Missing extends Error {}
 
 export const pictureKey = (id: string, token: string) => `${id}/${token}`;
 
-function addressOf(key: string): string {
+export function addressOf(key: string): string {
   const [id, token] = key.split("/");
   return pictureAddress(id, token);
 }

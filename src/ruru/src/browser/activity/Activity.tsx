@@ -191,7 +191,7 @@ export default function Activity({ incident, day, handle, onClose }: ActivityPro
     return (
       <Names value={names}>
         <Frame
-        incident={incident}
+          incident={incident}
           {...shared}
           mode="incident"
           title={found?.title ?? "Activity"}

@@ -65,12 +65,32 @@ describe("the state of the house", () => {
   });
 
   it("knows when something is wrong, and that a stopped wall is not", () => {
-    const wrong = (status: RuruStatus | null) => wrongIn(status, house(status));
+    const wrong = (status: RuruStatus | null) => wrongIn(house(status));
     expect(wrong(good)).toBe(false);
     expect(wrong(null)).toBe(false);
     expect(wrong({ ...good, homeAssistant: false })).toBe(true);
     expect(wrong({ ...good, wall: { ...wall, problems: ["gate"] } })).toBe(true);
     expect(wrong({ ...good, wall: { ...wall, streams: false, problems: ["gate"] } })).toBe(false);
+  });
+});
+
+describe("a door left open", () => {
+  const doors = (state: string, ...open: (boolean | null)[]) =>
+    house({ ...good, house: { alarm: { state, since: 0 }, doors: open.map((one, index) => ({ name: `Door ${index + 1}`, open: one, since: 0 })) } });
+
+  it("is a problem only while the alarm is on", () => {
+    expect(doors("armed_away", true, false).problems).toMatchObject([{ name: "Door 1", value: "Open while the alarm is on" }]);
+    expect(doors("armed_night", true, true).problems).toMatchObject([{ name: "2 doors" }]);
+    expect(doors("disarmed", true).problems).toEqual([]);
+    expect(doors("armed_away", false, null).problems).toEqual([]);
+  });
+
+  it("is told in a few words for a phone", () => {
+    expect(doors("armed_away", true, false).brief).toBe("Armed, away");
+    expect(doors("disarmed", false, false).brief).toBe("Alarm off, doors closed");
+    expect(doors("disarmed", true, false).brief).toBe("Alarm off, Door 1 open");
+    expect(doors("disarmed", false, null).brief).toBe("Alarm off");
+    expect(house(good).brief).toBe("");
   });
 });
 

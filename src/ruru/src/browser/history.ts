@@ -34,6 +34,7 @@ let visit: Visit = { ...whereAt(window.location.pathname, entry.beneath), turn: 
 let seen = placeNow();
 let returning = false;
 let arriving: { path: string; kept: Kept } | null = null;
+let landing: { path: string; kept: () => Kept } | null = null;
 let following: { path: string; timer: ReturnType<typeof setTimeout> } | null = null;
 let followed = -Infinity;
 
@@ -101,11 +102,15 @@ function onPop(): void {
     clearTimeout(following.timer);
     following = null;
   }
+  const reached = landing?.path === window.location.pathname ? landing.kept() : null;
   entry = next;
   if (arriving) {
     entry = { ...entry, kept: { ...entry.kept, ...arriving.kept } };
     write(arriving.path);
     arriving = null;
+  } else if (reached) {
+    entry = { ...entry, kept: { ...entry.kept, ...reached } };
+    write(window.location.pathname);
   } else if (stateNow()?.place === undefined) write(window.location.pathname);
   show();
 }
@@ -192,11 +197,19 @@ export function closeOver(to?: { path: string; kept: Kept }): void {
   settle();
   const now = visitNow();
   if (!now.over) return;
-  if (entry.over === 0) return replacePath(to?.path ?? now.beneath, to?.kept);
+  if (entry.over === 0) return replacePath(to?.path ?? now.beneath, to?.kept ?? (landing?.path === now.beneath ? landing.kept() : undefined));
   const guard = blocking({ ...now, path: now.beneath, over: null });
   if (guard) return ask(guard, () => closeOver(to));
   arriving = to ?? null;
   window.history.go(-entry.over);
+}
+
+export function landAt(path: string, kept: () => Kept): () => void {
+  const mine = { path, kept };
+  landing = mine;
+  return () => {
+    if (landing === mine) landing = null;
+  };
 }
 
 export function goBackTo(path: string): void {

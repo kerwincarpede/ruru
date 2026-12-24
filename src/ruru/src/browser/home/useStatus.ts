@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ruruStatus, type RuruStatus, type UpdateChannel } from "../../app/api";
 import { checkForUpdate } from "../../app/updates";
+import { reachNow, useReach } from "../../app/reach";
 import type { Release } from "../health";
 import { useLive } from "../useLive";
 
@@ -22,8 +23,9 @@ const ask = () =>
 
 export function useStatus(): { status: RuruStatus | null; at: number; error: string | null } {
   const { value, at, error } = useLive(ask, STATUS_MS);
-  const [kept] = useState(() => (last && Date.now() - last.at < KEPT_MS ? last : null));
-  return value || error || !kept ? { status: value, at, error } : { status: kept.status, at: kept.at / 1000, error };
+  const [kept] = useState(() => (last && (!reachNow().ok || Date.now() - last.at < KEPT_MS) ? last : null));
+  const { ok } = useReach();
+  return value || (error && ok) || !kept ? { status: value, at, error } : { status: kept.status, at: kept.at / 1000, error };
 }
 
 export function useRelease(installed: string | undefined, at: number, channel: UpdateChannel, release: Release | null, onRelease: (release: Release) => void): Release | null {

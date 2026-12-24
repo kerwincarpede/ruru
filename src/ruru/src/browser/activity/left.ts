@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
-import { keep, keptNow, visitNow } from "../history";
+import { keep, keptNow, landAt, visitNow } from "../history";
 import type { Player } from "./player";
 import type { TimeMap } from "./time";
 
@@ -17,11 +17,13 @@ export function leftIn(path: string): Left | null {
   return left?.path === path ? left : null;
 }
 
-export function useLeft(player: Player, path: string, map: TimeMap, camera: string | null = null): () => void {
+export function useLeft(player: Player, path: string, map: TimeMap, camera: string | null = null, beneath: string | null = null): () => void {
   const last = useRef<number | null>(null);
+  const moved = useRef(false);
   const put = useCallback(() => {
     const { play } = player.now();
     last.current = play;
+    moved.current = true;
     if (visitNow().path !== path) return;
     const at = map.toTime(play);
     keep(NAME, { path, at, inside: play - map.toPlay(at), camera });
@@ -33,5 +35,9 @@ export function useLeft(player: Player, path: string, map: TimeMap, camera: stri
       if (play !== last.current && (!playing || Math.abs(play - (last.current ?? 0)) > APART)) put();
     });
   }, [player, put]);
+  useEffect(() => {
+    if (beneath === null) return;
+    return landAt(beneath, () => (moved.current ? { at: map.toTime(player.now().play), camera } : {}));
+  }, [beneath, player, map, camera]);
   return put;
 }

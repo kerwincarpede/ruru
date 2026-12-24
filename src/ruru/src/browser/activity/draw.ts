@@ -1,3 +1,4 @@
+import { addressOf } from "../incidents/pictures";
 import type { Lane } from "./lanes";
 import type { Pulse, Tone } from "./model";
 import { pointAt, type Path } from "./paths";
@@ -242,7 +243,7 @@ function movePulse({ put }: Movers, path: Path, tone: Tone, { at, travel, face }
   }
   const [x, y] = pointAt(path, head);
   put(`glow ${tone}`, x, y, ` scale(${((face ? 0.7 : 0.53) * fade).toFixed(3)})`, fade);
-  if (face) put(`face ${tone} ${face}`, x, y, ` scale(${(part < 1 ? Math.min(1, 0.4 + part * 2.4) : fade).toFixed(3)})`, fade, (style) => (style.backgroundImage = `url("${encodeURI(face)}")`));
+  if (face) put(`face ${tone} ${face}`, x, y, ` scale(${(part < 1 ? Math.min(1, 0.4 + part * 2.4) : fade).toFixed(3)})`, fade, (style) => (style.backgroundImage = `url("${addressOf(face)}")`));
   else put("bead", x, y, "", fade);
 }
 

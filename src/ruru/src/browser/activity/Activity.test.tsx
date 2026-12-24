@@ -164,6 +164,24 @@ describe("one incident", () => {
     expect(again.getByRole("button", { name: "Play" })).toBeInTheDocument();
   });
 
+  it.each(["Escape", "Back"])("leaves the incident at the moment reached, with %s", async (way) => {
+    window.history.replaceState(null, "", "/incidents/a1");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    render(<BrowserApp />);
+    await screen.findByRole("heading", { level: 1, name: "People at the gate" });
+    await pass(200);
+    key("a");
+    const sheet = within(await screen.findByRole("dialog", { name: "Activity" }));
+    await pass(50);
+    fireEvent.click(sheet.getByRole("button", { name: `Camera 2 ${exactClock(START + 32)}` }));
+    if (way === "Back") act(() => window.history.back());
+    else key(way);
+    await waitFor(() => expect(path()).toBe("/incidents/a1"));
+    await pass(600);
+    expect(screen.queryByRole("dialog", { name: "Activity" })).toBeNull();
+    expect(screen.getByRole("slider", { name: "Moment" })).toHaveAttribute("aria-valuetext", expect.stringContaining(exactClock(START + 32)));
+  });
+
   it("goes to the incidents beside it, and to its day", async () => {
     const sheet = await open("/activity/a1", "People at the gate");
     expect(sheet.getByRole("button", { name: "Newer incident" })).toBeDisabled();

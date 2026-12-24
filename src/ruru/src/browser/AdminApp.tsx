@@ -35,9 +35,9 @@ export default function AdminApp({ reload, onSignedOut }: { reload: () => void; 
   const shown = () => {
     if (page === "incidents") return <Incidents supported={supported} />;
     if (page === "grid") return <Grid supported={supported} />;
+    if (page === "home") return <Home settings={loaded.settings} info={loaded.info} reachable={admin.cameras !== null} release={release} onRelease={setRelease} />;
     if (problem && !over) return <Lone mood="puzzled">{problem}</Lone>;
     if (!open) return null;
-    if (page === "home") return <Home settings={loaded.settings} info={loaded.info} reachable={admin.cameras !== null} release={release} onRelease={setRelease} />;
     return <Wall key={admin.opened} settings={loaded.settings} cameras={admin.cameras && admin.cameras.map((camera) => camera.name)} onSettings={(settings) => admin.change(() => settings)} onRetry={admin.lookAgain} />;
   };
   return (

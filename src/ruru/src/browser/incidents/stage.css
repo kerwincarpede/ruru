@@ -385,6 +385,8 @@
   margin: 0 14px;
   cursor: ew-resize;
   touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .track::before {

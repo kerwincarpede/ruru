@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_MQTT_SETTINGS, DEFAULT_WALL_OPTIONS, type IncidentDetail, type IncidentItem, type RuruStatus } from "../../app/api";
 import { resetBridge } from "../../app/bridge";
@@ -319,7 +319,6 @@ describe("what is wrong, on Home", () => {
     expect(problems().getByRole("link", { name: /Home Assistant.*Not connected/ })).toHaveAttribute("href", "/settings/home-assistant");
     expect(problems().getByRole("link", { name: /Garage camera.*Not playing/ })).toHaveAttribute("href", "/wall");
     expect(status().getByRole("link", { name: /1 not playing/ })).toHaveAttribute("href", "/wall");
-    expect(within(status().getByRole("list", { name: "Cameras" })).getByText("Garage")).toBeInTheDocument();
     expect(await status().findByRole("link", { name: /2.0.0 is ready/ })).toHaveAttribute("href", "/settings/updates");
   });
 
@@ -328,7 +327,6 @@ describe("what is wrong, on Home", () => {
     render(<BrowserApp />);
     await heading("Ruru needs attention");
     expect(problems().getByRole("link", { name: "5 cameras Not playing" })).toBeInTheDocument();
-    expect(within(status().getByRole("list", { name: "Cameras" })).getByRole("link", { name: "2 more" })).toHaveAttribute("href", "/wall");
   });
 
   it("never says that all is well when it can't tell", async () => {
@@ -352,6 +350,18 @@ describe("what is wrong, on Home", () => {
     await pass(STATUS_MS * 4);
     expect(now("Out of reach")).toBeInTheDocument();
     expect(lately().getByRole("link", { name: /Cat b/ })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("keeps it on the way back from an incident as well", async () => {
+    render(<BrowserApp />);
+    await heading("All quiet");
+    fireEvent.click(lately().getByRole("link", { name: /Cat b/ }));
+    await waitFor(() => expect(screen.queryByRole("heading", { level: 1, name: "All quiet" })).toBeNull());
+    down = true;
+    fireEvent.click(screen.getByRole("link", { name: "Home" }));
+    expect(await heading("Out of reach")).toBeInTheDocument();
+    expect(status().getByText("All playing")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 

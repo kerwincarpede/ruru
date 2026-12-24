@@ -9,7 +9,7 @@ import Name from "../../ui/Name";
 import { PictureLabel } from "../../ui/Picture";
 import ThreatChip from "../../ui/ThreatChip";
 import { UNDO_MS, useAnswers } from "../answers";
-import { activityAddress } from "../address";
+import { activityAddress, incidentAddress } from "../address";
 import { VERDICTS } from "../incidentData";
 import { usePlaceActions } from "../incidents/usePlace";
 import { useReply } from "../useReply";
@@ -380,7 +380,7 @@ export default function IncidentDiagram({ item, detail: read, now, player, from,
 
   const onMove = useCallback(() => setPinned(null), []);
   useWheel(player, box, onMove);
-  const onLeave = useLeft(player, activityAddress(item.id), map, pinned?.camera ?? null);
+  const onLeave = useLeft(player, activityAddress(item.id), map, pinned?.camera ?? null, incidentAddress(item.id));
   const go = (play: number) => player.seek(play);
   const seeker = { player, go };
   const rowAt = useCallback(

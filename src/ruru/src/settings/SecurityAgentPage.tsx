@@ -204,7 +204,7 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
         <SwitchRow
           id="security-enabled"
           label="Turn on the security agent"
-          hint="Sends pictures while something is happening, then a report. It runs even while the wall is closed, and needs the Home Assistant connection."
+          hint="Sends pictures while something is happening, then a report. Needs the Home Assistant connection."
           checked={draft.enabled}
           onChange={(enabled) => change({ enabled })}
         />
@@ -226,7 +226,7 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
           <Editor
             id="security-normal"
             label="What is normal at home"
-            hint="What should not worry it, such as a gate that swings, a neighbour’s cat, or when the cleaner comes."
+            hint="What should not worry it, such as a neighbour’s cat or when the cleaner comes."
             value={ai.normal}
             original={saved.defaultNormal}
             wrong={wrong("security-normal")}
@@ -253,14 +253,14 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
           <SwitchRow
             id="security-analysis"
             label="Incident analysis"
-            hint="Starts an incident when Frigate reports one. Turned off, only requests run. Home Assistant has the same switch."
+            hint="Starts an incident when Frigate reports one. Turned off, only requests run."
             checked={analysis}
             onChange={(next) => change({ analysis: next === agent.analysis ? null : next })}
           />
           <Ticks
             id="security-alerts"
             label="Start on"
-            hint="Alerts are what Frigate finds important. Detections are everything it sees, so many more."
+            hint="Alerts are what Frigate finds important. Detections are everything it sees."
             ticks={[
               { value: "alerts", label: "Alerts" },
               { value: "detections", label: "Detections" },
