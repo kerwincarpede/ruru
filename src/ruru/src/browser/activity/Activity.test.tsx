@@ -89,9 +89,8 @@ describe("one incident", () => {
     const sheet = await open("/activity/a1", "People at the gate");
     key(" ");
     key("End");
-    act(() => slider(sheet).focus());
-    key("End");
     expect(time(sheet)).toBe(`Today ${exactClock(START + 320)}`);
+    act(() => slider(sheet).focus());
     key("PageDown");
     key("PageDown");
     key("PageDown");
@@ -105,6 +104,30 @@ describe("one incident", () => {
     expect(slider(sheet)).toHaveAttribute("aria-valuenow", "0");
     key("s");
     expect(sheet.getByRole("button", { name: "Speed 2×" })).toBeInTheDocument();
+  });
+
+  it("leaves Space for playing after a press of the mouse, and for the button after one of the keyboard", async () => {
+    const sheet = await open("/activity/a1", "People at the gate");
+    const speed = sheet.getByRole("button", { name: /^Speed/ });
+    act(() => speed.focus());
+    fireEvent.click(speed);
+    expect(speed).toHaveFocus();
+    fireEvent(speed, Object.assign(new MouseEvent("click", { bubbles: true }), { pointerType: "mouse" }));
+    expect(sheet.getByRole("button", { name: /^(Play|Pause)$/ })).toHaveFocus();
+  });
+
+  it("shows what the first look said only until there is a report", async () => {
+    incidents = [night, { ...before, assessments: [look(before.started + 10, "medium")] }];
+    const sheet = await open("/activity/a1", "People at the gate");
+    key("End");
+    expect(sheet.getByText("Report took over")).toBeInTheDocument();
+    expect(sheet.getAllByText("Low threat")).toHaveLength(1);
+    key("ArrowDown");
+    await sheet.findByRole("heading", { name: "A van" });
+    await pass(50);
+    key("End");
+    expect(sheet.getByText("Medium threat")).toBeInTheDocument();
+    expect(sheet.queryByText("Report took over")).not.toBeInTheDocument();
   });
 
   it("moves with the finger on the bar, until it is let go", async () => {
