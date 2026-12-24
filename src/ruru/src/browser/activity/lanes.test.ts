@@ -1,0 +1,118 @@
+import { describe, expect, it } from "vitest";
+import { arrangeIncident, type Plan } from "./arrange";
+import { axisOf, hang } from "./lanes";
+import { tellIncident, type IncidentStory } from "./model";
+import { linesOf, rowsIn, type Box } from "./room";
+import { busy, room as space, ROOMS, START } from "./samples";
+import { incidentDetail } from "../../test/incidents";
+
+const NOW = START + 5000;
+const LONG = "Sliding door between the kitchen and the veranda";
+const alarm = (...names: string[]) => {
+  const sensors = names.map((name, index) => ({ name, at: START + index }));
+  return { startedBy: { kind: "alarm", camera: null, mode: "away", sensors }, alarms: [{ at: START, sensors }] } as never;
+};
+const STORIES: [string, IncidentStory][] = (
+  [
+    ["one camera", busy(1, 7)],
+    ["one camera and one picture", busy(1, 1)],
+    ["no picture", busy(1, 0)],
+    ["three cameras", busy(3, 3)],
+    ["ten cameras", busy(10, 4)],
+    ["two sensors", busy(3, 2, alarm("Back door", "Kitchen motion"))],
+    ["a long sensor", busy(2, 2, alarm(LONG))],
+    ["four long sensors", busy(2, 2, alarm(LONG, `${LONG} 2`, `${LONG} 3`, `${LONG} 4`))],
+    ["no answer and no report", busy(2, 2, { response: null, responses: [], report: null })],
+    ["nothing recorded", incidentDetail({ started: START, ended: START + 60, cameras: ["front_door", "driveway"] })],
+    ["no camera", incidentDetail({ started: START, ended: START + 60, cameras: [], startedBy: { kind: "recent", camera: null, mode: null, sensors: [] } })],
+  ] as [string, ReturnType<typeof busy>][]
+).map(([name, detail]) => [name, tellIncident(detail, detail, NOW)]);
+
+const overlap = (a: Box, b: Box) => Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 1 && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 1;
+const cardsOf = ({ monitor, sources, ai, report, answer }: Plan) => [["monitor", monitor], ...sources.map(({ box }, index) => [`source ${index}`, box]), ["ai", ai], ["report", report], ["answer", answer]].filter((one): one is [string, Box] => one[1] !== null);
+
+describe.each(ROOMS)("on %s", (_, place) => {
+  it.each(STORIES)("draws %s inside the room, with no card over another", (_name, story) => {
+    const plan = arrangeIncident(story, place);
+    const cards = cardsOf(plan);
+    for (const [name, { x, y, w, h }] of cards) {
+      expect.soft(x, `${name} left`).toBeGreaterThanOrEqual(-0.5);
+      expect.soft(x + w, `${name} right`).toBeLessThanOrEqual(place.width + 0.5);
+      expect.soft(y, `${name} top`).toBeGreaterThanOrEqual(-0.5);
+      expect.soft(y + h, `${name} bottom`).toBeLessThanOrEqual(Math.max(place.height, plan.docked ? 0 : plan.height) + 0.5);
+    }
+    cards.forEach(([one, a], index) => cards.slice(index + 1).forEach(([two, b]) => expect.soft(overlap(a, b), `${one} over ${two}`).toBe(false)));
+  });
+
+  it.each(STORIES)("stands every picture of %s at its own time, clear of the others", (_name, story) => {
+    const { lanes } = arrangeIncident(story, place);
+    for (const { shots, x, band } of lanes) {
+      const shown = shots.filter((shot) => shot.shown);
+      for (const { box, shot, mark } of shots) {
+        expect.soft(box.x + box.w / 2).toBeCloseTo(x(shot.play), 3);
+        expect.soft(mark).toBeCloseTo(x(shot.play), 3);
+      }
+      for (const { box } of shown) {
+        expect.soft(box.x).toBeGreaterThanOrEqual(band.x);
+        expect.soft(box.x + box.w).toBeLessThanOrEqual(band.x + band.w + 1);
+      }
+      shown.forEach(({ box }, index) => shown.slice(index + 1).forEach((other) => expect.soft(overlap(box, other.box)).toBe(false)));
+      if (shots.length > 0) expect.soft(shown.length).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe("on small screens", () => {
+  const ten = STORIES[4][1];
+
+  it.each(ROOMS.filter(([, { layout }]) => layout === "phone" || layout === "low"))("shows at least three whole lanes on %s", (_, place) => {
+    const { docked } = arrangeIncident(ten, place);
+    expect(docked?.rows.seen).toBeGreaterThanOrEqual(3);
+    expect(docked?.rows.count).toBe(10);
+    expect((docked?.view.h ?? 0) / (docked?.rows.height ?? 1)).toBeCloseTo(docked?.rows.seen ?? 0, 3);
+    expect(docked?.rows.height).toBeGreaterThanOrEqual(40);
+  });
+
+  it.each([
+    ["a phone", space(390, 600, "phone")],
+    ["a computer", space(1440, 732, "desk")],
+  ])("lets a sensor's card grow with its name on %s", (_, place) => {
+    const [short, long] = [STORIES[0][1], STORIES[6][1]].map((story) => arrangeIncident(story, place).sources[0].box.h);
+    expect(long).toBeGreaterThan(short + 10);
+  });
+});
+
+describe("the shared clock of the lanes", () => {
+  it("gives pictures the room they need, and shares out the rest by time", () => {
+    const at = axisOf([0, 1, 10], [{ from: 0, to: 1, space: 50 }], 200);
+    expect(at?.[0]).toBe(0);
+    expect(at?.[1]).toBeCloseTo(65);
+    expect(at?.[2]).toBeCloseTo(200);
+    expect(axisOf([0, 1], [{ from: 0, to: 1, space: 50 }], 40)).toBeNull();
+  });
+
+  it("leaves out pictures rather than moving them when there are too many", () => {
+    const { tracks } = STORIES[0][1];
+    const { shown, wide } = hang(tracks, { left: 0, right: 200, largest: 90, easy: 60, step: 1 });
+    expect(wide).toBeGreaterThanOrEqual(60);
+    expect(shown.size).toBeGreaterThan(1);
+    expect(shown.size).toBeLessThan(7);
+  });
+});
+
+describe("names and rows", () => {
+  const { measure } = space(100, 100, "phone");
+
+  it("counts the lines a name takes", () => {
+    expect(linesOf("Gate", 100, 10, 600, measure)).toBe(1);
+    expect(linesOf("Gate beam by the road", 60, 10, 600, measure)).toBe(2);
+    expect(linesOf("Donaudampfschifffahrt", 60, 10, 600, measure)).toBe(2);
+  });
+
+  it("only ever has whole rows", () => {
+    expect(rowsIn(500, 4, 60, 44)).toEqual({ height: 60, count: 4, seen: 4 });
+    const cut = rowsIn(230, 10, 60, 44);
+    expect(cut.seen).toBe(5);
+    expect(cut.height * cut.seen).toBeCloseTo(230);
+  });
+});
