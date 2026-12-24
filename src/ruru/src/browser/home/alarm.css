@@ -303,7 +303,7 @@
     "strip strip"
     "answer answer";
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-template-rows: auto auto minmax(290px, 1fr) auto auto;
+  grid-template-rows: auto auto minmax(240px, 1fr) auto auto;
   gap: 0 20px;
   padding: 16px 16px 0;
 }
@@ -457,9 +457,20 @@
 }
 
 :root[data-layout="low"] .alarm-more {
-  display: block;
+  display: flex;
+  flex-flow: column wrap;
   margin-top: 8px;
   overflow: hidden;
+}
+
+:root[data-layout="low"] .alarm-more::before {
+  width: 100%;
+  height: 0.1px;
+  content: "";
+}
+
+:root[data-layout="low"] .alarm-more > * {
+  width: 100%;
 }
 
 :root[data-layout="low"] :is(.alarm-strip, .alarm-events) {
@@ -487,7 +498,6 @@
 }
 
 :root[data-layout="phone"] .alarm {
-  --answer: 140px;
   display: flex;
   flex-direction: column;
 }
@@ -496,7 +506,6 @@
   display: flex;
   flex: none;
   flex-direction: column;
-  max-height: calc(100cqh - var(--answer));
 }
 
 :root[data-layout="phone"] .alarm-top > * {
@@ -521,8 +530,7 @@
 }
 
 :root[data-layout="phone"] .alarm-picture {
-  flex: 0 1 56.25vw;
-  min-height: 128px;
+  height: 56.25vw;
   border-radius: 0;
   box-shadow: none;
 }
@@ -569,12 +577,6 @@
   }
 }
 
-@container (max-height: 540px) {
-  :root[data-layout="phone"] .alarm-top {
-    max-height: none;
-  }
-
-  :root[data-layout="phone"] .alarm-picture {
-    flex-basis: 128px;
-  }
+:root[data-layout="phone"] .alarm .is-tight .alarm-strip {
+  display: none;
 }
