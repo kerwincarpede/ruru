@@ -1,7 +1,7 @@
 import type { Plan } from "./arrange";
 import type { Lane } from "./lanes";
 import type { Box } from "./room";
-import { dayPaths, inView, type DayPlan, type Scrolled } from "./arrangeDay";
+import { dayPaths, inView, linksOf, type DayPlan, type Scrolled } from "./arrangeDay";
 import type { DayStory } from "./day";
 import type { IncidentStory, Link, Tone } from "./model";
 import type { Path } from "./paths";
@@ -75,7 +75,7 @@ export function sceneOfIncident(story: IncidentStory, plan: Plan): Scene {
 
 export function sceneOfDay(story: DayStory, plan: DayPlan, scrolled: Scrolled = { sources: 0, cameras: 0 }): Scene {
   const { paths, faint } = dayPaths(story, plan, scrolled);
-  const links = story.links.flatMap((link) => {
+  const links = linksOf(story, plan).flatMap((link) => {
     const path = paths.get(link.key);
     return path ? [{ link, path, faint: faint.has(link.key) }] : [];
   });

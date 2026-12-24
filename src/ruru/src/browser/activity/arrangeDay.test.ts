@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { IncidentDetail } from "../../app/api";
-import { arrangeDay, dayPaths, inView } from "./arrangeDay";
+import { arrangeDay, dayPaths, inView, linksOf } from "./arrangeDay";
 import { tellDay, type DayStory } from "./day";
 import type { Box } from "./room";
 import { busy, HOUR, picture, ROOMS, room, seen, START } from "../../test/activity";
@@ -53,19 +53,66 @@ describe("the lines of a day", () => {
 
   it("draws each link", () => {
     for (const [, one] of DAYS)
-      for (const [, place] of ROOMS) expect(dayPaths(one, arrangeDay(one, place), { sources: 0, cameras: 0 }).paths.size).toBe(one.links.length);
+      for (const [, place] of ROOMS) {
+        const drawn = arrangeDay(one, place);
+        expect(dayPaths(one, drawn, { sources: 0, cameras: 0 }).paths.size).toBe(linksOf(one, drawn).length);
+      }
   });
 
   it("follows the cameras as they scroll, and dims what is out of view", () => {
     const { rows, view } = plan.cameras;
     expect(rows.seen).toBeLessThan(rows.count);
-    const before = dayPaths(day, plan, { sources: 0, cameras: 0 });
-    const after = dayPaths(day, plan, { sources: 0, cameras: rows.height });
+    const wide = arrangeDay(day, room(1440, 732, "desk"));
+    const row = wide.cameras.rows.height;
+    const before = dayPaths(day, wide, { sources: 0, cameras: 0 });
+    const after = dayPaths(day, wide, { sources: 0, cameras: row });
     const second = day.links.find(({ from, to }) => from === `source:camera:Camera 1` && to === "camera:camera_1")?.key as string;
     const y = ({ paths }: typeof before) => paths.get(second)?.points.at(-1)?.[1] as number;
-    expect(y(before) - y(after)).toBeCloseTo(rows.height);
-    expect(before.faint.has("camera:camera_17>ai") || before.faint.size > 0).toBe(true);
+    expect(y(before) - y(after)).toBeCloseTo(row);
+    const unseen = inView(wide.cameras, 0).filter(({ there }) => !there);
+    expect(unseen.length).toBeGreaterThan(0);
+    for (const { node } of unseen) for (const { key, to } of day.links) if (to === node.key) expect(before.faint.has(key)).toBe(true);
+    expect(before.faint.size).toBeGreaterThanOrEqual(unseen.length);
     const hidden = inView(plan.cameras, 0).filter(({ there }) => !there);
     for (const { box } of hidden) expect(box.y + box.h / 2).toBeLessThanOrEqual(view.y + view.h + 0.5);
+  });
+});
+
+describe("a day with many cameras on a small screen", () => {
+  const day = DAYS[2][1];
+  const small = ROOMS.filter(([, { layout }]) => layout === "phone" || layout === "low");
+
+  it.each(small.filter(([, { height }]) => height > 440))("has all ten in view, two abreast, on %s", (_, place) => {
+    const { cameras, frame } = arrangeDay(day, place);
+    expect(cameras.nodes).toHaveLength(10);
+    expect(cameras.abreast).toBe(2);
+    expect(cameras.rows.seen).toBe(cameras.rows.count);
+    for (const { box } of cameras.nodes) {
+      expect(cameras.view.y + box.y).toBeGreaterThanOrEqual((frame as Box).y - 0.5);
+      expect(cameras.view.y + box.y + box.h).toBeLessThanOrEqual((frame as Box).y + (frame as Box).h + 0.5);
+    }
+  });
+
+  it("draws one line for all cameras of a start, lit at the times they were", () => {
+    const together = linksOf(day, arrangeDay(day, room(390, 600, "phone")));
+    const apart = linksOf(day, arrangeDay(day, room(1440, 732, "desk")));
+    expect(apart).toBe(day.links);
+    expect(together.filter(({ to }) => to === "ai")).toHaveLength(1);
+    const timesOf = (links: typeof apart, to: (key: string) => boolean) => links.filter((link) => to(link.to)).flatMap(({ incidents, lit }) => incidents.map((incident, index) => ({ incident, at: lit[index] })));
+    const first = new Map<number, number>();
+    for (const { incident, at } of timesOf(apart, (key) => key === "ai")) first.set(incident, Math.min(at, first.get(incident) ?? Infinity));
+    expect(new Map(timesOf(together, (key) => key === "ai").map(({ incident, at }) => [incident, at]))).toEqual(first);
+    const kept = (links: typeof apart) => links.filter(({ from }) => from === "ai" || from.startsWith("threat:")).map(({ key }) => key);
+    expect(kept(together)).toEqual(kept(apart));
+  });
+});
+
+describe("a quiet day on a phone", () => {
+  it("shows its incident large, and a busy one small", () => {
+    const place = room(390, 640, "phone");
+    const [quiet, full] = [DAYS[0][1], DAYS[2][1]].map((day) => arrangeDay(day, place).card);
+    expect(quiet.look).toBe("stack");
+    expect(quiet.h).toBeGreaterThan(200);
+    expect(full.look).toBe("row");
   });
 });

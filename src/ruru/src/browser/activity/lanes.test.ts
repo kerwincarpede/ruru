@@ -82,6 +82,51 @@ describe("on small screens", () => {
   });
 });
 
+describe("what the AI said at a look", () => {
+  it.each(ROOMS.filter(([, { layout }]) => layout !== "phone" && layout !== "low"))("has room beside the owl on %s", (_, place) => {
+    for (const [, story] of STORIES) expect(arrangeIncident(story, place).looks.w).toBeGreaterThanOrEqual(134);
+  });
+});
+
+describe("three or more sensors", () => {
+  const four = STORIES[7][1];
+
+  it.each([
+    ["a small phone", space(360, 456, "phone")],
+    ["a turned phone", space(844, 260, "low")],
+  ])("take one line each on %s, tall enough to press", (_, place) => {
+    const { sources } = arrangeIncident(four, place);
+    expect(sources.map(({ look }) => look)).toEqual(["slim", "slim", "slim", "slim"]);
+    expect(sources[1].box.y - sources[0].box.y).toBeGreaterThanOrEqual(44);
+  });
+});
+
+describe("an open Fold", () => {
+  const fold = space(859, 706, "top");
+
+  it("keeps every picture of the lanes clear of the crease", () => {
+    const shown = arrangeIncident(STORIES[3][1], fold).lanes.flatMap(({ shots }) => shots.filter((shot) => shot.shown));
+    expect(shown.length).toBeGreaterThan(3);
+    for (const { box } of shown) expect(Math.max(859 / 2 - box.x - box.w, box.x - 859 / 2)).toBeGreaterThan(0);
+  });
+
+  it("does not push a single picture aside for it", () => {
+    const [lane] = arrangeIncident(STORIES[1][1], fold).lanes;
+    expect(lane.shots[0].mark).toBeLessThan((lane.from + lane.to) / 2);
+  });
+});
+
+describe("a single picture", () => {
+  it.each(ROOMS)("is large on %s, clear of its camera's name, and leaves the time after it in view", (_, place) => {
+    const [lane] = arrangeIncident(STORIES[1][1], place).lanes;
+    const [{ box, mark, shot }] = lane.shots;
+    const until = lane.x(Math.max(...lane.track.seen.map(({ to }) => to)));
+    expect(until - mark).toBeGreaterThan((lane.to - lane.from) * 0.18);
+    expect(lane.x(shot.play)).toBe(mark);
+    if (lane.look === "above") expect(box.y - box.h * 0.06).toBeGreaterThan(lane.label.y + 17);
+  });
+});
+
 describe("the shared clock of the lanes", () => {
   it("gives pictures the room they need, and shares out the rest by time", () => {
     const at = axisOf([0, 1, 10], [{ from: 0, to: 1, space: 50 }], 200);
@@ -89,6 +134,11 @@ describe("the shared clock of the lanes", () => {
     expect(at?.[1]).toBeCloseTo(65);
     expect(at?.[2]).toBeCloseTo(200);
     expect(axisOf([0, 1], [{ from: 0, to: 1, space: 50 }], 40)).toBeNull();
+  });
+
+  it("treats the time before and after a picture alike", () => {
+    const at = axisOf([0, 0, 10, 10], [{ from: 0, to: 1, space: 50 }, { from: 2, to: 3, space: 50 }], 200) as number[];
+    expect(at[1]).toBeCloseTo(200 - at[2]);
   });
 
   it("leaves out pictures rather than moving them when there are too many", () => {

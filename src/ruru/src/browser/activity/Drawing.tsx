@@ -6,6 +6,7 @@ import type { Scene } from "./scene";
 import { clamp } from "./time";
 
 const HANDS_OFF = 2500;
+const RAIL = 6;
 
 interface DrawingProps {
   player: Player;
@@ -48,7 +49,7 @@ interface ScrollerProps {
   player: Player;
   view: Box;
   rows: Rows;
-  rowAt: (play: number) => number;
+  rowAt: (play: number) => number[];
   still: boolean;
   label: string;
   onScrolled?: (top: number) => void;
@@ -65,12 +66,14 @@ function useFollow(scroller: RefObject<HTMLDivElement | null>, { player, rows, r
     const hold = () => void (touched = performance.now());
     const follow = () => {
       if (performance.now() - touched < HANDS_OFF) return;
-      const row = rowAt(player.now().play);
-      if (row < 0) return;
+      const [main, ...others] = rowAt(player.now().play);
+      if (main === undefined) return;
+      let [low, high] = [main, main];
+      for (const row of others) if (Math.max(high, row) - Math.min(low, row) < seen) [low, high] = [Math.min(low, row), Math.max(high, row)];
       if (touched > 0) first = Math.round(view.scrollTop / height);
       touched = -HANDS_OFF;
-      if (row >= first && row < first + seen) return;
-      first = clamp(row < first ? row : row - seen + 1 + Number(seen > 2), 0, count - seen);
+      if (low >= first && high < first + seen) return;
+      first = clamp(low < first ? low : Math.min(low, high - seen + 1 + Number(seen > 2)), 0, count - seen);
       view.scrollTo?.({ top: Math.round(first * height), behavior: still ? "auto" : "smooth" });
     };
     view.addEventListener("touchmove", hold, { passive: true });
@@ -88,18 +91,29 @@ function useFollow(scroller: RefObject<HTMLDivElement | null>, { player, rows, r
 export function Scroller({ player, view, rows, rowAt, still, label, onScrolled, children }: ScrollerProps) {
   const scroller = useRef<HTMLDivElement>(null);
   useFollow(scroller, { player, rows, rowAt, still });
+  const thumb = useRef<HTMLElement>(null);
   const scrolls = rows.seen < rows.count;
+  const track = view.h - RAIL * 2;
+  const point = (top: number) => {
+    if (thumb.current) thumb.current.style.transform = `translateY(${((top / (rows.count * rows.height)) * track).toFixed(1)}px)`;
+  };
   return (
-    <div
-      ref={scroller}
-      className={scrolls ? "activity-scroll has-rows" : "activity-scroll"}
-      role="group"
-      aria-label={label}
-      style={{ ...boxed(view), scrollSnapType: scrolls ? "y mandatory" : undefined }}
-      onScroll={onScrolled && (({ currentTarget }) => onScrolled(currentTarget.scrollTop))}
-    >
-      {children}
-      {scrolls && Array.from({ length: rows.count }, (_, index) => <i key={index} className="activity-snap" style={{ top: index * rows.height, height: rows.height }} />)}
-    </div>
+    <>
+      <div
+        ref={scroller}
+        className={scrolls ? "activity-scroll has-rows" : "activity-scroll"}
+        role="group"
+        aria-label={label}
+        style={{ ...boxed(view), scrollSnapType: scrolls ? "y mandatory" : undefined }}
+        onScroll={({ currentTarget }) => {
+          point(currentTarget.scrollTop);
+          onScrolled?.(currentTarget.scrollTop);
+        }}
+      >
+        {children}
+        {scrolls && Array.from({ length: rows.count }, (_, index) => <i key={index} className="activity-snap" style={{ top: index * rows.height, height: rows.height }} />)}
+      </div>
+      {scrolls && <i ref={thumb} className="activity-thumb" style={{ left: view.x + view.w - RAIL / 2, top: view.y + RAIL, height: (track * rows.seen) / rows.count }} />}
+    </>
   );
 }

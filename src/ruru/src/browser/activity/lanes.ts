@@ -44,6 +44,7 @@ export interface Columns {
   slot?: number;
   most?: number;
   clocks?: number;
+  crease?: number;
 }
 
 export interface Laned {
@@ -67,8 +68,11 @@ const FLAT = 40;
 const UNDER = 7;
 const INSET = 6;
 const SMALLEST = 24;
+const CLEAR = 7;
+const LONE = 420;
+const GROWN = 1.06;
 
-export function axisOf(plays: number[], needs: Need[], width: number): number[] | null {
+function packed(plays: number[], needs: Need[], width: number): number[] | null {
   const least = plays.map(() => 0);
   const before = needs.slice().sort((a, b) => a.to - b.to);
   let next = 0;
@@ -83,6 +87,41 @@ export function axisOf(plays: number[], needs: Need[], width: number): number[] 
   return least.map((at, index) => at + (span > 0 ? (spare * (plays[index] - plays[0])) / span : 0));
 }
 
+export function axisOf(plays: number[], needs: Need[], width: number): number[] | null {
+  const last = plays.length - 1;
+  const early = packed(plays, needs, width);
+  const late = packed(
+    plays.map((play) => -play).reverse(),
+    needs.map(({ from, to, space }) => ({ from: last - to, to: last - from, space })),
+    width,
+  );
+  return early && late && early.map((at, index) => (at + width - late[last - index]) / 2);
+}
+
+function folded(plays: number[], needs: Need[], width: number, crease: number, pictured: Need[]): number[] | null {
+  const last = plays.length - 1;
+  const span = plays[last] - plays[0] || 1;
+  const away = (split: number) => Math.abs(((plays[split] + plays[split + 1]) / 2 - plays[0]) / span - crease / width);
+  const splits = plays.slice(1).map((_, split) => split).sort((a, b) => away(a) - away(b));
+  for (const split of splits) {
+    const before = axisOf(
+      [...plays.slice(0, split + 1), plays[split]],
+      [...needs.filter(({ to }) => to <= split), ...pictured.filter(({ from }) => from <= split).map((need) => ({ ...need, to: split + 1 }))],
+      crease,
+    );
+    const inside = ({ from, to, space }: Need) => ({ from: from - split, to: to - split, space });
+    const after =
+      before &&
+      axisOf(
+        [plays[split + 1], ...plays.slice(split + 1)],
+        [...needs.filter(({ from }) => from > split).map(inside), ...pictured.filter(({ from }) => from > split).map(({ from, space }) => ({ from: 0, to: from - split, space }))],
+        width - crease,
+      );
+    if (before && after) return [...before.slice(0, -1), ...after.slice(1).map((at) => at + crease)];
+  }
+  return null;
+}
+
 const evenly = (all: number[], count: number) => (all.length <= count ? all : count === 1 ? [all[0]] : [...new Set(Array.from({ length: count }, (_, index) => all[Math.round((index * (all.length - 1)) / (count - 1))]))]);
 
 interface Sizes {
@@ -91,6 +130,7 @@ interface Sizes {
   largest: number;
   easy: number;
   step: 1 | 2;
+  crease?: number;
 }
 
 interface Hanging {
@@ -99,7 +139,7 @@ interface Hanging {
   x: (play: number) => number;
 }
 
-export function hang(tracks: Track[], { left, right, largest, easy, step }: Sizes): Hanging {
+export function hang(tracks: Track[], { left, right, largest, easy, step, crease }: Sizes): Hanging {
   const plays = [...new Set(tracks.flatMap(({ seen, shots }) => [...seen.flatMap(({ from, to }) => [from, to]), ...shots.map(({ play }) => play)]))].sort((a, b) => a - b);
   if (plays.length === 0) plays.push(0);
   const knots = [plays[0], ...plays, plays[plays.length - 1]];
@@ -118,7 +158,9 @@ export function hang(tracks: Track[], { left, right, largest, easy, step }: Size
       for (let index = step; index < lane.length; index += 1) needs.push({ from: lane[index - step], to: lane[index], space: wide + GAP });
       if (step === 2) for (let index = 1; index < lane.length; index += 1) needs.push({ from: lane[index - 1], to: lane[index], space: INSET * 2 });
     }
-    return axisOf(knots, needs, right - left);
+    if (crease === undefined) return axisOf(knots, needs, right - left);
+    const pictured = [...new Set(picked.flat())].map((knot) => ({ from: knot, to: knot, space: wide / 2 + CLEAR }));
+    return folded(knots, needs, right - left, crease - left, pictured);
   };
   const largestFor = (picked: number[][], low: number) => {
     if (solve(picked, largest)) return largest;
@@ -182,7 +224,7 @@ export function layLanes(story: IncidentStory, room: Room, given: Columns): Lane
   const lone = !fixed && showing === 1 && bottom - top - idleRoom >= (count === 1 ? 0 : 250);
   if (lone) {
     const half = Math.ceil(most / 2) + 0.4;
-    const picture = Math.min(desk ? 460 : 240, (given.end - given.start) / half - GAP) / WIDE;
+    const picture = Math.min(desk ? 460 : LONE, (given.end - given.start) / half - GAP) / WIDE;
     const height = Math.min(bottom - top, (most > 2 ? picture * 2 + 46 : picture + 60) + 86 + idleRoom);
     if (given.middle !== undefined) top = clamp(given.middle - height / 2 - 12, top, bottom - height);
     bottom = top + height;
@@ -197,12 +239,13 @@ export function layLanes(story: IncidentStory, room: Room, given: Columns): Lane
   const label = tall ? (fixed ? SHORT : LABEL) * room.scale : 0;
   const left = tall ? given.start : given.start + given.names;
   const right = given.end;
-  const widest = given.most ?? (desk ? clamp(room.width * 0.16, 170, 380) : count <= 2 ? 220 : 160);
+  const widest = given.most ?? (desk ? clamp(room.width * 0.16, 170, 380) : lone ? LONE : count <= 2 ? 220 : 160);
   const reach = Math.min(given.r, slot / 2 - 3);
   const easy = desk ? 108 : fixed ? 60 : 76;
+  const lasting = tracks.some(({ seen, shots }) => shots.length === 1 && seen.some(({ from, to }) => to > from));
   const single = flat ? slot - UNDER * 2 - 4 : fixed ? slot - label - reach - 12 : slot - label - FOOT - (tall ? 22 : 4);
   const double = tall ? (slot - label - (fixed ? 38 : FOOT + 46)) / 2 : 0;
-  const sizes = { left, right, largest: clamp(single * WIDE, SMALLEST, widest), easy };
+  const sizes = { left, right, crease: given.crease, largest: clamp((single / GROWN) * WIDE, SMALLEST, (lone || count === 1) && most === 1 && lasting ? Math.min(widest, (right - left) * 0.66) : widest), easy };
   const one = hang(tracks, { ...sizes, step: 1 });
   const two = double * WIDE >= Math.min(easy, 96) * 0.9 ? hang(tracks, { ...sizes, largest: Math.min(double * WIDE, widest), step: 2 }) : null;
   const twoSided = two !== null && (two.shown.size > one.shown.size || (two.shown.size === one.shown.size && two.wide > one.wide));
@@ -218,7 +261,8 @@ export function layLanes(story: IncidentStory, room: Room, given: Columns): Lane
     y += own;
     const pad = tall ? Math.min(fixed ? 4 : 9, free * 0.4, quiet ? own * 0.12 : 99) : 0;
     const under = start + pad + label;
-    const centre = under + (tall ? free - pad : free) * (tall ? 0.42 : 0.5) + high / 2;
+    const spare = tall ? free - pad : free;
+    const centre = under + Math.min(spare, Math.max(spare * (tall ? 0.42 : 0.5), high * (GROWN - 1) + 3)) + high / 2;
     let wire = centre + high / 2 + 7;
     if (quiet) wire = start + (tall ? Math.max(own * 0.66, label + pad + 6) : own * 0.6);
     else if (flat) wire = start + own - UNDER;

@@ -32,6 +32,8 @@ import { useRoom } from "./useRoom";
 const JUST = 0.001;
 const NEARLY = 0.9;
 const RUN_UP = 1.1;
+const APART = 0.08;
+const LEAD = 0.6;
 
 export type Pinned = Pick<Left, "at" | "camera">;
 
@@ -51,11 +53,16 @@ interface Seeker {
 
 const onlyAfter = (time: number) => time + 0.005;
 
+const momentAt = ({ moments }: IncidentStory, play: number) => moments.findLastIndex((moment) => moment.play <= play + JUST);
+
+function shotOf({ moments }: IncidentStory, index: number, pinned: Pinned | null) {
+  const moment = moments[index];
+  if (!moment) return null;
+  return (pinned?.at === moment.at ? moment.shots.find(({ camera }) => camera === pinned.camera) : undefined) ?? moment.best;
+}
+
 function useShown(player: Player, story: IncidentStory, pinned: Pinned | null) {
-  const index = usePlaying(player, ({ play }) => story.moments.findLastIndex((moment) => moment.play <= play + JUST));
-  const moment = story.moments[index] ?? null;
-  const shot = moment && ((pinned?.at === moment.at ? moment.shots.find(({ camera }) => camera === pinned.camera) : undefined) ?? moment.best);
-  return { moment, shot };
+  return shotOf(story, usePlaying(player, ({ play }) => momentAt(story, play)), pinned);
 }
 
 interface MonitorProps {
@@ -69,7 +76,7 @@ interface MonitorProps {
 
 function Monitor({ item, story, player, pinned, plan, onLeave }: MonitorProps) {
   const { show } = usePlaceActions();
-  const { shot } = useShown(player, story, pinned);
+  const shot = useShown(player, story, pinned);
   const camera = shot && cameraLabel(shot.camera);
   return (
     <button
@@ -200,7 +207,7 @@ function LaneRow({ lane, item, current, onPin, player, go }: LaneProps) {
 }
 
 function Lanes({ plan, story, pinned, ...rest }: Omit<LaneProps, "lane" | "current"> & { plan: Plan; story: IncidentStory; pinned: Pinned | null }) {
-  const { shot } = useShown(rest.player, story, pinned);
+  const shot = useShown(rest.player, story, pinned);
   return plan.lanes.map((lane) => <LaneRow key={lane.track.key} lane={lane} current={shot?.camera === lane.track.id ? shot : null} {...rest} />);
 }
 
@@ -376,21 +383,30 @@ export default function IncidentDiagram({ item, detail: read, now, player, from,
   const seeker = { player, go };
   const rowAt = useCallback(
     (play: number) => {
-      const now = play + JUST;
-      const moment = story.moments.findLast((one) => one.play <= now);
-      if (moment) return story.tracks.findIndex(({ id }) => id === moment.best.camera);
-      return story.tracks.findLastIndex(({ lit }) => lit[0] <= now);
+      const laneOf = (at: number) => {
+        const shown = shotOf(story, momentAt(story, at), pinned)?.camera;
+        return story.tracks.findIndex(({ id }) => id === shown);
+      };
+      const begun = ({ lit }: IncidentStory["tracks"][number]) => lit[0] <= play + JUST;
+      const rows = [laneOf(play), laneOf(play + LEAD), story.tracks.findLastIndex((track) => begun(track) && play <= track.end)].filter((row) => row >= 0);
+      return rows.length > 0 ? rows : [story.tracks.findLastIndex(begun)].filter((row) => row >= 0);
     },
-    [story],
+    [story, pinned],
   );
   const edge = map.toPlay(map.last);
+  const apart = (play: number, before?: number) => before === undefined || (play - before) / map.total > APART;
+  const alarms = story.sources.flatMap(({ key, name, kind, at }) => (kind === "alarm" && at !== null ? [{ key, name, play: map.toPlay(at) }] : [])).sort((a, b) => a.play - b.play);
   const marks = (
     <>
       <Waits map={map} room={room} />
       {story.tracks.flatMap(({ key, seen }) => seen.map(({ from: at, to }, index) => <Mark key={`${key}-${index}`} map={map} kind="seen" at={at} to={to} />))}
       {story.moments.map(({ at, play }) => <Mark key={at} map={map} kind="moment" at={play} />)}
-      {story.sources.map(({ key, at, kind, name: about }) => kind === "alarm" && at !== null && <Mark key={key} map={map} kind="alarm" icon="siren" title={about} at={map.toPlay(at)} />)}
-      {story.looks.map(({ at, play }, index) => <Mark key={`${at}-${index}`} map={map} kind="look" icon="eye" title="The AI looked" at={play} />)}
+      {alarms.map(({ key, name, play }, index) => (
+        <Mark key={key} map={map} kind="alarm" icon={apart(play, alarms[index - 1]?.play) ? "siren" : undefined} title={name} at={play} />
+      ))}
+      {story.looks.map(({ at, play }, index) => <Mark key={`${at}-${index}`} map={map} kind="look" title="The AI looked" at={play}>
+          {apart(play, story.looks[index - 1]?.play) && <b>AI</b>}
+        </Mark>)}
       {story.answer && story.answer.lit !== null && <Mark map={map} kind={story.answer.verdict} icon={story.answer.verdict === "confirmed" ? "flag" : "check"} title={VERDICTS[story.answer.verdict]} at={story.answer.lit} />}
     </>
   );

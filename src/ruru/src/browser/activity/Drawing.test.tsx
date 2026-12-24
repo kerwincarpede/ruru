@@ -23,10 +23,10 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const rowAt = (play: number) => Math.floor(play);
-const open = (seen: number) => {
+const rowAt = (play: number) => [Math.floor(play)];
+const open = (seen: number, at: (play: number) => number[] = rowAt) => {
   render(
-    <Scroller player={player} view={{ x: 0, y: 0, w: 300, h: 150 }} rows={{ height: 50, count: 10, seen }} rowAt={rowAt} still={false} label="Cameras">
+    <Scroller player={player} view={{ x: 0, y: 0, w: 300, h: 150 }} rows={{ height: 50, count: 10, seen }} rowAt={at} still={false} label="Cameras">
       {null}
     </Scroller>,
   );
@@ -57,11 +57,29 @@ describe("the cameras that scroll", () => {
     expect(moves).toEqual([50]);
   });
 
+  it("keep a second camera in view when there is room, and never lose the first for it", () => {
+    open(3, (play) => (play < 5 ? [2, 4, 0] : [2, 9, 1]));
+    seek(1);
+    expect(moves).toEqual([100]);
+    seek(6);
+    expect(moves).toEqual([100, 50]);
+  });
+
+  it("show how far down they are", () => {
+    const view = open(3);
+    const thumb = document.querySelector<HTMLElement>(".activity-thumb");
+    expect(thumb).not.toBeNull();
+    view.scrollTop = 250;
+    fireEvent.scroll(view);
+    expect(thumb?.style.transform).toBe("translateY(69.0px)");
+  });
+
   it("do not scroll when all are in view", () => {
     const view = open(10);
     seek(9);
     expect(moves).toEqual([]);
     expect(view.querySelector(".activity-snap")).toBeNull();
+    expect(document.querySelector(".activity-thumb")).toBeNull();
   });
 });
 

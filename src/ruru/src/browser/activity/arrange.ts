@@ -5,7 +5,7 @@ import { across, elbows, type Path, type Point } from "./paths";
 import { linesOf, midX, midY, WIDE, type Box, type Measure, type Room, type Rows } from "./room";
 import { clamp } from "./time";
 
-export type SourceLook = "wide" | "low" | "tall";
+export type SourceLook = "wide" | "low" | "tall" | "slim";
 
 export interface PlacedSource {
   source: Source;
@@ -42,6 +42,7 @@ export interface Plan {
 
 const SPARK = 0.3;
 const LINE = 17.7;
+const TOLD = 134;
 
 const longest = (names: string[], measure: Measure, size: number, weight: number) => Math.max(...names.map((name) => measure(name, size, weight)));
 const words = (names: string[]) => names.flatMap((name) => name.split(" "));
@@ -63,7 +64,7 @@ interface Ends {
 function layEnds(story: IncidentStory, { scale }: Room, area: Box, rising: boolean, gap: number): Ends {
   const { x, y, w, h } = area;
   const answered = story.answer ? clamp(h * 0.24, (h < 230 ? 58 : 68) * scale, 88 * scale) : 104 * scale;
-  const owl = clamp(h * 0.25, h < 230 ? 48 : 58, gap > 12 ? 150 : 108);
+  const owl = Math.max(48, Math.min(clamp(h * 0.25, h < 230 ? 48 : 58, gap > 12 ? 150 : 108), (w - 12 - TOLD * scale) / 1.5));
   const report = story.report ? clamp(h - answered - owl - gap * 2, h < 230 ? 70 : 82, 460 * scale) : 0;
   const reportRoom = report ? report + gap : 0;
   const answerY = rising ? y : y + owl + gap + reportRoom;
@@ -185,6 +186,8 @@ function lanesNeed(story: IncidentStory, { width, scale }: Room, desk: boolean):
   return picture + LABEL * scale + 62 + (story.tracks.length - 1) * (desk ? 84 : 66);
 }
 
+const creased = ({ width, height }: Room) => width >= 700 && width <= 900 && height <= 860;
+
 function above(story: IncidentStory, room: Room, desk = false): Plan {
   const { width, height, measure, scale } = room;
   const count = story.tracks.length;
@@ -204,7 +207,7 @@ function above(story: IncidentStory, room: Room, desk = false): Plan {
   const wanted = Math.max(lanesNeed(story, { ...room, width: end - start }, desk), sources.length * (desk ? 84 : 64) * scale);
   const gutters = 10 + 14 + 26 + 8 + (desk ? 16 : 0);
   const share = count > 7 ? 0.36 : count > 4 ? 0.42 : 0.47;
-  const beside = desk ? clamp(width * 0.3, 360, 700) : width < 740 ? 206 : 250;
+  const beside = desk ? clamp(width * 0.3, 360, 700) : width < 740 ? 222 : 250;
   const tallest = lone ? Math.max(height * share, height - gutters - wanted) : height * share;
   const high = Math.min(((width - pad * 2 - between - beside) * 9) / 16, tallest);
   const monitor = { x: pad, y: 10, w: high * WIDE, h: high };
@@ -220,7 +223,7 @@ function above(story: IncidentStory, room: Room, desk = false): Plan {
   const tall = !desk && (bottom - top) / sources.length >= 136;
   const step = Math.min(tall ? 140 : desk ? stepFor(sources, names, room) : 100, (bottom - top) / sources.length);
   const placed = stackSources(sources, pad, hub.y, names, step, tall ? "tall" : step - 12 < 62 ? "low" : "wide", !desk || step < 96, scale);
-  const { lanes, clocks } = layLanes(story, room, { x, r, start, names: namesWidth(story, room, 70, 140), end, top, bottom, desk, most: lone && desk ? 330 : undefined });
+  const { lanes, clocks } = layLanes(story, room, { x, r, start, names: namesWidth(story, room, 70, 140), end, top, bottom, desk, most: lone && desk ? 330 : undefined, crease: room.layout === "top" && creased(room) && story.moments.length > 1 ? width / 2 : undefined });
   const near = width - 26;
   const far = width - 9;
   const report = ends.report ?? ends.answer;
@@ -278,6 +281,11 @@ function gridSources(sources: Source[], { columns, x, y, width, least, most = 3,
     top += height + 8;
   }
   return { placed, bottom: top - 8 };
+}
+
+function slimSources(sources: Source[], x: number, y: number, width: number): { placed: PlacedSource[]; bottom: number } {
+  const placed = sources.map((source, index): PlacedSource => ({ source, look: "slim", short: true, lines: 1, box: { x, y: y + index * TOUCH, w: width, h: TOUCH - 6 } }));
+  return { placed, bottom: y + sources.length * TOUCH - 6 };
 }
 
 function columns(story: IncidentStory, room: Room, desk: boolean): Plan {
@@ -354,6 +362,7 @@ function columns(story: IncidentStory, room: Room, desk: boolean): Plan {
 
 const COMFORTABLE = 112;
 const TILE = 54;
+const TOUCH = 44;
 
 function docked(story: IncidentStory, room: Room): Plan {
   const { width, height, measure, scale, layout } = room;
@@ -361,7 +370,7 @@ function docked(story: IncidentStory, room: Room): Plan {
   const count = Math.max(1, tracks.length);
   const phone = layout === "phone";
   const small = !phone || height < 620 || (count > 1 && height < 860);
-  const tile = small ? (phone ? TILE : 46) * Math.min(scale, 1.2) : 90;
+  const tile = small ? (phone ? TILE : 50) * Math.min(scale, 1.2) : 90;
   const foot = tile + (small && phone ? 18 : phone ? 12 : 8);
   const pad = 12;
   const lit = sources.map((source) => source.lit + SPARK);
@@ -377,10 +386,12 @@ function docked(story: IncidentStory, room: Room): Plan {
   const toneOf = ({ source }: PlacedSource) => (source.kind === "alarm" ? "alarm" : "accent");
   if (phone) {
     const pair = (width - pad * 2 - 8) / 2;
-    const columns = sources.length > 2 || (sources.length === 2 && sources.every(({ name }) => linesOf(name, pair - 62, 15, 660, measure) <= 2)) ? 2 : 1;
-    const wide = columns === 2 ? pair : width - pad * 2;
-    const grid = gridSources(sources, { columns, x: pad, y: 8, width: wide, least: small ? 46 : 54, short: columns > 1 }, room);
+    const many = sources.length > 2 || (sources.length === 2 && sources.every(({ name }) => linesOf(name, pair - 62, 15, 660, measure) <= 2));
     const full = width / WIDE;
+    const paired = gridSources(sources, { columns: many ? 2 : 1, x: pad, y: 8, width: many ? pair : width - pad * 2, least: small ? 46 : 54, short: many }, room);
+    const slim = sources.length > 2 && height - paired.bottom - strip - foot - wanted * 46 < full * 0.6;
+    const columns = many && !slim ? 2 : 1;
+    const grid = slim ? slimSources(sources, pad, 8, width - pad * 2) : paired;
     const rest = height - grid.bottom - strip - foot;
     const needed = (wanted * tall <= rest - full * 0.62 ? tall : 46) * wanted;
     const high = clamp(rest - needed, full * 0.36, full);
@@ -398,7 +409,7 @@ function docked(story: IncidentStory, room: Room): Plan {
   } else {
     left = clamp(width * 0.34, 220, 330);
     const step = Math.min(TILE, (height - 100) / sources.length);
-    const grid = gridSources(sources, { columns: 1, x: pad, y: 4, width: left - pad, least: Math.min(46, step - 6), most: step < 46 ? 1 : 2, short: true }, room);
+    const grid = sources.length > 2 ? slimSources(sources, pad, 4, left - pad) : gridSources(sources, { columns: 1, x: pad, y: 4, width: left - pad, least: Math.min(46, step - 6), short: true }, room);
     placed = grid.placed;
     const high = Math.min((left - pad) / WIDE, height - grid.bottom - 16);
     monitor = { x: pad, y: grid.bottom + 8 + Math.max(0, height - grid.bottom - 16 - high) / 2, w: left - pad, h: high };
@@ -421,8 +432,9 @@ function docked(story: IncidentStory, room: Room): Plan {
   const row = seen === count ? Math.min(view.h / count, count === 1 ? view.h : Math.max(most, 150)) : view.h / seen;
   const line = pad + 16;
   const x = line + 30;
-  const names = roomy ? 0 : clamp(longest(words(tracks.map(({ name }) => name)), measure, 13, 620) + 14, 58, view.w * 0.3);
-  const { lanes, clocks, bottom } = layLanes(story, room, { slot: row, tall: roomy, most: count === 1 ? 220 : 128, top: 0, bottom: row * count, x, r: small ? 13 : 15, start: x + 23, names, end: view.w - 44, clocks: 0 });
+  const told = tracks.map(({ name }) => name);
+  const names = roomy ? 0 : clamp(Math.min(longest(told, measure, 14, 620), Math.max(longest(words(told), measure, 14, 620), view.w * 0.25)) + 14, 58, view.w * 0.3);
+  const { lanes, clocks, bottom } = layLanes(story, room, { slot: row, tall: roomy, most: count === 1 ? 320 : 128, top: 0, bottom: row * count, x, r: small ? 13 : 15, start: x + 23, names, end: view.w - 44, clocks: 0 });
   const long = Math.max(view.h, bottom);
 
   const owl = small ? 69 : 92;
@@ -472,7 +484,7 @@ export function arrangeIncident(story: IncidentStory, room: Room): Plan {
   if (layout === "phone" || layout === "low") return docked(story, room);
   const lone = (story.moments.length > 0 || !story.known) && story.tracks.filter(({ shots }) => shots.length > 0).length <= 1 && count <= 2 && story.sources.length <= 2;
   let shape: Layout = layout === "desk" && width < 1180 ? "side" : layout;
-  if (((shape === "top" && count > 7 && width >= 800) || (shape === "table" && count > 4)) && height < 860) shape = "side";
+  if (((shape === "top" && count > 7 && width >= 740) || (shape === "table" && count > 4)) && height < 860) shape = "side";
   else if (shape === "side" && (width < 740 || lone)) shape = "top";
   if (shape === "top" && width >= 800 && height - ((width - 32) * 9) / 16 - 170 >= Math.max(290, count * 92)) return upright(story, room);
   if (shape === "top" || shape === "table") return above(story, room, layout === "desk" && width >= 1360);

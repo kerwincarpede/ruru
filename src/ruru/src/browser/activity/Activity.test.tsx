@@ -186,6 +186,16 @@ describe("one incident", () => {
     await waitFor(() => expect(path()).toBe("/incidents/d4"));
   });
 
+  it("names the AI's marks on the time, once for looks that are close, and shows one siren for sensors that went off together", async () => {
+    const sensors = [{ name: "Gate beam", at: START }, { name: "Back door", at: START + 2 }];
+    incidents = [busy(2, 2, { id: "f6", title: "Two sensors", startedBy: { kind: "alarm", camera: null, mode: "away", sensors }, alarms: [{ at: START, sensors }] as never, assessments: [look(START + 40, "low"), look(START + 42, "low"), look(START + 250, "low")] })];
+    const sheet = await open("/activity/f6", "Two sensors");
+    const marks = (kind: string) => [...slider(sheet).querySelectorAll(`.activity-mark.is-${kind}`)];
+    expect(marks("look").map(({ textContent }) => textContent)).toEqual(["AI", "", "AI"]);
+    expect(marks("alarm").map((mark) => mark.querySelector("svg") !== null)).toEqual([true, false]);
+    expect(marks("alarm")[1]).toHaveAttribute("title", "Back door");
+  });
+
   it("walks the steps of a report, and says when there is no picture", async () => {
     incidents = [incidentDetail({ id: "e5", title: "A noise", started: START, ended: START + 60, report: report({ summary: [said("Nothing was seen.")], diagram: { steps: [{ at: START + 10, text: "A noise", cites: [] }, { at: START + 30, text: "It stopped", cites: [] }] } as never }) })];
     const sheet = await open("/activity/e5", "A noise");

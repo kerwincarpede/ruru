@@ -49,7 +49,7 @@ describe("what is painted for an incident", () => {
 describe("what is painted for a day", () => {
   it("lights only what is in view", () => {
     const day = tellDay([busy(10, 1)], () => busy(10, 1), START + 900) as DayStory;
-    const plan = arrangeDay(day, room(360, 456, "phone"));
+    const plan = arrangeDay(day, room(1440, 400, "desk"));
     const top = sceneOfDay(day, plan).glows.map(({ key }) => key);
     const down = sceneOfDay(day, plan, { sources: 0, cameras: plan.cameras.rows.height * 5 }).glows.map(({ key }) => key);
     expect(top).toContain("camera:camera_1");

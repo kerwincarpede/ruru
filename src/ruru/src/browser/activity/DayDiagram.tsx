@@ -28,6 +28,8 @@ const BEFORE = 0.6;
 const APART = 50;
 const TRACK = 0.6;
 const LEAD = 0.2;
+const NARROW = 500;
+const SMALL = 80;
 
 interface DayDiagramProps {
   inside: IncidentItem[];
@@ -82,7 +84,7 @@ const Node = memo(function Node({ placed: { node, box, picture }, player, curren
 function Card({ item, plan, onOpen }: { item: IncidentItem | null; plan: DayPlan; onOpen: () => void }) {
   const { look, ...box } = plan.card;
   return (
-    <button type="button" className={`activity-card is-${look}`} style={boxed(box)} disabled={!item} onClick={onOpen}>
+    <button type="button" className={`activity-card is-${look}${look === "row" && box.h < SMALL ? " is-low" : ""}`} style={boxed(box)} disabled={!item} onClick={onOpen}>
       {item ? (
         <>
           <span className="activity-card-picture">
@@ -90,7 +92,7 @@ function Card({ item, plan, onOpen }: { item: IncidentItem | null; plan: DayPlan
           </span>
           <span className="activity-card-text">
             <b>{item.title}</b>
-            {look !== "picture" && <CauseLines item={item} alarmsOnly oneLine />}
+            {(look !== "row" || box.w > NARROW) && look !== "picture" && <CauseLines item={item} alarmsOnly oneLine={look !== "tall"} />}
             <span className="number">{clock(item.started)}</span>
           </span>
           <Icon name="chevron-right" />
@@ -115,7 +117,7 @@ function DayOwl({ story, plan, player }: { story: DayStory; plan: DayPlan; playe
   );
 }
 
-const latestIn = (nodes: DayNode[]) => (play: number) => {
+const latestIn = (nodes: DayNode[], abreast: number) => (play: number) => {
   let latest = -1;
   let row = -1;
   nodes.forEach(({ lit }, index) => {
@@ -125,7 +127,7 @@ const latestIn = (nodes: DayNode[]) => (play: number) => {
         row = index;
       }
   });
-  return row;
+  return row < 0 ? [] : [Math.floor(row / abreast)];
 };
 
 export default function DayDiagram({ inside, detailOf, now, player, first, from, path, still, onIncident, onCurrent }: DayDiagramProps) {
@@ -183,7 +185,8 @@ export default function DayDiagram({ inside, detailOf, now, player, first, from,
     },
     [player, incidents],
   );
-  const latest = useMemo(() => ({ sources: latestIn(story.sources), cameras: latestIn(story.cameras) }), [story]);
+  const abreast = plan.cameras.abreast;
+  const latest = useMemo(() => ({ sources: latestIn(story.sources, 1), cameras: latestIn(story.cameras, abreast) }), [story, abreast]);
   const nodes = (placed: PlacedNode[]) =>
     placed.map((one) => <Node key={one.node.key} placed={one} player={player} current={at} chosen={one.node.key === picked} onChoose={choose} />);
   const told = useMemo(() => {
@@ -216,7 +219,7 @@ export default function DayDiagram({ inside, detailOf, now, player, first, from,
     );
   return (
     <>
-      <div ref={box} className="activity-main is-day">
+      <div ref={box} className={plan.frame ? "activity-main is-day is-gathered" : "activity-main is-day"}>
         <Reading label="The day" lines={lines} />
         <Drawing player={player} scene={scene} still={still} chosen={chosen}>
           {plan.heads.map(({ x, text }) => (
@@ -227,6 +230,7 @@ export default function DayDiagram({ inside, detailOf, now, player, first, from,
           <DayOwl story={story} plan={plan} player={player} />
           <Card item={current} plan={plan} onOpen={() => id && onIncident(id)} />
           {nodes(plan.nodes)}
+          {plan.frame && <i className="activity-group" style={boxed(plan.frame)} />}
           {column("sources", "Started by", plan.sources)}
           {column("cameras", "Cameras", plan.cameras)}
         </Drawing>
