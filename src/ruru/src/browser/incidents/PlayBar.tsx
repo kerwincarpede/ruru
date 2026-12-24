@@ -1,10 +1,8 @@
 import { useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { lasting } from "../../app/times";
 import { IconButton } from "../../ui/Button";
-import { useKeys } from "../keys";
 import { between } from "./timeline";
 
-const SKIP = 5;
 const SPEEDS = [1, 2, 4];
 
 interface PlayBarProps {
@@ -31,13 +29,6 @@ export default function PlayBar({ what, playing, now, length, at, speed, onToggl
     down.currentTarget.setPointerCapture?.(down.pointerId);
     seekTo(down);
   };
-  useKeys({
-    " ": onToggle,
-    ArrowLeft: () => onSeek(now - SKIP),
-    ArrowRight: () => onSeek(now + SKIP),
-    Home: () => onSeek(0),
-    End: () => onSeek(length),
-  });
   const part = length ? between(now / length, 0, 1) : 0;
   return (
     <div className="playbar">

@@ -10,6 +10,7 @@ import { useKeys } from "../keys";
 import PlayBar from "./PlayBar";
 import { CLIP_BEFORE } from "./reel";
 import { between } from "./timeline";
+import { usePlayKeys } from "./usePlayKeys";
 
 const SKIP_MS = 1900;
 
@@ -96,6 +97,7 @@ export default function Clip({ id, event, ended, count, through, ahead, speed, o
     if (element.paused) void element.play()?.catch(() => {});
     else element.pause();
   };
+  usePlayKeys({ now, length, onToggle: toggle, onSeek: seek });
   useKeys({ Escape: onClose });
 
   const what = `${event.what}, ${cameraLabel(event.camera)}`;

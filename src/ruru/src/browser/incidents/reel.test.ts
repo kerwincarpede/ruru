@@ -19,6 +19,12 @@ describe("clips on one clock", () => {
     expect([timeAt(one, 1034), timeAt(one, 1100), timeAt(one, 1200), timeAt(one, 5000)]).toEqual([39, 40, 45, 60]);
   });
 
+  it("always have one to show, also a moment before the time without any", () => {
+    const start = 1_798_099_200;
+    const one = reel(event("gate", start, start + 30), event("yard", start + 300, start + 310));
+    expect(cameras(one, 40 - 1e-9)).toEqual(["gate"]);
+  });
+
   it("never show the same recording of a camera twice", () => {
     const one = reel(event("gate", 1000, 1050), event("gate", 1010, 1020), event("gate", 1040, 1080));
     expect(one.length).toBe(90);
@@ -57,6 +63,7 @@ describe("the pace of one video", () => {
     expect(paceOf({ ...seen, length: NaN })).toBe("wait");
     expect(paceOf({ ...seen, ready: false })).toBe("wait");
     expect(paceOf({ ...seen, now: 0, seeking: true })).toBe("wait");
+    expect(paceOf({ ...seen, want: 29.5, now: 30, speed: 4 })).toBe("rest");
     expect(paceOf({ ...seen, want: 31, now: 30, ready: false })).toBe("rest");
   });
 });

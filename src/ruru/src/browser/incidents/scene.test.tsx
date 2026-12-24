@@ -536,6 +536,9 @@ describe("a clip", () => {
       fireEvent.ended(await video("Yard"));
       await pass(50);
       expect(asked()).toContain("pool");
+      await video("Street");
+      press(/^Person, Yard/);
+      fireEvent.ended(await video("Yard"));
       fireEvent.ended(await video("Street"));
       fireEvent.ended(await video("Pool"));
       expect(screen.getByLabelText("Clip from Pool")).toBeInTheDocument();
@@ -681,10 +684,12 @@ describe("a clip", () => {
       press("Yard larger");
       expect(screen.getByRole("button", { name: "Yard larger" })).toHaveAttribute("aria-pressed", "false");
       const larger = () => screen.getByRole("button", { name: "Larger" });
+      press("Details");
       fireEvent.click(larger());
       expect(larger()).toHaveAttribute("aria-pressed", "true");
       key("Escape");
       expect(larger()).toHaveAttribute("aria-pressed", "false");
+      expect(document.querySelector(".scene")).toHaveClass("has-details");
       key("Escape");
       expect(screen.queryByRole("group", { name: "All clips" })).not.toBeInTheDocument();
     });

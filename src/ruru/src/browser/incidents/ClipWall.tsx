@@ -10,6 +10,7 @@ import { useKeys } from "../keys";
 import PlayBar from "./PlayBar";
 import { columnsFor, nextGood, paceOf, partsAt, realAt, reelOf, timeAt, type Pace, type Piece } from "./reel";
 import { between } from "./timeline";
+import { usePlayKeys } from "./usePlayKeys";
 
 const AT_ONCE = 3;
 const SOON = 8;
@@ -208,14 +209,14 @@ export default function ClipWall({ detail, start, speed, onSpeed, onShown, onClo
     if (video) videos.current.set(clip, video);
     else videos.current.delete(clip);
   }, []);
+  usePlayKeys({ now: time, length: reel.length, onToggle: toggle, onSeek: seek });
   useKeys({ f: enlarge, Escape: larger ? enlarge : onClose });
 
   const large = active.length > 1 && active.some(({ camera }) => camera === chosen) ? chosen : null;
   const beside = size.width >= size.height * SIDE_BY_SIDE;
   const layout = { "--clipwall-columns": columnsFor(active.length, size), "--clipwall-others": active.length - 1 } as CSSProperties;
-  const classes = ["clipwall", over && "is-over", larger && "is-larger"].filter(Boolean).join(" ");
   return (
-    <div ref={root} className={classes} role="group" aria-label="All clips">
+    <div ref={root} className={over ? "clipwall is-over" : "clipwall"} role="group" aria-label="All clips">
       <div ref={grid} className={["clipwall-grid", large && (beside ? "is-beside" : "is-above")].filter(Boolean).join(" ")} style={layout}>
         {reel.pieces.map((piece) => {
           const { clip, camera } = piece;

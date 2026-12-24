@@ -12,7 +12,7 @@ export function usePanel({ linked, inline, spread, quiet }: { linked: boolean; i
   const { layout } = useLayout();
   const { showPanel } = usePlaceActions();
   const wanted = usePlacePart(({ panel }) => panel);
-  const clip = usePlacePart((place) => place.clip !== null);
+  const clip = usePlacePart((place) => place.clip !== null || place.wall !== null);
   const phone = layout === "phone";
   const open = settled || (wanted && !(quiet && layout !== "desk"));
   const sheet = !settled && layout !== "desk";

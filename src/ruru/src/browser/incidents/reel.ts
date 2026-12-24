@@ -64,8 +64,10 @@ export function reelOf(detail: IncidentDetail): Reel {
   return { pieces, spans, runs, length };
 }
 
-export function realAt({ runs }: Reel, time: number): number {
-  const run = runs.findLast(({ at }) => at <= time) ?? runs[0];
+const runAt = ({ runs }: Reel, time: number) => runs.findLast(({ at }) => at <= time) ?? runs[0];
+
+export function realAt(reel: Reel, time: number): number {
+  const run = runAt(reel, time);
   return run.from + time - run.at;
 }
 
@@ -75,7 +77,7 @@ export function timeAt({ runs }: Reel, real: number): number {
 }
 
 export function partsAt<T extends Part>(reel: Reel, parts: T[], time: number): T[] {
-  const real = realAt(reel, Math.min(time, reel.length - LAST));
+  const real = Math.min(realAt(reel, time), runAt(reel, time).to - LAST);
   return parts.filter(({ from, to }) => from <= real && real < to);
 }
 
@@ -101,6 +103,7 @@ export function paceOf({ want, now, length, ready, seeking, speed }: Seen): Pace
   if (want >= length - TILE_END) return "rest";
   if (seeking) return "wait";
   if (Math.abs(want - now) > FAR * speed) return "seek";
+  if (now >= length - TILE_END && now >= want) return "rest";
   if (!ready) return "wait";
   if (want - now > BEHIND * speed) return "catch";
   return now - want > AHEAD * speed ? "rest" : "go";
