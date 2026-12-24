@@ -18,6 +18,7 @@ MSE plays each stream at normal speed, a steady distance behind the newest frame
 
 - If it stays more than 0.8 seconds further behind for a second, such as after a burst of frames or when the camera's clock runs fast, it skips ahead to its distance. If it falls more than five seconds behind, it catches up immediately.
 - If it stays 0.4 seconds closer for a second, such as after the network stalls, it pauses until it is back at its distance.
+- If it misses more than half its frames for about 10 seconds, such as after the camera's clock stumbles, it skips to its distance, at most once a minute.
 - When a tile changes stream, the new stream starts as far behind as the old one, so the picture never steps back in time.
 
 On Linux, Ruru plays video through WebKitGTK's GL video path instead of its DMABuf one. With hardware decoding, the DMABuf path can briefly show a frame from about half a second ahead, then step back, so people on screen seem to jerk.

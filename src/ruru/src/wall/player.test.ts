@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { forgetPlayback } from "./playbackLog";
 import {
+  CATCH_UP_EVERY_MS,
   DECODE_FAILURES,
   FAILURE_MEMORY_MS,
   Go2rtcPlayer,
@@ -11,6 +12,7 @@ import {
   OVERRUN_S,
   HOLD_LIMIT_MS,
   HOLD_MS,
+  LATE_SAMPLES,
   RESERVE_S,
   RETRY_MAX_MS,
   SAMPLE_WAIT_MS,
@@ -873,6 +875,47 @@ describe("Go2rtcPlayer", () => {
     expect(await shown(3)).toEqual({ shown: 11, dropped: 1 });
     player.stop();
     callbacks[callbacks.length - 1](0, { presentedFrames: 4, mediaTime: 29 });
+  });
+
+  it("skips to its place when it keeps missing most frames though its distance looks right, but not again at once", async () => {
+    const { player, socket, update, element, shown, setRange } = counted();
+    let count = 1;
+    let from = 0;
+    countFrames(element, () => count);
+    const live = () => {
+      setRange({ start: 0, end: from + SUB_TARGET + 0.05 });
+      element.currentTime = from;
+    };
+    const play = async (frames: number) => {
+      stream(socket, 15, 1 / 15, from + 1);
+      from++;
+      live();
+      count += frames;
+      await shown(count, from);
+    };
+    stream(socket, 15);
+    live();
+    update();
+    await shown(count, 0);
+    const place = () => from + 0.05;
+
+    await play(15);
+    for (let i = 1; i < LATE_SAMPLES; i++) await play(1);
+    await play(15);
+    for (let i = 1; i < LATE_SAMPLES; i++) await play(1);
+    expect(element.currentTime).toBe(from);
+    await play(1);
+    expect(element.currentTime).toBeCloseTo(place());
+
+    await play(15);
+    for (let passed = 0; passed < CATCH_UP_EVERY_MS; passed += STALL_CHECK_MS) {
+      await play(1);
+      expect(element.currentTime).toBe(from);
+      vi.advanceTimersByTime(STALL_CHECK_MS);
+    }
+    await play(1);
+    expect(element.currentTime).toBeCloseTo(place());
+    player.stop();
   });
 
   it("asks for a frame only now and then, and stops asking when none comes", async () => {
