@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_MQTT_SETTINGS, DEFAULT_WALL_OPTIONS, type RuruStatus, type Settings } from "../app/api";
-import { camerasOnWall, statusRows, uptime, type Release } from "./health";
+import { statusRows, uptime, type Release } from "./health";
 
 const settings: Settings = { frigateUrl: "http://f", fullScreen: true, wall: DEFAULT_WALL_OPTIONS, updateChannel: "stable", autoUpdate: false, mqtt: DEFAULT_MQTT_SETTINGS, layouts: {}, dynamicWalls: {} };
 const info = { name: "Ruru", version: "1.2.3", securityAgent: true };
@@ -57,11 +57,7 @@ describe("the status", () => {
     expect(last({ ...upToDate, version: undefined })).toBe("Ruru 1.2.3: Couldn’t check for updates");
   });
 
-  it("tells how long and how many", () => {
+  it("tells how long", () => {
     expect([30, 60, 3600, 47 * 3600, 72 * 3600].map(uptime)).toEqual(["Just started", "Up 1 minute", "Up 1 hour", "Up 47 hours", "Up 3 days"]);
-    expect(camerasOnWall(good)).toBe("2 cameras on the wall");
-    expect(camerasOnWall({ ...good, wall: { ...wall, reported: false } })).toBe("The wall has no cameras yet");
-    expect(camerasOnWall({ ...good, wall: { ...wall, streams: false } })).toMatch(/streams are stopped/);
-    expect(camerasOnWall({ ...good, wall: { ...wall, shown: false } })).toMatch(/window is hidden/);
   });
 });

@@ -64,10 +64,6 @@ export function lasting(seconds: number): string {
   return rest && minutes < 10 ? `${minutes} min ${rest} s` : `${minutes} min`;
 }
 
-export function roughly(seconds: number): string {
-  return lasting(seconds >= 60 ? Math.floor(seconds / 60) * 60 : seconds);
-}
-
 export function dayOf(time: number): string {
   return day.format(time * 1000);
 }

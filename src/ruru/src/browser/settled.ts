@@ -1,10 +1,8 @@
 import { useEffect, useState } from "react";
-import { scroller } from "./scroller";
 
 export const TOUCH_MS = 2500;
 export const MOUSE_MS = 10_000;
-const AIMED = ".item, .home-focus, .harmless";
-const SCROLLED = 120;
+const AIMED = ".home-focus, .incident-tile, .grid-row";
 
 export function useNear(): boolean {
   const [near, setNear] = useState(false);
@@ -37,17 +35,6 @@ export function useNear(): boolean {
     };
   }, []);
   return near;
-}
-
-export function useScrolled(): boolean {
-  const [scrolled, setScrolled] = useState(false);
-  useEffect(() => {
-    const look = () => setScrolled(scroller().scrollTop > SCROLLED);
-    look();
-    window.addEventListener("scroll", look, { capture: true, passive: true });
-    return () => window.removeEventListener("scroll", look, { capture: true });
-  }, []);
-  return scrolled;
 }
 
 interface Item {

@@ -32,13 +32,6 @@ export function wallPlays({ wall }: RuruStatus): boolean {
   return wall.reported && wall.shown && wall.streams;
 }
 
-export function camerasOnWall({ wall }: RuruStatus): string {
-  if (!wall.reported) return "The wall has no cameras yet";
-  if (!wall.streams) return "The wall’s streams are stopped, so no camera is showing";
-  if (!wall.shown) return "Ruru’s window is hidden, so no camera is showing";
-  return `${count(wall.cameras, "camera")} on the wall`;
-}
-
 function agentRow(agent: AgentHealth): Row {
   const row = { name: "Security agent", to: settingsAddress("security-agent") };
   if (!agent.enabled) return { ...row, value: "Off" };
