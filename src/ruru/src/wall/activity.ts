@@ -1,8 +1,20 @@
-import type { ActivityStyle } from "../app/api";
+import type { Activity, ActivityStyle, CameraActivity } from "../app/api";
 import { cameraLabel } from "../app/frigate";
 
 export function objectChip(label: string, count: number): string {
   return count > 1 ? `${cameraLabel(label)} ×${count}` : cameraLabel(label);
+}
+
+function sameActivity(a: CameraActivity, b: CameraActivity): boolean {
+  const seen = Object.entries(a.objects);
+  return a.motion === b.motion && a.review === b.review && seen.length === Object.keys(b.objects).length && seen.every(([label, count]) => b.objects[label] === count);
+}
+
+export function keepUnchanged(before: Activity, next: Activity): Activity {
+  return Object.fromEntries(Object.entries(next).map(([camera, now]) => {
+    const last = before[camera];
+    return [camera, last && sameActivity(last, now) ? last : now];
+  }));
 }
 
 export const ACTIVITY_STYLES: { value: ActivityStyle; title: string; hint: string }[] = [

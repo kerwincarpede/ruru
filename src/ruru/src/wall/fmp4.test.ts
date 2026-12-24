@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SPS_MAIN, SPS_RESTRICTED, SPS_SUB, fragment, initSegment, mp4Box } from "../test/fmp4";
-import { MAX_DPB_FRAMES, fragmentStart, holdFrames, parseInit } from "./fmp4";
+import { MAX_DPB_FRAMES, holdFrames, join, moveFragment, parseFragment, parseInit } from "./fmp4";
 
 class SpsWriter {
   private bits: number[] = [];
@@ -99,16 +99,53 @@ describe("parseInit", () => {
   });
 });
 
-describe("fragmentStart", () => {
+describe("parseFragment", () => {
   it("reads when each fragment starts, in seconds", () => {
-    expect(fragmentStart(fragment(180000), 90000)).toBe(2);
-    expect(fragmentStart(fragment(2 ** 33, 1), 2 ** 30)).toBe(8);
+    expect(parseFragment(fragment(180000), 90000)?.start).toBe(2);
+    expect(parseFragment(fragment(2 ** 33, 1), 2 ** 30)?.start).toBe(8);
+  });
+
+  it("tells keyframes from the frames that need them", () => {
+    expect(parseFragment(fragment(0, 1, true), 90000)?.key).toBe(true);
+    expect(parseFragment(fragment(0, 1, false), 90000)?.key).toBe(false);
+    expect(parseFragment(fragment(0), 90000)?.key).toBeUndefined();
+  });
+
+  it("reads the keyframe flag from the sample list when the muxer writes it there", () => {
+    const withTrun = (...trun: number[]) => new Uint8Array(mp4Box("moof", mp4Box("traf", mp4Box("tfhd", [0, 0, 0, 0], [0, 0, 0, 1]), mp4Box("tfdt", [0, 0, 0, 0], [0, 0, 0, 0]), mp4Box("trun", trun)))).buffer;
+    expect(parseFragment(withTrun(0, 0, 0, 5, 0, 0, 0, 1, 0, 0, 0, 9, 2, 0, 0, 0), 1)?.key).toBe(true);
+    expect(parseFragment(withTrun(0, 0, 0, 4, 0, 0, 0, 1, 1, 1, 0, 0), 1)?.key).toBe(false);
+    expect(parseFragment(withTrun(0, 0, 7, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 2, 1, 1, 0, 0), 1)?.key).toBe(false);
   });
 
   it("returns nothing for anything that is not a fragment", () => {
-    expect(fragmentStart(initSegment(90000), 90000)).toBeUndefined();
-    expect(fragmentStart(new ArrayBuffer(3), 90000)).toBeUndefined();
+    expect(parseFragment(initSegment(90000), 90000)).toBeUndefined();
+    expect(parseFragment(new ArrayBuffer(3), 90000)).toBeUndefined();
     const short = new Uint8Array(mp4Box("moof", mp4Box("traf", mp4Box("tfdt", [1, 0, 0, 0]))));
-    expect(fragmentStart(short.buffer, 90000)).toBeUndefined();
+    expect(parseFragment(short.buffer, 90000)).toBeUndefined();
+  });
+});
+
+describe("moveFragment", () => {
+  it.each([0, 1] as const)("moves a fragment to a new time and changes nothing else, in version %s times", (version) => {
+    const chunk = fragment(180000, version, true);
+    const at = moveFragment(chunk, parseFragment(chunk, 90000)!, 2.0301);
+    expect(at).toBeCloseTo(2.0301, 6);
+    expect(new Uint8Array(chunk)).toEqual(new Uint8Array(fragment(Math.round(2.0301 * 90000), version, true)));
+  });
+
+  it("never moves a fragment before the start, and leaves one that is in place as it is", () => {
+    const chunk = fragment(900, 1);
+    expect(moveFragment(chunk, parseFragment(chunk, 90000)!, 0.010001)).toBe(0.01);
+    expect(moveFragment(chunk, parseFragment(chunk, 90000)!, -1)).toBe(0);
+    expect(parseFragment(chunk, 90000)?.start).toBe(0);
+  });
+});
+
+describe("join", () => {
+  it("puts fragments end to end, and leaves a lone one as it is", () => {
+    const one = new Uint8Array([1, 2]).buffer;
+    expect(join([one])).toBe(one);
+    expect([...new Uint8Array(join([one, new Uint8Array([3]).buffer]))]).toEqual([1, 2, 3]);
   });
 });

@@ -57,16 +57,65 @@ function avcSps(view: DataView): Uint8Array | undefined {
   return new Uint8Array(view.buffer, view.byteOffset + avcC[0] + 8, view.getUint16(avcC[0] + 6));
 }
 
-export function fragmentStart(chunk: ArrayBuffer, timescale: number): number | undefined {
+export interface Fragment {
+  start: number;
+  key?: boolean;
+  timescale: number;
+  timeAt: number;
+  wide: boolean;
+}
+
+const NOT_SYNC = 0x10000;
+
+export function parseFragment(chunk: ArrayBuffer, timescale: number): Fragment | undefined {
   const view = new DataView(chunk);
   try {
-    const tfdt = path(view, ["moof", "traf", "tfdt"]);
+    const traf = path(view, ["moof", "traf"]);
+    const tfdt = traf && box(view, "tfdt", ...traf);
     if (!tfdt) return;
-    const time = view.getUint8(tfdt[0]) === 1 ? Number(view.getBigUint64(tfdt[0] + 4)) : view.getUint32(tfdt[0] + 4);
-    return time / timescale;
+    const wide = view.getUint8(tfdt[0]) === 1;
+    const timeAt = tfdt[0] + 4;
+    const time = wide ? Number(view.getBigUint64(timeAt)) : view.getUint32(timeAt);
+    const flags = sampleFlags(view, traf);
+    return { start: time / timescale, key: flags === undefined ? undefined : !(flags & NOT_SYNC), timescale, timeAt, wide };
   } catch {
     return;
   }
+}
+
+export function moveFragment(chunk: ArrayBuffer, { start, timescale, timeAt, wide }: Fragment, to: number): number {
+  const time = Math.max(0, Math.round(to * timescale));
+  if (time === Math.round(start * timescale)) return start;
+  const view = new DataView(chunk);
+  if (wide) view.setBigUint64(timeAt, BigInt(time));
+  else view.setUint32(timeAt, time);
+  return time / timescale;
+}
+
+function sampleFlags(view: DataView, traf: [number, number]): number | undefined {
+  const trun = box(view, "trun", ...traf);
+  if (trun) {
+    const has = view.getUint32(trun[0]) & 0xffffff;
+    const first = trun[0] + 8 + (has & 0x1 ? 4 : 0);
+    if (has & 0x4) return view.getUint32(first);
+    if (has & 0x400) return view.getUint32(first + (has & 0x100 ? 4 : 0) + (has & 0x200 ? 4 : 0));
+  }
+  const tfhd = box(view, "tfhd", ...traf);
+  if (!tfhd) return;
+  const has = view.getUint32(tfhd[0]) & 0xffffff;
+  if (!(has & 0x20)) return;
+  return view.getUint32(tfhd[0] + 8 + (has & 0x1 ? 8 : 0) + (has & 0x2 ? 4 : 0) + (has & 0x8 ? 4 : 0) + (has & 0x10 ? 4 : 0));
+}
+
+export function join(chunks: ArrayBuffer[]): ArrayBuffer {
+  if (chunks.length === 1) return chunks[0];
+  const joined = new Uint8Array(chunks.reduce((size, chunk) => size + chunk.byteLength, 0));
+  let at = 0;
+  for (const chunk of chunks) {
+    joined.set(new Uint8Array(chunk), at);
+    at += chunk.byteLength;
+  }
+  return joined.buffer;
 }
 
 class Bits {

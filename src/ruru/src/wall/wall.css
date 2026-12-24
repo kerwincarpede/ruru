@@ -8,6 +8,10 @@
   background: var(--well);
 }
 
+.wall.is-covered {
+  overflow: hidden;
+}
+
 .wall > .wall-fit {
   display: flex;
   flex: none;
@@ -23,6 +27,10 @@
 .wall-cell {
   overflow: hidden;
   border-radius: 6px;
+}
+
+.wall-cell.is-covered {
+  visibility: hidden;
 }
 
 .tile {
@@ -325,7 +333,9 @@
   --mark: transparent;
   --arm: 14px;
   --weight: 2px;
+}
 
+.wall.activity-corners .tile:is(.has-motion, .is-alert)::after {
   background:
     linear-gradient(var(--mark), var(--mark)) top left / var(--arm) var(--weight),
     linear-gradient(var(--mark), var(--mark)) top left / var(--weight) var(--arm),

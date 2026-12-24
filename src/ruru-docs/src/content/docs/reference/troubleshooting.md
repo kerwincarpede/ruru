@@ -41,7 +41,7 @@ The camera's stream dropped or stopped moving, and Ruru is getting it back. Chec
 
 ## A tile says **Can't play this stream**
 
-The stream's video doesn't play on this computer, often because of its codec. If the camera has a second stream, Ruru plays that instead and says so. Otherwise, set the camera to send H.264, which Ruru plays everywhere.
+The stream's video doesn't play on this computer, often because of its codec. If the camera has a second stream, Ruru plays that instead and says so. It tries the stream again after 10 minutes. Otherwise, set the camera to send H.264, which Ruru plays everywhere.
 
 ## The wall lags or drops frames
 

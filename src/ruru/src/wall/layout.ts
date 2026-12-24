@@ -80,6 +80,20 @@ export function gridRows(items: { y: number; h: number }[]): number {
   return items.reduce((rows, item) => Math.max(rows, item.y + item.h), 0);
 }
 
+export function compactItems(items: GridItem[]): GridItem[] {
+  const placed: GridItem[] = [];
+  const hits = (item: GridItem, y: number) =>
+    placed.find((other) => item.x < other.x + other.w && other.x < item.x + item.w && y < other.y + other.h && other.y < y + item.h);
+  for (const item of [...items].sort((a, b) => a.y - b.y || a.x - b.x)) {
+    let y = Math.min(item.y, gridRows(placed));
+    while (y > 0 && !hits(item, y - 1)) y--;
+    for (let other = hits(item, y); other; other = hits(item, y)) y = other.y + other.h;
+    placed.push(y === item.y ? item : { ...item, y });
+  }
+  const place = new Map(placed.map((item) => [item.i, item]));
+  return items.map((item) => place.get(item.i) ?? item);
+}
+
 export function gridHeight(width: number, rows: number, columns = COLUMNS): number {
   if (rows <= 0) return 0;
   return rows * rowHeight(width, columns) + (rows - 1) * GAP * ROW_RATIO + 2 * GAP;

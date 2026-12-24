@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   COLUMNS,
+  compactItems,
   defaultPlacements,
   fitWidth,
   fromGridItems,
@@ -104,5 +105,20 @@ describe("fitWidth", () => {
     expect(fitWidth(1600, 10, 48)).toBeGreaterThan(0);
     expect(fitWidth(1600, 600, 0)).toBe(1600);
     expect(fitWidth(1600, 0, 12)).toBe(1600);
+  });
+});
+
+describe("compactItems", () => {
+  const item = (i: string, x: number, y: number, w = 12, h = 12) => ({ i, x, y, w, h });
+
+  it("moves tiles up into the space a hidden row leaves, in the order given", () => {
+    const items = [item("c", 12, 24), item("b", 0, 12), item("d", 0, 24, 12, 6)];
+    expect(compactItems(items)).toEqual([item("c", 12, 0), item("b", 0, 0), item("d", 0, 12, 12, 6)]);
+  });
+
+  it("leaves a packed layout alone and parts tiles that overlap", () => {
+    const packed = [item("a", 0, 0), item("b", 12, 0), item("c", 0, 12)];
+    expect(compactItems(packed)).toEqual(packed);
+    expect(compactItems([item("a", 0, 0), item("b", 6, 0)])).toEqual([item("a", 0, 0), item("b", 6, 12)]);
   });
 });

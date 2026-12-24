@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import type { CameraActivity } from "../app/api";
 import { cameraLabel, snapshotUrl, type Camera } from "../app/frigate";
-import { Go2rtcPlayer, isUndecodable, type PlayerState } from "./player";
+import { FAILURE_MEMORY_MS, Go2rtcPlayer, isUndecodable, type PlayerState } from "./player";
 import { AUTO_SETTLE_MS, automaticStream, knownWidth, recordWidth, type StreamKind } from "./streams";
 import { objectChip } from "./activity";
 import Owl from "../app/Owl";
@@ -18,6 +18,7 @@ interface TileProps {
   live: boolean;
   maximised?: boolean;
   takeover?: boolean;
+  resting?: boolean;
   savedWidth?: number;
   reconnect?: number;
   refresh?: number;
@@ -41,8 +42,9 @@ const hasVideoFrameCallback = () =>
   typeof HTMLVideoElement !== "undefined" && typeof HTMLVideoElement.prototype.requestVideoFrameCallback === "function";
 
 const showing = (state: PlayerState) => state === "playing" || state === "stalled";
+const healthy = (state: PlayerState) => state === "playing" || state === "ready";
 
-function usePlayer(video: RefObject<HTMLVideoElement | null>, base: string, stream: string | null, live: boolean, reconnect: number, onState: (state: PlayerState, player: Go2rtcPlayer) => void, replacing: () => number | undefined) {
+function usePlayer(video: RefObject<HTMLVideoElement | null>, base: string, stream: string | null, live: boolean, resting: boolean, reconnect: number, onState: (state: PlayerState, player: Go2rtcPlayer) => void, replacing: () => number | undefined) {
   const [state, setState] = useState<PlayerState>("connecting");
   const [connection, setConnection] = useState(0);
   const connectionRef = useRef(0);
@@ -77,6 +79,9 @@ function usePlayer(video: RefObject<HTMLVideoElement | null>, base: string, stre
       setState("connecting");
     };
   }, [video, base, stream, live, reconnect]);
+  useEffect(() => {
+    player.current?.rest(resting);
+  }, [resting, video, base, stream, live, reconnect]);
   return { state, player, connection, connectionRef };
 }
 
@@ -122,6 +127,13 @@ function useDeviceWidth(tile: RefObject<HTMLElement | null>, savedWidth?: number
   return fixed ? (settledWidth ?? desiredWidth) : measured;
 }
 
+function onWindowResize(changed: () => void) {
+  window.addEventListener("resize", changed);
+  return () => window.removeEventListener("resize", changed);
+}
+
+const windowWidth = () => window.innerWidth * (window.devicePixelRatio || 1);
+
 function useClock(active: boolean) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -143,7 +155,7 @@ function lagInFront(slot: 0 | 1, front: RefObject<0 | 1>, players: RefObject<Ref
   return front.current === slot ? undefined : players.current[front.current]?.current?.lag();
 }
 
-export default function Tile({ base, camera, choice, preferMain = false, live, maximised = false, takeover = false, savedWidth, reconnect = 0, refresh = 0, editing = false, streamInfo = false, activity, onOpen, onHide, onAutomatic, onProblem, onPlaying, onReconnecting }: TileProps) {
+export default function Tile({ base, camera, choice, preferMain = false, live, maximised = false, takeover = false, resting = false, savedWidth, reconnect = 0, refresh = 0, editing = false, streamInfo = false, activity, onOpen, onHide, onAutomatic, onProblem, onPlaying, onReconnecting }: TileProps) {
   const figure = useRef<HTMLElement>(null);
   const videoA = useRef<HTMLVideoElement>(null);
   const videoB = useRef<HTMLVideoElement>(null);
@@ -155,7 +167,8 @@ export default function Tile({ base, camera, choice, preferMain = false, live, m
   const useWindowWidth = maximised && !takeover && !preferMain;
   const measured = useDeviceWidth(figure, savedWidth);
   const [subWidth, setSubWidth] = useState(() => knownWidth(base, camera.subStream));
-  const width = useWindowWidth ? window.innerWidth * (window.devicePixelRatio || 1) : (measured ?? 0);
+  const fullWidth = useSyncExternalStore(onWindowResize, () => (useWindowWidth ? windowWidth() : 0));
+  const width = useWindowWidth ? fullWidth : (measured ?? 0);
   const [automatic, setAutomatic] = useState<StreamKind>(() => automaticStream(width, subWidth));
   const nextAutomatic = automaticStream(width, subWidth, automatic);
   if (nextAutomatic !== automatic) setAutomatic(nextAutomatic);
@@ -166,7 +179,13 @@ export default function Tile({ base, camera, choice, preferMain = false, live, m
   const other: StreamKind = wanted === "main" ? "sub" : "main";
   const twoStreams = camera.mainStream !== camera.subStream;
   const fallback = twoStreams && isUndecodable(base, nameOf(wanted)) && !isUndecodable(base, nameOf(other));
-  const target = measured === null && !useWindowWidth && !preferMain ? null : nameOf(fallback ? other : wanted);
+  const [, checkAgain] = useReducer((count: number) => count + 1, 0);
+  useEffect(() => {
+    if (!fallback) return;
+    const timer = setTimeout(checkAgain, FAILURE_MEMORY_MS);
+    return () => clearTimeout(timer);
+  }, [fallback]);
+  const chosen = measured === null && !useWindowWidth && !preferMain ? null : nameOf(fallback ? other : wanted);
 
   const [frozenAt, setFrozenAt] = useState<number | null>(null);
   const [frozen, setFrozen] = useState(false);
@@ -174,7 +193,7 @@ export default function Tile({ base, camera, choice, preferMain = false, live, m
   const front = useRef<0 | 1>(0);
   const onState = useCallback((slot: 0 | 1, state: PlayerState, player: Go2rtcPlayer) => {
     if (slot !== front.current) return;
-    if (state === "playing") {
+    if (healthy(state)) {
       setFrozenAt(null);
       setFrozen(false);
       return;
@@ -213,18 +232,22 @@ export default function Tile({ base, camera, choice, preferMain = false, live, m
 
   const [slots, setSlots] = useState<Slots>({ front: 0, streams: [null, null], retiring: false, handover: 0 });
   const playerRefs = useRef<RefObject<Go2rtcPlayer | null>[]>([]);
+  const playerStates = useRef<PlayerState[]>([]);
   const behindFrontA = useCallback(() => lagInFront(0, front, playerRefs), []);
   const behindFrontB = useCallback(() => lagInFront(1, front, playerRefs), []);
-  const a = usePlayer(videoA, base, slots.streams[0], live, reconnect, (state, player) => onState(0, state, player), behindFrontA);
-  const b = usePlayer(videoB, base, slots.streams[1], live, reconnect, (state, player) => onState(1, state, player), behindFrontB);
+  const a = usePlayer(videoA, base, slots.streams[0], live, resting, reconnect, (state, player) => onState(0, state, player), behindFrontA);
+  const b = usePlayer(videoB, base, slots.streams[1], live, resting, reconnect, (state, player) => onState(1, state, player), behindFrontB);
   const players = [a, b] as const;
   useEffect(() => {
     playerRefs.current = [a.player, b.player];
+    playerStates.current = [a.state, b.state];
   });
   const back = slots.front === 0 ? 1 : 0;
   const frontState = players[slots.front].state;
   const frontStream = slots.streams[slots.front];
   const backStream = slots.streams[back];
+  const settled = resting && frontState !== "failed" && (frontStream === camera.mainStream || frontStream === camera.subStream);
+  const target = settled ? frontStream : chosen;
   const { state: backState, connection, connectionRef } = players[back];
   const [painted, setPainted] = useState<{ handover: number; reconnect: number; connection: number } | null>(null);
   const backReady = !hasVideoFrameCallback() ||
@@ -250,6 +273,9 @@ export default function Tile({ base, camera, choice, preferMain = false, live, m
   if (next !== slots) setSlots(next);
   useEffect(() => {
     front.current = slots.front;
+    if (playerStates.current[slots.front] !== "playing") return;
+    setFrozenAt(null);
+    setFrozen(false);
   }, [slots.front]);
 
   const incoming = !slots.retiring && backStream !== null && backStream === target && live &&
@@ -295,16 +321,20 @@ export default function Tile({ base, camera, choice, preferMain = false, live, m
   }, [slots.retiring, slots.front]);
 
   const playing = live && showing(frontState);
-  const stale = live && frozenAt !== null && frontState !== "playing" && frontState !== "failed";
+  const stale = live && frozenAt !== null && !healthy(frontState) && frontState !== "failed";
   const age = frozenAt === null ? 0 : Math.max(0, Math.round((clock - frozenAt) / 1000));
-  const failed = live && frontState === "failed";
+  const attempt = `${base}\n${frontStream}\n${reconnect}`;
+  const [broken, setBroken] = useState<string | null>(null);
+  if (frontState === "failed" && broken === null) setBroken(attempt);
+  else if (broken !== null && (frontState === "playing" || (broken !== attempt && frontState !== "failed"))) setBroken(null);
+  const failed = live && broken === attempt;
   let status: string | null = null;
   if (failed) status = "Can't play this stream";
   else if (stale) status = `${frontState === "stalled" ? "Frozen" : "Reconnecting"} · ${age} s old`;
   else if (live && frontState === "retrying") status = "Reconnecting…";
 
   const [troubled, setTroubled] = useState(false);
-  const troubleNow = live && frontState !== "playing" && (troubled || frontState === "stalled" || frontState === "retrying");
+  const troubleNow = live && !healthy(frontState) && (troubled || frontState === "stalled" || frontState === "retrying");
   if (troubled !== troubleNow) setTroubled(troubleNow);
   const reconnecting = troubleNow && !failed;
   const lastingTrouble = useLasting(reconnecting, PROBLEM_AFTER_MS);
@@ -337,10 +367,11 @@ export default function Tile({ base, camera, choice, preferMain = false, live, m
   useEffect(() => {
     reportPlaying.current = onPlaying;
   });
+  const connected = playing || (live && frontState === "ready");
   useEffect(() => {
-    if (playing) reportPlaying.current?.();
-  }, [playing]);
-  const moving = frontState === "playing";
+    if (connected) reportPlaying.current?.();
+  }, [connected]);
+  const moving = healthy(frontState) && !failed;
   useEffect(() => {
     if (live) reportProblem.current?.(problem, moving);
   }, [live, problem, moving]);
@@ -353,6 +384,8 @@ export default function Tile({ base, camera, choice, preferMain = false, live, m
     }
   };
 
+  const [snapshot, setSnapshot] = useState(refresh);
+  if (!playing && snapshot !== refresh) setSnapshot(refresh);
   const [noSnapshot, setNoSnapshot] = useState(false);
   const waiting = noSnapshot && !playing && !(stale && frozen) && !lost;
   const objects = Object.entries(activity?.objects ?? {}).filter(([, count]) => count > 0);
@@ -360,7 +393,7 @@ export default function Tile({ base, camera, choice, preferMain = false, live, m
   const className = ["tile", playing && "is-playing", stale && "is-stale", reconnecting && "is-reconnecting", lost && "is-lost", maximised && "is-maximised", editing && "is-editing", activity?.motion && "has-motion", alert && "is-alert"].filter(Boolean).join(" ");
   return (
     <figure ref={figure} className={className} aria-label={label} data-camera={camera.name} onDoubleClick={editing ? undefined : onOpen}>
-      <img className="tile-snapshot" src={`${snapshotUrl(base, camera.name)}${refresh ? `?t=${refresh}` : ""}`} alt="" draggable={false} onLoad={() => setNoSnapshot(false)} onError={() => setNoSnapshot(true)} />
+      <img className="tile-snapshot" src={`${snapshotUrl(base, camera.name)}${snapshot ? `?t=${snapshot}` : ""}`} alt="" draggable={false} onLoad={() => setNoSnapshot(false)} onError={() => setNoSnapshot(true)} />
       {waiting && (
         <div className="tile-waiting">
           <Owl mood="dim" className="on-wall" />

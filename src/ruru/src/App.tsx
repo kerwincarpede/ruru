@@ -11,6 +11,7 @@ import { findUpdate, onUpdateStatus, versionLabel, type AvailableUpdate, type Up
 import Button from "./ui/Button";
 import { Names } from "./ui/names";
 import SettingsDialog from "./settings/SettingsDialog";
+import { keepUnchanged } from "./wall/activity";
 import { EMPTY_LAYOUT, hideCamera, showCamera, wallPlacements } from "./wall/layout";
 import { tileMenu, type MenuItem, type MenuSection } from "./wall/menu";
 import type { StreamKind } from "./wall/streams";
@@ -68,7 +69,7 @@ function App() {
   const [activity, setActivityNow] = useState<Activity>({});
   const [activityAt, setActivityAt] = useState(() => Date.now());
   const setActivity = useCallback((next: Activity) => {
-    setActivityNow(next);
+    setActivityNow((before) => keepUnchanged(before, next));
     setActivityAt(Date.now());
   }, []);
   const [activityLost, setActivityLost] = useState(0);
@@ -144,7 +145,7 @@ function App() {
         .then(
           (found) => {
             if (currentUrl.current !== server) return;
-            setCameras(found);
+            setCameras((now) => (JSON.stringify(now) === JSON.stringify(found) ? now : found));
             setDiscoveryError(null);
             setFailed({ server, count: 0 });
           },
@@ -356,11 +357,11 @@ function App() {
   }, []);
 
   const layout = url ? settings?.layouts[url] : undefined;
-  const changeLayout = (next: SavedLayout) => {
+  const changeLayout = useCallback((next: SavedLayout) => {
     if (!url) return;
     setSettings((current) => (current ? { ...current, layouts: { ...current.layouts, [url]: next } } : current));
     void saveLayout(url, next).catch(() => {});
-  };
+  }, [url]);
 
   const wallOptions = settings?.wall ?? DEFAULT_WALL_OPTIONS;
   const changeWall = (change: Partial<WallOptions>) => {
@@ -376,6 +377,7 @@ function App() {
   const onWall = useMemo(() => (onWallKey === null ? null : (JSON.parse(onWallKey) as string[])), [onWallKey]);
   const wallObjects = [...new Set((cameras ?? []).filter((camera) => onWall?.includes(camera.name)).flatMap((camera) => camera.trackedObjects ?? []))].sort();
   const shownMaximised = maximised && onWall?.includes(maximised) ? maximised : null;
+  if (maximised && onWall && !shownMaximised) setMaximised(null);
 
   const allConnected = onWall !== null && onWall.every((camera) => connected.includes(camera));
   if (allConnected && !connectDone) setConnectDone(true);
@@ -418,6 +420,8 @@ function App() {
     ignored: ignoredObjects,
     reset: `${url ?? ""}\n${streams}\n${activityLost}`,
   });
+  const heroSlotsKey = JSON.stringify(dynamicWall.heroSlots);
+  const heroSlots = useMemo(() => JSON.parse(heroSlotsKey) as string[], [heroSlotsKey]);
   const dynamicShown = dynamicView.kind !== "overview" && !shownMaximised && !editing;
   useEffect(() => {
     if (!dynamicShown || settingsOpen || menu) return;
@@ -557,7 +561,7 @@ function App() {
             onReconnecting={onReconnecting}
             onLayout={changeLayout}
             dynamic={dynamicView}
-            heroSlots={dynamicWall.heroSlots}
+            heroSlots={heroSlots}
             onSize={onWallSize}
           />
         )}

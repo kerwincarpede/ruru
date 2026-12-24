@@ -9,8 +9,11 @@ import {
   MIN_LAG_S,
   OVERRUN_MS,
   OVERRUN_S,
+  HOLD_LIMIT_MS,
+  HOLD_MS,
   RESERVE_S,
   RETRY_MAX_MS,
+  SAMPLE_WAIT_MS,
   STALE_MS,
   STALL_CHECK_MS,
   STALL_MS,
@@ -24,6 +27,9 @@ import {
   targetLag,
   type PlayerState,
 } from "./player";
+import { parseFragment } from "./fmp4";
+import { SCOUT_MS, SPREAD_MS } from "./recovery";
+import { SAMPLE_MS } from "./sampling";
 import { SPS_SUB, fragment, initSegment } from "../test/fmp4";
 
 class FakeSocket {
@@ -181,6 +187,7 @@ describe("Go2rtcPlayer", () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(0);
     FakeSocket.all = [];
     FakePeer.all = [];
     FakeMediaSource.last = null;
@@ -203,6 +210,7 @@ describe("Go2rtcPlayer", () => {
     for (const player of players.splice(0)) player.stop();
     forgetPlayback();
     vi.useRealTimers();
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
@@ -633,18 +641,16 @@ describe("Go2rtcPlayer", () => {
     player.stop();
   });
 
-  it("cancels both pending frame callbacks when a player stops", () => {
+  it("cancels its pending frame callback when a player stops", () => {
     const element = video();
-    let id = 0;
-    element.requestVideoFrameCallback = vi.fn(() => ++id);
+    element.requestVideoFrameCallback = vi.fn(() => 1);
     element.cancelVideoFrameCallback = vi.fn();
     const { player } = mse(element, () => ({ start: 0, end: 0 }));
     element.dispatchEvent(new Event("playing"));
     element.dispatchEvent(new Event("playing"));
     player.stop();
-    expect(id).toBe(2);
+    expect(element.requestVideoFrameCallback).toHaveBeenCalledTimes(1);
     expect(element.cancelVideoFrameCallback).toHaveBeenCalledWith(1);
-    expect(element.cancelVideoFrameCallback).toHaveBeenCalledWith(2);
   });
 
   function stream(socket: FakeSocket, count: number, interval = 1 / 15, from = 0, sps: number[] | null = SPS_SUB) {
@@ -825,7 +831,7 @@ describe("Go2rtcPlayer", () => {
     player.stop();
   });
 
-  it("counts the frames whose turn came without the screen showing them", async () => {
+  function counted() {
     const element = video();
     element.paused = true;
     const callbacks: ((now: number, frame?: Partial<VideoFrameCallbackMetadata>) => void)[] = [];
@@ -833,39 +839,304 @@ describe("Go2rtcPlayer", () => {
     element.cancelVideoFrameCallback = vi.fn();
     countFrames(element, () => 7);
     let range = { start: 0, end: 2 };
-    const { player, socket, update } = mse(element, () => range);
-    const shown = (presentedFrames: number | undefined, mediaTime?: number) => callbacks[callbacks.length - 1](0, { presentedFrames, mediaTime });
+    const made = mse(element, () => range);
+    const shown = async (presentedFrames: number | undefined, mediaTime?: number) => {
+      const frames = made.player.frames();
+      callbacks[callbacks.length - 1](0, { presentedFrames, mediaTime });
+      return await frames;
+    };
+    return { ...made, element, callbacks, shown, setRange: (next: typeof range) => (range = next) };
+  }
+
+  it("counts the frames whose turn came without the screen showing them, from one sample to the next", async () => {
+    const { player, socket, update, element, callbacks, shown, setRange } = counted();
     expect(await player.frames()).toEqual({ shown: 7, dropped: 0 });
     socket.message(initSegment(90000));
     socket.message(fragment(0));
     socket.message(fragment(90));
     stream(socket, 9, 1 / 15, 1 / 15);
     update();
-    shown(1, 0.001);
-    shown(2, 1 / 15);
-    expect(await player.frames()).toEqual({ shown: 2, dropped: 0 });
-    shown(3, 3 / 15);
-    expect(await player.frames()).toEqual({ shown: 3, dropped: 1 });
-    shown(5, 5 / 15);
-    expect(await player.frames()).toEqual({ shown: 5, dropped: 1 });
-    shown(1, 6 / 15);
-    shown(0, 7 / 15);
-    shown(undefined, 8 / 15);
-    expect(await player.frames()).toEqual({ shown: 8, dropped: 1 });
+    expect(await shown(2, 1 / 15)).toEqual({ shown: 2, dropped: 0 });
+    expect(await shown(3, 3 / 15)).toEqual({ shown: 3, dropped: 1 });
+    expect(await shown(5, 5 / 15)).toEqual({ shown: 5, dropped: 1 });
+    expect(await shown(1, 6 / 15)).toEqual({ shown: 6, dropped: 1 });
+    expect(await shown(0, 7 / 15)).toEqual({ shown: 7, dropped: 1 });
+    expect(await shown(undefined, 8 / 15)).toEqual({ shown: 8, dropped: 1 });
     element.currentTime = 8 / 15;
-    range = { start: 0, end: 30 };
+    setRange({ start: 0, end: 30 });
+    vi.advanceTimersByTime(HOLD_MS);
     stream(socket, 2, 1 / 15, 28);
     update();
     expect(element.currentTime).toBeCloseTo(30 - SUB_TARGET);
-    expect(await player.frames()).toEqual({ shown: 8, dropped: 1 });
-    shown(1, 28);
-    shown(2, 28 + 1 / 15);
-    expect(await player.frames()).toEqual({ shown: 10, dropped: 1 });
-    shown(3);
-    expect(await player.frames()).toEqual({ shown: 11, dropped: 1 });
+    expect(await shown(1, 28)).toEqual({ shown: 9, dropped: 1 });
+    expect(await shown(2, 28 + 1 / 15)).toEqual({ shown: 10, dropped: 1 });
+    expect(await shown(3)).toEqual({ shown: 11, dropped: 1 });
     player.stop();
     callbacks[callbacks.length - 1](0, { presentedFrames: 4, mediaTime: 29 });
-    expect(element.cancelVideoFrameCallback).toHaveBeenCalled();
+  });
+
+  it("asks for a frame only now and then, and stops asking when none comes", async () => {
+    const { player, socket, update, element } = counted();
+    const asked = () => vi.mocked(element.requestVideoFrameCallback).mock.calls.length;
+    vi.advanceTimersByTime(SAMPLE_MS);
+    expect(asked()).toBe(0);
+    stream(socket, 6);
+    update();
+    vi.advanceTimersByTime(SAMPLE_MS);
+    expect(asked()).toBe(1);
+    const frames = player.frames();
+    expect(asked()).toBe(1);
+    vi.advanceTimersByTime(SAMPLE_WAIT_MS);
+    expect(element.cancelVideoFrameCallback).toHaveBeenCalledWith(1);
+    expect(await frames).toEqual({ shown: 7, dropped: 0 });
+    player.stop();
+    vi.advanceTimersByTime(SAMPLE_MS);
+    expect(asked()).toBe(1);
+  });
+
+  const FPS = 25;
+  function gop(socket: FakeSocket, from: number, seconds: number) {
+    for (let i = 0; i < seconds * FPS; i++) socket.message(fragment(Math.round((from + i / FPS) * 90000), 1, i === 0));
+  }
+  const bytes = (seconds: number) => fragment(0, 1, true).byteLength * seconds * FPS;
+
+  function playing() {
+    const element = video();
+    element.paused = true;
+    element.pause = vi.fn(() => void (element.paused = true));
+    let range = { start: 0, end: 2 };
+    const made = mse(element, () => range);
+    made.socket.message(initSegment(90000));
+    gop(made.socket, 0, 2);
+    made.update();
+    element.dispatchEvent(new Event("playing"));
+    expect(states[states.length - 1]).toBe("playing");
+    return { ...made, element, setRange: (next: typeof range) => (range = next) };
+  }
+
+  it("joins the frames of a tenth of a second into one append once it plays", () => {
+    const { player, socket, buffer, update } = playing();
+    const before = buffer.appended.length;
+    const send = (index: number) => {
+      vi.advanceTimersByTime(1000 / FPS);
+      socket.message(fragment(Math.round((2 + index / FPS) * 90000), 1, false));
+      update();
+    };
+    for (let i = 0; i < 12; i++) send(i);
+    expect(buffer.appended.length - before).toBe(4);
+    expect(buffer.appended.slice(before).reduce((sum, chunk) => sum + chunk.byteLength, 0)).toBe(bytes(12 / FPS));
+    player.stop();
+  });
+
+  it("pauses while resting, stays connected and healthy, and returns to live from a keyframe", () => {
+    const { player, socket, buffer, update, element, setRange } = playing();
+    vi.advanceTimersByTime(HOLD_MS);
+    socket.message(fragment(180000, 1, false));
+    const before = buffer.appended.length;
+    player.rest(true);
+    player.rest(true);
+    expect(element.pause).toHaveBeenCalledTimes(1);
+    for (let from = 4; from < 40; from += 2) {
+      gop(socket, from, 2);
+      update();
+      vi.advanceTimersByTime(STALL_CHECK_MS);
+    }
+    expect(buffer.appended).toHaveLength(before);
+    expect(element.paused).toBe(true);
+    expect(FakeSocket.all).toHaveLength(1);
+    expect(states[states.length - 1]).toBe("playing");
+
+    player.rest(false);
+    expect(buffer.appended).toHaveLength(before + 1);
+    expect(buffer.appended[before].byteLength).toBe(bytes(4));
+    setRange({ start: 0, end: 40 });
+    update();
+    expect(element.currentTime).toBeCloseTo(40 - targetLag(8, 1 / FPS));
+    expect(element.paused).toBe(false);
+    player.stop();
+  });
+
+  it("carries on without a jump after a rest too short to fall behind", () => {
+    const { player, element, update } = playing();
+    const at = element.currentTime;
+    player.rest(true);
+    player.rest(false);
+    update();
+    expect(element.currentTime).toBe(at);
+    expect(element.paused).toBe(false);
+    player.stop();
+  });
+
+  it("notices a stream that dies while it rests, and is ready again without playing", () => {
+    const { player, socket } = playing();
+    player.rest(true);
+    vi.advanceTimersByTime(STALE_MS + STALL_CHECK_MS);
+    expect(states[states.length - 1]).toBe("stalled");
+    gop(socket, 2, 2);
+    vi.advanceTimersByTime(STALL_CHECK_MS);
+    expect(states[states.length - 1]).toBe("playing");
+    vi.advanceTimersByTime(STALL_MS);
+    expect(states[states.length - 1]).toBe("retrying");
+    vi.advanceTimersByTime(retryDelay(0));
+    const next = FakeSocket.all[1];
+    (FakeMediaSource.last as FakeMediaSource).open();
+    next.message(JSON.stringify({ type: "mse", value: "video/mp4" }));
+    next.message(initSegment(90000));
+    gop(next, 0, 2);
+    expect(states[states.length - 1]).toBe("ready");
+    vi.advanceTimersByTime(STALE_MS + STALL_CHECK_MS);
+    expect(states[states.length - 1]).toBe("stalled");
+    gop(next, 2, 2);
+    vi.advanceTimersByTime(STALL_CHECK_MS);
+    expect(states[states.length - 1]).toBe("ready");
+    player.stop();
+  });
+
+  it("keeps playing a stream that does not mark its keyframes", () => {
+    const element = video();
+    element.pause = vi.fn();
+    const { player, socket, buffer } = mse(element, () => ({ start: 0, end: 2 }));
+    player.rest(true);
+    vi.mocked(element.pause).mockClear();
+    stream(socket, 1);
+    buffer.dispatchEvent(new Event("updateend"));
+    expect(buffer.appended).toHaveLength(2);
+    player.rest(false);
+    player.rest(true);
+    expect(element.pause).not.toHaveBeenCalled();
+    player.stop();
+  });
+
+  it("drops video it cannot hold while resting, and waits for the next keyframe", () => {
+    const { player, socket, buffer, element, update, setRange: setLast } = playing();
+    const before = buffer.appended.length;
+    player.rest(true);
+    const large = (start: number, key: boolean) => {
+      const frame = new Uint8Array(MAX_PENDING_BYTES / 2);
+      frame.set(new Uint8Array(fragment(start * 90000, 1, key)));
+      return frame.buffer;
+    };
+    socket.message(large(4, true));
+    socket.message(large(5, false));
+    socket.message(large(6, false));
+    player.rest(false);
+    expect(buffer.appended).toHaveLength(before);
+    expect(FakeSocket.all).toHaveLength(1);
+    socket.message(fragment(7 * 90000, 1, true));
+    expect(buffer.appended).toHaveLength(before + 1);
+    setLast({ start: 7, end: 7.04 });
+    update();
+    expect(element.currentTime).toBe(7);
+    expect(element.paused).toBe(true);
+    setLast({ start: 7, end: 7 + targetLag(8, 1 / FPS) });
+    update();
+    expect(element.currentTime).toBe(7);
+    expect(element.paused).toBe(false);
+    player.stop();
+  });
+
+  it("forgets its oldest pictures first when a resting stream grows too large", () => {
+    const { player, socket, buffer } = playing();
+    const before = buffer.appended.length;
+    player.rest(true);
+    const size = MAX_PENDING_BYTES / 4;
+    for (const [start, key] of [[4, true], [4.5, false], [5, true], [5.5, false], [6, true]] as const) {
+      const frame = new Uint8Array(size);
+      frame.set(new Uint8Array(fragment(start * 90000, 1, key)));
+      socket.message(frame.buffer);
+    }
+    player.rest(false);
+    expect(buffer.appended[before].byteLength).toBe(3 * size);
+    player.stop();
+  });
+
+  it("appends the rest of a burst without waiting for another message", () => {
+    const { player, socket, buffer, update } = playing();
+    vi.advanceTimersByTime(HOLD_MS);
+    const before = buffer.appended.length;
+    gop(socket, 2, 1);
+    update();
+    expect(buffer.appended).toHaveLength(before + 1);
+    vi.advanceTimersByTime(HOLD_LIMIT_MS);
+    expect(buffer.appended).toHaveLength(before + 2);
+    expect(buffer.appended.slice(before).reduce((sum, chunk) => sum + chunk.byteLength, 0)).toBe(bytes(1));
+    player.stop();
+  });
+
+  it("shifts its frames onto the wall's beat without pausing", () => {
+    const { player, socket, buffer, element, update } = playing();
+    const offset = performance.now() / 1000 - element.currentTime;
+    const pauses = vi.mocked(element.pause).mock.calls.length;
+    update();
+    vi.advanceTimersByTime(HOLD_LIMIT_MS);
+    const before = buffer.appended.length;
+    gop(socket, 2, 1);
+    vi.advanceTimersByTime(HOLD_LIMIT_MS);
+    update();
+    vi.advanceTimersByTime(HOLD_LIMIT_MS);
+    const last = buffer.appended.slice(before).at(-1)!;
+    const { start } = parseFragment(last.slice(-fragment(0, 1, false).byteLength), 90000)!;
+    const beats = (start + offset) * FPS;
+    expect(Math.abs(beats - Math.round(beats))).toBeLessThan(0.01);
+    expect(Math.abs(start - (3 - 1 / FPS))).toBeLessThan(1 / FPS);
+    expect(vi.mocked(element.pause).mock.calls.length).toBe(pauses);
+    player.stop();
+  });
+
+  it("trims only up to a keyframe that is no longer needed", () => {
+    const { player, socket, buffer, element, setRange, update } = playing();
+    gop(socket, 2, 8);
+    gop(socket, 10, 2);
+    setRange({ start: 0, end: 12 });
+    element.currentTime = 9.5;
+    update();
+    expect(buffer.removed).toEqual([[0, 2 - 0.001]]);
+    setRange({ start: 2, end: 16 });
+    element.currentTime = 14.5;
+    update();
+    expect(buffer.removed[1]).toEqual([2, 10 - 0.001]);
+    player.stop();
+  });
+
+  it("reconnects every stream of a server as soon as one of them is answered", () => {
+    vi.stubGlobal("MediaSource", FakeMediaSource);
+    const wall = [make(), make(), make()];
+    wall.forEach((player) => player.start());
+    const refuse = () => FakeSocket.all.filter((socket) => !socket.closed).forEach((socket) => socket.onclose?.());
+    for (let second = 0; second < 40; second++) {
+      refuse();
+      vi.advanceTimersByTime(1000);
+    }
+    refuse();
+    const sockets = FakeSocket.all.length;
+    vi.advanceTimersByTime(SCOUT_MS);
+    expect(FakeSocket.all.length).toBeGreaterThan(sockets);
+    const scouts = FakeSocket.all.filter((socket) => !socket.closed);
+    expect(scouts.length).toBeLessThan(3);
+    scouts[0].message(JSON.stringify({ type: "mse", value: "video/mp4" }));
+    vi.advanceTimersByTime(SPREAD_MS);
+    expect(FakeSocket.all.filter((socket) => !socket.closed)).toHaveLength(3);
+    wall.forEach((player) => player.stop());
+    const stopped = FakeSocket.all.length;
+    vi.advanceTimersByTime(RETRY_MAX_MS);
+    expect(FakeSocket.all).toHaveLength(stopped);
+  });
+
+  it("tries a stream it could not decode again once that is forgotten", () => {
+    vi.stubGlobal("MediaSource", FakeMediaSource);
+    const element = video();
+    const player = make(element);
+    player.start();
+    Object.defineProperty(element, "error", { configurable: true, value: { code: 3 } });
+    element.dispatchEvent(new Event("error"));
+    vi.advanceTimersByTime(retryDelay(0));
+    element.dispatchEvent(new Event("error"));
+    expect(states[states.length - 1]).toBe("failed");
+    const sockets = FakeSocket.all.length;
+    vi.advanceTimersByTime(FAILURE_MEMORY_MS);
+    expect(states[states.length - 1]).toBe("connecting");
+    expect(FakeSocket.all).toHaveLength(sockets + 1);
+    player.stop();
   });
 
   it("starts a swapped-in stream as far behind as the picture it replaces, within its safe range", () => {

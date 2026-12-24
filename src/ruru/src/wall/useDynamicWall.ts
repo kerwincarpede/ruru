@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Activity } from "../app/api";
 import { IDLE, dismissDynamic, dynamicView, nextExpiry, stepDynamic, type DynamicState, type DynamicView } from "./heroes";
+
+const OVERVIEW: DynamicView = { kind: "overview" };
 
 interface DynamicWallOptions {
   enabled: boolean;
@@ -41,5 +43,7 @@ export function useDynamicWall({ enabled, cameras, activity, activityAt, priorit
   }, [due]);
 
   const dismiss = useCallback(() => setStepped((last) => ({ ...last, state: dismissDynamic(last.state, last) })), []);
-  return [enabled ? dynamicView(stepped.state) : { kind: "overview" }, dismiss];
+  const key = enabled ? JSON.stringify(dynamicView(stepped.state)) : null;
+  const view = useMemo(() => (key === null ? OVERVIEW : (JSON.parse(key) as DynamicView)), [key]);
+  return [view, dismiss];
 }
