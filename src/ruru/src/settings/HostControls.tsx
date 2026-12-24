@@ -9,7 +9,9 @@ import {
   testHostControls,
   type HostControlsStatus,
 } from "../app/api";
+import Button from "../ui/Button";
 import PasswordDialog from "./PasswordDialog";
+import { CheckRow, FieldRow, Group, Note, Row, Standing, SwitchRow, Wrong } from "./rows";
 import { message } from "./securityText";
 
 type Action = "test" | "enable" | "disable" | "toggle-reboot" | "authorise-reboot";
@@ -59,16 +61,11 @@ export default function HostControls({ mqttEnabled, remote = false, onStatus }: 
     };
   }, [busy, setStatus]);
 
-  const available = status && (status.supported || status.enabled || status.cleanupPending);
-  if (!status || !available) {
-    if (!remote) return null;
+  if (!status || !(status.supported || status.enabled || status.cleanupPending)) {
     return (
-      <section className="settings-body" aria-labelledby="host-controls-title">
-        <h1 id="host-controls-title" className="settings-title">
-          Host controls
-        </h1>
-        <div className="settings-content">{status && <p className="field-hint">Host controls need Ruru’s Ubuntu .deb and a GNOME Wayland desktop.</p>}</div>
-      </section>
+      <div className="settings-pane">
+        <div className="settings-groups">{status && <Note>Host controls need Ruru’s Ubuntu .deb and a GNOME Wayland desktop.</Note>}</div>
+      </div>
     );
   }
 
@@ -124,186 +121,133 @@ export default function HostControls({ mqttEnabled, remote = false, onStatus }: 
     event.preventDefault();
     if (ready) void perform("test");
   };
+  const typing = (set: (value: string) => void) => (value: string) => {
+    set(value);
+    setTested(false);
+  };
+  const working = busy !== undefined;
+  const problem = error ?? status.message;
 
-  const controls = (
-    <>
-      {remote && restarting && !status.connected && (
-        <p className="security-state" role="status">
-          Ruru is restarting. This can take a minute.
-        </p>
-      )}
-      {status.enabled ? (
-        <>
-          <p className={`security-state is-line${status.connected ? " is-well" : ""}`} role="status">
-            {status.connected ? "Host controls connected" : "Host controls disconnected"}
-          </p>
-          <p className="field-hint">Home Assistant can control the display and Ruru, even while the wall is closed.</p>
-          <div className="field-check">
-            <input
-              id="host-controls-reboot"
-              type="checkbox"
-              aria-describedby="host-controls-reboot-hint"
-              checked={status.rebootEnabled}
-              disabled={busy !== undefined}
-              onChange={() => void perform("toggle-reboot")}
-            />
-            <label className="field-label" htmlFor="host-controls-reboot">
-              Enable host reboot
-            </label>
-            <span id="host-controls-reboot-hint" className="field-hint">
-              {status.rebootEnabled && status.rebootMessage
-                ? status.rebootMessage
-                : "Adds a Reboot host button to Home Assistant that requests a normal Ubuntu reboot."}
-            </span>
-          </div>
-          {status.rebootEnabled && (
-            <div className="settings-test">
-              {status.rebootCanAuthorise && (
-                <button type="button" disabled={busy !== undefined} onClick={() => void perform("authorise-reboot")}>
-                  {remote ? "Approve reboot" : busy === "authorise-reboot" ? "Waiting for approval…" : "Authorise host reboot"}
-                </button>
-              )}
-              <p role="status">{status.rebootAvailable ? "Host reboot enabled" : "Host reboot unavailable"}</p>
-            </div>
-          )}
-          <div className="settings-test">
-            <button type="button" disabled={busy !== undefined} onClick={() => void perform("disable")}>
-              Disable host controls
-            </button>
-          </div>
-        </>
-      ) : status.cleanupPending ? (
-        <div className="settings-test">
-          <button type="button" disabled={busy !== undefined} onClick={() => void perform("disable")}>
-            Retry broker cleanup
-          </button>
-          <p role="status">Host controls are off. Home Assistant cleanup is pending.</p>
-        </div>
-      ) : (
-        <>
-          <span className="field-hint">
-            Control the display and see or change Ruru’s running state in Home Assistant even when the wall is closed.
-          </span>
-          <div className="settings-test">
-            <button type="button" disabled={!mqttEnabled || setup} onClick={() => setSetup(true)}>
-              Enable host controls
-            </button>
-          </div>
-          {!mqttEnabled && <span className="field-hint">Save the Home Assistant connection to enable host controls.</span>}
-        </>
-      )}
-      {setup && !status.enabled && !status.cleanupPending && (
-        <>
-          <div className="field-check">
-            <input
-              id="host-controls-shared"
-              type="checkbox"
-              aria-describedby="host-controls-shared-hint"
-              checked={shared}
-              disabled={busy !== undefined}
-              onChange={(event) => {
-                setShared(event.target.checked);
-                setTested(false);
-              }}
-            />
-            <label className="field-label" htmlFor="host-controls-shared">
-              Use Ruru’s Home Assistant account
-            </label>
-            <span id="host-controls-shared-hint" className="field-hint">
-              {shared
-                ? `The host agent signs in with the saved account${remote ? "" : " above"}. Ruru copies its password to a file readable only by your desktop account, so the agent can connect while the wall is closed.`
-                : "Enter another MQTT account on the saved broker. Ruru stores it in a file readable only by your desktop account."}
-            </span>
-          </div>
-          {!shared && (
-            <div className="field-row" onKeyDown={testOnEnter}>
-              <div className="field field-grow">
-                <label className="field-label" htmlFor="host-controls-username">
-                  Host controls MQTT username
-                </label>
-                <input
-                  id="host-controls-username"
-                  type="text"
-                  value={username}
-                  autoComplete="off"
-                  spellCheck={false}
-                  disabled={busy !== undefined}
-                  onChange={(event) => {
-                    setUsername(event.target.value);
-                    setTested(false);
-                  }}
-                />
-              </div>
-              <div className="field field-grow">
-                <label className="field-label" htmlFor="host-controls-password">
-                  Host controls MQTT password
-                </label>
-                <input
-                  id="host-controls-password"
-                  type="password"
-                  value={password}
-                  autoComplete="off"
-                  disabled={busy !== undefined}
-                  onChange={(event) => {
-                    setPassword(event.target.value);
-                    setTested(false);
-                  }}
-                />
-              </div>
-            </div>
-          )}
-          <div className="field-check">
-            <input
-              id="host-controls-consent"
-              type="checkbox"
-              aria-describedby="host-controls-consent-hint"
-              checked={consent}
-              disabled={busy !== undefined}
-              onChange={(event) => setConsent(event.target.checked)}
-            />
-            <label className="field-label" htmlFor="host-controls-consent">
-              Let Ruru manage its user service
-            </label>
-            <span id="host-controls-consent-hint" className="field-hint">
-              Ruru replaces any duplicate GNOME autostart entries. The wall restarts now and starts at each graphical sign-in.
-            </span>
-          </div>
-          <div className="settings-test">
-            <button type="button" disabled={!ready} onClick={() => void perform("test")}>
-              {busy === "test" ? "Testing…" : "Test host controls connection"}
-            </button>
-            <button type="button" disabled={!ready || !consent} onClick={() => void perform("enable")}>
-              {busy === "enable" ? "Enabling…" : "Enable and restart Ruru"}
-            </button>
-            {tested && (
-              <p className="test-ok" role="status">
-                {shared ? "Connected with Ruru’s Home Assistant account." : "Connected with the host controls account."}
-              </p>
-            )}
-          </div>
-        </>
-      )}
-      {(error || status.message) && (
-        <p className="test-failed" role="alert">
-          {error ?? status.message}
-        </p>
-      )}
-    </>
-  );
-  if (!remote) {
-    return (
-      <section className="settings-section" aria-labelledby="host-controls-title">
-        <h4 id="host-controls-title">Host controls</h4>
-        {controls}
-      </section>
-    );
-  }
   return (
-    <section className="settings-body" aria-labelledby="host-controls-title">
-      <h1 id="host-controls-title" className="settings-title">
-        Host controls
-      </h1>
-      <div className="settings-content">{controls}</div>
+    <div className="settings-pane">
+      <div className="settings-groups">
+        {(problem || (restarting && !status.connected)) && (
+          <div className="settings-notices">
+            {restarting && !status.connected && <Standing mood="off">Ruru is restarting. This can take a minute.</Standing>}
+            {problem && <Wrong>{problem}</Wrong>}
+          </div>
+        )}
+        {status.enabled ? (
+          <>
+            <Group>
+              <Row>
+                <div className="settings-row-about">
+                  <Standing mood={status.connected ? "well" : "bad"}>{status.connected ? "Host controls connected" : "Host controls disconnected"}</Standing>
+                  <span>Home Assistant can control the display and Ruru, even while the wall is closed.</span>
+                </div>
+              </Row>
+              <SwitchRow
+                id="host-controls-reboot"
+                label="Enable host reboot"
+                hint={status.rebootEnabled && status.rebootMessage ? status.rebootMessage : "Adds a Reboot host button to Home Assistant that requests a normal Ubuntu reboot."}
+                checked={status.rebootEnabled}
+                disabled={working}
+                onChange={() => void perform("toggle-reboot")}
+              />
+              {status.rebootEnabled && (
+                <Row>
+                  <div className="settings-row-about">
+                    <Standing mood={status.rebootAvailable ? "well" : "off"}>{status.rebootAvailable ? "Host reboot enabled" : "Host reboot unavailable"}</Standing>
+                  </div>
+                  {status.rebootCanAuthorise && (
+                    <Button disabled={working} onClick={() => void perform("authorise-reboot")}>
+                      {remote ? "Approve reboot" : busy === "authorise-reboot" ? "Waiting for approval…" : "Authorise host reboot"}
+                    </Button>
+                  )}
+                </Row>
+              )}
+            </Group>
+            <div className="settings-group">
+              <Button disabled={working} onClick={() => void perform("disable")}>
+                Disable host controls
+              </Button>
+            </div>
+          </>
+        ) : status.cleanupPending ? (
+          <Group>
+            <Row>
+              <div className="settings-row-about">
+                <Standing mood="off">Host controls are off. Home Assistant cleanup is pending.</Standing>
+              </div>
+              <Button disabled={working} onClick={() => void perform("disable")}>
+                Retry broker cleanup
+              </Button>
+            </Row>
+          </Group>
+        ) : (
+          <Group about={!mqttEnabled && "Save the Home Assistant connection to enable host controls."}>
+            <Row>
+              <div className="settings-row-about">
+                <b>Host controls</b>
+                <span>Control the display and see or change Ruru’s running state in Home Assistant even when the wall is closed.</span>
+              </div>
+              {!setup && (
+                <Button disabled={!mqttEnabled} onClick={() => setSetup(true)}>
+                  Enable host controls
+                </Button>
+              )}
+            </Row>
+          </Group>
+        )}
+        {setup && !status.enabled && !status.cleanupPending && (
+          <>
+            <Group>
+              <SwitchRow
+                id="host-controls-shared"
+                label="Use Ruru’s Home Assistant account"
+                hint={
+                  shared
+                    ? "The host agent signs in with the saved account. Ruru copies its password to a file readable only by your desktop account, so the agent can connect while the wall is closed."
+                    : "Enter another MQTT account on the saved broker. Ruru stores it in a file readable only by your desktop account."
+                }
+                checked={shared}
+                disabled={working}
+                onChange={(next) => {
+                  setShared(next);
+                  setTested(false);
+                }}
+              />
+              {!shared && (
+                <div onKeyDown={testOnEnter}>
+                  <FieldRow id="host-controls-username" label="Host controls MQTT username" value={username} disabled={working} onChange={typing(setUsername)} />
+                  <FieldRow id="host-controls-password" label="Host controls MQTT password" type="password" value={password} disabled={working} onChange={typing(setPassword)} />
+                </div>
+              )}
+              <CheckRow
+                label="Connection"
+                button="Test host controls connection"
+                busy={busy === "test" && "Testing…"}
+                disabled={!ready}
+                well={tested && (shared ? "Connected with Ruru’s Home Assistant account." : "Connected with the host controls account.")}
+                onRun={() => void perform("test")}
+              />
+              <SwitchRow
+                id="host-controls-consent"
+                label="Let Ruru manage its user service"
+                hint="Ruru replaces any duplicate GNOME autostart entries. The wall restarts now and starts at each graphical sign-in."
+                checked={consent}
+                disabled={working}
+                onChange={setConsent}
+              />
+            </Group>
+            <div className="settings-group">
+              <Button kind="main" disabled={!ready || !consent} onClick={() => void perform("enable")}>
+                {busy === "enable" ? "Enabling…" : "Enable and restart Ruru"}
+              </Button>
+            </div>
+          </>
+        )}
+      </div>
       {approving && (
         <PasswordDialog
           title="Approve reboot"
@@ -312,9 +256,9 @@ export default function HostControls({ mqttEnabled, remote = false, onStatus }: 
           onConfirm={async (password, administratorPassword) => setStatus(await approveHostReboot(administratorPassword, password))}
           onClose={() => setApproving(false)}
         >
-          <p>Lets Ruru’s account restart the computer whenever Home Assistant asks, from now on.</p>
+          Lets Ruru’s account restart the computer whenever Home Assistant asks, from now on.
         </PasswordDialog>
       )}
-    </section>
+    </div>
   );
 }

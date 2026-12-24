@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { setAutoUpdate, setUpdateChannel, type AppInfo, type Settings, type UpdateChannel } from "../app/api";
 import { checkForUpdate, UPDATE_CHANNELS, versionLabel, type AvailableUpdate } from "../app/updates";
+import { CheckRow, Group, SelectRow, SwitchRow } from "./rows";
+import { message } from "./securityText";
 
 interface UpdatesPageProps {
   info: AppInfo | null;
@@ -9,9 +11,7 @@ interface UpdatesPageProps {
   onChannelSaved: (settings: Settings) => void;
   onAutoUpdateSaved: (settings: Settings) => void;
   onUpdate?: (update: AvailableUpdate | null) => void;
-  onClose?: () => void;
   onInstalled?: () => void;
-  remote?: boolean;
 }
 
 type Check =
@@ -22,12 +22,7 @@ type Check =
   | { kind: "installing"; update: AvailableUpdate }
   | { kind: "failed"; message: string; update?: AvailableUpdate };
 
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
-export default function UpdatesPage({ info, channel, autoUpdate, onChannelSaved, onAutoUpdateSaved, onUpdate, onClose, onInstalled, remote = false }: UpdatesPageProps) {
-  const [Title, Section] = remote ? (["h1", "h2"] as const) : (["h3", "h4"] as const);
+export default function UpdatesPage({ info, channel, autoUpdate, onChannelSaved, onAutoUpdateSaved, onUpdate, onInstalled }: UpdatesPageProps) {
   const [check, setCheck] = useState<Check>({ kind: "idle" });
   const [saving, setSaving] = useState(false);
   const [toStable, setToStable] = useState(false);
@@ -91,80 +86,45 @@ export default function UpdatesPage({ info, channel, autoUpdate, onChannelSaved,
   const offered = check.kind === "found" || check.kind === "installing" || (check.kind === "failed" && check.update) ? check.update : undefined;
 
   return (
-    <div className="settings-body">
-      <Title className="settings-title">Updates</Title>
-      <div className="settings-content">
-        <section className="settings-section" aria-labelledby="installed-version">
-          <Section id="installed-version">{info ? versionLabel(info, channel) : "Ruru"}</Section>
-          <div className="settings-test" aria-live="polite">
-            {offered ? (
-              <button type="button" className="primary" onClick={() => void install(offered)} disabled={busy}>
-                {check.kind === "installing" ? "Installing…" : "Install and restart"}
-              </button>
-            ) : (
-              <button type="button" onClick={() => void runCheck()} disabled={busy}>
-                {check.kind === "checking" ? "Checking…" : "Check for updates"}
-              </button>
-            )}
-            {check.kind === "current" && <p className="test-ok">Ruru is up to date.</p>}
-            {offered && <p className="test-ok">Ruru {offered.version} is ready.</p>}
-            {check.kind === "failed" && (
-              <p className="test-failed" role="alert">
-                {check.message}
-              </p>
-            )}
-          </div>
-        </section>
-        <section className="settings-section" aria-labelledby="update-how">
-          <Section id="update-how">How they arrive</Section>
-          <div className="field">
-            <label className="field-label" htmlFor="update-channel">
-              Update channel
-            </label>
-            <select
-              id="update-channel"
-              aria-describedby="update-channel-hint"
-              value={channel}
-              disabled={busy}
-              onChange={(event) => void changeChannel(event.target.value as UpdateChannel)}
-            >
-              {UPDATE_CHANNELS.map((choice) => (
-                <option key={choice.value} value={choice.value}>
-                  {choice.title}
-                </option>
-              ))}
-            </select>
-            <span id="update-channel-hint" className="field-hint">
-              {hint}
-              {toStable && channel === "stable" && " If you’re ahead of Stable, you keep your version until a newer Stable release is out."}
-            </span>
-          </div>
-          <div className="field-check">
-            <input
-              id="auto-update"
-              type="checkbox"
-              aria-describedby="auto-update-hint"
-              checked={autoUpdate}
-              disabled={busy}
-              onChange={(event) => void changeAutoUpdate(event.target.checked)}
-            />
-            <label className="field-label" htmlFor="auto-update">
-              Install updates automatically
-            </label>
-            <span id="auto-update-hint" className="field-hint">
-              Checks at startup and every 6 hours, then installs the update and restarts without asking.
-            </span>
-          </div>
-        </section>
+    <div className="settings-pane">
+      <div className="settings-groups">
+        <Group>
+          <CheckRow
+            label={info ? versionLabel(info, channel) : "Ruru"}
+            button={offered ? "Install and restart" : "Check for updates"}
+            main={offered !== undefined}
+            busy={check.kind === "installing" ? "Installing…" : check.kind === "checking" && "Checking…"}
+            disabled={busy}
+            well={check.kind === "current" ? "Ruru is up to date." : offered && `Ruru ${offered.version} is ready.`}
+            failed={check.kind === "failed" ? check.message : null}
+            onRun={() => void (offered ? install(offered) : runCheck())}
+          />
+        </Group>
+        <Group title="How they arrive" about="Changes save as you make them.">
+          <SelectRow
+            id="update-channel"
+            label="Update channel"
+            hint={
+              <>
+                {hint}
+                {toStable && channel === "stable" && " If you’re ahead of Stable, you keep your version until a newer Stable release is out."}
+              </>
+            }
+            value={channel}
+            options={UPDATE_CHANNELS.map(({ value, title }) => ({ value, label: title }))}
+            disabled={busy}
+            onChange={(next) => void changeChannel(next)}
+          />
+          <SwitchRow
+            id="auto-update"
+            label="Install updates automatically"
+            hint="Checks at startup and every 6 hours, then installs the update and restarts without asking."
+            checked={autoUpdate}
+            disabled={busy}
+            onChange={(enabled) => void changeAutoUpdate(enabled)}
+          />
+        </Group>
       </div>
-      <footer className="dialog-foot">
-        <span className="dialog-foot-note">Changes save as you make them.</span>
-        {!remote && (
-          <button type="button" onClick={onClose}>
-            Close
-          </button>
-        )}
-      </footer>
     </div>
   );
 }

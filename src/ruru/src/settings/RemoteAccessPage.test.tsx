@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import RemoteAccessPage from "./RemoteAccessPage";
 import type { RemoteAccess } from "../app/api";
 import { mockCommands } from "../test/mockCommands";
@@ -12,7 +12,7 @@ const type = (label: string, value: string) => fireEvent.change(screen.getByLabe
 describe("RemoteAccessPage", () => {
   it("turns on, then shows the certificate for the proxy", async () => {
     const calls = mockCommands({ remote_access: () => off, save_remote_access: () => on });
-    render(<RemoteAccessPage onClose={vi.fn()} />);
+    render(<RemoteAccessPage />);
     fireEvent.click(await screen.findByLabelText("Change settings from a browser"));
     expect(screen.queryByLabelText("Certificate")).not.toBeInTheDocument();
     type("Address", "https://ruru.example.net");
@@ -31,15 +31,16 @@ describe("RemoteAccessPage", () => {
 
   it("keeps the saved password when none is typed", async () => {
     const calls = mockCommands({ remote_access: () => on, save_remote_access: () => on });
-    render(<RemoteAccessPage onClose={vi.fn()} />);
+    render(<RemoteAccessPage />);
     expect(await screen.findByPlaceholderText("Saved")).toBeInTheDocument();
+    type("Allowed proxy", "10.0.3.8");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(calls[calls.length - 1]).toMatchObject({ cmd: "save_remote_access", payload: { input: { password: null } } }));
   });
 
   it("refuses a port that is not one, before saving", async () => {
     const calls = mockCommands({ remote_access: () => on });
-    render(<RemoteAccessPage onClose={vi.fn()} />);
+    render(<RemoteAccessPage />);
     await screen.findByLabelText("Port");
     type("Port", "80");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -54,19 +55,29 @@ describe("RemoteAccessPage", () => {
         throw new Error("Choose a password for remote access.");
       },
     });
-    render(<RemoteAccessPage onClose={vi.fn()} />);
+    render(<RemoteAccessPage />);
     expect(await screen.findByRole("alert")).toHaveTextContent("can't listen on port 8791");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Choose a password for remote access.")).toBeInTheDocument();
   });
 
-  it("says so when it can't be loaded, and closes", async () => {
-    const onClose = vi.fn();
+  it("puts back what is saved on Discard", async () => {
+    mockCommands({ remote_access: () => on });
+    render(<RemoteAccessPage />);
+    await screen.findByLabelText("Port");
+    type("Port", "80");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByLabelText("Port")).toHaveAccessibleDescription("Enter a port from 1024 to 65535.");
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(screen.getByLabelText("Port")).toHaveValue("8791");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+  });
+
+  it("says so when it can't be loaded, and can't be saved", async () => {
     mockCommands({});
-    render(<RemoteAccessPage onClose={onClose} />);
+    render(<RemoteAccessPage />);
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    expect(onClose).toHaveBeenCalledOnce();
   });
 });

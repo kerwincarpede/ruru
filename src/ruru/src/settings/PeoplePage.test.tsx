@@ -13,10 +13,9 @@ afterEach(() => vi.useRealTimers());
 
 async function open(found = everyone, handlers: CommandHandlers = {}) {
   const calls = mockCommands({ people: () => found, ...handlers });
-  const onClose = vi.fn();
-  render(<PeoplePage onClose={onClose} />);
+  render(<PeoplePage />);
   await screen.findByRole("heading", { name: "Alex" });
-  return { calls, onClose };
+  return { calls };
 }
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -24,16 +23,27 @@ const dialog = () => within(screen.getByRole("dialog"));
 
 describe("Settings, People", () => {
   it("shows each person's access, Gotify and devices", async () => {
-    const { onClose } = await open();
-    const [first, second] = screen.getAllByRole("region");
-    expect(first).toHaveTextContent("AlexOwner, adminAlerts go to https://gotify.local");
+    await open();
+    expect(screen.getByRole("button", { name: "Alex" })).toHaveAccessibleDescription("Owner, admin, gets alerts, 1 device");
+    expect(screen.getByRole("button", { name: "Sam" })).toHaveAccessibleDescription("Incidents only, gets alerts, no devices");
+    expect(screen.getByRole("alert")).toHaveTextContent("The last message did not arrive. Gotify refused the application token.");
+    expect(screen.queryByRole("region", { name: "Alex" })).not.toBeInTheDocument();
+    press("Alex");
+    const first = screen.getByRole("region", { name: "Alex" });
+    expect(first).toHaveTextContent("Alerts go to https://gotify.local");
     expect(first).toHaveTextContent("Safari on iPhoneLast used just now.");
     expect(within(first).queryByRole("button", { name: "Remove Alex" })).not.toBeInTheDocument();
-    expect(second).toHaveTextContent("SamIncidents only");
-    expect(second).toHaveTextContent("No devices yet");
-    expect(within(second).getByRole("alert")).toHaveTextContent("The last message did not arrive. Gotify refused the application token.");
-    press("Close");
-    expect(onClose).toHaveBeenCalledOnce();
+    press("Sam");
+    expect(screen.getByRole("region", { name: "Sam" })).toHaveTextContent("No devices yet");
+    expect(screen.queryByRole("region", { name: "Alex" })).not.toBeInTheDocument();
+  });
+
+  it("shows the only person at once, and signs a device out", async () => {
+    let found: People = { ...everyone, people: [owner] };
+    const { calls } = await open(found, { people: () => found, sign_out_device: () => (found = { ...found, people: [{ ...owner, devices: [] }] }) });
+    press("Sign out Safari on iPhone");
+    expect(await screen.findByText("No devices yet")).toBeInTheDocument();
+    expect(calls).toContainEqual({ cmd: "sign_out_device", payload: { id: "a" } });
   });
 
   it("changes someone, and sends the saved token only to its own server", async () => {
@@ -41,6 +51,7 @@ describe("Settings, People", () => {
       test_person_gotify: () => null,
       save_person: () => ({ ...everyone, people: [owner, { ...sam, name: "Samira", access: "admin" }] }),
     });
+    press("Sam");
     press("Edit Sam");
     expect(screen.getByLabelText("Application token")).toHaveAttribute("placeholder", "Saved");
     press("Test");
@@ -51,7 +62,8 @@ describe("Settings, People", () => {
     expect(screen.getByText(/Enter the token again/)).toBeInTheDocument();
     type("Application token", "secret");
     type("Name", "Samira");
-    fireEvent.click(screen.getByRole("radio", { name: /^Admin/ }));
+    expect(screen.getByRole("button", { name: "Incidents only" })).toHaveAttribute("aria-pressed", "true");
+    press("Admin");
     press("Save");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(calls).toContainEqual({ cmd: "save_person", payload: { input: { id: "s", name: "Samira", access: "admin", gotify: { url: "https://new.local", token: "secret" } } } });
@@ -66,8 +78,9 @@ describe("Settings, People", () => {
         throw new Error("Someone else has that name.");
       },
     });
+    press("Alex");
     press("Edit Alex");
-    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Access" })).not.toBeInTheDocument();
     press("Test");
     expect(await dialog().findByText("Could not reach Gotify.")).toBeInTheDocument();
     press("Save");
@@ -82,6 +95,7 @@ describe("Settings, People", () => {
       people: () => found,
       remove_person: () => (found = { ...everyone, people: [owner] }),
     });
+    press("Sam");
     press("Remove Sam");
     fireEvent.click(dialog().getByRole("button", { name: "Cancel" }));
     expect(calls.some(({ cmd }) => cmd === "remove_person")).toBe(false);
@@ -97,6 +111,7 @@ describe("Settings, People", () => {
     mockCommands({ people: () => found, add_device: () => ({ link: "https://ruru.example.net/device#abc", until: Date.now() / 1000 + 600 }) });
     render(<PeoplePage />);
     await act(() => vi.advanceTimersByTimeAsync(0));
+    press("Sam");
     press("Add a device for Sam");
     await act(() => vi.advanceTimersByTimeAsync(0));
     expect(screen.getByRole("img", { name: "QR code that signs a device in as Sam" })).toBeInTheDocument();
@@ -114,6 +129,7 @@ describe("Settings, People", () => {
     mockCommands({ people: () => everyone, add_device: () => ({ link: "https://ruru.example.net/device#abc", until: Date.now() / 1000 + 600 }) });
     render(<PeoplePage />);
     await act(() => vi.advanceTimersByTimeAsync(0));
+    press("Sam");
     press("Add a device for Sam");
     await act(() => vi.advanceTimersByTimeAsync(0));
     await act(() => vi.advanceTimersByTimeAsync(600_000));

@@ -1,0 +1,82 @@
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.field-label {
+  font-size: 0.9rem;
+  font-weight: 550;
+}
+
+.field input {
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.field input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.field-hint {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.field-check {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+}
+
+.field-check input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.field-check .field-hint {
+  grid-column: 2;
+}
+
+.test-failed {
+  color: var(--danger);
+}
+
+p.field-hint {
+  margin: 0;
+}
+
+.dialog.ask-dialog {
+  width: min(26rem, 100%);
+}
+
+.ask-dialog > p {
+  margin: 0;
+  padding: 10px 24px 18px;
+}
+
+.dialog-foot button.is-danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.browser .ask-dialog > .dialog-foot {
+  justify-content: flex-end;
+  padding: 0 24px 20px;
+}
+
+@media (max-width: 599px) {
+  .browser .dialog-backdrop {
+    padding: 12px;
+  }
+
+  .browser .dialog-foot button {
+    flex: 1;
+  }
+}

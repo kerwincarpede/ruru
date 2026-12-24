@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { AiProvider } from "../app/api";
 import { PROVIDERS } from "./aiDraft";
 import { knownModels, modelProblem } from "./models";
+import { FieldRow, SelectRow } from "./rows";
 
 const OTHER = "other";
 
@@ -10,13 +11,13 @@ interface ModelFieldProps {
   label: string;
   provider: AiProvider;
   model: string;
-  hint: string;
+  hint?: string;
   standard?: string;
-  invalid?: boolean;
+  wrong?: string | null;
   onChange: (model: string) => void;
 }
 
-export default function ModelField({ id, label, provider, model, hint, standard, invalid = false, onChange }: ModelFieldProps) {
+export default function ModelField({ id, label, provider, model, hint, standard, wrong, onChange }: ModelFieldProps) {
   const known = knownModels(provider);
   const example = standard || (known[0]?.model ?? PROVIDERS.find(({ value }) => value === provider)?.example ?? "");
   const [typed, setTyped] = useState<string | null>(null);
@@ -44,48 +45,27 @@ export default function ModelField({ id, label, provider, model, hint, standard,
     setTyped(null);
     onChange(choice);
   };
+  const choices = [...known.map((choice) => ({ value: choice.model, label: choice.model === standard ? `${choice.name} (Ruru’s choice)` : choice.name })), { value: OTHER, label: "Other…" }];
 
   return (
-    <div className="field field-grow">
-      <label className="field-label" htmlFor={known.length > 0 ? `${id}-choice` : id}>
-        {label}
-      </label>
-      {known.length > 0 && (
-        <select id={`${id}-choice`} aria-describedby={`${id}-hint`} value={own ? OTHER : model} onChange={(event) => choose(event.target.value)}>
-          {known.map((choice) => (
-            <option key={choice.model} value={choice.model}>
-              {choice.model === standard ? `${choice.name} (Ruru’s choice)` : choice.name}
-            </option>
-          ))}
-          <option value={OTHER}>Other…</option>
-        </select>
-      )}
+    <>
+      {known.length > 0 && <SelectRow id={`${id}-choice`} label={label} hint={hint} value={own ? OTHER : model} options={choices} onChange={choose} />}
       {own && (
-        <input
-          ref={field}
+        <FieldRow
           id={id}
-          type="text"
-          aria-label={known.length > 0 ? `${label} name` : undefined}
-          aria-describedby={`${id}-problem ${id}-hint`}
-          aria-invalid={invalid || problem !== null || undefined}
+          field={field}
+          label={known.length > 0 ? `${label} name` : label}
+          hint={known.length > 0 || !hint ? "One that reads pictures." : `${hint} One that reads pictures.`}
           value={model}
           placeholder={example}
-          autoComplete="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          onChange={(event) => type(event.target.value)}
+          wrong={problem ?? wrong}
+          onChange={type}
           onBlur={() => {
             setLeft(true);
             if (model !== model.trim()) type(model.trim());
           }}
         />
       )}
-      <span id={`${id}-problem`} className="field-problem" aria-live="polite">
-        {problem}
-      </span>
-      <span id={`${id}-hint`} className="field-hint">
-        {hint}
-      </span>
-    </div>
+    </>
   );
 }

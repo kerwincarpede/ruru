@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { savedReportDraft } from "./reportDraft";
-import { aiNow, deliveryNow, inputOf, problemFrom, problemWith, savedNow, sentNow, toldNow, watchNow, type SecurityDraft } from "./securityDraft";
+import { deliveryNow, inputOf, problemFrom, problemWith, savedNow, sentNow, toldNow, watchNow, type SecurityDraft } from "./securityDraft";
 import type { ReportSettings, SecurityAgent } from "../app/api";
 
 const settings: ReportSettings = {
@@ -51,23 +51,18 @@ describe("what each part says it is set to", () => {
     expect(watchNow({ ...draft, everyCamera: false, chosen: ["a", "b", "c"], alerts: false, detections: true }, true)).toBe("Detections on 3 cameras");
   });
 
-  it("names the AI for each step", () => {
-    expect(aiNow(draft)).toBe("None. Nothing is assessed");
-    expect(aiNow({ ...draft, report: { ...draft.report, ai: ollama, review: true, reviewer: "strong" } })).toBe("No AI while it happens, Ollama eyes writes, strong checks");
-    expect(aiNow({ ...draft, ai: { ...draft.ai, ...ollama, model: "" }, report: { ...draft.report, ai: { ...ollama, provider: "none" } } })).toBe("Ollama looks, no AI for reports");
-  });
-
   it("says whose words the AI gets", () => {
-    expect(toldNow(draft, saved)).toBe("Ruru’s own words. Add what is normal at home");
+    expect(toldNow(draft, saved)).toBe("Ruru’s own instructions");
     expect(toldNow({ ...draft, report: { ...draft.report, instructions: "Mine" } }, saved)).toBe("Your own instructions");
   });
 
   it("says where reports go and how many there are", () => {
     expect(deliveryNow({ ...draft, linkAddress: "http://a:8790", report: { ...draft.report, gotify: false } })).toBe("Reports are only saved here");
     expect(deliveryNow({ ...draft, linkAddress: "http://a:8790", report: { ...draft.report, homeAssistant: true, email: true } })).toBe("Reports go to Gotify, Home Assistant and email");
-    expect(savedNow(draft, null)).toBe("Kept for 30 days");
-    expect(savedNow(draft, [{ finished: true }])).toBe("1 report, kept for 30 days");
-    expect(savedNow(draft, [{ finished: true }, { finished: false }])).toBe("Writing one now…");
+    expect(savedNow(null)).toBe("Read them, or make one now");
+    expect(savedNow([])).toBe("None yet");
+    expect(savedNow([{ finished: true }])).toBe("1 report");
+    expect(savedNow([{ finished: true }, { finished: false }])).toBe("Writing one now…");
     expect(sentNow({ ...draft, report: { ...draft.report, email: true } })).toBe("Pictures and details go to Home Assistant, Gotify and email");
   });
 });
@@ -76,23 +71,32 @@ describe("what stops a save", () => {
   it("is found before asking Ruru", () => {
     expect(problemWith(draft)).toBeNull();
     expect(problemWith({ ...draft, alerts: false })).toMatchObject({ part: "watch", field: "security-alerts" });
-    expect(problemWith({ ...draft, report: { ...draft.report, keepDays: "0" } })).toMatchObject({ part: "saved", field: "report-keep" });
+    expect(problemWith({ ...draft, report: { ...draft.report, keepDays: "0" } })).toMatchObject({ part: "keep", field: "report-keep" });
   });
 
-  it("leads to the part Ruru's answer is about", () => {
-    for (const [message, part] of [
-      ["Enter the mail password again. It is needed when you change the mail server.", "delivery"],
-      ["Enter from 1 to 10 addresses to send reports to.", "delivery"],
-      ["A chosen camera is not valid.", "watch"],
-      ["A chosen alarm camera is not valid.", "home"],
-      ["Enter the Home Assistant token.", "home"],
-      ["Report instructions can have up to 4000 characters.", "told"],
-      ["Reports: Enter the AI’s model.", "ai"],
-      ["Enter an Ollama URL starting with http:// or https://.", "ai"],
-      ["Save your Frigate URL before turning on the security agent.", null],
+  it("leads to the part and the field Ruru's answer is about", () => {
+    const live = { ...draft, ai: { ...draft.ai, ...ollama } };
+    for (const [message, part, field] of [
+      ["Enter the mail password again. It is needed when you change the mail server.", "delivery", "mail-password"],
+      ["Enter from 1 to 10 addresses to send reports to.", "delivery", "mail-to"],
+      ["A chosen camera is not valid.", "watch", undefined],
+      ["A chosen alarm camera is not valid.", "home", "home-every-camera"],
+      ["Enter the Home Assistant token.", "home", "home-token"],
+      ["Report instructions can have up to 4000 characters.", "told", undefined],
+      ["What is normal at home can have up to 4000 characters.", "normal", "security-normal"],
+      ["Keep reports from 1 to 365 days.", "keep", "report-keep"],
+      ["Enter an Ollama URL starting with http:// or https://.", "ai", undefined],
+      ["Save your Frigate URL before turning on the security agent.", null, undefined],
     ] as const) {
-      expect(problemFrom(message).part).toBe(part);
+      expect(problemFrom(message, live)).toEqual({ part, field, message });
     }
+  });
+
+  it("points at the AI that lacks it, for looking or for reports", () => {
+    const url = "Enter an Ollama URL starting with http:// or https://.";
+    expect(problemFrom(url, { ...draft, ai: { ...draft.ai, ...ollama, url: "" } })).toMatchObject({ part: "ai", field: "security-ai-url" });
+    expect(problemFrom(url, { ...draft, report: { ...draft.report, ai: { ...ollama, url: "o" } } })).toMatchObject({ part: "reports", field: "report-ai-url" });
+    expect(problemFrom("Enter the AI’s model.", { ...draft, report: { ...draft.report, ai: { ...ollama, model: "" } } })).toMatchObject({ part: "reports", field: "report-ai-model" });
   });
 });
 

@@ -1,8 +1,8 @@
 import type { SecurityAgent, SecurityInput } from "../app/api";
 import { cameraLabel } from "../app/frigate";
-import { aiInput, providerName, savedDraft, type AiDraft } from "./aiDraft";
+import { aiInput, providerName, savedDraft, type AiChoice, type AiDraft } from "./aiDraft";
 import { homeInput, savedHomeDraft, type HomeDraft } from "./homeDraft";
-import { modelName, modelProblem } from "./models";
+import { modelProblem } from "./models";
 import { reportInput, savedReportDraft, wholeNumber, type ReportDraft } from "./reportDraft";
 
 export interface SecurityDraft {
@@ -18,15 +18,25 @@ export interface SecurityDraft {
   home: HomeDraft;
 }
 
-export const PARTS = [
+export const SHOWN_PARTS = [
+  { part: "ai", title: "Looks while it happens" },
+  { part: "reports", title: "Reports" },
+  { part: "normal", title: "What is normal at home" },
+  { part: "keep", title: "Days to keep" },
+] as const;
+
+export const FOLDS = [
   { part: "watch", title: "What to watch" },
   { part: "home", title: "Home Assistant and the alarm" },
-  { part: "ai", title: "The AI" },
-  { part: "told", title: "What the AI is told" },
   { part: "delivery", title: "Alerts and reports" },
+  { part: "told", title: "What the AI is told" },
   { part: "saved", title: "Saved reports" },
   { part: "sent", title: "What is sent where" },
 ] as const;
+
+export const PARTS = [...SHOWN_PARTS, ...FOLDS];
+
+export type FoldPart = (typeof FOLDS)[number]["part"];
 
 export type Part = (typeof PARTS)[number]["part"];
 
@@ -58,17 +68,19 @@ export function changed(draft: SecurityDraft, part: Partial<SecurityDraft>, defa
   return { ...next, report: { ...next.report, review: reviewer !== "", reviewer } };
 }
 
-function pieces(draft: SecurityDraft): Record<"switch" | Exclude<Part, "sent">, unknown> {
+function pieces(draft: SecurityDraft): Record<"switch" | Exclude<Part, "sent" | "saved">, unknown> {
   const { ai, report } = draft;
   const { instructions, reviewer, keepDays, gotify, homeAssistant, email, mail, ai: own } = reportInput(report);
   return {
     switch: draft.enabled,
     watch: [draft.analysis, draft.everyCamera || [...draft.chosen].sort(), draft.alerts, draft.detections],
     home: homeInput({ ...draft.home, entities: [...draft.home.entities].sort(), chosen: [...draft.home.chosen].sort() }),
-    ai: [aiInput(ai), own, report.review, reviewer],
-    told: [ai.instructions, ai.normal, instructions],
+    ai: aiInput(ai),
+    reports: [own, report.review, reviewer],
+    normal: ai.normal,
+    told: [ai.instructions, instructions],
     delivery: [draft.linkAddress, gotify, homeAssistant, email, mail],
-    saved: keepDays,
+    keep: keepDays,
   };
 }
 
@@ -90,28 +102,56 @@ export function problemWith({ everyCamera, chosen, alerts, detections, ai, repor
     return { part: "home", field: "home-every-camera", message: "Choose at least one alarm camera, or All cameras." };
   }
   const spaced = [
-    { field: "security-ai-model", model: ai.model, used: ai.provider !== "none" },
-    { field: "report-ai-model", model: report.ai?.model ?? "", used: report.ai !== null && report.ai.provider !== "none" },
-    { field: "reviewer-model", model: report.reviewer, used: report.review },
+    { part: "ai" as const, field: "security-ai-model", model: ai.model, used: ai.provider !== "none" },
+    { part: "reports" as const, field: "report-ai-model", model: report.ai?.model ?? "", used: report.ai !== null && report.ai.provider !== "none" },
+    { part: "reports" as const, field: "reviewer-model", model: report.reviewer, used: report.review },
   ].find(({ model, used }) => used && model.trim() && modelProblem(model, ""));
-  if (spaced) return { part: "ai", field: spaced.field, message: "A model’s name has no spaces." };
-  if (report.review && !report.reviewer.trim()) return { part: "ai", field: "reviewer-model", message: "Enter the reviewer model, or turn off the second AI." };
-  if (wholeNumber(report.keepDays, 1, 365) === null) return { part: "saved", field: "report-keep", message: "Keep reports from 1 to 365 days." };
+  if (spaced) return { part: spaced.part, field: spaced.field, message: "A model’s name has no spaces." };
+  if (report.review && !report.reviewer.trim()) return { part: "reports", field: "reviewer-model", message: "Enter the reviewer model, or turn off the second AI." };
+  if (wholeNumber(report.keepDays, 1, 365) === null) return { part: "keep", field: "report-keep", message: "Keep reports from 1 to 365 days." };
   return null;
 }
 
-const SIGNS: [RegExp, Part][] = [
-  [/alarm camera|Home Assistant (address|token|entit|alarm)/i, "home"],
-  [/\bmail\b|addresses to send/i, "delivery"],
-  [/link address/i, "delivery"],
-  [/camera is not valid|Alerts, Detections/i, "watch"],
-  [/instructions|normal at home/i, "told"],
-  [/\bAI\b|\bmodel\b|\bkey\b|Ollama|reviewer/i, "ai"],
-  [/\bdays\b/i, "saved"],
+const SIGNS: [RegExp, Part, string?][] = [
+  [/alarm camera/i, "home", "home-every-camera"],
+  [/Home Assistant address/i, "home", "home-url"],
+  [/Home Assistant token/i, "home", "home-token"],
+  [/Home Assistant (entit|alarm)/i, "home"],
+  [/addresses to send/i, "delivery", "mail-to"],
+  [/mail password|mail account/i, "delivery", "mail-password"],
+  [/mail server.s port/i, "delivery", "mail-port"],
+  [/TLS or STARTTLS/i, "delivery", "mail-security"],
+  [/mail server/i, "delivery", "mail-host"],
+  [/\bmail\b/i, "delivery"],
+  [/link address/i, "delivery", "security-link-address"],
+  [/Alerts, Detections/i, "watch", "security-alerts"],
+  [/camera is not valid/i, "watch"],
+  [/normal at home/i, "normal", "security-normal"],
+  [/instructions/i, "told"],
+  [/reviewer/i, "reports", "reviewer-model"],
+  [/AI for reports/i, "reports", "report-ai"],
+  [/\bdays\b/i, "keep", "report-keep"],
 ];
 
-export function problemFrom(message: string): Problem {
-  return { part: SIGNS.find(([sign]) => sign.test(message))?.[1] ?? null, message };
+const AI_SIGNS: [RegExp, (choice: AiChoice) => boolean, string][] = [
+  [/Ollama URL/i, ({ provider, url }) => provider === "ollama" && !/^https?:\/\/./.test(url.trim()), "url"],
+  [/\bmodel\b/i, ({ provider, model }) => provider !== "none" && !model.trim(), "model"],
+  [/API key/i, ({ provider, key }) => (provider === "openai" || provider === "openrouter") && !key, "key"],
+];
+
+function aiProblem(message: string, { ai, report }: SecurityDraft): Problem | null {
+  const sign = AI_SIGNS.find(([words]) => words.test(message));
+  if (!sign) return /\bAI\b|\bmodel\b|\bkey\b|Ollama/i.test(message) ? { part: "ai", message } : null;
+  const [, lacks, field] = sign;
+  const [live, own] = [lacks(ai), report.ai !== null && lacks(report.ai)];
+  if (own && !live) return { part: "reports", field: `report-ai-${field}`, message };
+  return live && !own ? { part: "ai", field: `security-ai-${field}`, message } : { part: "ai", message };
+}
+
+export function problemFrom(message: string, draft: SecurityDraft): Problem {
+  const known = SIGNS.find(([sign]) => sign.test(message));
+  if (known) return { part: known[1], field: known[2], message };
+  return aiProblem(message, draft) ?? { part: null, message };
 }
 
 const and = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
@@ -125,22 +165,9 @@ export function watchNow({ everyCamera, chosen, alerts, detections }: SecurityDr
   return text[0].toUpperCase() + text.slice(1);
 }
 
-export function aiNow(draft: SecurityDraft): string {
-  const { ai, report } = draft;
-  const writer = report.ai ?? ai;
-  const named = ({ provider, model }: { provider: AiDraft["provider"]; model: string }) => (model.trim() ? `${providerName(provider)} ${modelName(provider, model)}` : providerName(provider));
-  if (ai.provider === "none" && writer.provider === "none") return "None. Nothing is assessed";
-  const looks = ai.provider === "none" ? "No AI while it happens" : report.ai ? `${named(ai)} looks` : `${named(ai)} looks and writes`;
-  const writes = report.ai && (writer.provider === "none" ? "no AI for reports" : `${named(writer)} writes`);
-  const checks = report.review && writer.provider !== "none" && report.reviewer.trim() && `${modelName(writer.provider, report.reviewer)} checks`;
-  return [looks, writes, checks].filter(Boolean).join(", ");
-}
-
 export function toldNow({ ai, report }: SecurityDraft, saved: SecurityAgent): string {
-  const normal = ai.normal.trim();
-  if (normal && ai.normal !== saved.defaultNormal) return `“${normal}”`;
   const own = ai.instructions !== saved.defaultInstructions || report.instructions !== saved.report.defaultInstructions;
-  return own ? "Your own instructions" : "Ruru’s own words. Add what is normal at home";
+  return own ? "Your own instructions" : "Ruru’s own instructions";
 }
 
 export function deliveryNow({ linkAddress, report }: SecurityDraft): string {
@@ -149,11 +176,11 @@ export function deliveryNow({ linkAddress, report }: SecurityDraft): string {
   return linkAddress.trim() ? reports : `${reports}. No pictures in Gotify`;
 }
 
-export function savedNow({ report }: SecurityDraft, reports: { finished: boolean }[] | null): string {
-  if (reports?.some(({ finished }) => !finished)) return "Writing one now…";
-  const kept = `kept for ${report.keepDays.trim()} days`;
-  if (reports === null) return kept[0].toUpperCase() + kept.slice(1);
-  return `${reports.length === 0 ? "None yet" : reports.length === 1 ? "1 report" : `${reports.length} reports`}, ${kept}`;
+export function savedNow(reports: { finished: boolean }[] | null): string {
+  if (reports === null) return "Read them, or make one now";
+  if (reports.some(({ finished }) => !finished)) return "Writing one now…";
+  if (reports.length === 0) return "None yet";
+  return reports.length === 1 ? "1 report" : `${reports.length} reports`;
 }
 
 export function sentNow(draft: SecurityDraft): string {
