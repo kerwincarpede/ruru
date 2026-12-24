@@ -20,6 +20,7 @@ interface ClipProps {
   ended: number | null;
   count: { place: number; of: number };
   through: boolean;
+  ahead: string[];
   speed: number;
   onSpeed: (speed: number) => void;
   onThrough: (on: boolean) => void;
@@ -27,7 +28,7 @@ interface ClipProps {
   onClose: () => void;
 }
 
-export default function Clip({ id, event, ended, count, through, speed, onSpeed, onThrough, onNext, onClose }: ClipProps) {
+export default function Clip({ id, event, ended, count, through, ahead, speed, onSpeed, onThrough, onNext, onClose }: ClipProps) {
   const [address] = useState(() => clipAddress(id, event, playOf(event, ended)));
   const [attempt, setAttempt] = useState(0);
   const [ready, setReady] = useState(false);
@@ -50,7 +51,20 @@ export default function Clip({ id, event, ended, count, through, speed, onSpeed,
     return () => asked.abort();
   }, [address, attempt, onClose]);
 
-  const goesOn = failure !== null && through;
+  const settled = ready || failure !== null;
+  useEffect(() => {
+    if (!settled) return;
+    const asked = new AbortController();
+    void (async () => {
+      for (const next of ahead) {
+        if (asked.signal.aborted) return;
+        await fileReady(next, asked.signal).catch(() => {});
+      }
+    })();
+    return () => asked.abort();
+  }, [settled, ahead]);
+
+  const goesOn = failure !== null && through && onNext !== null;
   useEffect(() => {
     if (!goesOn || !onNext) return;
     const timer = setTimeout(onNext, SKIP_MS);
