@@ -62,6 +62,22 @@ export function playOf(event: IncidentEvent, ended: number | null): number {
   return event.until ?? ended ?? Math.floor(Date.now() / 1000);
 }
 
+export function clipsOf({ events }: IncidentDetail): number[] {
+  return events.flatMap(({ camera }, index) => (camera ? [index] : [])).sort((a, b) => events[a].at - events[b].at);
+}
+
+export const CLIPS_AHEAD = 2;
+
+export function clipsAhead(detail: IncidentDetail, clip: number): string[] {
+  const clips = clipsOf(detail);
+  const next = clips.indexOf(clip) + 1;
+  return clips.slice(next, next + CLIPS_AHEAD).flatMap((index) => {
+    const event = detail.events[index];
+    const over = event.until ?? detail.ended;
+    return over === null ? [] : [clipAddress(detail.id, event, over)];
+  });
+}
+
 export function reportAddress(id: string): string {
   return `/files/${id}/report.html`;
 }

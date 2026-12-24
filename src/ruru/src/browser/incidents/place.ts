@@ -43,6 +43,7 @@ export interface Place {
   following: boolean;
   playing: boolean;
   clip: number | null;
+  through: boolean;
   panel: boolean;
 }
 
@@ -64,7 +65,8 @@ export interface PlaceActions {
   follow: () => void;
   play: () => void;
   pause: () => void;
-  showClip: (event: number | null) => void;
+  showClip: (event: number | null, through?: boolean) => void;
+  goThrough: (on: boolean) => void;
   showPanel: (open: boolean) => void;
   filterBy: (kind: Kind) => boolean;
 }
@@ -131,6 +133,7 @@ interface State extends Choice {
   kind: Kind;
   playing: boolean;
   clip: number | null;
+  through: boolean;
   panel: boolean;
 }
 
@@ -143,7 +146,7 @@ interface Outside {
 export function createPlace({ detailOf, moved, panel = false }: Outside) {
   let items: IncidentItem[] = [];
   let passed = new Set<string>();
-  let state: State = { id: null, at: null, camera: null, kind: "all", playing: false, clip: null, panel };
+  let state: State = { id: null, at: null, camera: null, kind: "all", playing: false, clip: null, through: false, panel };
   let timer: ReturnType<typeof setInterval> | undefined;
   const listeners = new Set<() => void>();
 
@@ -177,6 +180,7 @@ export function createPlace({ detailOf, moved, panel = false }: Outside) {
       following: going && state.at === null,
       playing: state.playing,
       clip: state.clip,
+      through: state.through,
       panel: state.panel,
     };
   };
@@ -194,12 +198,13 @@ export function createPlace({ detailOf, moved, panel = false }: Outside) {
   };
   const change = (next: Partial<State>) => {
     state = { ...state, ...next };
+    if (state.clip === null) state.through = false;
     if (!state.playing) clearInterval(timer);
     shown = look();
     for (const listener of [...listeners]) listener();
   };
   const move = (next: Partial<State>) => {
-    change({ clip: null, ...next });
+    change({ clip: null, through: false, ...next });
     if (state.id !== null) moved({ id: state.id, at: state.at, camera: state.camera });
   };
   const still = { playing: false };
@@ -258,7 +263,8 @@ export function createPlace({ detailOf, moved, panel = false }: Outside) {
     pause: () => {
       if (state.playing) change(still);
     },
-    showClip: (clip) => change({ clip, ...still }),
+    showClip: (clip, through = state.through) => change({ clip, through, ...still }),
+    goThrough: (through) => change({ through }),
     showPanel: (panel) => change({ panel }),
     filterBy: (kind) => {
       const pass = items.filter((item) => ofKind(kind, item));

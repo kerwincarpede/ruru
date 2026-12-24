@@ -515,6 +515,60 @@ describe("a clip", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  describe("with all of them played", () => {
+    const events = ["gate", "yard", "street", "pool"].map((camera, index) => ({ at: now - 600 + index * 10, until: now - 595 + index * 10, camera, what: "Person" }));
+    const asked = () => calls.filter((path) => path.includes("clip-")).map((path) => path.replace(/.*-(\w+)\.mp4$/, "$1"));
+    const playAll = async (more: Partial<IncidentDetail> = {}) => {
+      incidents = [{ ...gate, events: [...events].reverse(), ...more }];
+      await open();
+      press("Details");
+      press("Play all clips");
+    };
+
+    it("goes from the first to the last by itself, and gets the next two while one plays", async () => {
+      await playAll();
+      const first = await video("Gate");
+      await pass(50);
+      expect(asked()).toEqual(["gate", "yard", "street"]);
+      fireEvent.ended(first);
+      fireEvent.ended(await video("Yard"));
+      await pass(50);
+      expect(asked()).toContain("pool");
+      fireEvent.ended(await video("Street"));
+      fireEvent.ended(await video("Pool"));
+      expect(screen.getByLabelText("Clip from Pool")).toBeInTheDocument();
+    });
+
+    it("gets nothing ahead before the first one is ready", async () => {
+      let ready: (answer: Response) => void = () => {};
+      clip = () => new Promise<Response>((done) => (ready = done)) as never;
+      await playAll();
+      await pass(50);
+      expect(asked()).toEqual(["gate"]);
+      clip = () => new Response(null, { status: 206 });
+      ready(clip());
+      await pass(50);
+      expect(asked()).toEqual(["gate", "yard", "street"]);
+    });
+
+    it("leaves an event that is still going on until its turn", async () => {
+      await playAll({ ended: null, events: events.slice(0, 2).map((event, index) => (index ? { ...event, until: null } : event)) });
+      await video("Gate");
+      await pass(50);
+      expect(asked()).toEqual(["gate"]);
+    });
+
+    it("lets the last one be tried again when it fails", async () => {
+      await playAll({ events: events.slice(0, 2) });
+      const first = await video("Gate");
+      await pass(50);
+      clip = () => new Response("Frigate has not saved this recording yet.", { status: 409 });
+      fireEvent.ended(first);
+      await screen.findByRole("alert");
+      expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    });
+  });
+
   it("goes past a clip that fails", async () => {
     await open();
     press("Watch the clip: Person");

@@ -182,6 +182,19 @@ describe("playing", () => {
     store.choose("2-a", { clip: 0, at: 910 });
     expect(store.now()).toMatchObject({ clip: 0, time: 910 });
   });
+
+  it("goes through the clips until one is closed or the viewer moves", () => {
+    const { store } = place();
+    store.showClip(0, true);
+    store.showClip(1);
+    expect(store.now()).toMatchObject({ clip: 1, through: true });
+    store.showClip(null);
+    store.showClip(0);
+    expect(store.now().through).toBe(false);
+    store.goThrough(true);
+    store.choose("2-a", { clip: 0 });
+    expect(store.now()).toMatchObject({ clip: 0, through: false });
+  });
 });
 
 describe("an incident going on", () => {

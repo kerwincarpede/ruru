@@ -6,7 +6,7 @@ import { exactClock, lasting } from "../../app/times";
 import { message } from "../../settings/securityText";
 import Icon from "../../ui/Icon";
 import { announce } from "../announce";
-import { clipAddress, playOf } from "../incidentData";
+import { clipAddress, clipsOf, playOf } from "../incidentData";
 import { usePlaceActions, usePlacePart } from "../incidents/usePlace";
 import Fold from "./Fold";
 import { eventNow } from "./now";
@@ -69,6 +69,24 @@ function Clip({ detail, index, onShown }: Omit<RowProps, "on">) {
   );
 }
 
+function PlayAll({ detail, clips, onShown }: { detail: IncidentDetail; clips: number[]; onShown: () => void }) {
+  const playing = usePlacePart(({ item, clip, through }) => item?.id === detail.id && clip !== null && through);
+  const { jump, showClip } = usePlaceActions();
+  const toggle = () => {
+    if (playing) return showClip(null);
+    const { at, camera } = detail.events[clips[0]];
+    jump(at, camera);
+    showClip(clips[0], true);
+    onShown();
+  };
+  return (
+    <button type="button" className="details-clip" aria-pressed={playing} onClick={toggle}>
+      <Icon name={playing ? "close" : "play"} />
+      {playing ? "Stop" : "Play all clips"}
+    </button>
+  );
+}
+
 function Row({ detail, index, on, onShown }: RowProps) {
   const { at, until, camera, what } = detail.events[index];
   const { jump } = usePlaceActions();
@@ -99,12 +117,16 @@ export default function Recorded({ detail, onShown }: { detail: IncidentDetail; 
   const now = usePlacePart((place) => eventNow(detail, place));
   if (detail.events.length === 0) return null;
   const order = detail.events.map((_, index) => index).sort((a, b) => detail.events[a].at - detail.events[b].at);
+  const clips = clipsOf(detail);
   return (
     <section className="details-part is-recorded">
-      <h3>
-        <Icon name="camera" />
-        Recorded by the cameras
-      </h3>
+      <div className="details-recorded">
+        <h3>
+          <Icon name="camera" />
+          Recorded by the cameras
+        </h3>
+        {clips.length > 1 && <PlayAll detail={detail} clips={clips} onShown={onShown} />}
+      </div>
       <Fold as="ul" most={MOST} more={`Show all ${order.length}`} rows={order.map((index) => <Row key={`${detail.events[index].at} ${detail.events[index].camera} ${index}`} detail={detail} index={index} on={index === now} onShown={onShown} />)} />
     </section>
   );

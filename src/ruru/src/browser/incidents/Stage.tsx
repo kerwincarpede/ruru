@@ -5,6 +5,7 @@ import Icon from "../../ui/Icon";
 import { showMessage } from "../../ui/message";
 import Name from "../../ui/Name";
 import { rang } from "../cause";
+import { clipsAhead, clipsOf } from "../incidentData";
 import { useKeys } from "../keys";
 import Clip from "./Clip";
 import { toggleFullScreen } from "./fullScreen";
@@ -27,11 +28,11 @@ function useFailed(key: string | null): boolean {
 }
 
 function Clips() {
-  const { clip, detail } = usePlace();
-  const { showClip } = usePlaceActions();
-  const [through, setThrough] = useState(false);
+  const { clip, detail, through } = usePlace();
+  const { showClip, goThrough } = usePlaceActions();
   const [speed, setSpeed] = useState(1);
-  const clips = useMemo(() => (detail?.events ?? []).flatMap(({ camera }, index) => (camera ? [index] : [])), [detail]);
+  const clips = useMemo(() => (detail ? clipsOf(detail) : []), [detail]);
+  const ahead = useMemo(() => (detail && through && clip !== null ? clipsAhead(detail, clip) : []), [detail, through, clip]);
   const place = clip === null ? -1 : clips.indexOf(clip);
   const next = place < 0 ? undefined : clips[place + 1];
   const close = useCallback(() => showClip(null), [showClip]);
@@ -48,7 +49,8 @@ function Clips() {
       through={through}
       speed={speed}
       onSpeed={setSpeed}
-      onThrough={setThrough}
+      ahead={ahead}
+      onThrough={goThrough}
       onNext={goOn}
       onClose={close}
     />

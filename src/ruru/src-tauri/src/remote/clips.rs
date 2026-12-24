@@ -12,7 +12,7 @@ use std::{
 use super::cert::private_file;
 
 pub const FOLDER: &str = "remote-clips";
-const KEPT: usize = 4;
+const KEPT: usize = 6;
 const MAX_CLIP: u64 = 1024 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(180);
 const BLOCK: usize = 1024 * 1024;
@@ -207,7 +207,7 @@ pub mod tests {
         assert_eq!((first.size, again.unwrap().size), (10, 10));
         assert_eq!(count.load(Ordering::Relaxed), 1);
         assert_eq!(fs::read(&first.path).unwrap(), b"0123456789");
-        for from in 1..=4 {
+        for from in 1..=KEPT as u64 {
             clips.get(&from.to_string(), url(from)).await.unwrap();
         }
         assert!(first.path.exists(), "still in use");

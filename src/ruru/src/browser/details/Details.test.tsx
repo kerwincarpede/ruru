@@ -266,6 +266,21 @@ describe("what the cameras recorded", () => {
     expect(where()).not.toHaveTextContent("clip");
   });
 
+  it("plays all the clips from the first by time, and stops", async () => {
+    await showScene();
+    fireEvent.click(recorded().getByRole("button", { name: "Play all clips" }));
+    expect(where()).toHaveTextContent("clip 2");
+    fireEvent.click(recorded().getByRole("button", { name: "Stop" }));
+    expect(where()).not.toHaveTextContent("clip");
+    expect(recorded().getByRole("button", { name: "Play all clips" })).toBeInTheDocument();
+  });
+
+  it("offers to play all only when there is more than one clip", async () => {
+    await shows({ events: gate.events.slice(0, 2) });
+    expect(recorded().getByRole("button", { name: /Play the clip from Driveway/ })).toBeInTheDocument();
+    expect(recorded().queryByRole("button", { name: "Play all clips" })).not.toBeInTheDocument();
+  });
+
   it("makes room for the picture on a phone", async () => {
     layout("phone");
     await showScene();

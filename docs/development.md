@@ -157,7 +157,7 @@ The names are held in `Incident.alarms`. `brief::went_off` is the only place tha
 - `commands.rs` lists every command a browser may call. Anything not in its `Request` stays on Ruru's computer, so add a command there only when it is safe to run from away. A new command is for admins only, unless `allowed` lists it for others too. Those in `needs_password` run only through `/api/confirmed/<command>`, with the remote access password sent again.
 - `status.rs` gathers what the tiles and problems on **Home** show.
 - `files.rs` answers `/files/`, an incident's pictures, clips and exported report, with byte ranges.
-- `clips.rs` fetches a whole clip from Frigate to the `remote-clips` folder in Ruru's cache folder first. Frigate sends a clip as it makes it and cannot start in the middle, which an iPhone needs. The last four are kept, and the folder is emptied when the server starts.
+- `clips.rs` fetches a whole clip from Frigate to the `remote-clips` folder in Ruru's cache folder first. Frigate sends a clip as it makes it and cannot start in the middle, which an iPhone needs. The last six are kept, enough for two people who each watch one clip while the next two are fetched, and the folder is emptied when the server starts.
 
 A saved change reaches the wall as the `settings-changed` event, and a layout as `layout-changed`. `replace_layout` takes the layout the browser started from and saves nothing when the wall has another one by now, so nobody's move on the wall is undone.
 
