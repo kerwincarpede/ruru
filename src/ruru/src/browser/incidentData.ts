@@ -66,7 +66,7 @@ export function clipsOf({ events }: IncidentDetail): number[] {
   return events.flatMap(({ camera }, index) => (camera ? [index] : [])).sort((a, b) => events[a].at - events[b].at);
 }
 
-export const CLIPS_AHEAD = 2;
+const CLIPS_AHEAD = 2;
 
 export function clipsAhead(detail: IncidentDetail, clip: number): string[] {
   const clips = clipsOf(detail);
