@@ -1,5 +1,5 @@
 ---
-import '@fontsource-variable/instrument-sans';
+import '@fontsource-variable/hanken-grotesk';
 import '@fontsource-variable/geist-mono';
 import '../../styles/tokens.css';
 import Logo from '../Logo.astro';
@@ -35,25 +35,8 @@ const guide = [
 		<meta property="og:description" content={description} />
 		<meta property="og:type" content="website" />
 		<meta property="og:url" content={canonical} />
-		<meta name="color-scheme" content="dark light" />
-		<script is:inline>
-			(() => {
-				const stored = () => {
-					try {
-						return localStorage.getItem('starlight-theme');
-					} catch {
-						return null;
-					}
-				};
-				const light = window.matchMedia('(prefers-color-scheme: light)');
-				const apply = () => {
-					const theme = stored() || (light.matches ? 'light' : 'dark');
-					document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
-				};
-				apply();
-				light.addEventListener('change', apply);
-			})();
-		</script>
+		<meta name="color-scheme" content="dark" />
+		<meta name="theme-color" content="#121314" />
 	</head>
 	<body>
 		<a class="ru-skip" href="#main">Skip to content</a>
@@ -124,27 +107,25 @@ const guide = [
 		gap: 10px;
 		min-height: 50px;
 		padding: 0 24px;
-		border-radius: 999px;
-		background: var(--ru-cta);
-		color: var(--ru-on-cta);
+		border-radius: var(--ru-radius-control);
+		background: var(--ru-accent);
+		color: var(--ru-on-accent);
 		font-weight: 650;
 		font-size: 16px;
 		text-decoration: none;
 		box-sizing: border-box;
-		box-shadow: inset 0 1px 0 rgb(255 255 255 / 30%), 0 8px 28px var(--ru-glow);
 		transition: transform 0.25s ease, filter 0.25s ease;
 	}
 	.ru-btn:hover {
 		transform: translateY(-1px);
-		filter: brightness(1.06);
+		filter: brightness(1.08);
 	}
 	.ru-btn--ghost {
-		background: transparent;
+		background: var(--ru-raised);
 		color: var(--ru-text);
-		box-shadow: inset 0 0 0 1px var(--ru-hair-strong);
 	}
 	.ru-btn--ghost:hover {
-		box-shadow: inset 0 0 0 1px var(--ru-text);
+		background: var(--ru-hover);
 	}
 	.ru-btn--small {
 		min-height: 38px;
@@ -157,7 +138,7 @@ const guide = [
 		text-align: center;
 		font-size: clamp(34px, 5vw, 60px);
 		line-height: 1.04;
-		letter-spacing: -0.04em;
+		letter-spacing: -0.03em;
 		font-weight: 600;
 		text-wrap: balance;
 	}
@@ -216,10 +197,8 @@ const guide = [
 		transition: background-color 0.25s ease, border-color 0.25s ease;
 	}
 	.ru-head.is-stuck {
-		background: var(--ru-nav);
-		-webkit-backdrop-filter: blur(14px);
-		backdrop-filter: blur(14px);
-		border-bottom-color: var(--ru-hair);
+		background: var(--ru-bg);
+		border-bottom-color: var(--ru-line);
 	}
 	.ru-brand {
 		display: inline-flex;
@@ -261,7 +240,7 @@ const guide = [
 		max-width: 1180px;
 		margin: 0 auto;
 		padding: 40px clamp(16px, 4vw, 40px) 56px;
-		border-top: 1px solid var(--ru-hair);
+		border-top: 1px solid var(--ru-line);
 		color: var(--ru-muted);
 		font-size: 14px;
 	}

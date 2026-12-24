@@ -57,7 +57,7 @@ No analytics, no telemetry, no cloud account. Ruru talks to your Frigate server 
 | 🧱 [The wall](https://kerwincarpede.github.io/ruru/wall/) | Watch, arrange and choose streams |
 | 🏠 [Home Assistant](https://kerwincarpede.github.io/ruru/guides/home-assistant/) | Show and control the wall in Home Assistant as a device |
 | 🛡️ [Security agent](https://kerwincarpede.github.io/ruru/guides/security-agent/) | Get a picture and updates on your phone during an incident, then a report |
-| 🌐 [Remote access](https://kerwincarpede.github.io/ruru/guides/remote-access/) | Change settings from a browser, through your own reverse proxy |
+| 🌐 [Remote access](https://kerwincarpede.github.io/ruru/guides/remote-access/) | Look at incidents and change settings from a browser, through your own reverse proxy |
 | ⌨️ [Keyboard shortcuts](https://kerwincarpede.github.io/ruru/reference/keyboard-shortcuts/) | Every key |
 | 🛟 [Troubleshooting](https://kerwincarpede.github.io/ruru/reference/troubleshooting/) | Fixes for the most common problems |
 | 🛠️ [Developing Ruru](docs/development.md) | Build from source, run the checks, and contribute |

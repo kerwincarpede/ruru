@@ -81,8 +81,9 @@ const platforms = [
 	<section class="private" aria-labelledby="private-title">
 		<h2 id="private-title" class="ru-h2"><span>Your cameras stay yours.</span></h2>
 		<p class="ru-lede">
-			Ruru talks to your Frigate server and checks GitHub for updates. That's all. No analytics, no telemetry, no cloud account,
-			and video goes from Frigate to the screen without passing through anything else.
+			Ruru talks to your Frigate server and checks GitHub for updates. It talks to anything else only when you turn that on. No
+			analytics, no telemetry, no cloud account, and live video goes from Frigate to the screen without passing through anything
+			else.
 		</p>
 		<p class="center"><a href={`${base}/reference/privacy/`}>How Ruru works and what it sends →</a></p>
 	</section>
@@ -132,9 +133,8 @@ const platforms = [
 		flex-direction: column;
 		gap: 8px;
 		padding: 24px;
-		border-radius: 16px;
-		background: var(--ru-glass);
-		box-shadow: inset 0 0 0 1px var(--ru-hair);
+		border-radius: var(--ru-radius);
+		background: var(--ru-panel);
 	}
 	.steps li::before {
 		content: counter(step);
@@ -144,7 +144,7 @@ const platforms = [
 		height: 32px;
 		margin-bottom: 6px;
 		border-radius: 50%;
-		background: var(--ru-accent-soft);
+		background: var(--ru-wash);
 		color: var(--ru-accent);
 		font-weight: 700;
 	}
@@ -170,9 +170,8 @@ const platforms = [
 		display: flex;
 		flex-direction: column;
 		padding: 28px;
-		border-radius: 18px;
-		background: var(--ru-glass);
-		box-shadow: inset 0 0 0 1px var(--ru-hair);
+		border-radius: var(--ru-radius);
+		background: var(--ru-panel);
 		text-decoration: none;
 		transition: box-shadow 0.2s ease;
 	}
@@ -204,6 +203,13 @@ const platforms = [
 		font-weight: 600;
 		text-decoration: none;
 	}
+	.actions {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		gap: 12px;
+		margin-top: 28px;
+	}
 	.muted {
 		color: var(--ru-muted);
 	}
@@ -222,9 +228,8 @@ const platforms = [
 		flex-direction: column;
 		gap: 4px;
 		padding: 24px;
-		border-radius: 16px;
-		background: var(--ru-glass);
-		box-shadow: inset 0 0 0 1px var(--ru-hair);
+		border-radius: var(--ru-radius);
+		background: var(--ru-panel);
 		text-decoration: none;
 		transition: box-shadow 0.2s ease;
 	}
@@ -246,9 +251,9 @@ const platforms = [
 		max-width: 760px;
 		margin: 12px auto 0;
 		padding: 16px 20px;
-		border-radius: 12px;
-		background: var(--ru-code-bg);
-		box-shadow: inset 0 0 0 1px var(--ru-hair);
+		border-radius: var(--ru-radius);
+		background: var(--ru-well);
+		box-shadow: inset 0 0 0 1px var(--ru-line);
 		overflow-x: auto;
 		font-size: 14px;
 	}

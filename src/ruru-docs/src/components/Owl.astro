@@ -76,18 +76,11 @@ const style = `--owl-look: ${Math.max(-1, Math.min(1, look)) * LOOK_RANGE}px`;
 
 <style is:global>
 	.owl {
-		--bg: var(--ru-owl-bg, var(--ru-bg));
-		--wall: var(--ru-wall);
-	}
-	:root[data-theme='dark'] .owl {
+		--bg: var(--ru-bg);
+		--wall: var(--ru-well);
 		--owl-brow: #ece0c8;
 		--owl-beak: #cdb48a;
 		--owl-glow: 0.38;
-	}
-	:root[data-theme='light'] .owl:not(.on-wall) {
-		--owl-brow: #7a5532;
-		--owl-beak: #b08a55;
-		--owl-glow: 0.22;
 	}
 
 	.owl[data-follow]:not(.is-scanning, .is-counting, .is-puzzled) .owl-pupil {
