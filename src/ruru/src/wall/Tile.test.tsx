@@ -1,7 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Camera } from "../app/frigate";
-import { forgetFailures, Go2rtcPlayer, retryDelay, STALE_MS, STALL_CHECK_MS, STALL_MS, type PlayerOptions } from "./player";
+import { FAILURE_MEMORY_MS, forgetFailures, Go2rtcPlayer, retryDelay, STALE_MS, STALL_CHECK_MS, STALL_MS, type PlayerOptions } from "./player";
 import { AUTO_SETTLE_MS, forgetWidths } from "./streams";
 import Tile, { HANDOVER_RETIRE_MS, KEEP_FROZEN_MS, PROBLEM_AFTER_MS } from "./Tile";
 
@@ -77,6 +77,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -443,5 +444,97 @@ describe("Tile", () => {
     fire(snapshot, "error");
     fire(videoFor("cam_sub"), "playing");
     expect(screen.getByRole("figure")).not.toHaveTextContent("Waiting for a picture");
+  });
+
+  it("rests its stream while nobody sees it, without calling the camera a problem", () => {
+    const rest = vi.spyOn(Go2rtcPlayer.prototype, "rest");
+    const onProblem = vi.fn();
+    const { rerender } = render(<Tile base={base} camera={camera} live onProblem={onProblem} />);
+    fire(videoFor("cam_sub"), "playing");
+    rerender(<Tile base={base} camera={camera} live resting onProblem={onProblem} />);
+    expect(rest).toHaveBeenLastCalledWith(true);
+    rerender(<Tile base={base} camera={camera} live resting choice="main" onProblem={onProblem} />);
+    expect(FakeSocket.open()).toEqual(["cam_sub"]);
+    rerender(<Tile base={base} camera={camera} live choice="main" onProblem={onProblem} />);
+    expect(rest).toHaveBeenCalledWith(false);
+    expect(FakeSocket.open()).toEqual(["cam_sub", "cam"]);
+    expect(onProblem).not.toHaveBeenCalledWith(true, expect.anything());
+  });
+
+  it("counts a camera as connected when its stream is ready though it rests", () => {
+    const start = vi.spyOn(Go2rtcPlayer.prototype, "start");
+    const onPlaying = vi.fn();
+    const onProblem = vi.fn();
+    render(<Tile base={base} camera={camera} live resting onPlaying={onPlaying} onProblem={onProblem} />);
+    const { options } = start.mock.contexts[0] as unknown as { options: PlayerOptions };
+    act(() => options.onState?.("ready"));
+    expect(onPlaying).toHaveBeenCalledTimes(1);
+    expect(onProblem).toHaveBeenLastCalledWith(false, true);
+    expect(screen.getByRole("figure")).not.toHaveClass("is-playing");
+  });
+
+  it("loads a new snapshot only when the snapshot can be seen", () => {
+    const { rerender } = render(<Tile base={base} camera={camera} live refresh={1} />);
+    const snapshot = () => document.querySelector(".tile-snapshot")?.getAttribute("src");
+    expect(snapshot()).toMatch(/t=1$/);
+    fire(videoFor("cam_sub"), "playing");
+    rerender(<Tile base={base} camera={camera} live refresh={2} />);
+    expect(snapshot()).toMatch(/t=1$/);
+    rerender(<Tile base={base} camera={camera} live={false} refresh={2} />);
+    expect(snapshot()).toMatch(/t=2$/);
+  });
+
+  it("stops counting a frozen picture's age once another stream takes over", () => {
+    const { rerender } = render(<Tile base={base} camera={camera} live />);
+    fire(videoFor("cam_sub"), "playing");
+    rerender(<Tile base={base} camera={camera} live maximised />);
+    act(() => vi.advanceTimersByTime(STALE_MS + STALL_CHECK_MS));
+    expect(screen.getByRole("figure")).toHaveClass("is-stale");
+    fire(videoFor("cam"), "playing");
+    expect(videoFor("cam")).toHaveClass("is-front");
+    act(() => vi.advanceTimersByTime(HANDOVER_RETIRE_MS));
+    expect(screen.getByRole("figure")).not.toHaveClass("is-stale");
+  });
+
+  it("goes back to the wanted stream once its decoding failure is forgotten", () => {
+    render(<Tile base={base} camera={camera} choice="main" live />);
+    const main = videoFor("cam");
+    Object.defineProperty(main, "error", { configurable: true, value: { code: 3 } });
+    fire(main, "error");
+    act(() => vi.advanceTimersByTime(retryDelay(0)));
+    fire(main, "error");
+    expect(screen.getByText(/showing sub stream/)).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(FAILURE_MEMORY_MS));
+    expect(screen.queryByText(/showing sub stream/)).not.toBeInTheDocument();
+    expect(FakeSocket.open()).toContain("cam");
+  });
+
+  it("clears the problem once the other stream plays instead", () => {
+    const onProblem = vi.fn();
+    render(<Tile base={base} camera={camera} choice="main" live onProblem={onProblem} />);
+    const main = videoFor("cam");
+    Object.defineProperty(main, "error", { configurable: true, value: { code: 3 } });
+    fire(main, "error");
+    act(() => vi.advanceTimersByTime(retryDelay(0)));
+    fire(main, "error");
+    expect(screen.getByRole("figure")).not.toHaveTextContent("Can't play this stream");
+    Object.defineProperty(main, "error", { configurable: true, value: null });
+    fire(videoFor("cam_sub"), "playing");
+    expect(onProblem).toHaveBeenLastCalledWith(false, true);
+  });
+
+  it("keeps reporting a stream it can't play as a problem while it tries again", () => {
+    const start = vi.spyOn(Go2rtcPlayer.prototype, "start");
+    const onProblem = vi.fn();
+    render(<Tile base={base} camera={{ ...camera, subStream: "cam" }} live resting onProblem={onProblem} />);
+    const { options } = start.mock.contexts[0] as unknown as { options: PlayerOptions };
+    act(() => options.onState?.("failed"));
+    expect(onProblem).toHaveBeenLastCalledWith(true, false);
+    onProblem.mockClear();
+    act(() => options.onState?.("connecting"));
+    act(() => options.onState?.("ready"));
+    expect(onProblem).not.toHaveBeenCalled();
+    act(() => options.onState?.("playing"));
+    expect(onProblem).toHaveBeenLastCalledWith(false, true);
   });
 });

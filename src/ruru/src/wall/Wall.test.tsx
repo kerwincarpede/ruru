@@ -1,12 +1,13 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { CSSProperties, ReactNode, Ref } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Camera } from "../app/frigate";
 import type { GridItem } from "./layout";
 import type { StreamKind } from "./streams";
 import { automaticHeroItems, customHeroItems } from "./dynamic";
 import { fitWidth, gridHeight, gridRows, toGridItems, wallPlacements } from "./layout";
-import Wall from "./Wall";
+import { Go2rtcPlayer, isUndecodable } from "./player";
+import Wall, { REST_AFTER_MS, UNCOVER_MS } from "./Wall";
 
 type GridProps = {
   width: number;
@@ -224,6 +225,25 @@ describe("Wall", () => {
     expect(streams()).toEqual(names.map(name => `${name}_sub`));
   });
 
+  it("draws again only the tile whose camera's activity changed", () => {
+    const quiet = { motion: false, objects: {}, review: "none" as const };
+    const props = { base: "http://f", cameras: ["a", "b", "c"].map(camera), layout: undefined, live: false, editing: false, refresh: 0, onLayout: vi.fn() };
+    const activity = { a: quiet, b: quiet, c: quiet };
+    const { rerender } = render(<Wall {...props} activity={activity} />);
+    const chosen = vi.mocked(isUndecodable);
+    chosen.mockClear();
+    rerender(<Wall {...props} activity={{ ...activity, b: { ...quiet, motion: true } }} />);
+    expect(new Set(chosen.mock.calls.map(([, stream]) => stream))).toEqual(new Set(["b_sub"]));
+  });
+
+  it("hides the tiles behind an enlarged camera", () => {
+    const props = { base: "http://f", cameras: ["a", "b"].map(camera), layout: undefined, live: false, editing: false, refresh: 0, onLayout: vi.fn() };
+    render(<Wall {...props} maximised="b" />);
+    const [a, b] = screen.getAllByRole("figure");
+    expect(a.parentElement).toHaveClass("is-covered");
+    expect(b.parentElement).not.toHaveClass("is-covered");
+  });
+
   it("drags and resizes only in Edit layout mode", () => {
     renderWall(false);
     expect(grid.props?.isDraggable).toBe(false);
@@ -275,5 +295,84 @@ describe("Wall", () => {
       expect.objectContaining({ i: "a", x: 8, w: 8, h: 8 }),
       expect.objectContaining({ i: "b", x: 0, w: 8, h: 8 }),
     ]));
+  });
+
+  describe("tiles nobody can see", () => {
+    const observers: FakeIntersectionObserver[] = [];
+    class FakeIntersectionObserver {
+      cells: Element[] = [];
+      constructor(public report: (entries: { target: Element; isIntersecting: boolean }[]) => void, public options: IntersectionObserverInit) {
+        observers.push(this);
+      }
+      observe(cell: Element) {
+        this.cells.push(cell);
+      }
+      disconnect() {}
+      show(camera: string, isIntersecting: boolean) {
+        const target = this.cells.find((cell) => (cell as HTMLElement).dataset.cell === camera)!;
+        act(() => this.report([{ target, isIntersecting }]));
+      }
+    }
+    const props = { base: "http://f", cameras: ["a", "b", "c"].map(camera), layout: undefined, live: true, editing: false, refresh: 0, onLayout: vi.fn() };
+    let resting: Map<string, boolean>;
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      observers.length = 0;
+      resting = new Map();
+      vi.stubGlobal("IntersectionObserver", FakeIntersectionObserver);
+      vi.spyOn(Go2rtcPlayer.prototype, "start").mockImplementation(() => {});
+      vi.spyOn(Go2rtcPlayer.prototype, "rest").mockImplementation(function (this: Go2rtcPlayer, on: boolean) {
+        resting.set((this as unknown as { options: { stream: string } }).options.stream.replace("_sub", ""), on);
+      });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    });
+    const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+    const rested = () => [...resting].filter(([, on]) => on).map(([name]) => name);
+
+    it("rest behind an enlarged camera, and wake at once", () => {
+      const { rerender } = render(<Wall {...props} />);
+      rerender(<Wall {...props} maximised="b" />);
+      wait(REST_AFTER_MS - 1);
+      expect(rested()).toEqual([]);
+      wait(1);
+      expect(rested()).toEqual(["a", "c"]);
+      const enlarged = () => document.querySelector(".tile.is-maximised")?.getAttribute("data-camera");
+      rerender(<Wall {...props} />);
+      expect(rested()).toEqual([]);
+      expect(document.querySelector(".wall-cell.is-covered")).toBeNull();
+      expect(enlarged()).toBe("b");
+      wait(UNCOVER_MS);
+      expect(enlarged()).toBeUndefined();
+      rerender(<Wall {...props} maximised="b" />);
+      expect(enlarged()).toBe("b");
+      rerender(<Wall {...props} />);
+      expect(enlarged()).toBeUndefined();
+      rerender(<Wall {...props} dynamic={{ kind: "takeover", camera: "c", heroes: [] }} />);
+      wait(REST_AFTER_MS);
+      expect(rested()).toEqual(["a", "b"]);
+    });
+
+    it("rest when they are scrolled away, and wake when any of them shows again", () => {
+      const { rerender } = render(<Wall {...props} />);
+      expect(observers[0].options.rootMargin).toBe("-1px");
+      observers[0].show("c", false);
+      wait(REST_AFTER_MS);
+      expect(rested()).toEqual(["c"]);
+      rerender(<Wall {...props} maximised="c" />);
+      expect(rested()).toEqual([]);
+      wait(REST_AFTER_MS);
+      expect(rested()).toEqual(["a", "b"]);
+      rerender(<Wall {...props} />);
+      wait(UNCOVER_MS);
+      wait(REST_AFTER_MS);
+      expect(rested()).toEqual(["c"]);
+      observers[0].show("c", true);
+      expect(rested()).toEqual([]);
+    });
   });
 });

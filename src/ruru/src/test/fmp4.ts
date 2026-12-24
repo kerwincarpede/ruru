@@ -22,8 +22,8 @@ export function initSegment(timescale: number, sps: number[] | null = SPS_SUB, c
   return new Uint8Array([...mp4Box("ftyp", text("iso5"), u32(512)), ...mp4Box("moov", trak)]).buffer;
 }
 
-export function fragment(start: number, version: 0 | 1 = 0): ArrayBuffer {
+export function fragment(start: number, version: 0 | 1 = 0, key?: boolean): ArrayBuffer {
   const time = version === 1 ? [...u32(Math.floor(start / 2 ** 32)), ...u32(start % 2 ** 32)] : u32(start);
-  const traf = mp4Box("traf", mp4Box("tfhd", [0, 0, 0, 0], u32(1)), mp4Box("tfdt", [version, 0, 0, 0], time));
+  const traf = mp4Box("traf", key === undefined ? mp4Box("tfhd", [0, 0, 0, 0], u32(1)) : mp4Box("tfhd", [0, 2, 0, 0x38], u32(1), u32(0), u32(5), u32(key ? 0x2000000 : 0x1010000)), mp4Box("tfdt", [version, 0, 0, 0], time));
   return new Uint8Array([...mp4Box("moof", mp4Box("mfhd", [0, 0, 0, 0], u32(1)), traf), ...mp4Box("mdat", [0, 0, 0, 1, 0x65])]).buffer;
 }

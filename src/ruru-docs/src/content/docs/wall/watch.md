@@ -79,3 +79,5 @@ When more than half the wall has been reconnecting for 10 seconds, such as while
 The caption clears as soon as new video arrives. To force a fresh start, right-click the tile and choose **Reconnect**.
 
 Ruru stops every stream while its window is hidden, and starts them again when it comes back.
+
+Where tiles play over MSE, as on Ubuntu, those you can't see, because a camera fills the window or they are scrolled out of view, stop playing after 2 seconds to save power. They stay connected, so they are live again almost as soon as you see them, and a camera that drops meanwhile still counts as a problem.

@@ -669,6 +669,17 @@ describe("App", () => {
     expect(garage).not.toHaveClass("is-maximised");
   });
 
+  it("forgets an enlarged camera once it is hidden from a browser", async () => {
+    wall();
+    render(<App />);
+    fireEvent.doubleClick(await screen.findByRole("figure", { name: "Garage" }));
+    const layout = (hidden: string[]) => act(() => emit("layout-changed", { server: URL_SAVED, layout: { tiles: [], hidden } }));
+    await layout(["garage"]);
+    expect(screen.queryByRole("figure", { name: "Garage" })).not.toBeInTheDocument();
+    await layout([]);
+    expect(await screen.findByRole("figure", { name: "Garage" })).not.toHaveClass("is-maximised");
+  });
+
   it("hides a tile, shows it again and resets the layout in Edit layout mode", async () => {
     const saved: SavedLayout[] = [];
     wall({
