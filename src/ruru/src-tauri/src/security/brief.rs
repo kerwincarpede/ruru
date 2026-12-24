@@ -65,7 +65,7 @@ fn sentences(text: &str) -> Vec<String> {
     out
 }
 
-fn fit(text: &str, room: usize, most: usize) -> String {
+pub fn fit(text: &str, room: usize, most: usize) -> String {
     let mut out = String::new();
     for sentence in sentences(text).into_iter().take(most) {
         if out.is_empty() {
@@ -121,7 +121,7 @@ pub fn outside(text: &str) -> String {
         .unwrap_or_default()
 }
 
-fn list(names: &[String]) -> String {
+pub fn list(names: &[String]) -> String {
     match names {
         [] => String::new(),
         [one] => one.clone(),
@@ -129,7 +129,7 @@ fn list(names: &[String]) -> String {
     }
 }
 
-fn on(cameras: &[String]) -> String {
+pub fn on(cameras: &[String]) -> String {
     let mut names: Vec<String> = cameras
         .iter()
         .take(NAMED)

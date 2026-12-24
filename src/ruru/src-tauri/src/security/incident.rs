@@ -12,6 +12,7 @@ use super::wire::Request;
 use super::{
     AlarmSensor, Assessment, StartedKind, Threat,
     home::{Change, Home, remember},
+    spoken::{self, Announcement, Spoken},
 };
 use crate::mqtt::discovery::camera_label;
 
@@ -245,6 +246,8 @@ pub struct Incident {
     #[serde(default)]
     told: Option<Threat>,
     #[serde(default)]
+    pub(super) spoken: Option<Spoken>,
+    #[serde(default)]
     pub activity: Vec<Change>,
     #[serde(default)]
     pub missed: bool,
@@ -297,6 +300,7 @@ impl Incident {
             assessments: Vec::new(),
             confirmed: false,
             told: None,
+            spoken: None,
             activity: Vec::new(),
             missed: false,
             checking: false,
@@ -708,6 +712,7 @@ pub struct Engine {
     latest: Option<(String, bool)>,
     assessment: Option<Assessment>,
     ended: Vec<String>,
+    pub announcements: Vec<Announcement>,
     pub brief: Option<Brief>,
     pub holding: bool,
     pub ai: bool,
@@ -843,8 +848,14 @@ impl Engine {
         if self.latest().is_some_and(|(latest, _)| latest == id) {
             self.assessment = Some(new.result.clone());
         }
-        if let Some(incident) = self.get_mut(id) {
-            incident.assessed(new, now, brief);
+        let Some(incident) = self.get_mut(id) else {
+            return;
+        };
+        let said = spoken::announce(incident, &new, now);
+        incident.assessed(new, now, brief);
+        if let Some((spoken, announcement)) = said {
+            incident.spoken = Some(spoken);
+            self.announcements.extend(announcement);
         }
     }
 

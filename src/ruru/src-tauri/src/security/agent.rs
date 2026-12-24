@@ -1848,6 +1848,8 @@ impl Agent {
     }
 
     fn publish_states(&mut self) {
+        let time = now();
+        self.engine.announcements.retain(|said| said.is_fresh(time));
         let problems = self.problems();
         let armed = self.armed();
         let available = self.config.ai.chosen() && self.config.home.has_alarm();
@@ -1905,6 +1907,10 @@ impl Agent {
             }
             self.published.insert(message.topic, message.payload);
         }
+        let topic = link.wire.topic("announcement");
+        self.engine
+            .announcements
+            .retain(|said| !link.publish(topic.clone(), false, said.payload()));
         if let Some(jpeg) = self.picture.take()
             && !link.publish(link.wire.topic("picture"), true, jpeg)
         {
@@ -2334,6 +2340,22 @@ mod tests {
             hear("assessments/state", "1").await;
             hear("threat/state", "high").await;
             hear("threat/attributes", "A person waits.").await;
+            within("the announcement", async {
+                loop {
+                    let (topic, payload, retained) = published.recv().await?;
+                    if topic == "ruru/0123456789ab/security/announcement" {
+                        let said: serde_json::Value = serde_json::from_slice(&payload).unwrap();
+                        let message = said["message"].as_str().unwrap();
+                        assert!(message.starts_with("Seen on Front door at "), "{message}");
+                        assert!(
+                            message.contains("High threat") && message.contains("A person waits.")
+                        );
+                        assert!(!retained);
+                        return Some(());
+                    }
+                }
+            })
+            .await;
             let second = within("the assessment", messages.recv()).await;
             assert!(second.contains("High threat: Alert at Front door"));
             assert!(second.contains("\"priority\":8"));
