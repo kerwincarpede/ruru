@@ -13,7 +13,7 @@ Make the front door big and the side gate small. Ruru remembers the layout for e
 2. Drag tiles to move them, and pull their corners to resize them. Tiles snap to a grid.
 3. Choose **Done** when the wall looks right.
 
-While you edit, the toolbar also shows the version of Ruru you have.
+While you edit, the toolbar also shows the version of Ruru you have, when the window is wide enough.
 
 With [remote access](/ruru/guides/remote-access/#arrange-the-wall) on, you can also arrange the wall from a browser on your phone or another computer.
 
@@ -21,7 +21,7 @@ With [remote access](/ruru/guides/remote-access/#arrange-the-wall) on, you can a
 
 | Option | What it does |
 | --- | --- |
-| **Lock to 16:9** | Keeps a tile widescreen as you resize it. Untick it to resize freely. |
+| **Lock to 16:9** | Keeps a tile widescreen as you resize it. Turn it off to resize freely. |
 | **Fit to window** | On by default. Shrinks the wall so every tile fits the window without scrolling. It is also in the right-click menu. |
 | **Reset to Frigate order** | Puts every camera back, in Frigate's order and size, and clears each tile's stream choice. |
 

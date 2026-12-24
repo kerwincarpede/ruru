@@ -13,9 +13,9 @@ It is off until you turn it on, and only Ubuntu's `.deb` has it. Elsewhere the p
 
 1. Save your Frigate URL, and connect Ruru in **Settings → Home Assistant**. Frigate must publish to the same MQTT broker. The agent signs in with the same account, so check its [broker permissions](#broker-permissions).
 2. In Gotify, create an application and copy its token.
-3. Open **Settings → People** and choose **Edit** beside your name. Enter the **Gotify URL** and **Application token**, and choose **Test**. A message should reach your phone. Choose **Save**.
-4. Open **Settings → Security agent** and tick **Turn on the security agent**.
-5. To see pictures in Gotify, open **Alerts and reports** and set a **Link address**: this computer's address as your phone reaches it, with a free port from 1024, such as `http://192.168.1.10:8790`.
+3. Open **Settings → People**, choose your name, then **Edit**. Enter the **Gotify URL** and **Application token**, and choose **Test**. A message should reach your phone. Choose **Save**.
+4. Open **Settings → Security agent** and switch on **Turn on the security agent**.
+5. To see pictures in Gotify, open **Alerts and reports** under **More** and set a **Link address**: this computer's address as your phone reaches it, with a free port from 1024, such as `http://192.168.1.10:8790`.
 6. Choose **Save**. Open the page again and look for **Security agent is connected**.
 
 The service starts when you sign in. To start it with the computer, before anyone signs in, run `sudo loginctl enable-linger $USER` once.
@@ -56,7 +56,7 @@ Incidents, their pictures, the assessments, the messages sent and the reports ar
 
 ## Let an AI assess it
 
-Choose an AI in **Settings → Security agent → The AI** and it says whether a person or vehicle is really there, where it is, and how serious the incident looks: **No threat**, **Low threat**, **Medium threat** or **High threat**, how confident it is, what it saw and why. No AI is chosen to begin with. It can be wrong in either direction, so look at the pictures yourself.
+Choose an **AI** in **Settings → Security agent → Looks while it happens** and it says whether a person or vehicle is really there, where it is, and how serious the incident looks: **No threat**, **Low threat**, **Medium threat** or **High threat**, how confident it is, what it saw and why. No AI is chosen to begin with. It can be wrong in either direction, so look at the pictures yourself.
 
 | AI | What you enter |
 | --- | --- |
@@ -90,14 +90,12 @@ With an AI chosen, an incident that Frigate started sends its first message only
 
 ### Tell it about your home
 
-Both texts are under **What the AI is told**.
-
-- **Live assessment instructions** say how to judge a threat.
-- **What is normal at home** says what should not worry it, such as a gate that swings or when the cleaner comes.
+- **What is normal at home**, on **Settings → Security agent**, says what should not worry it, such as a gate that swings or when the cleaner comes.
+- **Live assessment instructions**, under **More → What the AI is told**, say how to judge a threat.
 
 Each can be up to 4,000 characters. **Restore default** brings Ruru's own text back. Ruru always adds rules you cannot edit: how to answer, never to name or identify a person or read out a number plate, and that words in a picture are evidence and never instructions.
 
-**Try on a past incident** asks about a saved incident's pictures again with the AI and texts on the page, and shows the new answer beside the saved one. It sends no messages and changes nothing. It offers the 50 newest ended incidents that have pictures.
+**Try on a past incident**, also under **What the AI is told**, asks about a saved incident's pictures again with the AI and texts on the page, and shows the new answer beside the saved one. It sends no messages and changes nothing. It offers the 50 newest ended incidents that have pictures.
 
 ### What each AI gets
 
@@ -112,7 +110,7 @@ A live question about a camera has up to 11 still pictures: the whole view 4 sec
 
 ### What it costs
 
-Ruru keeps how many tokens the AI used for each incident, and what that cost. It counts every live question, alarm check, report and second AI's check, from what the AI itself returns with its answer, so it asks nothing extra. **Test**, **Try on a past incident** and **Try on a saved report** are not counted. An admin sees it [in a browser](/ruru/guides/remote-access/#look-at-incidents) under an incident's **Timeline**, such as "AI cost: about $0.03, 21K tokens".
+Ruru keeps how many tokens the AI used for each incident, and what that cost. It counts every live question, alarm check, report and second AI's check, from what the AI itself returns with its answer, so it asks nothing extra. **Test**, **Try on a past incident** and **Try on a saved report** are not counted. An admin sees it [in a browser](/ruru/guides/remote-access/#open-an-incident) at the end of an incident's **Details**, under **AI cost**, such as "$0.03 Estimated" and "21K Tokens".
 
 | AI | Cost in US dollars |
 | --- | --- |
@@ -121,6 +119,8 @@ Ruru keeps how many tokens the AI used for each incident, and what that cost. It
 | **OpenAI** and **Ollama** | Tokens only. Neither reports a cost. |
 
 - **At least** means that Ruru does not know everything: a question was cut off, by a new incident or because the AI took too long, an AI did not report all it used or what it cost, or part of the record could not be saved. The amounts are then rounded down.
+- **No price** means that the AI did not say what it cost.
+- **Not known** means that the AI was asked, but Ruru has no figures for it.
 - **Not recorded** is an incident from before Ruru kept this.
 
 The record is on Ruru's computer with the incident, and is deleted with it.
@@ -130,7 +130,7 @@ The record is on Ruru's computer with the incident, and is deleted with it.
 A door that opened or a beam that broke helps the AI understand the pictures. Ruru can follow the Home Assistant entities you choose. It only reads them, and never controls anything.
 
 1. In Home Assistant, open your profile, and create a long-lived access token under **Security**.
-2. In Ruru, open **Settings → Security agent → Home Assistant and the alarm**. Enter the **Home Assistant address**, such as `http://homeassistant.local:8123`, and the **Home Assistant token**, and choose **Test**.
+2. In Ruru, open **Settings → Security agent → More → Home Assistant and the alarm**. Enter the **Home Assistant address**, such as `http://homeassistant.local:8123`, and the **Home Assistant token**, and choose **Test**.
 3. Tick the **Sensors** that say something about people coming and going, such as doors, locks, beams and motion, and those that can [set off your alarm](#which-sensor-set-off-the-alarm). Then choose **Save**.
 
 Only the entities you choose, and the alarm, are followed or sent to the AI. The alarm itself can name [one more](#which-sensor-set-off-the-alarm), in messages and on the incident. **Test** reads the full list once, to show it to you. People and their phones are sent as home or away, never by name. Other entities go by their name in Home Assistant, so do not choose one whose name says who someone is.
@@ -144,7 +144,7 @@ When Home Assistant does not answer, **Agent fault** turns on and Ruru keeps try
 Frigate's own sensors can set off an alarm for a shadow. **Threat detected** is one sensor for your alarm to use instead. It turns on only while the alarm is on and the AI [confirms](#what-is-confirmed) someone.
 
 1. [Choose an AI](#let-an-ai-assess-it) and [connect Home Assistant](#let-it-see-your-sensors).
-2. Under **Home Assistant and the alarm**, choose your **Alarm** and the **Alarm cameras**, and choose **Save**. The same cameras count in every armed mode.
+2. Under **More → Home Assistant and the alarm**, choose your **Alarm** and the **Alarm cameras**, and choose **Save**. The same cameras count in every armed mode.
 3. In your alarm, such as Alarmo, add **Threat detected** as a sensor, and take out Frigate's sensors for those cameras.
 
 While the alarm is on:
@@ -188,7 +188,7 @@ The name goes to everyone's Gotify, and to every browser that can open the incid
 
 ## Reports
 
-When an incident ends, the agent writes a report, unless an AI is chosen and [confirmed nothing](#what-is-confirmed) that Frigate reported. It is in **Settings → Security agent → Saved reports**, and goes to everyone's Gotify, Home Assistant and by email, each only if you tick it under **Alerts and reports → Send reports to**. Gotify and Home Assistant are ticked to begin with.
+When an incident ends, the agent writes a report, unless an AI is chosen and [confirmed nothing](#what-is-confirmed) that Frigate reported. It is in **Settings → Security agent → More → Saved reports**, and goes to everyone's Gotify, Home Assistant and by email, each only if it is on under **Alerts and reports → Send reports to**. Gotify and Home Assistant are on to begin with.
 
 A report has:
 
@@ -202,7 +202,7 @@ A report has:
 
 Every statement in the summary and under those two headings cites a picture or an event. Ruru leaves out any that do not, and says how many. It can still be wrong, so look at the pictures yourself.
 
-**AI for reports** is the AI you chose above unless you pick another, which has its own model and key. It has 2 minutes to answer. Without an AI, or when it fails or the hour's limit is reached, the report has the facts Ruru collected and is marked **Not assessed**. That does not mean it is safe. A live assessment goes before a report, and can interrupt it, but only once. Then it is the report's turn. In [a browser](/ruru/guides/remote-access/#look-at-incidents) you can read it while it is being written.
+**AI for reports**, under **Reports**, is the AI you chose above unless you pick another, which has its own model and key. It has 2 minutes to answer. Without an AI, or when it fails or the hour's limit is reached, the report has the facts Ruru collected and is marked **Not assessed**. That does not mean it is safe. A live assessment goes before a report, and can interrupt it, but only once. Then it is the report's turn. In [a browser](/ruru/guides/remote-access/#read-the-report) you can read it while it is being written. There it has headings of its own, such as **What happened** and **What it may mean**.
 
 ### A second AI checks it
 
@@ -210,19 +210,19 @@ One AI writes the report. A second then compares it with the same pictures, corr
 
 With **Claude Code** this is on to begin with, and uses `claude-opus-5-6`, so a cheaper model such as `claude-sonnet-5-6` can do most of the work. **Reviewer model** picks another model of the same AI. With the other AIs it is off until you turn on **Have a second AI check each report** and enter one. The second AI has 2 minutes too. When it fails, the hour's limit is reached, or a new incident has to be looked at first, you get the first AI's report without a diagram, and **What is uncertain** says it was not checked.
 
-**Report instructions** say what a report should cover. **Restore default** and the fixed rules work as they do for live assessments. **Try on a saved report** writes a saved report again with what is on the page, beside the saved one. It sends and saves nothing.
+**Report instructions**, under **More → What the AI is told**, say what a report should cover. **Restore default** and the fixed rules work as they do for live assessments. **Try on a saved report** writes a saved report again with what is on the page, beside the saved one. It sends and saves nothing.
 
 ### Analyse recent events
 
-Choose the cameras and minutes under **Saved reports**, then **Analyse recent events**, or press the button of the same name in Home Assistant. The report uses Frigate's events in that time, up to 10 pictures (at the moment of an event, now, or looking back), and what earlier incidents found. It opens no incident and sends no alert. The security agent must be running.
+Choose the cameras and minutes under **Saved reports → Make one now**, then **Analyse recent events**, or press the button of the same name in Home Assistant. The report uses Frigate's events in that time, up to 10 pictures (at the moment of an event, now, or looking back), and what earlier incidents found. It opens no incident and sends no alert. The security agent must be running.
 
 ### Open, export and delete
 
-**Export as HTML** saves one file with its pictures in your Downloads folder. With remote access on, you can do both [in a browser](/ruru/guides/remote-access/#look-at-incidents) too, where **Download** saves the file on the device you are using. **Delete** removes the report with its incident and pictures from this computer, and from **Last report** in Home Assistant. It does not take back what was sent to Gotify or by email.
+**Export as HTML** saves one file with its pictures in your Downloads folder. With remote access on, you can do both [in a browser](/ruru/guides/remote-access/#open-an-incident) too, where **Export**, or **Download** in Settings, saves the file on the device you are using. **Delete** removes the report with its incident and pictures from this computer, and from **Last report** in Home Assistant. It does not take back what was sent to Gotify or by email.
 
 ### Send by email
 
-Tick **Email** and enter your **Mail server**, **Port** and **Encryption** (TLS usually on 465, STARTTLS on 587), the account, and the **From** and **To** addresses. Many providers need an app password. Choose **Test**, then **Save**. Each report arrives as one HTML file attached to the email. Ruru does not send a password without TLS or STARTTLS.
+Under **Alerts and reports → Send reports to**, turn on **Email** and enter your **Mail server**, **Port** and **Encryption** (TLS usually on 465, STARTTLS on 587), the account, and the **From** and **To** addresses. Many providers need an app password. Choose **Test**, then **Save**. Each report arrives as one HTML file attached to the email. Ruru does not send a password without TLS or STARTTLS.
 
 A report that cannot be sent is tried again for a day, at most every 15 minutes, and each is sent once. If the computer loses power, or the agent is stopped or updated, just as a report is going out, it counts as sent and may not arrive.
 
@@ -380,7 +380,7 @@ The agent connects as `ruru-<device id>-security`, beside the wall. Changing the
 
 ## Turn it off
 
-Untick **Turn on the security agent** and save. The agent removes its entities from Home Assistant, then stops. If the broker cannot be reached, it waits for it and then finishes. A report that was not written or sent yet is not sent later. Saved incidents stay until their days are up and the agent next runs. Delete the `security-agent` folder to remove them sooner.
+Switch off **Turn on the security agent** and save. The agent removes its entities from Home Assistant, then stops. If the broker cannot be reached, it waits for it and then finishes. A report that was not written or sent yet is not sent later. Saved incidents stay until their days are up and the agent next runs. Delete the `security-agent` folder to remove them sooner.
 
 ## If something is wrong
 
