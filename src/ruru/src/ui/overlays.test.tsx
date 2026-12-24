@@ -91,6 +91,19 @@ describe("a question", () => {
   });
 });
 
+describe("a question where both answers do something", () => {
+  it("can be left without giving either", () => {
+    const [yes, no, leave] = [vi.fn(), vi.fn(), vi.fn()];
+    render(<Question title="The wall has changed" no="Use it" yes="Replace it" onYes={yes} onNo={no} onLeave={leave} />);
+    key("Escape");
+    expect(leave).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Use it" }));
+    expect(no).toHaveBeenCalledOnce();
+    expect(leave).toHaveBeenCalledOnce();
+    expect(yes).not.toHaveBeenCalled();
+  });
+});
+
 describe("a sheet", () => {
   const point = (target: Element | Window, type: string, y: number, at: number) => {
     const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientY: y, button: 0 });
