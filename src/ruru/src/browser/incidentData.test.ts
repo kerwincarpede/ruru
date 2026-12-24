@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { IncidentDetail, IncidentItem } from "../app/api";
-import { clipAddress, eventNumbers, eventText, marked, playOf, timeline } from "./incidentData";
+import { clipAddress, clipLength, eventNumbers, eventText, marked, playOf, timeline } from "./incidentData";
 
 const at = (day: number, hour = 12) => new Date(2026, 0, day, hour).getTime() / 1000;
 const item = (id: string, more: Partial<IncidentItem> = {}): IncidentItem => ({ id, title: "Person at the gate", started: at(5), ended: at(5) + 300, recent: false, cameras: ["front_gate"], threat: "high", picture: null, summary: "", response: null, doing: null, startedBy: { kind: "camera", camera: null, mode: null, sensors: [] }, alarms: [], moments: [], ...more });
@@ -25,6 +25,13 @@ const incident: IncidentDetail = {
   responses: [{ response: "confirmed", at: 300, by: null }],
   report: null,
 };
+
+describe("the length of a clip", () => {
+  it("has 5 seconds more at each end, and is never over 5 minutes", () => {
+    const event = { at: 1000, until: null, camera: "gate", what: "Person" };
+    expect([1020, 1290, 1600].map((over) => clipLength(event, over))).toEqual([30, 300, 300]);
+  });
+});
 
 describe("an incident's time", () => {
   it("puts everything in order, with the end", () => {

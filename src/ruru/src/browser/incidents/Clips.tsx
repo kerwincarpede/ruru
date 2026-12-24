@@ -4,7 +4,7 @@ import { cameraLabel } from "../../app/frigate";
 import { clock, exactClock } from "../../app/times";
 import Icon from "../../ui/Icon";
 import Name from "../../ui/Name";
-import { clipsOf } from "../incidentData";
+import { clipLength, clipsOf } from "../incidentData";
 import { iconFor, pictureOf } from "./moments";
 import { pictureKey } from "./pictures";
 import PlayAll from "./PlayAll";
@@ -42,7 +42,7 @@ function List({ detail, clips }: { detail: IncidentDetail; clips: number[] }) {
               <span className="clips-play">
                 <Icon name={shown === index ? "close" : "play"} />
               </span>
-              {end !== null && <span className="clips-length number">{playLength(end - at)}</span>}
+              {end !== null && <span className="clips-length number">{playLength(clipLength(event, end))}</span>}
             </span>
             <span className="clips-words">
               <Name>{cameraLabel(camera)}</Name>

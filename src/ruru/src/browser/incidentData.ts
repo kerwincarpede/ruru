@@ -66,6 +66,13 @@ export function clipsOf({ events }: IncidentDetail): number[] {
   return events.flatMap(({ camera }, index) => (camera ? [index] : [])).sort((a, b) => events[a].at - events[b].at);
 }
 
+const CLIP_EDGES = 10;
+const LONGEST_CLIP = 300;
+
+export function clipLength({ at }: IncidentEvent, over: number): number {
+  return Math.min(over - at + CLIP_EDGES, LONGEST_CLIP);
+}
+
 const CLIPS_AHEAD = 2;
 
 export function clipsAhead(detail: IncidentDetail, clip: number): string[] {

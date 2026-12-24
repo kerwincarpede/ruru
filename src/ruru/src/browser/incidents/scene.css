@@ -208,6 +208,10 @@
   scrollbar-width: none;
 }
 
+.scene-more:has(.clips) {
+  flex: 1 0 8.75rem;
+}
+
 .clips {
   display: flex;
   flex: none;
@@ -255,6 +259,13 @@
   padding: 3px;
   overflow-x: auto;
   scrollbar-width: none;
+}
+
+@media (pointer: fine) {
+  .clips-list {
+    scrollbar-color: var(--mute) transparent;
+    scrollbar-width: thin;
+  }
 }
 
 .clips-list button {
@@ -543,6 +554,15 @@
   overflow: visible;
 }
 
+:root[data-layout="desk"] .scene.has-details:has(.is-gallery) .stage {
+  flex-shrink: 1;
+  min-height: 9rem;
+}
+
+:root[data-layout="desk"] .scene.has-details:has(.is-gallery) .cameras {
+  grid-template-columns: repeat(var(--camera-row, 3), minmax(0, 9rem));
+}
+
 :root[data-layout="desk"] .scene.has-details:not(.is-linked) .cameras.is-alone {
   display: none;
 }
@@ -715,12 +735,13 @@
 }
 
 :root:is([data-layout="top"], [data-layout="table"]) .scene {
-  grid-template-areas: "pic pic" "tl txt" "tl cam" "tl mid" "tl ctl" "tl clp" "tl act";
+  grid-template-areas: "pic pic" "tl txt" "tl cam" "tl mid" "tl ctl" "clp act";
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto auto;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
 
 :root[data-layout="table"][data-rail] .scene {
-  grid-template-rows: 50dvh auto auto minmax(0, 1fr) auto auto auto;
+  grid-template-rows: 50dvh auto auto minmax(0, 1fr) auto auto;
 }
 
 :root[data-layout="side"] .scene {
@@ -805,11 +826,13 @@
   grid-auto-rows: minmax(0, 1fr);
 }
 
-:root[data-layout="side"] .clips {
+:root:is([data-layout="side"], [data-layout="table"]) .clips,
+:root[data-layout="top"] .scene:not([data-inline], [data-spread]) .clips {
   height: 66px;
 }
 
-:root[data-layout="side"] .clips-list {
+:root:is([data-layout="side"], [data-layout="table"]) .clips-list,
+:root[data-layout="top"] .scene:not([data-inline], [data-spread]) .clips-list {
   grid-template-columns: none;
   grid-auto-columns: minmax(46px, 114px);
   grid-auto-flow: column;
