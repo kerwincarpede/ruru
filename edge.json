@@ -1,26 +1,32 @@
 {
-  "version": "0.34.1",
-  "notes": "- Rest cameras you can't see, and bring the wall back faster after an outage",
-  "pub_date": "2026-12-24T11:29:21Z",
+  "version": "0.34.2",
+  "notes": "- Stop a camera stuttering for minutes after its clock stumbles",
+  "pub_date": "2026-12-24T13:49:33Z",
   "platforms": {
     "linux-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2pnRitwR0ZVcUZOYkpVbnVIUjBEOXFSWjBzZ2htcjA5TlRsSnZzbVY0RVZ5ekdqb2h3RGZoWkxSMkNOaGJhVmJQd2o5V2M5TzZBY2hJaXBBdzRtRGc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTExNzA3CWZpbGU6UnVydV8wLjM0LjFfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjM0LjEKblJ5SzFhaTZDMW04aXBMcHdMalp3MHN2YzhhS0N0UmhEcFpmaTFFeEpZbWRobUhUU1JxZ1FNTHUrUlQxQTV0eVRmSVBDbDRQZlM0Zk8zcHBNcmNOQ0E9PQo=",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.34.1/Ruru_0.34.1_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3RObzBxdFVRK1dldk9ic01QSlQ3aWRJQVlFZFdzcFJaQlVGQzRBb21BUy85d1RDeWZjYUpyTDVFenZsYXpIMEdYbFVvVnZjVnN4Yzd1bm94eGEyM1E4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTIwMTM4CWZpbGU6UnVydV8wLjM0LjJfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjM0LjIKK0E4UU5PWEYrdU1xNjJaUGsrbGYvQVMrSC95SERIMFBoanZhRjUvc3p6aDJ4b2Zma3pjbEd2a2ZEQVR2ZTFyeVIxZGJGWVltTHFIbUlHNUVldEVnQXc9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.34.2/Ruru_0.34.2_amd64.AppImage"
     },
     "linux-x86_64-appimage": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2pnRitwR0ZVcUZOYkpVbnVIUjBEOXFSWjBzZ2htcjA5TlRsSnZzbVY0RVZ5ekdqb2h3RGZoWkxSMkNOaGJhVmJQd2o5V2M5TzZBY2hJaXBBdzRtRGc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTExNzA3CWZpbGU6UnVydV8wLjM0LjFfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjM0LjEKblJ5SzFhaTZDMW04aXBMcHdMalp3MHN2YzhhS0N0UmhEcFpmaTFFeEpZbWRobUhUU1JxZ1FNTHUrUlQxQTV0eVRmSVBDbDRQZlM0Zk8zcHBNcmNOQ0E9PQo=",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.34.1/Ruru_0.34.1_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3RObzBxdFVRK1dldk9ic01QSlQ3aWRJQVlFZFdzcFJaQlVGQzRBb21BUy85d1RDeWZjYUpyTDVFenZsYXpIMEdYbFVvVnZjVnN4Yzd1bm94eGEyM1E4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTIwMTM4CWZpbGU6UnVydV8wLjM0LjJfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjM0LjIKK0E4UU5PWEYrdU1xNjJaUGsrbGYvQVMrSC95SERIMFBoanZhRjUvc3p6aDJ4b2Zma3pjbEd2a2ZEQVR2ZTFyeVIxZGJGWVltTHFIbUlHNUVldEVnQXc9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.34.2/Ruru_0.34.2_amd64.AppImage"
     },
     "linux-x86_64-deb": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK25uazg3S3c5WkFFdnVYQWJqU0dMcW50a21OcVVhUFdFRkxUYXdLYzFFNVZZOUFKcjBhUm1LcUJFZVg0bktLTlFMRTluU3lORXdZSm1XcklORW40d1FzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTExNzA3CWZpbGU6UnVydV8wLjM0LjFfYW1kNjQuZGViCXZlcnNpb246MC4zNC4xClVPZHZwM0FiUm42Y3N1c1cwSlRyU3JON1lUSDBpd1NiblRYSkFzeTVySDM1dW00bXRxZFJtV1Q2dFo0aVlWakFzYm02eUdzOTNzVFJybFVtVGtkREFBPT0K",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.34.1/Ruru_0.34.1_amd64.deb"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK21kVVMxbjZVREV4WTFwU3hxR2pJeGFWT0duZGxlZTZPL1BjVDIycVJ3THpSUlhaT3B4blFJQk9BaitBVG5rQ1BDN29lUVhzS0xvczkyRllQajZDMndRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTIwMTM4CWZpbGU6UnVydV8wLjM0LjJfYW1kNjQuZGViCXZlcnNpb246MC4zNC4yCjNDZzNXN2xnaHU1VlE3ZFZnU1J3ODl3REZXT2FYcGprbE9rcUNsWUJ4Mm1RcTR3V0pZWk8yajFKQjBoSy9BSERVSzRXdHl0RmQzY21XeGdmNHp0Y0RBPT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.34.2/Ruru_0.34.2_amd64.deb"
     },
     "linux-x86_64-rpm": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2gyenRtdVgyZE43dHZMU3ptWm1RUHF0dEYxV3NGSTFLM2NtL1lqNC9Ccnp0aEtUTEIvbjcrSmkzcHY3dmJuV1F3YzEwQWtyMEwzM3A4d2pMNzdPb3djPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTExNzA3CWZpbGU6UnVydS0wLjM0LjEtMS54ODZfNjQucnBtCXZlcnNpb246MC4zNC4xCmdHMlZLNzNJcFJJRXJBdXlKdEhodU9KZU02eXpmZk9mNlZuVStaNG9vUXZkNEpUMDcwc0F6Qk0vcDVXTE5uT2dXeUNGUXJNN3dEQjJyY29lZHF5aEFRPT0K",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.34.1/Ruru-0.34.1-1.x86_64.rpm"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3FxYUNJcGlkdjhFMm8xbjBsSGVrMWtHSXhSOUF6VWI3QjFEdWN0RjZTam9WMjFwbDM5ZWpyak41bUxxdUx0bnFISHIyYmVqMWk4MVZZVlhCMTlpTGdjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTIwMTM4CWZpbGU6UnVydS0wLjM0LjItMS54ODZfNjQucnBtCXZlcnNpb246MC4zNC4yCjh5d0VXQXplUkszN0oxejZ5ekcxS3hST050T1JrRjNCdUFrK2tmY0xremlza2JZTUxnbjNmS3Vnb1pwSjBLWDZnYmJaSjl2M0daTDdiS0I5QkVDNURRPT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.34.2/Ruru-0.34.2-1.x86_64.rpm"
     }
   },
   "changes": [
+    {
+      "version": "0.34.2",
+      "items": [
+        "Stop a camera stuttering for minutes after its clock stumbles"
+      ]
+    },
     {
       "version": "0.34.1",
       "items": [
@@ -327,12 +333,6 @@
     {
       "version": "0.4.2",
       "items": []
-    },
-    {
-      "version": "0.4.1",
-      "items": [
-        "Stop Linux tiles flickering and showing old frames"
-      ]
     }
   ]
 }
