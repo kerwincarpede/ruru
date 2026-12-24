@@ -1,26 +1,32 @@
 {
-  "version": "0.27.0",
-  "notes": "- Show what the AI cost for each incident",
-  "pub_date": "2026-12-23T22:45:51Z",
+  "version": "0.28.0",
+  "notes": "- Say which sensor set off the alarm",
+  "pub_date": "2026-12-24T04:17:45Z",
   "platforms": {
     "linux-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK29mdmVBMmlVYnBJRGlMQXBFYkFTMS9KcU1TNDY2N0YyMjZKRmdhbDF2aWpyUUtTZlEvMTRGRFJqaVVsT3JFdUVrcFg2VDNlZWRKTVdWeXhqOW5BTEFJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDY1OTIxCWZpbGU6UnVydV8wLjI3LjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjI3LjAKM2YvSnBWK2pvSnhhWVg0dk4yU0xVczcwb2xzWCtmSm5uRmhzV3BWait4dlNkNlZFempTcEpXeGIzUzFwdnU1bEF4NWdaMS9nemk2eUE0eXZnOXNTQkE9PQo=",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.27.0/Ruru_0.27.0_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3ZuVmpNbC81dVJGRTkwMVpFN2d2eFpUZDB3K3dMSmxzT0FGZlNORE93VXBsK1V0bFpXblVtYVJDaEJ3NnFEYjQ0dElMb3pySG92SmlyQWxNdUZQMWdvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDg1ODI4CWZpbGU6UnVydV8wLjI4LjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjI4LjAKVFFoWEhFN0JMQTQvRi9UYzU0TlhhQStFV3crc1o3NTdXOEZEWk9SUzhpbFdWT3piZG5SOC83UGpYNlh3WDdpL1NsYWlJOGZmeElISGdFd1FaaHZhQmc9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.28.0/Ruru_0.28.0_amd64.AppImage"
     },
     "linux-x86_64-appimage": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK29mdmVBMmlVYnBJRGlMQXBFYkFTMS9KcU1TNDY2N0YyMjZKRmdhbDF2aWpyUUtTZlEvMTRGRFJqaVVsT3JFdUVrcFg2VDNlZWRKTVdWeXhqOW5BTEFJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDY1OTIxCWZpbGU6UnVydV8wLjI3LjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjI3LjAKM2YvSnBWK2pvSnhhWVg0dk4yU0xVczcwb2xzWCtmSm5uRmhzV3BWait4dlNkNlZFempTcEpXeGIzUzFwdnU1bEF4NWdaMS9nemk2eUE0eXZnOXNTQkE9PQo=",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.27.0/Ruru_0.27.0_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3ZuVmpNbC81dVJGRTkwMVpFN2d2eFpUZDB3K3dMSmxzT0FGZlNORE93VXBsK1V0bFpXblVtYVJDaEJ3NnFEYjQ0dElMb3pySG92SmlyQWxNdUZQMWdvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDg1ODI4CWZpbGU6UnVydV8wLjI4LjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjI4LjAKVFFoWEhFN0JMQTQvRi9UYzU0TlhhQStFV3crc1o3NTdXOEZEWk9SUzhpbFdWT3piZG5SOC83UGpYNlh3WDdpL1NsYWlJOGZmeElISGdFd1FaaHZhQmc9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.28.0/Ruru_0.28.0_amd64.AppImage"
     },
     "linux-x86_64-deb": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3FoVDdUNU94eitZTkxDcnFsUCs4VUIrbS9mbDU4Smx0Z3RMV2NMTnlVQXZvMHh2eGFIZ0V4S2NLbU9NWHJJa3phUU5OVWRoQmFxek5NVjFERGZDdGdNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDY1OTIxCWZpbGU6UnVydV8wLjI3LjBfYW1kNjQuZGViCXZlcnNpb246MC4yNy4wClFJUG15Y1BkTXhEUnhablRWaUk5emNIZ3lpVkxGb0owUFovZWdmUlVVUllQc3k2N0dRYmJPejFHMDRhOTdRcWFhdks1d01Rc21mQ0NmZ296TUZmeURnPT0K",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.27.0/Ruru_0.27.0_amd64.deb"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3RUeGxmdUNyMXNkUE1mV09WVUlVb3pXYlUvZ2ppTmNtZFp2Q1JpSkdFUUR0QmdJM1RuTkMxR0J5OXJ3eUlBSlhpK1hJRElyRUU1eFJJVzYxUnJYaXdzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDg1ODI4CWZpbGU6UnVydV8wLjI4LjBfYW1kNjQuZGViCXZlcnNpb246MC4yOC4wCkNiNHFwY1F4aXNwVDc3bHRVVjN6OXVxa2ZaSzlNQ3dvNUF3R0czTkRJSm5KT3J6ZVE0dmt6cm0zZFhlcmp1bW0xT2o0RGpmWXNMOERLRGNGMTZlRkJ3PT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.28.0/Ruru_0.28.0_amd64.deb"
     },
     "linux-x86_64-rpm": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2h3Zkt1ZWRlSDJHU3RJdmd6T080ZmFNQ29jcFpFc1BpN0RCM3lzanUvcEtjalRUOWp3RkxvN24vMmk0enFlSFFKZlYrcjFOOXdnNmo0K0ZYVVB1Rmd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDY1OTIxCWZpbGU6UnVydS0wLjI3LjAtMS54ODZfNjQucnBtCXZlcnNpb246MC4yNy4wCkh3SzZJcnNiZFhyM1RvUi9CelpLVkV3TEcycGI2emFaOE4zTlQ2Z0tBMmc3bnF6Q1lxb2dETUEyMHk0NG9oNldHdU9GeVhkQ3dWNzh6dE1ZQjlEYkFnPT0K",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.27.0/Ruru-0.27.0-1.x86_64.rpm"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3Q1NWRDTkt1Mlpkc3ZyUnIrZG5mTEliYkh6QjlCZU1LYmpkUUdtNHdvaFhWU2VwZ1pOaUJzbnpPajhjSk9Tc0k4cUtYMm5CM1k4cndRZTM2aVEwSXdnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDg1ODI4CWZpbGU6UnVydS0wLjI4LjAtMS54ODZfNjQucnBtCXZlcnNpb246MC4yOC4wCnFVSzVBenJSd3AzejN3bDFsaXQ1WEVVcWM3RzBZbkk0c2pJc1RGVm1aOGFQNm5TenZjNVZRWi9mU0VLQVZVNDBtdGZpK1htNU90WUZSWGdFK2xMVUN3PT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.28.0/Ruru-0.28.0-1.x86_64.rpm"
     }
   },
   "changes": [
+    {
+      "version": "0.28.0",
+      "items": [
+        "Say which sensor set off the alarm"
+      ]
+    },
     {
       "version": "0.27.0",
       "items": [
