@@ -1,6 +1,6 @@
 import { act, fireEvent, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MOUSE_MS, TOUCH_MS, useNear, useScrolled, useSteady } from "./settled";
+import { MOUSE_MS, TOUCH_MS, useNear, useSteady } from "./settled";
 
 const of = (...ids: string[]) => ids.map((id) => ({ id }));
 
@@ -36,7 +36,7 @@ describe("a hand near the page", () => {
     const { result } = renderHook(() => useNear());
     const far = document.body.appendChild(document.createElement("p"));
     const near = document.body.appendChild(document.createElement("button"));
-    near.className = "item";
+    near.className = "grid-row";
     fireEvent.pointerMove(far, { pointerType: "mouse" });
     fireEvent.keyDown(far, { key: "a" });
     expect(result.current).toBe(false);
@@ -52,13 +52,5 @@ describe("a hand near the page", () => {
       act(() => void vi.advanceTimersByTime(time));
       expect(result.current).toBe(false);
     }
-  });
-
-  it("knows when the page has scrolled", () => {
-    const { result } = renderHook(() => useScrolled());
-    expect(result.current).toBe(false);
-    document.documentElement.scrollTop = 500;
-    fireEvent.scroll(window);
-    expect(result.current).toBe(true);
   });
 });

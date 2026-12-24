@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 export const NARROW = "(max-width: 767px), (max-width: 899px) and (max-height: 520px)";
-export const PHONE = "(max-width: 599px)";
 
 export function useWidth(first: number) {
   const box = useRef<HTMLDivElement>(null);
