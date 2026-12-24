@@ -90,6 +90,7 @@
   margin-top: 3px;
   color: var(--soft);
   font-size: var(--size-sm);
+  line-height: 1.25;
 }
 
 .incident-tile-when {
