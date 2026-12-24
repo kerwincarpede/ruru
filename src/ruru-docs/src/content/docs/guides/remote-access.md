@@ -98,10 +98,20 @@ The title says what happened, what set it off, and how serious the AI thinks it 
 - **Move through the pictures** with a swipe, the scroll wheel or the buttons below. After the last one, you go on into the next incident. The play button shows an incident's pictures one after another.
 - **Change camera** with the camera's name on the picture, or with the small pictures below it.
 - **Zoom** with a pinch, a double-tap, or `Ctrl` and the scroll wheel. **Full screen** fills the screen with the picture.
-- **Watch the clips** in the row under the picture, one for each event a camera saw. **Play all** says how many there are and plays them one after another, from the first. The button on the picture that names what was seen, such as **Person**, plays the clip of that moment.
+- **Watch the clips** in the row under the picture, one for each event a camera saw. **Play all** says how many there are and [plays them together](#play-all-the-clips-together). The button on the picture that names what was seen, such as **Person**, plays the clip of that moment.
 - **See all the pictures** at once on a computer, with **Details** open. They are folded away under the clips. Choose the line that counts them, such as **13 pictures**.
 
 You can open an incident while it is still going on. New pictures, events and assessments appear as they come. **Go to now** takes you to the newest picture.
+
+#### Play all the clips together
+
+**Play all** shows the clips as they happened. Cameras that recorded at the same time play side by side, on one clock, and time that no clip covers is skipped. When one camera has clips that overlap, you see that recording only once. So three cameras that saw the same 40 seconds take 40 seconds to watch.
+
+- **Choose a camera** to make it larger while the others play on beside it. Choose it again for the same size.
+- **Larger**, beside the speed, fills the screen with all of them. So does `F`.
+- **Choose a clip** in the row to go to its start. The clips that play now have an orange edge.
+
+Ruru gets all the clips from Frigate when you start, three at a time. The clock waits up to 15 seconds for a camera that is not ready, then goes on without it. When the only clips of a moment cannot be played, it goes on to the next ones.
 
 #### Answer incidents
 
@@ -125,7 +135,7 @@ An answer is saved with the incident, like a [response](/ruru/guides/security-ag
 
 On a computer, drag the left edge of **Details** to make it wider or narrower, or choose the edge and press `←` or `→`. Double-click it to go back to the usual width. Your browser remembers the width, and whether **Details** was open, for the next time you visit.
 
-**A clip** is Frigate's recording of an event, from 5 seconds before it to 5 seconds after, and at most 5 minutes. A long one takes a moment to start. The button beside the time changes the speed, and the one after it goes on to the next clip when this one ends. **Play all** turns that on for you. While you watch one clip, Ruru gets the next two from Frigate, so they start sooner. A clip that cannot be played is skipped. Frigate needs up to a minute to save what it records, so you may have to try a new one again. Frigate deletes recordings after the days you set there, and the button then says **No longer kept**.
+**A clip** is Frigate's recording of an event, from 5 seconds before it to 5 seconds after, and at most 5 minutes. A long one takes a moment to start. The button beside the time changes the speed, and the one after it goes on to the next clip when this one ends. Ruru then gets the next two from Frigate while you watch, so they start sooner. A clip that cannot be played is skipped. Frigate needs up to a minute to save what it records, so you may have to try a new one again. Frigate deletes recordings after the days you set there, and the button then says **No longer kept**.
 
 **More**, the three dots, has:
 

@@ -247,7 +247,7 @@
   font-size: inherit;
 }
 
-.clip-bar {
+.playbar {
   display: flex;
   position: absolute;
   right: 0;
@@ -260,21 +260,23 @@
   color: var(--on-shade);
 }
 
-.clip :is(.clip-bar, .clip-what) .button {
+.playbar .button,
+.clip-what .button {
   width: 44px;
   height: 44px;
 }
 
-.clip .button.is-flat:hover,
-.clip-speed:hover {
+.playbar .button.is-flat:hover,
+.clip-what .button.is-flat:hover,
+.playbar-speed:hover {
   background: rgb(255 255 255 / 12%);
 }
 
-.clip-play .icon {
+.playbar-play .icon {
   fill: currentColor;
 }
 
-.clip-track {
+.playbar-track {
   position: relative;
   flex: 1;
   min-width: 40px;
@@ -284,8 +286,8 @@
   touch-action: none;
 }
 
-.clip-track::before,
-.clip-track i {
+.playbar-track::before,
+.playbar-track i {
   content: "";
   position: absolute;
   top: 20px;
@@ -296,12 +298,12 @@
   background: rgb(255 255 255 / 28%);
 }
 
-.clip-track i {
+.playbar-track i {
   background: var(--accent);
   transform-origin: 0 0;
 }
 
-.clip-track u {
+.playbar-track u {
   position: absolute;
   top: 15px;
   width: 14px;
@@ -311,20 +313,163 @@
   background: #fff;
 }
 
-.clip-time {
+.playbar-time {
   font-size: var(--size-sm);
   font-variant-numeric: tabular-nums;
   font-weight: 600;
   white-space: nowrap;
 }
 
-.clip-speed {
+.playbar-speed {
   min-width: 44px;
   height: 44px;
   border-radius: var(--radius-control);
   font-size: var(--size-sm);
   font-weight: 650;
   text-align: center;
+}
+
+.clipwall {
+  display: flex;
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  flex-direction: column;
+  background: var(--well);
+  cursor: default;
+}
+
+.clipwall.is-over {
+  position: fixed;
+  z-index: 59;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  touch-action: none;
+}
+
+.clipwall-grid {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(var(--clipwall-columns), minmax(0, 1fr));
+  grid-auto-rows: minmax(0, 1fr);
+  gap: 3px;
+  min-height: 0;
+}
+
+.clipwall-grid.is-beside {
+  grid-template-columns: minmax(0, 1fr) 24%;
+  grid-template-rows: repeat(var(--clipwall-others), minmax(0, 1fr));
+}
+
+.clipwall-grid.is-above {
+  grid-template-columns: repeat(var(--clipwall-others), minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr) 24%;
+}
+
+.clipwall-tile {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--panel);
+  container-type: inline-size;
+}
+
+.is-beside > .clipwall-tile.is-large {
+  grid-row: 1 / -1;
+  grid-column: 1;
+}
+
+.is-above > .clipwall-tile.is-large {
+  grid-row: 1;
+  grid-column: 1 / -1;
+}
+
+.clipwall-tile video,
+.clipwall-press {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.clipwall-tile video {
+  object-fit: contain;
+}
+
+.clipwall-press:focus-visible {
+  outline-offset: -3px;
+}
+
+@media (hover: hover) {
+  .clipwall-press:hover {
+    box-shadow: inset 0 0 0 2px var(--mute);
+  }
+}
+
+.clipwall-state {
+  display: grid;
+  position: absolute;
+  inset: 0;
+  place-content: center;
+  padding: 0 10px;
+  color: var(--soft);
+  font-size: var(--size-sm);
+  text-align: center;
+}
+
+.clipwall-state p {
+  margin: 0;
+}
+
+.clipwall-what {
+  display: flex;
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  gap: 6px;
+  max-width: calc(100% - 12px);
+  padding: 2px 8px;
+  border-radius: var(--radius-small);
+  background: var(--shade);
+  color: var(--on-shade);
+  font-size: var(--size-xs);
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.clipwall-what span:last-child {
+  overflow: hidden;
+  color: var(--soft);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@container (max-width: 180px) {
+  .clipwall-what {
+    top: 3px;
+    left: 3px;
+    max-width: calc(100% - 6px);
+    padding: 0 5px;
+    font-size: 0.6875rem;
+  }
+
+  .clipwall-what span:last-child {
+    display: none;
+  }
+}
+
+.clipwall-again {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.clipwall .playbar {
+  position: static;
+  flex: none;
+  padding: 2px 10px;
+  background: none;
 }
 
 .controls {

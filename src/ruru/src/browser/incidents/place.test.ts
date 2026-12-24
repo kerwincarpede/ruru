@@ -195,6 +195,21 @@ describe("playing", () => {
     store.choose("2-a", { clip: 0 });
     expect(store.now()).toMatchObject({ clip: 0, through: false });
   });
+
+  it("shows all the clips on one wall until a clip is chosen or the viewer moves", () => {
+    const { store } = place();
+    store.tellWall([1]);
+    expect(store.now().wall).toBeNull();
+    store.showClip(1);
+    store.showWall(0);
+    store.tellWall([0, 1]);
+    expect(store.now()).toMatchObject({ clip: null, wall: { start: { clip: 0 }, on: [0, 1] } });
+    store.showClip(1);
+    expect(store.now()).toMatchObject({ clip: 1, wall: null });
+    store.showWall(0);
+    store.step(1);
+    expect(store.now().wall).toBeNull();
+  });
 });
 
 describe("an incident going on", () => {

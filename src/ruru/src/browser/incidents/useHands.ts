@@ -61,7 +61,7 @@ export function useHands(box: RefObject<HTMLElement | null>, moved: RefObject<HT
       (event) => {
         byTouch = event.pointerType === "touch";
         if (event.button !== 0 || (event.pointerType === "touch" && event.clientX < EDGE)) return;
-        if (event.target instanceof Element && event.target.closest("button, select, .clip")) return;
+        if (event.target instanceof Element && event.target.closest("button, select, .clip, .clipwall")) return;
         root.setPointerCapture?.(event.pointerId);
         down.set(event.pointerId, spot(event));
         turning = down.size === 1 && view.scale === 1;
@@ -119,7 +119,7 @@ export function useHands(box: RefObject<HTMLElement | null>, moved: RefObject<HT
     root.addEventListener(
       "wheel",
       (event) => {
-        if (event.target instanceof Element && event.target.closest(".clip")) return;
+        if (event.target instanceof Element && event.target.closest(".clip, .clipwall")) return;
         event.preventDefault();
         if (event.ctrlKey || view.scale > 1) return closer(Math.exp(-event.deltaY * (event.ctrlKey ? 0.01 : 0.003)), spot(event));
         actions.pause();

@@ -24,6 +24,11 @@ export interface Choice {
   camera: string | null;
 }
 
+export interface PlayedWall {
+  start: { clip: number };
+  on: number[];
+}
+
 export interface Place {
   incidents: IncidentItem[];
   kind: Kind;
@@ -44,6 +49,7 @@ export interface Place {
   playing: boolean;
   clip: number | null;
   through: boolean;
+  wall: PlayedWall | null;
   panel: boolean;
 }
 
@@ -67,6 +73,8 @@ export interface PlaceActions {
   pause: () => void;
   showClip: (event: number | null, through?: boolean) => void;
   goThrough: (on: boolean) => void;
+  showWall: (from: number | null) => void;
+  tellWall: (on: number[]) => void;
   showPanel: (open: boolean) => void;
   filterBy: (kind: Kind) => boolean;
 }
@@ -134,6 +142,7 @@ interface State extends Choice {
   playing: boolean;
   clip: number | null;
   through: boolean;
+  wall: PlayedWall | null;
   panel: boolean;
 }
 
@@ -146,7 +155,7 @@ interface Outside {
 export function createPlace({ detailOf, moved, panel = false }: Outside) {
   let items: IncidentItem[] = [];
   let passed = new Set<string>();
-  let state: State = { id: null, at: null, camera: null, kind: "all", playing: false, clip: null, through: false, panel };
+  let state: State = { id: null, at: null, camera: null, kind: "all", playing: false, clip: null, through: false, wall: null, panel };
   let timer: ReturnType<typeof setInterval> | undefined;
   const listeners = new Set<() => void>();
 
@@ -181,6 +190,7 @@ export function createPlace({ detailOf, moved, panel = false }: Outside) {
       playing: state.playing,
       clip: state.clip,
       through: state.through,
+      wall: state.wall,
       panel: state.panel,
     };
   };
@@ -204,7 +214,7 @@ export function createPlace({ detailOf, moved, panel = false }: Outside) {
     for (const listener of [...listeners]) listener();
   };
   const move = (next: Partial<State>) => {
-    change({ clip: null, through: false, ...next });
+    change({ clip: null, through: false, wall: null, ...next });
     if (state.id !== null) moved({ id: state.id, at: state.at, camera: state.camera });
   };
   const still = { playing: false };
@@ -263,8 +273,12 @@ export function createPlace({ detailOf, moved, panel = false }: Outside) {
     pause: () => {
       if (state.playing) change(still);
     },
-    showClip: (clip, through = state.through) => change({ clip, through, ...still }),
+    showClip: (clip, through = state.through) => change({ clip, through, wall: null, ...still }),
     goThrough: (through) => change({ through }),
+    showWall: (clip) => change({ clip: null, wall: clip === null ? null : { start: { clip }, on: state.wall?.on ?? [] }, ...still }),
+    tellWall: (on) => {
+      if (state.wall) change({ wall: { ...state.wall, on } });
+    },
     showPanel: (panel) => change({ panel }),
     filterBy: (kind) => {
       const pass = items.filter((item) => ofKind(kind, item));
@@ -294,7 +308,7 @@ export function createPlace({ detailOf, moved, panel = false }: Outside) {
       if (id === state.id && time === state.at && camera === state.camera) return;
       const same = id === state.id;
       const listed = state.kind === "all" || passed.has(id ?? "");
-      change({ id, at: time, camera, clip: same ? state.clip : null, playing: same && state.playing, ...(listed ? {} : { kind: "all" as const }) });
+      change({ id, at: time, camera, clip: same ? state.clip : null, wall: same ? state.wall : null, playing: same && state.playing, ...(listed ? {} : { kind: "all" as const }) });
     },
     stop: () => clearInterval(timer),
   };
