@@ -160,6 +160,18 @@ describe("playing", () => {
     expect(store.now().playing).toBe(false);
   });
 
+  it("has nothing to say when it is paused while nothing plays", () => {
+    const { store } = place();
+    const told = vi.fn();
+    store.subscribe(told);
+    store.pause();
+    expect(told).not.toHaveBeenCalled();
+    store.play();
+    told.mockClear();
+    store.pause();
+    expect(told).toHaveBeenCalledOnce();
+  });
+
   it("shows a clip until the viewer moves", () => {
     const { store } = place();
     store.play();

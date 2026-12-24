@@ -7,7 +7,7 @@ import { useLayout } from "../layout";
 
 export const GOING_MS = 360;
 
-export function usePanel({ linked, inline, quiet }: { linked: boolean; inline: boolean; quiet: boolean }) {
+export function usePanel({ linked, inline, spread, quiet }: { linked: boolean; inline: boolean; spread: boolean; quiet: boolean }) {
   const settled = linked || inline;
   const { layout } = useLayout();
   const { showPanel } = usePlaceActions();
@@ -58,7 +58,7 @@ export function usePanel({ linked, inline, quiet }: { linked: boolean; inline: b
     shows: open || leaving,
     sheet,
     phone,
-    columns: sheet && lifts,
+    columns: spread || (sheet && lifts),
     foot: !inline && layout !== "side" && layout !== "low" && (!linked || layout === "desk"),
     panel,
     close,

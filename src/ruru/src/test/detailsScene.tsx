@@ -73,11 +73,11 @@ export const gate = incidentDetail({
 export const cat = incidentDetail({ id: "900-ab", title: "Cat on the wall", started: started - 900, ended: started - 800, threat: "medium", pictures: [{ token: "d".repeat(32), camera: "yard", at: started - 900 }] });
 
 export async function showScene(props: Partial<SceneProps> & { open?: boolean; path?: string } = {}) {
-  const { read = () => [gate, cat], access = "admin", inline, open = true, path = incidentAddress(gate.id) } = props;
+  const { read = () => [gate, cat], access = "admin", inline, spread, open = true, path = incidentAddress(gate.id) } = props;
   const ask = props.ask ?? (async (id: string) => read().find((one) => one.id === id) as IncidentDetail);
   window.history.replaceState(null, "", path);
   openPath(path);
-  const view = render(<Scene read={read} ask={ask} access={access} inline={inline} />);
+  const view = render(<Scene read={read} ask={ask} access={access} inline={inline} spread={spread} />);
   await settle();
   if (open && access !== "incident" && !inline) key("d");
   return view;

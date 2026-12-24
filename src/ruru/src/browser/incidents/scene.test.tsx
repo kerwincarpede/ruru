@@ -5,6 +5,7 @@ import { resetBridge } from "../../app/bridge";
 import { exactClock } from "../../app/times";
 import { incidentDetail } from "../../test/incidents";
 import BrowserApp from "../BrowserApp";
+import { startLayout } from "../layout";
 import { LIVE_MS } from "../useLive";
 import { PLAY_MS } from "./place";
 
@@ -88,6 +89,45 @@ async function open(path = "/incidents/a1", title = "Person at the gate") {
   await screen.findByRole("heading", { level: 1, name: title });
   await pass(400);
 }
+
+describe("the page on another screen", () => {
+  const turn = (width: number, height: number) =>
+    act(() => {
+      [window.innerWidth, window.innerHeight] = [width, height];
+      window.dispatchEvent(new Event("resize"));
+    });
+  let stop: () => void;
+  beforeEach(() => {
+    stop = startLayout();
+  });
+  afterEach(() => {
+    turn(1024, 768);
+    stop();
+  });
+
+  it("keeps the menu beside the answers only on a computer", async () => {
+    await open();
+    const title = within(document.querySelector<HTMLElement>(".title")!);
+    expect(title.getByRole("button", { name: "More" })).toBeInTheDocument();
+    turn(390, 844);
+    expect(title.queryByRole("button", { name: "More" })).not.toBeInTheDocument();
+    expect(title.getByRole("button", { name: "Details" })).toBeInTheDocument();
+  });
+
+  it("shortens a day that does not fit, and never cuts it", async () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.matches(".timeline-top h2") ? 70 : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return (this.textContent ?? "").length * 10;
+    });
+    const day = Date.UTC(2023, 11, 20, 12) / 1000;
+    incidents = [incident("f6", "Car at the gate", day, { pictures: [picture(day)] })];
+    await open("/incidents/f6", "Car at the gate");
+    const heading = document.querySelector(".timeline-top h2")!;
+    expect(heading.textContent).toBe("20 Dec 2023");
+  });
+});
 
 describe("the picture and its moments", () => {
   it("shows the picture, says where and when it is from, and never a wrong one", async () => {
@@ -312,6 +352,16 @@ describe("the timeline", () => {
     await pass(1500);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Person at the gate");
     expect(calls.filter((call) => call === "session")).toHaveLength(1);
+  });
+
+  it("turns with the wheel also over the ruler and the play head", async () => {
+    await open();
+    const scroller = document.querySelector<HTMLElement>(".timeline-scroll")!;
+    const scrollBy = vi.fn();
+    scroller.scrollBy = scrollBy;
+    fireEvent.wheel(document.querySelector(".timeline-ruler")!, { deltaY: 60 });
+    fireEvent.wheel(handle(), { deltaY: 40 });
+    expect(scrollBy.mock.calls.map(([{ top }]) => top)).toEqual([60, 40]);
   });
 
   it("shows only alarms, and says when there is nothing to check", async () => {

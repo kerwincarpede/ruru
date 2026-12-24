@@ -16,6 +16,7 @@ const placeOf = (n: number, moment = 0) => ({ item: incidentItem({ id: `i${n}`, 
 
 let scrolled: number;
 let content: number;
+let view: number;
 let parts: { scroller: HTMLElement; list: HTMLElement; playhead: HTMLElement; clock: HTMLElement };
 let scrubbed: [string, number][];
 let rested: number;
@@ -42,13 +43,14 @@ beforeEach(() => {
   scrubbed = [];
   rested = 0;
   scrolled = 0;
+  view = VIEW;
   const make = () => document.createElement("div");
   parts = { scroller: make(), list: make(), playhead: make(), clock: make() };
   laid = lay(0, 20);
   content = VIEW + laid.geometry.points[laid.geometry.points.length - 1].s;
   Object.defineProperties(parts.scroller, {
-    scrollTop: { get: () => scrolled, set: (to: number) => (scrolled = Math.max(0, Math.min(Math.round(to), content - VIEW))) },
-    clientHeight: { get: () => VIEW },
+    scrollTop: { configurable: true, get: () => scrolled, set: (to: number) => (scrolled = Math.max(0, Math.min(Math.round(to), content - VIEW))) },
+    clientHeight: { get: () => view },
     scrollHeight: { get: () => content },
   });
   engine = createEngine(parts, { scrub: (id, at) => scrubbed.push([id, at]), onRest: () => (rested += 1) });
@@ -148,6 +150,39 @@ describe("the scrolled timeline", () => {
     pass(1000);
     expect(scrubbed).toEqual([]);
     expect(rested).toBe(0);
+  });
+});
+
+describe("a timeline laid out again", () => {
+  it("leaves the scroll alone where the browser only keeps whole pixels", () => {
+    const writes: number[] = [];
+    const { s } = laid.geometry.points[4 * 5 + 2];
+    Object.defineProperty(parts.scroller, "scrollTop", { get: () => s - 0.7, set: (to: number) => writes.push(to) });
+    engine.lay(laid, cards(laid), placeOf(4, 2));
+    pass(100);
+    expect(writes).toEqual([]);
+  });
+});
+
+describe("a timeline of another size", () => {
+  const turn = (to: number) => {
+    view = to;
+    scrolled -= 300;
+    engine.scroll();
+    pass(1000);
+  };
+
+  it("keeps its moment", () => {
+    turn(900);
+    expect(scrubbed).toEqual([]);
+  });
+
+  it("keeps its moment after the wheel was turned at the end", () => {
+    engine.wheel();
+    pass(1000);
+    turn(900);
+    expect(scrubbed).toEqual([]);
+    expect(engine.busy()).toBe(false);
   });
 });
 

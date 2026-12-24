@@ -48,9 +48,10 @@ function Scene({ item, error }: { item: IncidentItem; error: string | null }) {
   const detail = usePlacePart((place) => place.detail);
   const cameras = usePlacePart((place) => place.cameras.length);
   const panel = usePlacePart((place) => place.panel);
-  const { scene, inline } = useRoom({
+  const { scene, inline, spread } = useRoom({
     key: `${item.id} ${item.title.length} ${causeOf(item).later.length}`,
     cameras,
+    linked,
     glance: (now, rail) => !linked && (now !== "side" || rail !== "left"),
   });
   useAhead();
@@ -68,7 +69,7 @@ function Scene({ item, error }: { item: IncidentItem; error: string | null }) {
         {!linked && <Glance />}
         {report && <Report detail={detail} onClose={() => goBackTo(incidentAddress(item.id))} />}
       </div>
-      <Details item={item} detail={detail} error={error} inline={inline} onReport={() => openPath(reportAddress(item.id))} />
+      <Details item={item} detail={detail} error={error} inline={inline} spread={spread} onReport={() => openPath(reportAddress(item.id))} />
     </div>
   );
 }

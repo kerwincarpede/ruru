@@ -74,6 +74,14 @@ describe("the panel", () => {
     expect(screen.getByRole("button", { name: "On the stage" })).toHaveFocus();
   });
 
+  it("has the menu beside its title where the page has no room for it", async () => {
+    await showScene();
+    expect(inside().queryByRole("button", { name: "More" })).not.toBeInTheDocument();
+    act(() => layout("phone"));
+    fireEvent.click(inside().getByRole("button", { name: "More" }));
+    expect(screen.getByRole("menuitem", { name: "Export" })).toBeInTheDocument();
+  });
+
   it("can be pulled up, lowered and closed by its head", async () => {
     layout("top");
     await showScene();
@@ -98,6 +106,7 @@ describe("the panel", () => {
     const first = await showScene({ inline: true });
     expect(panel()).toHaveClass("is-inline");
     expect(inside().queryByRole("heading", { name: "Details" })).not.toBeInTheDocument();
+    expect(inside().getByRole("button", { name: "More" })).toBeInTheDocument();
     first.unmount();
     await showScene({ access: "incident" });
     expect(inside().getByRole("button", { name: "Export" })).toBeInTheDocument();
@@ -105,6 +114,14 @@ describe("the panel", () => {
     expect(inside().getByRole("group", { name: "Your answer" })).toBeInTheDocument();
     key("d");
     expect(panel()).not.toHaveAttribute("inert");
+  });
+
+  it("stands in two columns for an alert link with the height for it", async () => {
+    const first = await showScene({ access: "incident" });
+    expect(document.querySelectorAll(".details-column")).toHaveLength(0);
+    first.unmount();
+    await showScene({ access: "incident", spread: true });
+    expect(document.querySelectorAll(".details-column")).toHaveLength(2);
   });
 
   it("says when the incident is no longer there", async () => {

@@ -75,6 +75,18 @@ describe("the playhead", () => {
     expect(drive.where()).toBeGreaterThan(before);
   });
 
+  it("goes the way of the finger, also from the very edge", () => {
+    const drive = driven(0);
+    const { head } = drive.tick(0);
+    expect(head).toBeLessThan(40);
+    drive.grab(head, false);
+    drive.drag(head + 3);
+    const before = drive.where();
+    for (let n = 0; n < 5; n += 1) drive.tick(1 / 60);
+    expect(drive.where()).toBe(before);
+    expect(before).toBeCloseTo(points[0].y + 3, 0);
+  });
+
   it("settles softly on a moment, and never jumps", () => {
     const drive = driven(30);
     const from = drive.tick(0);

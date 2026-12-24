@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from "react";
 import { flushSync } from "react-dom";
 import type { IncidentItem } from "../../app/api";
 import { cameraLabel } from "../../app/frigate";
@@ -13,6 +13,7 @@ import { laterAlarms, rang, sensorWords } from "../cause";
 import { canWait, KINDS, live, toCheck, type Kind } from "../checks";
 import { useDetails } from "../details";
 import { openPath } from "../history";
+import Day from "./Day";
 import { createEngine, type Engine } from "./engine";
 import { iconFor } from "./moments";
 import { pictureKey } from "./pictures";
@@ -185,6 +186,14 @@ export default function Timeline() {
   }, [chosen]);
 
   const choose = useCallback((id: string) => actions.choose(id), [actions]);
+  const wheel = () => {
+    actions.pause();
+    engine.current?.wheel();
+  };
+  const wheelAlong = ({ deltaY }: ReactWheelEvent) => {
+    wheel();
+    scroller.current?.scrollBy({ top: deltaY, behavior: "instant" });
+  };
   const hold = (there: boolean) => (down: ReactPointerEvent<HTMLDivElement>) => {
     if (down.button !== 0 || !view.current) return;
     down.preventDefault();
@@ -223,7 +232,7 @@ export default function Timeline() {
   return (
     <section className="timeline" aria-label="Timeline">
       <header className="timeline-top">
-        <h2>{day}</h2>
+        <Day>{day ?? ""}</Day>
         <Segments label="Show" options={KINDS} value={kind} onChange={(value) => actions.filterBy(value) || showMessage(NOTHING[value])} />
         <IconButton icon="grid" label="Show as grid" hint="Grid (G)" kind="flat" onClick={() => openPath(GRID)} />
       </header>
@@ -232,10 +241,7 @@ export default function Timeline() {
           ref={scroller}
           className="timeline-scroll"
           onScroll={() => engine.current?.scroll()}
-          onWheel={() => {
-            actions.pause();
-            engine.current?.wheel();
-          }}
+          onWheel={wheel}
           onTouchStart={() => {
             actions.pause();
             engine.current?.touch(true);
@@ -261,8 +267,8 @@ export default function Timeline() {
             </div>
           </div>
         </div>
-        <div className="timeline-ruler" onPointerDown={hold(true)} onWheel={({ deltaY }) => scroller.current?.scrollBy({ top: deltaY, behavior: "instant" })} />
-        <div ref={playhead} className="timeline-playhead">
+        <div className="timeline-ruler" onPointerDown={hold(true)} onWheel={wheelAlong} />
+        <div ref={playhead} className="timeline-playhead" onWheel={wheelAlong}>
           <div
             className="timeline-handle"
             role="slider"
