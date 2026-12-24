@@ -11,11 +11,12 @@ const EDGES = 36;
 const LEAST_WIDTH = 82;
 const NAMES = 46;
 const GLANCE = 62;
-const DETAILS = 196;
 const LINE = 1.42 * 15;
 const NARROW = 740;
 const OWN_ROW = 760;
-const SPREAD = 480;
+const TALL = 480;
+const TALL_BESIDE = 340;
+const STRIP = 80;
 
 export interface Room {
   cameras: "none" | "row" | "wrap" | "names";
@@ -23,11 +24,10 @@ export interface Room {
   picture: number;
   glance: "none" | "line" | "tall";
   lines: number;
-  inline: boolean;
   space: number;
 }
 
-const NOTHING: Room = { cameras: "none", columns: 3, picture: PICTURE, glance: "none", lines: 2, inline: false, space: 0 };
+const NOTHING: Room = { cameras: "none", columns: 3, picture: PICTURE, glance: "none", lines: 2, space: 0 };
 
 interface Wanted {
   cameras: number;
@@ -55,7 +55,7 @@ export function shareOut({ cameras, glance, width, text, left }: Wanted): Room {
     }
     if (row >= 0) take({ cameras: "row", picture });
     if (room.cameras === "row" && cameras > 3 && free >= EDGES) {
-      const fits = [DETAILS, GLANCE, 1].flatMap((need) =>
+      const fits = [GLANCE, 1].flatMap((need) =>
         Array.from({ length: Math.min(cameras, 6) - 2 }, (_, index) => index + 3).filter(
           (columns) => (width - EDGES - GAP * (columns - 1)) / columns >= LEAST_WIDTH * text && attempt({ cameras: "wrap", columns }) >= need,
         ),
@@ -63,23 +63,21 @@ export function shareOut({ cameras, glance, width, text, left }: Wanted): Room {
       if (fits.length > 0) take({ cameras: "wrap", columns: fits[0] });
     }
     if (room.cameras === "none" && free >= NAMES) take({ cameras: "names" });
-    if (room.cameras === "row" && free > 4 && free < DETAILS) {
+    if (room.cameras === "row" && free > 4) {
       const most = cameras < 4 ? (width - EDGES - 8 * (cameras - 1)) / cameras / WIDE : width < NARROW ? 66 : MOST_PICTURE;
       const more = free < GLANCE ? free : Math.min(free - GLANCE, 46);
       const picture = Math.floor(Math.max(room.picture, Math.min(room.picture + more, MOST_PICTURE, most)));
       if (attempt({ picture }) >= 0) take({ picture });
     }
   }
-  if (free >= DETAILS) return { ...room, inline: true };
   if (free < GLANCE || !glance) return { ...room, space: room.cameras === "names" ? Math.min(free, GLANCE) / 2 : 0 };
   const tall = free >= GLANCE + LINE * text * 2;
   return { ...room, glance: tall ? "tall" : "line", lines: Math.max(2, Math.floor((free - 34 - (tall ? 36 : 0)) / (LINE * text))) };
 }
 
-function apply(scene: HTMLElement, { cameras, columns, picture, glance, lines, inline, space }: Room): void {
+function apply(scene: HTMLElement, { cameras, columns, picture, glance, lines, space }: Room): void {
   scene.dataset.cameras = cameras;
   scene.dataset.glance = glance;
-  scene.toggleAttribute("data-inline", inline);
   scene.style.setProperty("--camera-columns", String(columns));
   scene.style.setProperty("--camera-picture", `${picture}px`);
   scene.style.setProperty("--camera-space", `${space}px`);
@@ -90,21 +88,21 @@ const shares = (layout: Layout) => layout === "top" || layout === "side" || layo
 
 const textSize = () => parseFloat(getComputedStyle(document.documentElement).fontSize) / 16 || 1;
 
-function leftIn(scene: HTMLElement, layout: Layout): number {
+function leftIn(scene: HTMLElement, layout: Layout, rail: Rail): number {
   const strip = scene.querySelector(".cameras");
   const stage = scene.querySelector<HTMLElement>(".stage");
   const short = strip ? strip.scrollHeight - strip.clientHeight : 0;
   const squeezed = stage && layout === "side" ? Math.max(0, stage.offsetWidth / WIDE - stage.offsetHeight - 1) : 0;
-  return (parseFloat(getComputedStyle(scene).gridTemplateRows.split(" ")[3]) || 0) - short - squeezed;
+  return (parseFloat(getComputedStyle(scene).gridTemplateRows.split(" ")[rail === "left" ? 4 : 3]) || 0) - short - squeezed;
 }
 
 export function spreadOut(cameras: number, width: number, text: number): Room & { own: boolean } {
   return { ...NOTHING, cameras: cameras > 1 ? "wrap" : "none", columns: between(cameras, 3, 5), own: cameras > 3 && width < OWN_ROW * text };
 }
 
-function spreads(scene: HTMLElement, layout: Layout): boolean {
-  const stage = scene.querySelector<HTMLElement>(".stage")?.offsetHeight ?? 0;
-  return layout === "top" && scene.clientHeight - stage >= SPREAD * textSize();
+export function tall(left: number, cameras: number, layout: Layout, rail: Rail): boolean {
+  if (layout === "top") return left >= TALL;
+  return layout === "side" && rail === "left" && left >= TALL_BESIDE + (cameras > 1 ? STRIP : 0);
 }
 
 const known = new Map<string, Room>();
@@ -144,30 +142,32 @@ export function useRoom({ key, cameras, linked, glance }: Fitting): { scene: Ref
   useLayoutEffect(() => {
     const element = scene.current;
     if (!element) return;
-    const wide = linked && spreads(element, layout);
+    const under = element.clientHeight - (element.querySelector<HTMLElement>(".stage")?.offsetHeight ?? 0);
+    const whole = tall(under / textSize(), cameras, layout, rail);
+    const wide = linked && whole && layout === "top";
+    const column = whole && !linked;
     const out = wide ? spreadOut(cameras, element.clientWidth, textSize()) : null;
     element.toggleAttribute("data-spread", wide);
     element.toggleAttribute("data-own-row", out?.own ?? false);
+    element.toggleAttribute("data-inline", column);
     setSpread(wide);
-    if (out || !shares(layout)) {
-      apply(element, out ?? NOTHING);
-      setInline(false);
-      return;
-    }
+    setInline(column);
+    if (out || column || !shares(layout)) return apply(element, out ?? { ...NOTHING, cameras: column && cameras > 1 ? "row" : "none" });
+    if (inline) return;
     const place = `${key} ${cameras} ${wanted} ${layout} ${rail} ${element.clientWidth}x${element.clientHeight}`;
     let room = known.get(place);
     if (!room) {
-      const column = layout === "side" ? element.clientWidth - (element.querySelector<HTMLElement>(".timeline")?.offsetWidth ?? 0) : element.clientWidth / 2;
+      const width = layout === "side" ? element.clientWidth - (element.querySelector<HTMLElement>(".timeline")?.offsetWidth ?? 0) : element.clientWidth / 2;
       const list = element.querySelector(".timeline-scroll");
       const scrolled = list?.scrollTop ?? 0;
       room = shareOut({
         cameras,
         glance: wanted,
-        width: column,
+        width,
         text: textSize(),
         left: (next) => {
-          apply(element, { ...next, inline: false, glance: "none" });
-          return leftIn(element, layout);
+          apply(element, { ...next, glance: "none" });
+          return leftIn(element, layout, rail);
         },
       });
       known.set(place, room);
@@ -175,8 +175,7 @@ export function useRoom({ key, cameras, linked, glance }: Fitting): { scene: Ref
       if (list) list.scrollTop = scrolled;
     }
     apply(element, room);
-    setInline(element.hasAttribute("data-inline"));
-  }, [key, cameras, linked, wanted, layout, rail, turn]);
+  }, [key, cameras, linked, wanted, layout, rail, turn, inline]);
 
-  return { scene, inline: inline && shares(layout), spread };
+  return { scene, inline, spread };
 }

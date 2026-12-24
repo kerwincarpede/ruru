@@ -31,8 +31,9 @@
   overflow-y: auto;
   overflow-anchor: none;
   overscroll-behavior: contain;
-  padding: 18px 20px 28px;
+  padding: 18px 20px 44px;
   scrollbar-width: thin;
+  mask: linear-gradient(#000 calc(100% - 44px), transparent calc(100% - 6px));
 }
 
 .details-scroll p,
@@ -186,7 +187,7 @@
 .details-more::after {
   content: "";
   position: absolute;
-  inset: -4px 0;
+  inset: -6px 0;
 }
 
 .details-fine {
@@ -526,7 +527,7 @@
 }
 
 :root[data-layout]:not([data-layout="desk"]) .details-scroll {
-  padding: 14px 20px 28px;
+  padding: 14px 20px 44px;
 }
 
 :root:is([data-layout="phone"], [data-layout="top"], [data-layout="table"]) .details-head::before {
@@ -637,9 +638,8 @@
 }
 
 :root[data-layout]:not([data-layout="desk"]) .details.is-inline .details-scroll {
-  padding: 14px 18px 26px;
+  padding: 14px 18px 44px;
   border-top: 1px solid var(--line);
-  mask: linear-gradient(#000 calc(100% - 26px), transparent);
 }
 
 :root[data-layout]:not([data-layout="desk"]) .details.is-inline :is(.details-columns, .details-column) {

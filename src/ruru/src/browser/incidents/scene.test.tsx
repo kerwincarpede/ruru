@@ -105,6 +105,20 @@ describe("the page on another screen", () => {
     stop();
   });
 
+  it("puts the title, the cameras and the details in one column where there is height for it", async () => {
+    const height = vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(1000);
+    turn(744, 1060);
+    await open();
+    const details = () => within(screen.getByRole("complementary", { name: "Details" }));
+    expect(details().getByRole("heading", { level: 1 })).toHaveTextContent("Person at the gate");
+    expect(details().getByRole("group", { name: "Camera" })).toBeInTheDocument();
+    expect(details().getByRole("region", { name: "What the AI thinks" })).toBeInTheDocument();
+    height.mockReturnValue(400);
+    turn(954, 760);
+    expect(details().queryByRole("heading", { level: 1 })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("group", { name: "Camera" })).toHaveLength(1);
+  });
+
   it("keeps the menu beside the answers only on a computer", async () => {
     await open();
     const title = within(document.querySelector<HTMLElement>(".title")!);
@@ -182,6 +196,16 @@ describe("the picture and its moments", () => {
     expect(cameras.getByRole("button", { name: "Yard" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.change(screen.getByRole("combobox", { name: "Camera" }), { target: { value: "gate" } });
     expect(cameras.getByRole("button", { name: "Gate" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("marks a camera whose name is cut by the edge", async () => {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const right = this.matches(".cameras button:last-child .name") ? 140 : 100;
+      return { left: 0, top: 0, width: right, height: 20, right, bottom: 20 } as DOMRect;
+    });
+    await open();
+    const cameras = within(screen.getByRole("group", { name: "Camera" })).getAllByRole("button");
+    expect(cameras.map((camera) => camera.classList.contains("is-cut"))).toEqual([false, true]);
   });
 
   it("plays on by itself, and pauses", async () => {
@@ -362,6 +386,14 @@ describe("the timeline", () => {
     fireEvent.wheel(document.querySelector(".timeline-ruler")!, { deltaY: 60 });
     fireEvent.wheel(handle(), { deltaY: 40 });
     expect(scrollBy.mock.calls.map(([{ top }]) => top)).toEqual([60, 40]);
+  });
+
+  it("leaves an open report alone when the wheel turns over it", async () => {
+    await open("/incidents/a1/report");
+    const scrollBy = vi.fn();
+    document.querySelector<HTMLElement>(".timeline-scroll")!.scrollBy = scrollBy;
+    expect(fireEvent.wheel(document.querySelector(".timeline-ruler")!, { deltaY: 60 })).toBe(false);
+    expect(scrollBy).not.toHaveBeenCalled();
   });
 
   it("shows only alarms, and says when there is nothing to check", async () => {

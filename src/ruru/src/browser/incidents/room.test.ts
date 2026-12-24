@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { shareOut, spreadOut, type Room } from "./room";
+import { shareOut, spreadOut, tall, type Room } from "./room";
 
 const heights = { none: 0, names: 46 };
 const share = (free: number, cameras: number, more: { glance?: boolean; width?: number; text?: number } = {}) => {
@@ -14,10 +14,8 @@ describe("the space under the picture", () => {
   it("is never given out twice", () => {
     for (let free = 0; free < 700; free += 7)
       for (const cameras of [1, 2, 3, 6, 10]) {
-        const { left, inline, glance, cameras: shown } = share(free, cameras);
+        const { left, cameras: shown } = share(free, cameras);
         expect(left).toBeGreaterThanOrEqual(0);
-        if (inline) expect(left).toBeGreaterThanOrEqual(196);
-        if (inline) expect(glance).toBe("none");
         if (cameras === 1) expect(shown).toBe("none");
       }
   });
@@ -52,16 +50,22 @@ describe("the space under the picture", () => {
     expect(spreadOut(10, 834, 1.25).own).toBe(true);
   });
 
-  it("then to what the AI thinks, then to the details", () => {
+  it("is one column on an upright tablet, and on a turned one where the details can be read", () => {
+    expect([500, 460].map((left) => tall(left, 3, "top", "bottom"))).toEqual([true, false]);
+    expect([430, 400].map((left) => tall(left, 3, "side", "left"))).toEqual([true, false]);
+    expect(tall(400, 1, "side", "left")).toBe(true);
+    expect(tall(600, 1, "side", "bottom")).toBe(false);
+    expect(tall(600, 1, "phone", "bottom")).toBe(false);
+  });
+
+  it("then to what the AI thinks", () => {
     expect(share(170, 3).glance).toBe("line");
-    expect(share(215, 1).inline).toBe(true);
     expect(share(150, 1).glance).toBe("tall");
     expect(share(150, 1, { glance: false }).glance).toBe("none");
-    expect(share(400, 3).inline).toBe(true);
   });
 
   it("shows many cameras in rows when there is room, larger for larger text", () => {
-    expect(share(500, 10)).toMatchObject({ cameras: "wrap", inline: true });
+    expect(share(500, 10)).toMatchObject({ cameras: "wrap", glance: "tall" });
     expect(share(500, 10, { width: 260 }).cameras).toBe("row");
     expect(share(500, 10, { text: 2 }).cameras).toBe("row");
   });

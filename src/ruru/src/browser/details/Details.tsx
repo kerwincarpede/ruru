@@ -1,5 +1,5 @@
 import "./details.css";
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import type { IncidentDetail, IncidentItem } from "../../app/api";
 import { useReach } from "../../app/reach";
 import { clock } from "../../app/times";
@@ -33,7 +33,7 @@ export interface DetailsProps {
   detail: IncidentDetail | null;
   error: string | null;
   onReport: () => void;
-  inline?: boolean;
+  head?: ReactNode;
   spread?: boolean;
 }
 
@@ -90,13 +90,14 @@ interface BodyProps {
   item: IncidentItem;
   detail: IncidentDetail | null;
   error: string | null;
+  head: ReactNode;
   menu: boolean;
   columns: boolean;
   onReport: () => void;
   onShown: () => void;
 }
 
-const Body = memo(function Body({ item, detail, error, menu, columns, onReport, onShown }: BodyProps) {
+const Body = memo(function Body({ item, detail, error, head, menu, columns, onReport, onShown }: BodyProps) {
   const { ok } = useReach();
   const admin = useAccess() === "admin";
   const scroller = useSteady(detail, detail !== null && unfinished(detail));
@@ -116,6 +117,7 @@ const Body = memo(function Body({ item, detail, error, menu, columns, onReport, 
   );
   return (
     <div ref={scroller} className="details-scroll">
+      {head}
       {error && ok && (
         <p className="details-error" role="alert">
           {error}
@@ -135,8 +137,9 @@ const Body = memo(function Body({ item, detail, error, menu, columns, onReport, 
           </>
         ) : (
           <>
-            {started}
+            {!head && started}
             {thoughts}
+            {head && started}
             {recorded}
             {end}
           </>
@@ -162,9 +165,10 @@ function useNews(detail: IncidentDetail | null): void {
   }, [detail]);
 }
 
-export default function Details({ item, detail, error, onReport, inline = false, spread = false }: DetailsProps) {
+export default function Details({ item, detail, error, onReport, head, spread = false }: DetailsProps) {
   const linked = useAccess() === "incident";
   const { report } = useVisit();
+  const inline = Boolean(head);
   const settled = linked || inline;
   const { open, shows, sheet, phone, columns, foot, panel, close, reveal, className, style, handle } = usePanel({ linked, inline, spread, quiet: report });
   const act = useRef({ onReport, reveal });
@@ -186,7 +190,7 @@ export default function Details({ item, detail, error, onReport, inline = false,
                 <IconButton icon="close" label="Close details" kind="flat" onClick={close} />
               </header>
             )}
-            <Body key={`${item.id} body`} item={item} detail={own} error={error} menu={settled} columns={columns} {...stable} />
+            <Body key={`${item.id} body`} item={item} detail={own} error={error} head={head} menu={settled} columns={columns} {...stable} />
             {foot && <Foot key={`${item.id} foot`} item={item} />}
           </>
         )}

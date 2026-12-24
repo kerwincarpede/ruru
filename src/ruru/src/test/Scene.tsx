@@ -8,6 +8,7 @@ import { useAnnounced } from "../browser/announce";
 import { AnswersContext, useAnswering } from "../browser/answers";
 import { createDetails, DetailsContext } from "../browser/details";
 import Details from "../browser/details/Details";
+import { Words } from "../browser/incidents/Title";
 import More from "../browser/details/More";
 import Report from "../browser/details/Report";
 import { goBackTo, openPath, useVisit } from "../browser/history";
@@ -35,7 +36,7 @@ function View({ inline, spread }: { inline?: boolean; spread?: boolean }) {
         {!linked && <More item={item} />}
         {visit.report && <Report detail={detail} onClose={() => goBackTo(incidentAddress(item.id))} />}
       </div>
-      <Details item={item} detail={detail} error={error} inline={inline} spread={spread} onReport={() => openPath(reportAddress(item.id))} />
+      <Details item={item} detail={detail} error={error} head={inline && <Words item={item} />} spread={spread} onReport={() => openPath(reportAddress(item.id))} />
     </div>
   );
 }
