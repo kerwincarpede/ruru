@@ -1,0 +1,476 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { IncidentDetail } from "../../app/api";
+import { resetBridge } from "../../app/bridge";
+import { exactClock } from "../../app/times";
+import { incidentDetail } from "../../test/incidents";
+import BrowserApp from "../BrowserApp";
+import { LIVE_MS } from "../useLive";
+import { PLAY_MS } from "./place";
+
+
+const now = Math.floor(Date.now() / 1000);
+const picture = (at: number, camera = "gate") => ({ token: `${camera}-${at}`, camera, at });
+const taken = (from: number, count: number, camera?: string) => Array.from({ length: count }, (_, index) => picture(from + index * 10, camera));
+const incident = (id: string, title: string, started: number, more: Partial<IncidentDetail> = {}) => {
+  const pictures = more.pictures ?? [];
+  return incidentDetail({ id, title, started, ended: started + 60, picture: pictures[0]?.token ?? null, moments: pictures.map(({ at, camera }) => ({ at, camera })), cameras: [...new Set(pictures.map(({ camera }) => camera))], ...more });
+};
+const gate = incident("a1", "Person at the gate", now - 600, {
+  threat: "medium",
+  pictures: [...taken(now - 600, 2), picture(now - 560, "yard")],
+  events: [
+    { at: now - 602, until: null, camera: "", what: "Request: Gate beam" },
+    { at: now - 600, until: now - 585, camera: "gate", what: "Person" },
+    { at: now - 562, until: now - 550, camera: "yard", what: "Dog" },
+  ],
+});
+const cat = incident("b2", "Cat on the wall", now - 9000, { pictures: taken(now - 9000, 40) });
+const empty = incident("c3", "Alarm without pictures", now - 9000, { threat: null, summary: "", startedBy: { kind: "alarm", camera: null, mode: "away", sensors: [{ name: "Gate beam", at: now - 9000 }] } });
+const sole = incident("d4", "Car outside", now - 400_000, { pictures: [picture(now - 400_000, "street")] });
+const going = incident("e5", "Someone outside", now - 30, { ended: null, pictures: taken(now - 30, 2, "street") });
+
+let incidents: IncidentDetail[];
+let calls: string[];
+let clip: () => Response;
+let pictures: () => Response;
+let access: string;
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  incidents = [gate, cat, empty, sole];
+  calls = [];
+  access = "incidents";
+  clip = () => new Response(null, { status: 206 });
+  pictures = () => new Response(new Blob(["x"]));
+  vi.stubGlobal("createImageBitmap", async (_: unknown, options?: { resizeWidth: number }) => ({ width: options?.resizeWidth ?? 1280, height: 720, close: () => {} }));
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage: () => {} } as never);
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(async function (this: HTMLMediaElement) {
+    fireEvent.play(this);
+  });
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(function (this: HTMLMediaElement) {
+    fireEvent.pause(this);
+  });
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    const path = url.replace("/api/", "");
+    calls.push(path);
+    if (path.includes("clip-")) return clip();
+    if (path.startsWith("/files/")) return pictures();
+    const { id } = JSON.parse((init.body as string) || "{}") as { id?: string };
+    if (path === "session") return new Response(JSON.stringify({ name: "Sam", access }));
+    if (path.endsWith("security_incidents")) return new Response(JSON.stringify(incidents));
+    const found = incidents.find((one) => one.id === id);
+    return found ? new Response(JSON.stringify(found)) : new Response("This incident is no longer there.", { status: 422 });
+  });
+  window.history.replaceState(null, "", "/incidents");
+});
+afterEach(() => {
+  resetBridge();
+  window.localStorage.clear();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+const pass = (time: number) => act(() => vi.advanceTimersByTimeAsync(time));
+const key = (name: string) => fireEvent.keyDown(document.body, { key: name });
+const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+const playback = () => within(screen.getByRole("group", { name: "Playback" }));
+const track = () => screen.getByRole("slider", { name: "Moment" });
+const handle = () => screen.getByRole("slider", { name: "Time" });
+const stage = () => document.querySelector<HTMLElement>(".stage")!;
+const canvas = () => document.querySelector<HTMLCanvasElement>(".stage-picture")!;
+const width = (element: Element, size = 1000) => vi.spyOn(element, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: size, height: size, right: size, bottom: size } as DOMRect);
+
+async function open(path = "/incidents/a1", title = "Person at the gate") {
+  window.history.replaceState(null, "", path);
+  render(<BrowserApp />);
+  await screen.findByRole("heading", { level: 1, name: title });
+  await pass(400);
+}
+
+describe("the picture and its moments", () => {
+  it("shows the picture, says where and when it is from, and never a wrong one", async () => {
+    await open();
+    expect(screen.getByRole("img", { name: `Gate at ${exactClock(now - 600)}` })).toBe(canvas());
+    expect(canvas().dataset).toMatchObject({ wanted: `a1/gate-${now - 600}`, shown: `a1/gate-${now - 600}`, sharp: "true" });
+    press("Later picture");
+    expect(track()).toHaveAttribute("aria-valuenow", "2");
+    expect(playback().getByText("2 / 3")).toBeInTheDocument();
+    press("Later picture");
+    expect(screen.getByRole("button", { name: "Later picture" })).toBeDisabled();
+    expect(screen.getByRole("img", { name: `Yard at ${exactClock(now - 560)}` })).toBeInTheDocument();
+    press("Earlier picture");
+    expect(track()).toHaveAttribute("aria-valuetext", `${exactClock(now - 590)}, Gate`);
+  });
+
+  it("says when a picture is not there any more", async () => {
+    pictures = () => new Response("", { status: 404 });
+    await open();
+    expect(screen.getByText("This picture can’t be shown")).toBeInTheDocument();
+  });
+
+  it("holds without any picture, and does not call it safe", async () => {
+    await open("/incidents/c3", "Alarm without pictures");
+    expect(screen.getByText("No picture saved")).toBeInTheDocument();
+    expect(playback().getByRole("button", { name: "Play" })).toBeDisabled();
+    expect(track()).toHaveAttribute("aria-valuetext", "No pictures");
+    expect(screen.queryByText("No threat")).not.toBeInTheDocument();
+    expect(screen.getByText("The AI has not looked at this incident.")).toBeInTheDocument();
+  });
+
+  it("goes where the track is pressed and dragged", async () => {
+    await open("/incidents/b2", "Cat on the wall");
+    width(track());
+    fireEvent.pointerDown(track(), { pointerId: 1, button: 2, clientX: 900 });
+    expect(track()).toHaveAttribute("aria-valuenow", "1");
+    fireEvent.pointerDown(track(), { pointerId: 1, button: 0, clientX: 500 });
+    const middle = Number(track().getAttribute("aria-valuenow"));
+    expect(middle).toBeGreaterThan(15);
+    expect(middle).toBeLessThan(25);
+    fireEvent.pointerMove(track(), { pointerId: 1, clientX: 999 });
+    expect(track()).toHaveAttribute("aria-valuenow", "40");
+    fireEvent.pointerUp(track(), { pointerId: 1 });
+    fireEvent.pointerMove(track(), { pointerId: 1, clientX: 0 });
+    expect(track()).toHaveAttribute("aria-valuenow", "40");
+  });
+
+  it("chooses a camera, and says when it has no picture", async () => {
+    await open();
+    const cameras = within(screen.getByRole("group", { name: "Camera" }));
+    fireEvent.click(cameras.getByRole("button", { name: "Yard" }));
+    expect(cameras.getByRole("button", { name: "Yard" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.change(screen.getByRole("combobox", { name: "Camera" }), { target: { value: "gate" } });
+    expect(cameras.getByRole("button", { name: "Gate" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("plays on by itself, and pauses", async () => {
+    await open();
+    key(" ");
+    expect(playback().getByRole("button", { name: "Pause" })).toBeInTheDocument();
+    await pass(PLAY_MS + 50);
+    expect(track()).toHaveAttribute("aria-valuenow", "2");
+    press("Pause");
+    await pass(PLAY_MS * 2);
+    expect(track()).toHaveAttribute("aria-valuenow", "2");
+  });
+});
+
+describe("hands on the picture", () => {
+  const touch = (kind: "Down" | "Move" | "Up", pointerId: number, clientX: number, clientY = 300) => fireEvent[`pointer${kind}`](stage(), { pointerId, clientX, clientY, button: 0, pointerType: "touch" });
+  const scaled = () => canvas().style.transform;
+  const at = () => track().getAttribute("aria-valuenow");
+  beforeEach(async () => {
+    await open("/incidents/b2", "Cat on the wall");
+    width(stage());
+    Object.defineProperties(stage(), { clientWidth: { value: 1000 }, clientHeight: { value: 560 } });
+  });
+
+  it("moves with a swipe and back again, but not from the edge of the screen", () => {
+    touch("Down", 1, 500);
+    touch("Move", 1, 435);
+    expect(at()).toBe("2");
+    touch("Move", 1, 370);
+    expect(at()).toBe("3");
+    touch("Move", 1, 445);
+    expect(at()).toBe("2");
+    touch("Up", 1, 445);
+    touch("Down", 1, 10);
+    touch("Move", 1, 300);
+    expect(at()).toBe("2");
+  });
+
+  it("goes on into the next incident with a swipe", async () => {
+    touch("Down", 1, 500);
+    touch("Move", 1, 565);
+    await screen.findByRole("heading", { level: 1, name: /Alarm without pictures|Car outside/ });
+  });
+
+  it("zooms with a double tap or two fingers, and moves the zoomed picture", () => {
+    for (const x of [500, 502]) {
+      touch("Down", 1, x);
+      touch("Up", 1, x);
+    }
+    fireEvent.doubleClick(stage(), { clientX: 500, clientY: 300 });
+    expect(scaled()).toContain("scale(2.5)");
+    touch("Down", 1, 500);
+    touch("Move", 1, 400);
+    expect(at()).toBe("1");
+    expect(scaled()).toContain("translate(-1");
+    touch("Up", 1, 400);
+    key("0");
+    expect(scaled()).toBe("");
+    touch("Down", 1, 400);
+    touch("Down", 2, 500);
+    touch("Move", 2, 600);
+    expect(scaled()).toContain("scale(2)");
+    touch("Up", 2, 600);
+    touch("Up", 1, 400);
+    expect(at()).toBe("1");
+  });
+
+  it("zooms with the keyboard, a double click and the wheel with Ctrl", () => {
+    key("+");
+    expect(scaled()).toContain("scale(1.6");
+    key("-");
+    expect(scaled()).toBe("");
+    fireEvent.pointerDown(stage(), { pointerId: 1, button: 0, pointerType: "mouse", clientX: 500 });
+    fireEvent.pointerUp(stage(), { pointerId: 1, pointerType: "mouse" });
+    fireEvent.doubleClick(stage(), { clientX: 500, clientY: 280 });
+    expect(scaled()).toContain("scale(2.5)");
+    fireEvent.doubleClick(stage());
+    expect(scaled()).toBe("");
+    fireEvent.wheel(stage(), { deltaY: -50, ctrlKey: true });
+    expect(scaled()).toContain("scale(1.6");
+  });
+
+  it("moves with the wheel", () => {
+    fireEvent.wheel(stage(), { deltaY: 30 });
+    expect(at()).toBe("1");
+    fireEvent.wheel(stage(), { deltaY: 30 });
+    expect(at()).toBe("2");
+    fireEvent.wheel(stage(), { deltaX: -60, deltaY: 0 });
+    expect(at()).toBe("1");
+  });
+
+  it("fills the screen and leaves it", () => {
+    const full = vi.fn(async () => {});
+    stage().requestFullscreen = full;
+    press("Full screen");
+    expect(full).toHaveBeenCalled();
+    document.exitFullscreen = vi.fn(async () => {});
+    Object.defineProperty(document, "fullscreenElement", { configurable: true, value: stage() });
+    key("f");
+    expect(document.exitFullscreen).toHaveBeenCalled();
+    Reflect.deleteProperty(document, "fullscreenElement");
+  });
+});
+
+describe("the timeline", () => {
+  const cards = () => [...document.querySelectorAll<HTMLElement>(".timeline-card")];
+
+  it("lists every incident with its day and time, also those of the same second", async () => {
+    await open();
+    expect(cards()).toHaveLength(4);
+    expect(cards()[0]).toHaveAttribute("aria-current", "true");
+    expect(cards().map((card) => card.tabIndex)).toEqual([0, -1, -1, -1]);
+    fireEvent.click(screen.getByRole("button", { name: /Alarm without pictures/ }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Alarm without pictures" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Cat on the wall/ }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Cat on the wall" })).toBeInTheDocument();
+  });
+
+  it("goes up and down, to both ends, and on past the last picture", async () => {
+    await open();
+    cards()[0].focus();
+    key("ArrowDown");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Cat on the wall");
+    expect(cards()[1]).toHaveFocus();
+    key("End");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Car outside");
+    expect(playback().getByRole("button", { name: "Older incident" })).toBeDisabled();
+    key("Home");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Person at the gate");
+    key("ArrowLeft");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Cat on the wall");
+    key("ArrowUp");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Person at the gate");
+    press("Older incident");
+    press("Newer incident");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Person at the gate");
+  });
+
+  it("follows the handle, the ruler and the scroll", async () => {
+    await open();
+    const view = document.querySelector(".timeline-view")!;
+    width(view, 400);
+    expect(handle()).toHaveAttribute("aria-valuetext", expect.stringContaining("Person at the gate"));
+    const start = Number(/, (-?[\d.]+)px, 0\)/.exec(document.querySelector<HTMLElement>(".timeline-playhead")!.style.transform)?.[1]);
+    fireEvent.pointerDown(handle(), { pointerId: 1, button: 0, clientY: start });
+    fireEvent.pointerMove(handle(), { pointerId: 1, clientY: start + 2 });
+    fireEvent.pointerMove(handle(), { pointerId: 2, clientY: 390 });
+    for (let y = start + 10; y < 380; y += 10) {
+      fireEvent.pointerMove(handle(), { pointerId: 1, clientY: y });
+      await pass(20);
+    }
+    fireEvent.pointerUp(handle(), { pointerId: 1 });
+    await pass(1500);
+    expect(screen.getByRole("heading", { level: 1 })).not.toHaveTextContent("Person at the gate");
+    const ruler = document.querySelector<HTMLElement>(".timeline-ruler")!;
+    fireEvent.pointerDown(ruler, { pointerId: 3, button: 0, clientY: 12 });
+    fireEvent.pointerUp(ruler, { pointerId: 3 });
+    fireEvent.pointerDown(ruler, { pointerId: 4, button: 2, clientY: 390 });
+    await pass(1500);
+    const scroller = document.querySelector<HTMLElement>(".timeline-scroll")!;
+    fireEvent.wheel(scroller, { deltaY: 100 });
+    fireEvent.scroll(scroller, { target: { scrollTop: 5000 } });
+    await pass(1500);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Car outside");
+    fireEvent.touchStart(scroller);
+    fireEvent.scroll(scroller, { target: { scrollTop: 0 } });
+    fireEvent.touchEnd(scroller, { touches: [] });
+    await pass(1500);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Person at the gate");
+    expect(calls.filter((call) => call === "session")).toHaveLength(1);
+  });
+
+  it("shows only alarms, and says when there is nothing to check", async () => {
+    incidents = [{ ...gate, threat: "none" }, cat, empty];
+    await open();
+    fireEvent.click(screen.getByText("Alarm", { selector: ".segments *" }));
+    await pass(200);
+    expect(cards()).toHaveLength(1);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Alarm without pictures");
+    fireEvent.click(screen.getByText("All", { selector: ".segments *" }));
+    await pass(200);
+    expect(cards()).toHaveLength(3);
+    press("Show as grid");
+    expect(window.location.pathname).toBe("/incidents/all");
+  });
+
+  it("follows one that goes on, but never pulls away from an old one", async () => {
+    incidents = [going, ...incidents];
+    await open("/incidents/e5", "Someone outside");
+    expect(track()).toHaveAttribute("aria-valuenow", "2");
+    const more = { ...going, pictures: taken(now - 30, 3, "street"), moments: taken(now - 30, 3, "street") };
+    incidents = [more, ...incidents.slice(1)];
+    await pass(LIVE_MS + 500);
+    expect(track()).toHaveAttribute("aria-valuenow", "3");
+    press("Earlier picture");
+    press("Go to now");
+    expect(track()).toHaveAttribute("aria-valuenow", "3");
+    fireEvent.click(screen.getByRole("button", { name: /Cat on the wall/ }));
+    await pass(400);
+    press("Later picture");
+    incidents = [incident("f6", "Dog at the gate", now - 5, { ended: null, pictures: taken(now - 5, 1) }), ...incidents];
+    await pass(LIVE_MS + 500);
+    expect(cards()).toHaveLength(6);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Cat on the wall");
+    expect(track()).toHaveAttribute("aria-valuenow", "2");
+  });
+
+  it("opens the details and all pictures, and closes them again", async () => {
+    await open();
+    key("d");
+    const all = within(screen.getByRole("group", { name: "All pictures" }));
+    expect(all.getAllByRole("button")).toHaveLength(3);
+    fireEvent.click(all.getByRole("button", { name: `Yard ${exactClock(now - 560)}` }));
+    expect(track()).toHaveAttribute("aria-valuenow", "3");
+    key("Escape");
+    expect(screen.queryByRole("group", { name: "All pictures" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("Details", { selector: ".glance-more" }));
+    expect(screen.getByRole("group", { name: "All pictures" })).toBeInTheDocument();
+    press("Activity");
+    expect(window.location.pathname).toBe("/activity/a1");
+  });
+});
+
+describe("an alert link", () => {
+  it("shows its one incident without the timeline", async () => {
+    access = "incident";
+    incidents = [gate];
+    await open();
+    expect(screen.queryByRole("region", { name: "Timeline" })).not.toBeInTheDocument();
+    expect(playback().queryByRole("button", { name: "Older incident" })).not.toBeInTheDocument();
+    key("ArrowRight");
+    expect(track()).toHaveAttribute("aria-valuenow", "2");
+  });
+});
+
+describe("a clip", () => {
+  const video = (camera: string) => screen.findByLabelText<HTMLVideoElement>(`Clip from ${camera}`);
+  const runs = (element: HTMLVideoElement, duration: number) => {
+    let time = 0;
+    Object.defineProperties(element, {
+      duration: { value: duration },
+      currentTime: { configurable: true, get: () => time, set: (to: number) => (time = to) },
+      paused: { configurable: true, value: false },
+    });
+  };
+
+  it("plays on the picture, and can be paused, moved through and sped up", async () => {
+    await open();
+    press("Watch the clip: Person");
+    const element = await video("Gate");
+    expect(element).toHaveAttribute("src", expect.stringMatching(/^\/files\/a1\/clip-.*gate\.mp4$/));
+    runs(element, 40);
+    await pass(50);
+    const time = screen.getByRole("slider", { name: "Time in the clip" });
+    expect(time).toHaveAttribute("aria-valuemax", "40");
+    key("ArrowRight");
+    expect(element.currentTime).toBe(5);
+    expect(track()).toHaveAttribute("aria-valuenow", "1");
+    key("ArrowLeft");
+    key("ArrowLeft");
+    expect(element.currentTime).toBe(0);
+    key("End");
+    expect(element.currentTime).toBe(40);
+    key("Home");
+    width(time);
+    fireEvent.pointerDown(time, { pointerId: 1, button: 0, clientX: 500 });
+    expect(element.currentTime).toBe(20);
+    press("Speed 1×");
+    expect(element.playbackRate).toBe(2);
+    press("Pause the clip");
+    Object.defineProperty(element, "paused", { configurable: true, value: true });
+    expect(screen.getByRole("button", { name: "Resume the clip" })).toBeInTheDocument();
+    key(" ");
+    expect(screen.getByRole("button", { name: "Pause the clip" })).toBeInTheDocument();
+    key("Escape");
+    expect(screen.queryByLabelText("Clip from Gate")).not.toBeInTheDocument();
+  });
+
+  it("stops at its end, or goes on to the next one when asked, past one that fails", async () => {
+    await open();
+    press("Watch the clip: Person");
+    fireEvent.ended(await video("Gate"));
+    expect(screen.getByLabelText("Clip from Gate")).toBeInTheDocument();
+    press("Go on to the next clip");
+    clip = () => new Response("Frigate has not saved this recording yet.", { status: 409 });
+    fireEvent.ended(screen.getByLabelText("Clip from Gate"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("not saved this recording yet");
+    press("Close the clip");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("goes past a clip that fails", async () => {
+    await open();
+    press("Watch the clip: Person");
+    await video("Gate");
+    press("Go on to the next clip");
+    fireEvent.error(screen.getByLabelText("Clip from Gate"));
+    expect(screen.getByRole("alert")).toHaveTextContent("can’t play the clip");
+    await pass(2000);
+    expect(await video("Yard")).toBeInTheDocument();
+  });
+
+  it("can be tried again when it is not saved yet, but not when it is gone", async () => {
+    clip = () => new Response("Frigate has not saved this recording yet.", { status: 409 });
+    await open();
+    press("Watch the clip: Person");
+    await screen.findByRole("alert");
+    clip = () => new Response(null, { status: 206 });
+    press("Try again");
+    expect(await video("Gate")).toBeInTheDocument();
+    press("Close the clip");
+    clip = () => new Response("Frigate no longer has this recording.", { status: 410 });
+    press("Watch the clip: Person");
+    expect(await screen.findByRole("alert")).toHaveTextContent("no longer has this recording");
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
+
+  it("leaves for the sign-in when the browser is signed out", async () => {
+    clip = () => new Response("Sign in first.", { status: 401 });
+    await open();
+    press("Watch the clip: Person");
+    await waitFor(() => expect(screen.queryByRole("group", { name: "Playback" })).not.toBeInTheDocument());
+  });
+
+  it("goes away when another moment is chosen", async () => {
+    await open();
+    press("Watch the clip: Person");
+    await video("Gate");
+    press("Later picture");
+    expect(screen.queryByLabelText("Clip from Gate")).not.toBeInTheDocument();
+  });
+});

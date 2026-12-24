@@ -177,18 +177,16 @@ export default function Details({ item, detail, error, onReport, inline = false 
   const own = detail?.id === item.id ? detail : null;
   return (
     <>
-      <h1 className="visually-hidden">{item.title}</h1>
       <aside ref={panel} className={className} style={style} aria-label="Details" role={phone && sheet ? "dialog" : undefined} aria-modal={phone && sheet && open ? true : undefined} inert={!open || report} tabIndex={-1}>
         {shows && (
           <>
             {!settled && (
               <header className="details-head" {...handle}>
                 <h2>Details</h2>
-                <More key={item.id} item={item} />
                 <IconButton icon="close" label="Close details" kind="flat" onClick={close} />
               </header>
             )}
-            <Body key={`${item.id} body`} item={item} detail={own} error={error} menu={settled} columns={columns} {...stable} />
+            <Body key={`${item.id} body`} item={item} detail={own} error={error} menu={linked} columns={columns} {...stable} />
             {foot && <Foot key={`${item.id} foot`} item={item} />}
           </>
         )}

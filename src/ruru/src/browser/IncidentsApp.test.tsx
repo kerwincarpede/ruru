@@ -44,8 +44,9 @@ describe.each(["incidents", "incident"])("access to %s", (access) => {
     answers.session = () => ({ name: "Sam", access });
     at("/incidents/1000-ab");
     render(<BrowserApp />);
-    fireEvent.click(await screen.findByRole("tab", { name: "Timeline" }));
-    expect(screen.getByRole("list", { name: "Timeline" })).toBeInTheDocument();
+    await screen.findByRole("heading", { level: 1, name: "Person at the gate" });
+    fireEvent.keyDown(document.body, { key: "d" });
+    expect(await screen.findByText("What the AI thinks")).toBeInTheDocument();
     expect(screen.queryByText(/AI cost/)).not.toBeInTheDocument();
     expect(asked()).not.toContain("command/incident_cost");
   });
@@ -55,15 +56,14 @@ describe("someone with incidents only", () => {
   it("gets the incidents wherever they go, and nothing else", async () => {
     at("/settings/people");
     render(<BrowserApp />);
-    expect(await screen.findByRole("heading", { level: 1, name: "Incidents" })).toBeInTheDocument();
-    expect(window.location.pathname).toBe("/incidents");
+    expect(await screen.findByRole("heading", { level: 1, name: "Person at the gate" })).toBeInTheDocument();
+    expect(window.location.pathname).toMatch(/^\/incidents/);
     const links = within(screen.getByRole("navigation", { name: "Ruru" })).getAllByRole("link");
-    expect(links.map((link) => link.getAttribute("href"))).toEqual(["/incidents", "/activity/day"]);
-    fireEvent.click(await screen.findByRole("link", { name: /Person at the gate/ }));
+    expect(links.map((link) => link.getAttribute("href"))).toEqual(["/incidents/1000-ab", "/activity/1000-ab"]);
     expect(await screen.findByRole("button", { name: "Real concern" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "More" }));
-    expect(screen.getByRole("link", { name: "Export" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Export" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Delete" })).not.toBeInTheDocument();
     expect(asked()).toEqual(new Set(["session", "command/security_incidents", "command/security_incident"]));
   });
 
@@ -110,12 +110,13 @@ describe("an alert link", () => {
     expect(calls[0]).toEqual({ path: "session", body: { incident: "1000-ab", code: "abc" } });
     expect(window.location.hash).toBe("");
     expect(screen.queryByRole("link", { name: /Incidents|Home|Settings|Ruru/ })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "More" }));
-    expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Export" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^(More|Activity|Delete)$/ })).not.toBeInTheDocument();
     answers["command/respond_to_incident"] = () => ({ ...detail, response: "confirmed", responses: [{ response: "confirmed", at: started + 400, by: "Sam" }] });
-    fireEvent.click(screen.getByRole("button", { name: "Real concern" }));
-    expect(await screen.findByText("says Sam", { exact: false })).toBeInTheDocument();
-    expect(screen.getByText("Saved with the incident. Thank you.")).toBeInTheDocument();
+    const concern = () => screen.getAllByRole("button", { name: "Real concern" })[0];
+    fireEvent.click(concern());
+    expect(concern()).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
     expect(asked()).not.toContain("command/security_incidents");
   });
 

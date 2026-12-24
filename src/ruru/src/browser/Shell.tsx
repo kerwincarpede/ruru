@@ -19,7 +19,6 @@ import { live, toCheck } from "./checks";
 import { createDetails, DetailsContext, useKnownDetail } from "./details";
 import { closeOver, openPath, useVisit } from "./history";
 import LiveBar from "./home/LiveBar";
-import { TIMELINE_READY } from "./incidents/ready";
 import { PlaceContext, useMakePlace } from "./incidents/usePlace";
 import { useKeys } from "./keys";
 import Rail from "./Rail";
@@ -98,9 +97,9 @@ export default function Shell({ agent, name, settings, onSignOut, children }: Sh
   const access = useAccess();
   const linked = access === "incident";
   const listing = agent && !linked;
-  const listed = page === "home" || page === "grid" || (page === "incidents" && (TIMELINE_READY || !incident));
+  const listed = page === "home" || page === "grid" || page === "incidents";
   const { value, error } = useLive(listing ? securityIncidents : noIncidents, listed ? LIVE_MS : COUNT_MS, listing);
-  const { answers, shown } = useAnswering(value, listing, TIMELINE_READY ? page : visit.beneath);
+  const { answers, shown } = useAnswering(value, listing, page);
   const items = linked ? null : shown;
   const [details] = useState(createDetails);
   const place = useMakePlace(items, details, visit);
@@ -121,7 +120,7 @@ export default function Shell({ agent, name, settings, onSignOut, children }: Sh
   const names = useMemo(() => new Set(JSON.parse(words) as string[]), [words]);
 
   const happening = items?.find(live) ?? null;
-  const looking = page === "incidents" ? (incident ? (chosen ?? incident) : TIMELINE_READY ? chosen : null) : null;
+  const looking = page === "incidents" ? (chosen ?? incident) : null;
   const barred = happening !== null && page !== "home" && looking !== happening.id;
 
   const activity = page === "incidents" && (chosen ?? incident) ? activityAddress((chosen ?? incident) as string) : dayAddress();
@@ -164,7 +163,7 @@ export default function Shell({ agent, name, settings, onSignOut, children }: Sh
                       agent={agent}
                       name={name}
                       page={page}
-                      incidents={TIMELINE_READY && page === "incidents" ? visit.path : undefined}
+                      incidents={page === "incidents" ? visit.path : undefined}
                       activity={activity}
                       unchecked={items?.filter(toCheck).length ?? 0}
                       alarm={happening !== null && rang(happening)}

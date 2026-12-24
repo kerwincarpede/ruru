@@ -98,7 +98,6 @@ describe("the panel", () => {
     const first = await showScene({ inline: true });
     expect(panel()).toHaveClass("is-inline");
     expect(inside().queryByRole("heading", { name: "Details" })).not.toBeInTheDocument();
-    expect(inside().getByRole("button", { name: "More" })).toBeInTheDocument();
     first.unmount();
     await showScene({ access: "incident" });
     expect(inside().getByRole("button", { name: "Export" })).toBeInTheDocument();

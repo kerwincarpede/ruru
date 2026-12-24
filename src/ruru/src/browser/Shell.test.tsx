@@ -7,7 +7,6 @@ import { UNDO_MS } from "./answers";
 import BrowserApp, { RENEW_MS } from "./BrowserApp";
 import { LIVE_MS } from "./useLive";
 
-vi.mock("./incidents/ready", () => ({ TIMELINE_READY: true }));
 
 const now = Math.floor(Date.now() / 1000);
 const picture = (at: number, camera = "gate") => ({ token: `${camera}-${at}`, camera, at });
@@ -163,7 +162,6 @@ describe("the shell", () => {
   it("says when Ruru can't be reached, and saves no answer then", async () => {
     render(<BrowserApp />);
     await title("Person at the gate");
-    key("d");
     down = true;
     await pass(LIVE_MS * 5);
     expect(screen.getByText(/^Can’t reach Ruru. Last updated/)).toBeInTheDocument();
@@ -179,7 +177,6 @@ describe("the shell", () => {
   it("saves an answer after the time to undo it, also a changed one", async () => {
     render(<BrowserApp />);
     await title("Person at the gate");
-    key("d");
     const fine = () => screen.getByRole("button", { name: "All fine" });
     fireEvent.click(fine());
     expect(fine()).toHaveAttribute("aria-pressed", "true");

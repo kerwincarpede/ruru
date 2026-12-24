@@ -2,12 +2,13 @@ import { useState } from "react";
 import type { IncidentDetail } from "../app/api";
 import type { Session } from "../app/bridge";
 import { exactClock } from "../app/times";
-import { Access } from "../browser/access";
+import { Access, useAccess } from "../browser/access";
 import { incidentAddress, reportAddress } from "../browser/address";
 import { useAnnounced } from "../browser/announce";
 import { AnswersContext, useAnswering } from "../browser/answers";
 import { createDetails, DetailsContext } from "../browser/details";
 import Details from "../browser/details/Details";
+import More from "../browser/details/More";
 import Report from "../browser/details/Report";
 import { goBackTo, openPath, useVisit } from "../browser/history";
 import { PlaceContext, useMakePlace, usePlace, usePlaceActions, useReadPlace } from "../browser/incidents/usePlace";
@@ -24,12 +25,14 @@ function View({ inline }: { inline?: boolean }) {
   const { item, detail } = usePlace();
   const { error } = useReadPlace();
   const visit = useVisit();
+  const linked = useAccess() === "incident";
   if (!item) return null;
   return (
     <div className="scene">
       <div className="scene-stage">
         <p data-testid="title">{item.title}</p>
         <button type="button">On the stage</button>
+        {!linked && <More item={item} />}
         {visit.report && <Report detail={detail} onClose={() => goBackTo(incidentAddress(item.id))} />}
       </div>
       <Details item={item} detail={detail} error={error} inline={inline} onReport={() => openPath(reportAddress(item.id))} />

@@ -76,6 +76,10 @@ export function usePlacePart<T>(select: (place: Place) => T): T {
   return useSyncExternalStore(store.subscribe, () => select(store.now()));
 }
 
+export function usePlaceStore(): PlaceStore {
+  return usePlaceContext().store;
+}
+
 export function usePlaceActions(): Actions {
   return usePlaceContext().actions;
 }
