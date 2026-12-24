@@ -1,9 +1,10 @@
 import "./route.css";
-import { useEffect, useMemo, useRef } from "react";
+import { useContext, useEffect, useMemo, useRef } from "react";
 import type { Diagram, DiagramStep, IncidentDetail } from "../../app/api";
 import { cameraLabel } from "../../app/frigate";
 import { exactClock } from "../../app/times";
 import Button, { IconButton } from "../../ui/Button";
+import { Names } from "../../ui/names";
 import Picture from "../../ui/Picture";
 import { useWidth } from "../hooks";
 import { pictureAddress } from "../incidentData";
@@ -83,7 +84,8 @@ interface MapProps {
 
 function Map({ diagram, room, scale, walk }: MapProps) {
   const { current, walking, show } = walk;
-  const { width, height, places, stops, legs, wall } = useMemo(() => plan(diagram, room / scale), [diagram, room, scale]);
+  const cameras = useContext(Names);
+  const { width, height, places, stops, legs, wall } = useMemo(() => plan(diagram, room / scale, cameras), [diagram, room, scale, cameras]);
   const later = (step: number) => (walking && current !== null && step > current ? " is-later" : "");
   const arriving = walking ? legs.find(({ to }) => to === current) : undefined;
   return (
@@ -180,7 +182,7 @@ export default function Route({ detail, diagram, walk, onPicture }: RouteProps) 
       begun.current = false;
       return;
     }
-    const target = begun.current ? whole.current?.querySelector(".route-stop.is-here") : whole.current;
+    const target = begun.current ? whole.current?.querySelector(".route-stop.is-here") : whole.current?.closest("section");
     target?.scrollIntoView?.({ block: begun.current ? "nearest" : "start", behavior: calm() ? "instant" : "smooth" });
     begun.current = true;
   }, [walking, current]);

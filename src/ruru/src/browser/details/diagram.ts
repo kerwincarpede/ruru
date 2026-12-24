@@ -1,4 +1,5 @@
 import type { Cite, Diagram, DiagramPlace, DiagramStep, IncidentDetail, IncidentPicture } from "../../app/api";
+import { shorten } from "../../ui/names";
 
 export const DISC = 12;
 const GRID = 20;
@@ -18,7 +19,7 @@ const TIP = 7;
 const TURN = 8;
 const ASIDE = 5;
 const NUDGE = 7;
-const MOST_LINES = 3;
+const MOST_LINES = 4;
 const MOST_GUTTERS = 8;
 const NEAR = 3;
 
@@ -110,8 +111,7 @@ const wordsOf = (name: string) => name.trim().split(/\s+/);
 const wide = (text: string) => text.length * LETTER;
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
 
-export function wrap(name: string, width: number): string[] {
-  const most = Math.max(3, Math.floor(width / LETTER));
+function broken(name: string, most: number): string[] {
   const lines: string[] = [];
   let line = "";
   for (let word of wordsOf(name)) {
@@ -127,9 +127,14 @@ export function wrap(name: string, width: number): string[] {
     line = word;
   }
   lines.push(line);
-  if (lines.length <= MOST_LINES) return lines;
-  const last = lines[MOST_LINES - 1];
-  return [...lines.slice(0, MOST_LINES - 1), `${last.slice(0, most - 1)}…`];
+  return lines;
+}
+
+export function wrap(name: string, width: number, others: ReadonlySet<string> = new Set()): string[] {
+  const most = Math.max(3, Math.floor(width / LETTER));
+  let lines = broken(name, most);
+  for (let length = name.length - 1; lines.length > MOST_LINES && length > 3; length -= 1) lines = broken(shorten(name, length, others) ?? name, most);
+  return lines;
 }
 
 function settle(places: DiagramPlace[]): { column: number; row: number }[] {
@@ -419,8 +424,9 @@ function wallOf(rows: Cell[][], tops: number[], heights: number[], width: number
 
 const isGated = (rows: Cell[][], row: number) => rows[row].every(({ place }) => place.kind === "gate");
 
-function attempt(diagram: Diagram, room: number, gutter: number): Plan | null {
+function attempt(diagram: Diagram, room: number, gutter: number, names: ReadonlySet<string>): Plan | null {
   const { places, steps } = diagram;
+  const others = new Set([...names, ...places.map(({ name }) => name)]);
   const spots = settle(places);
   const cells = places.map((place, index): Cell => {
     const label = Math.max(...wordsOf(place.name).map((word) => Math.min(wide(word), 12 * LETTER)));
@@ -448,7 +454,7 @@ function attempt(diagram: Diagram, room: number, gutter: number): Plan | null {
 
   const shaped = cells.map((cell) => {
     const until = cell.steps.length > 0 ? cell.first - DISC - AFTER : cell.x + cell.width - PAD;
-    const lines = wrap(cell.place.name, until - cell.words);
+    const lines = wrap(cell.place.name, until - cell.words, others);
     const stack = cell.steps.length === 0 ? 0 : 2 * DISC + (cell.packed ? DROP : 0);
     return { lines, room: until - cell.words, need: Math.max(LOWEST, stack + 2 * PAD, lines.length * LINE + PAD) };
   });
@@ -506,12 +512,12 @@ function attempt(diagram: Diagram, room: number, gutter: number): Plan | null {
   return { width, height, places: planned, stops, legs, wall: wallOf(rows, tops, heights, width, height) };
 }
 
-export function plan(diagram: Diagram, room: number): Plan {
+export function plan(diagram: Diagram, room: number, names: ReadonlySet<string> = new Set()): Plan {
   for (let gutters = 0; gutters < MOST_GUTTERS; gutters += 1) {
-    const found = attempt(diagram, room, gutters === 0 ? 0 : LANE * gutters + 3);
+    const found = attempt(diagram, room, gutters === 0 ? 0 : LANE * gutters + 3, names);
     if (found) return found;
   }
-  return attempt({ ...diagram, actors: [], steps: diagram.steps.map((step) => ({ ...step, actor: null })) }, room, 0)!;
+  return attempt({ ...diagram, actors: [], steps: diagram.steps.map((step) => ({ ...step, actor: null })) }, room, 0, names)!;
 }
 
 export type Target = { picture: string } | { event: number } | { at: number };
