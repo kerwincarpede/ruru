@@ -23,6 +23,7 @@ import Recorded from "./Recorded";
 import Started from "./Started";
 import Thoughts from "./Thoughts";
 import { usePanel } from "./usePanel";
+import { useSpot } from "./useSpot";
 import { useSteady } from "./useSteady";
 
 const ANSWERS = 2;
@@ -99,6 +100,7 @@ const Body = memo(function Body({ item, detail, error, menu, columns, onReport, 
   const { ok } = useReach();
   const admin = useAccess() === "admin";
   const scroller = useSteady(detail, detail !== null && unfinished(detail));
+  useSpot(scroller, columns);
   const started = <Started item={item} />;
   const recorded = detail && <Recorded detail={detail} onShown={onShown} />;
   const thoughts = <Thoughts item={item} detail={detail} onReport={onReport} onShown={onShown} />;
