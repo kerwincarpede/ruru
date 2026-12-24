@@ -64,7 +64,7 @@ describe("someone with incidents only", () => {
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     expect(screen.getByRole("menuitem", { name: "Export" })).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: "Delete" })).not.toBeInTheDocument();
-    expect(asked()).toEqual(new Set(["session", "command/security_incidents", "command/security_incident"]));
+    await waitFor(() => expect(asked()).toEqual(new Set(["session", "command/security_incidents", "command/security_incident"])));
   });
 
   it("can sign out", async () => {
@@ -118,6 +118,25 @@ describe("an alert link", () => {
     expect(concern()).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
     expect(asked()).not.toContain("command/security_incidents");
+  });
+
+  it("shows the answer someone else gave after its own", async () => {
+    vi.useFakeTimers();
+    let response: string | null = null;
+    answers["command/security_incident"] = () => ({ ...detail, ended: null, response });
+    answers["command/respond_to_incident"] = () => {
+      response = "dismissed";
+      return null;
+    };
+    render(<BrowserApp />);
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    const pressed = () => ["All fine", "Real concern"].map((name) => screen.getAllByRole("button", { name })[0].getAttribute("aria-pressed"));
+    fireEvent.click(screen.getAllByRole("button", { name: "All fine" })[0]);
+    await act(() => vi.advanceTimersByTimeAsync(10_000 + LIVE_MS * 2));
+    expect(pressed()).toEqual(["true", "false"]);
+    response = "confirmed";
+    await act(() => vi.advanceTimersByTimeAsync(LIVE_MS * 2));
+    expect(pressed()).toEqual(["false", "true"]);
   });
 
   it("says when it has expired, and opens with a newer one", async () => {

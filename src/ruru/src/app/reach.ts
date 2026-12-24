@@ -26,13 +26,12 @@ export function reachNow(): Reach {
   return reach;
 }
 
+export function onReach(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+
 export function useReach(): Reach {
-  useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    () => reach.ok,
-  );
+  useSyncExternalStore(onReach, () => reach.ok);
   return reach;
 }

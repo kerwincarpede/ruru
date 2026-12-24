@@ -10,7 +10,7 @@ describe("the diagram in words", () => {
     const detail = busy(2, 1);
     const lines = readIncident(tellIncident(detail, detail, START + 900));
     expect(lines[0]).toEqual({ time: "14:00:00", text: "The alarm went off: Gate beam" });
-    expect(lines.map(({ text }) => text)).toEqual(expect.arrayContaining(["Camera 1: Person, 30 s, 1 picture", "The AI looked at Camera 1, Camera 2: Low threat", "Answer: All fine", "The report uses Camera 1", "From the report: It began"]));
+    expect(lines.map(({ text }) => text)).toEqual(expect.arrayContaining(["Camera 1: Person, 30 s, 1 picture", "The AI looked: Low threat", "Answer: All fine", "The report uses Camera 1", "From the report: It began"]));
     expect(lines.find(({ text }) => text.startsWith("Report:"))).toEqual({ time: "Time not recorded", text: "Report: Low threat. A person waited." });
   });
 

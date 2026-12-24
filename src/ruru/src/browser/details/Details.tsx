@@ -14,7 +14,8 @@ import { useVisit } from "../history";
 import { VERDICTS } from "../incidentData";
 import { usePlaceActions } from "../incidents/usePlace";
 import { useSaved } from "../saved";
-import { useAnswer, useAnswered } from "../useAnswer";
+import { useAnswered } from "../useAnswer";
+import { useReply } from "../useReply";
 import Cost from "./Cost";
 import Fold from "./Fold";
 import More from "./More";
@@ -71,19 +72,14 @@ function Next({ id }: { id: string }) {
 }
 
 function Foot({ item }: { item: IncidentItem }) {
-  const answer = useAnswer();
-  const { response } = useAnswered(item);
+  const now = useAnswered(item);
   const [here, setHere] = useState(false);
+  const { reply, question } = useReply(now, () => setHere(true));
   return (
     <footer className="details-foot">
-      {here && response !== null && <Next id={item.id} />}
-      <AnswerButtons
-        wide
-        answer={response}
-        onAnswer={(verdict) => {
-          if (answer([item], verdict)) setHere(true);
-        }}
-      />
+      {here && now.response !== null && <Next id={item.id} />}
+      <AnswerButtons wide answer={now.response} onAnswer={reply} />
+      {question}
     </footer>
   );
 }

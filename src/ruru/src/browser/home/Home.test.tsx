@@ -167,7 +167,7 @@ describe("answering on Home", () => {
     await heading("One to check");
     fireEvent.click(lead().getByRole("button", { name: "All fine" }));
     await pass(UNDO_MS + 100);
-    expect(said("Not saved: Van outside")).toBeInTheDocument();
+    expect(screen.getByText("Not saved: Van outside")).toBeInTheDocument();
     expect(now("One to check")).toBeInTheDocument();
     answers["command/respond_to_incident"] = respond;
     press("Try again");

@@ -30,8 +30,7 @@ export function readIncident(story: IncidentStory): Line[] {
     const uses = links.filter(({ from }) => from === `camera:${id}`).map(({ to }) => to);
     if (uses.includes("report")) lines.push({ at: Infinity, time: null, text: `The report uses ${name}` });
   }
-  const looked = links.filter(({ to }) => to === "ai").map(({ from }) => cameraLabel(from.slice("camera:".length)));
-  for (const { at, threat } of looks) add(at, `The AI looked${looked.length > 0 ? ` at ${looked.join(", ")}` : ""}: ${levelLabel(threat)}`);
+  for (const { at, threat } of looks) add(at, `The AI looked: ${levelLabel(threat)}`);
   if (report) {
     lines.push({ at: Infinity, time: report.finished ? NO_TIME : null, text: report.finished ? `Report: ${levelLabel(report.threat)}. ${report.summary}` : "The report is being written" });
     for (const { play, text } of report.steps) add(story.map.toTime(play), `From the report: ${text}`);

@@ -44,8 +44,9 @@ export function useMakePlace(items: IncidentItem[] | null, details: Details, vis
       begin: () => {
         const { item, incidents } = store.now();
         const first = item ?? incidents[0];
-        if (first && !visitNow().incident) followPath(incidentAddress(first.id));
-        if (first && !item) store.arrive({ id: first.id, at: null, camera: null });
+        if (!first || visitNow().incident) return;
+        followPath(incidentAddress(first.id));
+        if (!item) store.arrive({ id: first.id, at: null, camera: null });
       },
       show: (id, target = {}) => {
         const now = visitNow();

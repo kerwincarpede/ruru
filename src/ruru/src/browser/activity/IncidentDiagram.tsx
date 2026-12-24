@@ -12,7 +12,7 @@ import { UNDO_MS, useAnswers } from "../answers";
 import { activityAddress } from "../address";
 import { pictureAddress, VERDICTS } from "../incidentData";
 import { usePlaceActions } from "../incidents/usePlace";
-import { useAnswer } from "../useAnswer";
+import { useReply } from "../useReply";
 import { arrangeIncident, type PlacedSource, type Plan } from "./arrange";
 import Bar from "./Bar";
 import Drawing, { Scroller } from "./Drawing";
@@ -290,7 +290,7 @@ function ReportCard({ plan, story, player, go }: Seeker & { plan: Plan; story: I
 }
 
 function AnswerCard({ plan, story, item, player, go }: Seeker & { plan: Plan; story: IncidentStory; item: IncidentItem }) {
-  const answer = useAnswer();
+  const { reply, question } = useReply(item);
   const { show } = usePlaceActions();
   const { answer: given, live, started } = story;
   const { h } = plan.answer;
@@ -307,7 +307,8 @@ function AnswerCard({ plan, story, item, player, go }: Seeker & { plan: Plan; st
     return (
       <div className={`activity-answer is-open${size}`} style={boxed(plan.answer)}>
         {head}
-        <AnswerButtons wide answer={null} onAnswer={(verdict) => answer([item], verdict)} />
+        <AnswerButtons wide answer={null} onAnswer={reply} />
+        {question}
       </div>
     );
   }

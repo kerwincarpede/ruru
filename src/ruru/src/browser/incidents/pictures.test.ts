@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AGAIN_MS, AT_ONCE, createPictures, DECODED, Missing, pictureKey, SMALL_WIDTH, URGENT, type Source } from "./pictures";
+import { heard, lost } from "../../app/reach";
+import { AGAIN_MS, AT_ONCE, createPictures, DECODED, LONGEST_MS, Missing, pictureKey, SMALL_WIDTH, URGENT, type Source } from "./pictures";
 
 interface Asked {
   address: string;
@@ -137,6 +138,55 @@ describe("pictures", () => {
     asked[1].give();
     await flush();
     expect(pictures.seen(key(1))).toMatchObject({ failed: false, full: { width: 1280 } });
+  });
+
+  it("asks less and less while the network fails, and at once when Ruru is back", async () => {
+    const load = vi.fn(async () => Promise.reject(new Error("No")));
+    const pictures = createPictures(source({ load }));
+    pictures.aim([key(1)]);
+    await vi.advanceTimersByTimeAsync(10 * LONGEST_MS);
+    expect(load.mock.calls.length).toBeGreaterThan(8);
+    expect(load.mock.calls.length).toBeLessThan(16);
+    lost();
+    load.mockClear();
+    await vi.advanceTimersByTimeAsync(10 * LONGEST_MS);
+    expect(load).not.toHaveBeenCalled();
+    heard();
+    expect(load).toHaveBeenCalledOnce();
+  });
+
+  it("asks for nothing while the page is hidden", async () => {
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    const pictures = createPictures(source());
+    pictures.aim([key(1)]);
+    await vi.advanceTimersByTimeAsync(LONGEST_MS);
+    expect(asked).toHaveLength(0);
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(asked).toHaveLength(1);
+    hidden.mockRestore();
+  });
+
+  it.each([
+    [2560, 1440],
+    [3840, 2160],
+  ])("reads each large one once and then rests, at %i by %i", async (width, height) => {
+    const decode = vi.fn(async () => image(width, height));
+    const pictures = createPictures(source({ load: async (address) => named(address), decode }));
+    pictures.aim(Array.from({ length: 24 }, (_, n) => key(n)));
+    await vi.advanceTimersByTimeAsync(LONGEST_MS);
+    expect(decode.mock.calls.length).toBeLessThanOrEqual(DECODED);
+    expect(pictures.held().fulls).toBeLessThanOrEqual(DECODED);
+    expect(pictures.seen(key(0)).full).not.toBeNull();
+  });
+
+  it("makes the small one from the file when the large one is gone meanwhile", async () => {
+    const shrink = vi.fn(async (_: Blob | ImageBitmap, width: number) => image(width, 180)).mockRejectedValueOnce(new Error("Closed"));
+    const pictures = createPictures(source({ shrink }));
+    pictures.aim([key(1)]);
+    await giveAll();
+    expect(shrink).toHaveBeenCalledTimes(2);
+    expect(pictures.seen(key(1))).toMatchObject({ failed: false, small: { width: SMALL_WIDTH } });
   });
 
   it("says so when a picture can't be read, and works it only once", async () => {

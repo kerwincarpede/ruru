@@ -6,7 +6,7 @@ import Icon from "../../ui/Icon";
 import Picture from "../../ui/Picture";
 import ThreatChip, { LiveTag } from "../../ui/ThreatChip";
 import { incidentAddress } from "../address";
-import { useReply } from "../home/useReply";
+import { useReply } from "../useReply";
 import { marked, pictureAddress, VERDICTS, waits } from "../incidentData";
 import PageLink from "../PageLink";
 import { FAR, useSwipe } from "../swipe";

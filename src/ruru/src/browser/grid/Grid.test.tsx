@@ -311,7 +311,7 @@ describe("answering from the list", () => {
     await open();
     fireEvent.click(row("Cat on the wall").getByRole("button", { name: "All fine" }));
     await pass(UNDO_MS + 100);
-    expect(said("Not saved: Cat on the wall")).toBeInTheDocument();
+    expect(screen.getByText("Not saved: Cat on the wall")).toBeInTheDocument();
     expect(row("Cat on the wall").getByRole("button", { name: "All fine" })).toHaveAttribute("aria-pressed", "false");
     answers["command/respond_to_incident"] = respond;
     press("Try again");

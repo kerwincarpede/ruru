@@ -89,6 +89,10 @@
   --nav-height: 62px;
 }
 
+:root[data-unsaved] {
+  --offline-height: 44px;
+}
+
 :root[data-offline] {
   --offline-height: 30px;
 }

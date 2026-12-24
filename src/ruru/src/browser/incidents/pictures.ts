@@ -1,3 +1,4 @@
+import { onReach, reachNow } from "../../app/reach";
 import { pictureAddress } from "../incidentData";
 
 export const AT_ONCE = 4;
@@ -5,6 +6,7 @@ export const URGENT = 2;
 export const DECODED = 8;
 export const SMALL_WIDTH = 320;
 export const AGAIN_MS = 4000;
+export const LONGEST_MS = 60_000;
 
 const MOST_FILES = 240;
 const MOST_FILE_BYTES = 48 * 1024 * 1024;
@@ -69,6 +71,7 @@ export function createPictures(source: Source = network) {
   const fulls = new Map<string, ImageBitmap>();
   const smalls = new Map<string, ImageBitmap>();
   const failures = new Map<string, number>();
+  const tries = new Map<string, number>();
   const kept = new Map<string, number>();
   const active = new Map<string, AbortController>();
   const working = new Set<string>();
@@ -78,6 +81,7 @@ export function createPictures(source: Source = network) {
   let wish: string[] = [];
   let retry: ReturnType<typeof setTimeout> | undefined;
   let life = 0;
+  let largest = 1;
 
   const tell = (key: string) => {
     for (const listener of [...(listeners.get(key) ?? [])]) listener();
@@ -87,6 +91,8 @@ export function createPictures(source: Source = network) {
     among.set(key, value);
   };
   const wanted = (key: string) => kept.has(key) || wish.includes(key);
+  const room = () => Math.min(DECODED, Math.max(LEAST_DECODED, Math.floor(MOST_DECODED_BYTES / largest)));
+  const near = (key: string) => wish.slice(0, room()).includes(key);
 
   const tidy = () => {
     let bytes = [...files.values()].reduce((sum, file) => sum + file.size, 0);
@@ -99,20 +105,19 @@ export function createPictures(source: Source = network) {
     let decoded = [...fulls.values()].reduce((sum, full) => sum + bytesOf(full), 0);
     for (const [key, full] of fulls) {
       if (fulls.size <= LEAST_DECODED || (decoded <= MOST_DECODED_BYTES && fulls.size <= DECODED * 2)) break;
-      if (wish.slice(0, LEAST_DECODED).includes(key)) continue;
+      if (near(key) || working.has(key)) continue;
       fulls.delete(key);
       decoded -= bytesOf(full);
       full.close();
     }
     for (const [key, small] of smalls) {
       if (smalls.size <= MOST_SMALL) break;
-      if (kept.has(key)) continue;
+      if (kept.has(key) || working.has(key)) continue;
       smalls.delete(key);
       small.close();
     }
   };
 
-  const near = (key: string) => wish.slice(0, DECODED).includes(key);
   const undone = (key: string) => files.has(key) && !working.has(key) && ((near(key) && !fulls.has(key) && !undecoded.has(key)) || (!smalls.has(key) && !unshrunk.has(key)));
 
   const work = async (key: string) => {
@@ -130,11 +135,16 @@ export function createPictures(source: Source = network) {
       if (near(key) && !full && !undecoded.has(key)) {
         full = await source.decode(file);
         if (!mine(full)) return;
+        largest = Math.max(largest, bytesOf(full));
         touch(fulls, key, full);
         tell(key);
       }
       if (!smalls.has(key)) {
-        const small = await source.shrink(full && fulls.get(key) === full ? full : file, SMALL_WIDTH);
+        const whole = full && fulls.get(key) === full ? full : file;
+        const small = await source.shrink(whole, SMALL_WIDTH).catch((problem) => {
+          if (whole === file) throw problem;
+          return source.shrink(file, SMALL_WIDTH);
+        });
         if (!mine(small)) return;
         touch(smalls, key, small);
         tell(key);
@@ -161,6 +171,7 @@ export function createPictures(source: Source = network) {
       const file = await source.load(addressOf(key), asked.signal);
       if (asked.signal.aborted) return;
       failures.delete(key);
+      tries.delete(key);
       touch(files, key, file);
       undecoded.delete(key);
       unshrunk.delete(key);
@@ -168,19 +179,32 @@ export function createPictures(source: Source = network) {
     } catch (failure) {
       if (active.get(key) === asked) active.delete(key);
       if (!asked.signal.aborted) {
-        failures.set(key, failure instanceof Missing ? Infinity : Date.now() + AGAIN_MS);
-        clearTimeout(retry);
-        retry = setTimeout(next, AGAIN_MS + 10);
+        const wait = Math.min(LONGEST_MS, AGAIN_MS * 2 ** (tries.get(key) ?? 0));
+        tries.set(key, (tries.get(key) ?? 0) + 1);
+        failures.set(key, failure instanceof Missing ? Infinity : Date.now() + wait);
+        later();
         tell(key);
       }
     }
     next();
   };
 
+  function later(): void {
+    clearTimeout(retry);
+    const now = Date.now();
+    const soonest = Math.min(...[...failures].filter(([key, at]) => at > now && wanted(key)).map(([, at]) => at));
+    if (soonest === Infinity) return;
+    retry = setTimeout(() => {
+      next();
+      later();
+    }, soonest - now + 10);
+  }
+
   const lacks = (key: string, enough: boolean) => !files.has(key) && !enough && !active.has(key) && (failures.get(key) ?? 0) <= Date.now();
   const wishes = (key: string) => lacks(key, fulls.has(key));
 
-  function next(): void {
+  function load(): void {
+    if (document.hidden || !reachNow().ok) return;
     const small = [...kept.keys()].filter((key) => lacks(key, smalls.has(key)));
     const order = [...wish.slice(0, SOON).filter(wishes), ...small, ...wish.slice(SOON).filter(wishes)];
     for (const key of new Set(order)) {
@@ -196,11 +220,24 @@ export function createPictures(source: Source = network) {
       }
       if (active.size < AT_ONCE + URGENT) void ask(now);
     }
+  }
+
+  function next(): void {
+    load();
     for (const key of [...wish.slice(0, DECODED), ...kept.keys()]) {
       if (working.size >= DECODERS) break;
       if (undone(key)) void work(key);
     }
   }
+
+  const wake = () => {
+    if (document.hidden || !reachNow().ok) return;
+    for (const [key, at] of failures) if (at !== Infinity) failures.delete(key);
+    tries.clear();
+    next();
+  };
+  document.addEventListener("visibilitychange", wake);
+  onReach(wake);
 
   return {
     aim: (keys: string[]) => {
@@ -210,10 +247,12 @@ export function createPictures(source: Source = network) {
         if (full) touch(fulls, key, full);
       }
       next();
+      later();
     },
     keep: (key: string) => {
       kept.set(key, (kept.get(key) ?? 0) + 1);
       next();
+      later();
       return () => {
         const left = (kept.get(key) ?? 1) - 1;
         if (left > 0) kept.set(key, left);
@@ -234,11 +273,12 @@ export function createPictures(source: Source = network) {
       clearTimeout(retry);
       life += 1;
       wish = [];
+      largest = 1;
       working.clear();
       kept.clear();
       for (const asked of active.values()) asked.abort();
       for (const image of [...fulls.values(), ...smalls.values()]) image.close();
-      for (const all of [active, files, fulls, smalls, failures, undecoded, unshrunk]) all.clear();
+      for (const all of [active, files, fulls, smalls, failures, tries, undecoded, unshrunk]) all.clear();
     },
   };
 }

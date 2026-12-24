@@ -1,6 +1,6 @@
 import type { IncidentItem } from "../../app/api";
 import AnswerButtons from "../../ui/AnswerButtons";
-import { useReply } from "./useReply";
+import { useReply } from "../useReply";
 
 interface ReplyProps {
   item: IncidentItem;

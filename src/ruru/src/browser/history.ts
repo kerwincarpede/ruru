@@ -69,7 +69,7 @@ function settle(): void {
   clearTimeout(following.timer);
   const { path } = following;
   following = null;
-  write(path);
+  if (write(path) && path !== seen.path) show(false);
 }
 
 function blocking(next: Where): Guard | undefined {

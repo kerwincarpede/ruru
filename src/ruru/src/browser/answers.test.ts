@@ -46,7 +46,7 @@ describe("answers that can be undone", () => {
     await apart();
     answers.give([a], "dismissed");
     await apart();
-    answers.give([b, c], "dismissed", true);
+    answers.give([b, c], "dismissed");
     expect(answers.undoLast()).toBe(true);
     expect(states(answers)).toEqual({ a: "held" });
     answers.undo(["b"]);
@@ -63,18 +63,42 @@ describe("answers that can be undone", () => {
     expect(answers.give([b], "dismissed")).toBe(true);
   });
 
-  it("waits while undo is pointed at", async () => {
+  it("offers the newest answer to undo, then the one before it", async () => {
     const answers = begin();
     answers.give([a], "dismissed");
-    const [{ group }] = [...answers.given().values()];
-    answers.pause(group);
+    await apart();
+    answers.give([b, c], "confirmed");
+    expect(answers.newest()).toMatchObject({ ids: ["b", "c"], verdict: "confirmed" });
+    answers.undo(["b", "c"]);
+    expect(answers.newest()).toMatchObject({ ids: ["a"], verdict: "dismissed" });
+    await vi.advanceTimersByTimeAsync(UNDO_MS);
+    expect(answers.newest()).toBeNull();
+  });
+
+  it("keeps one that was not saved for the next visit, and sends it only when asked", async () => {
+    sent.mockRejectedValue(new Error("No"));
+    const first = begin();
+    first.give([a], "dismissed");
+    first.give([b], "dismissed");
+    await vi.advanceTimersByTimeAsync(UNDO_MS);
+    sent.mockReset().mockResolvedValue({});
+    const next = begin();
+    expect(states(next)).toEqual({ a: "failed" });
+    expect(answered([a], next.given())[0].response).toBeNull();
     await vi.advanceTimersByTimeAsync(5 * UNDO_MS);
     expect(sent).not.toHaveBeenCalled();
-    answers.resume(group);
+    await next.again();
+    expect(sent.mock.calls).toEqual([["a", "dismissed"]]);
+  });
+
+  it("lets one that can't be saved go", async () => {
+    sent.mockRejectedValue(new Error("No"));
+    const answers = begin();
+    answers.give([a], "dismissed");
     await vi.advanceTimersByTimeAsync(UNDO_MS);
-    answers.resume(group);
-    await vi.advanceTimersByTimeAsync(UNDO_MS);
-    expect(sent).toHaveBeenCalledOnce();
+    answers.giveUp();
+    expect(states(answers)).toEqual({});
+    expect(window.localStorage).toHaveLength(0);
   });
 
   it("knows when an answer was not saved, and tries again", async () => {

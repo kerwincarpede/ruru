@@ -9,15 +9,16 @@ import { activityAddress } from "../address";
 import { live } from "../checks";
 import More from "../details/More";
 import { openPath } from "../history";
-import { useAnswer, useAnswered } from "../useAnswer";
+import { useAnswered } from "../useAnswer";
+import { useReply } from "../useReply";
 import { usePlacePart, usePlaceActions } from "./usePlace";
 
 const LONG = 58;
 
 export default function Title({ item }: { item: IncidentItem }) {
   const linked = useAccess() === "incident";
-  const answer = useAnswer();
-  const { response } = useAnswered(item);
+  const now = useAnswered(item);
+  const { reply, question } = useReply(now);
   const cameras = usePlacePart((place) => place.cameras.length);
   const panel = usePlacePart((place) => place.panel);
   const { showPanel } = usePlaceActions();
@@ -36,7 +37,8 @@ export default function Title({ item }: { item: IncidentItem }) {
         </div>
       </div>
       <div className="title-actions">
-        <AnswerButtons answer={response} onAnswer={(verdict) => answer([item], verdict)} />
+        <AnswerButtons answer={now.response} onAnswer={reply} />
+        {question}
         {!linked && <IconButton className="title-activity" icon="activity" label="Activity" hint="Activity (A)" onClick={() => openPath(activityAddress(item.id))} />}
         <IconButton className="title-details" icon="panel" label="Details" hint="Details (D)" pressed={panel} onClick={() => showPanel(!panel)} />
         {!linked && <More key={item.id} item={item} />}

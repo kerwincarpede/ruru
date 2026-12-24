@@ -160,6 +160,14 @@ describe("the shell", () => {
     expect(screen.queryByRole("link", { name: /Alarm: Gate beam/ })).not.toBeInTheDocument();
   });
 
+  it("says that an incident is no longer there, and shows no other in its place", async () => {
+    window.history.replaceState(null, "", "/incidents/d4");
+    render(<BrowserApp />);
+    await pass(1000);
+    expect(screen.getByText("No answer for command/security_incident")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "All fine" })).not.toBeInTheDocument();
+  });
+
   it("says when Ruru can't be reached, and saves no answer then", async () => {
     render(<BrowserApp />);
     await title("Person at the gate");
@@ -192,8 +200,11 @@ describe("the shell", () => {
     expect(fine()).toHaveAttribute("aria-pressed", "false");
     answers["command/respond_to_incident"] = () => undefined;
     await pass(UNDO_MS + 100);
-    expect(screen.getByText("Not saved: Person at the gate", { selector: ".message *" })).toBeInTheDocument();
+    expect(screen.getByText("Not saved: Person at the gate", { selector: ".offline *" })).toBeInTheDocument();
+    await pass(UNDO_MS * 3);
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Leave it unanswered" }));
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
 
   it("gives an alert link its one incident, and says how long it works", async () => {

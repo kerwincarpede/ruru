@@ -311,16 +311,21 @@ describe("the end of the panel", () => {
     expect(inside().getByText("Written by Writer, checked by Second")).toBeInTheDocument();
   });
 
-  it("answers with one press, lets it be undone, and offers the next to check", async () => {
+  it("asks before a high threat is marked as fine, lets it be undone, and offers the next to check", async () => {
     await showScene();
     const fine = () => inside().getByRole("button", { name: "All fine" });
     fireEvent.click(fine());
+    press("Cancel");
+    expect(fine()).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(fine());
+    press("Yes, all fine");
     expect(fine()).toHaveAttribute("aria-pressed", "true");
     expect(inside().getByRole("button", { name: "Next to check: Cat on the wall" })).toBeInTheDocument();
     press("Undo");
     expect(fine()).toHaveAttribute("aria-pressed", "false");
     await settle(500);
     fireEvent.click(fine());
+    press("Yes, all fine");
     press("Next to check: Cat on the wall");
     await waitFor(() => expect(screen.getByTestId("title")).toHaveTextContent("Cat on the wall"));
   });

@@ -167,15 +167,24 @@ describe("a message", () => {
   });
 });
 
-describe("leaving a page", () => {
-  it("takes Undo away, and keeps what still needs telling", () => {
+describe("a message with Undo", () => {
+  it("goes with its page", () => {
     render(<Message />);
     act(() => showMessage("Marked all fine", vi.fn()));
     act(clearUndo);
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
-    act(() => showMessage("Not saved: Person at the gate", vi.fn(), "Try again"));
-    act(clearUndo);
-    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+
+  it("comes back after a short one, for the time it has left", () => {
+    render(<Message />);
+    act(() => showMessage("Marked all fine", vi.fn()));
+    act(() => void vi.advanceTimersByTime(1000));
+    act(() => showMessage("No picture from Pool"));
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    act(() => void vi.advanceTimersByTime(SHORT_MS));
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+    act(() => void vi.advanceTimersByTime(UNDO_MS - SHORT_MS - 1000));
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 });
 

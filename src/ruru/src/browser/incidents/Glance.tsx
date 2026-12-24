@@ -10,7 +10,7 @@ export default function Glance() {
   return (
     <button type="button" className="glance" onClick={() => showPanel(true)}>
       <ThreatChip threat={item.threat} />
-      <Owl mood={item.ended === null ? "searching" : "awake"} />
+      <Owl mood={item.ended === null ? "searching" : item.threat === null ? "puzzled" : "awake"} />
       <p>{item.summary || "The AI has not looked at this incident."}</p>
       <span className="glance-more">
         Details

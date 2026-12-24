@@ -147,6 +147,17 @@ describe("an address that follows the timeline", () => {
     expect(at()).toBe("/incidents/3000-ab");
   });
 
+  it("shows the page it was still on its way to when that one is opened", () => {
+    const { result } = start("/incidents/1000-ab");
+    act(() => {
+      followPath("/incidents/1001-ab");
+      followPath("/incidents/1002-ab");
+    });
+    act(() => openPath("/incidents/1002-ab"));
+    expect(at()).toBe("/incidents/1002-ab");
+    expect(result.current).toMatchObject({ incident: "1002-ab" });
+  });
+
   it("is up to date before another page opens", () => {
     const { result } = start("/incidents/1000-ab");
     act(() => {

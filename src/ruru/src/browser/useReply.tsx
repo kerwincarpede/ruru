@@ -1,9 +1,9 @@
 import { useState } from "react";
-import type { IncidentItem, Verdict } from "../../app/api";
-import Question from "../../ui/Question";
-import { gesture } from "../gaze";
-import { grave, SURE } from "../triage";
-import { useAnswer } from "../useAnswer";
+import type { IncidentItem, Verdict } from "../app/api";
+import Question from "../ui/Question";
+import { gesture } from "./gaze";
+import { grave, SURE } from "./triage";
+import { useAnswer } from "./useAnswer";
 
 export function useReply(item: IncidentItem, onAnswered?: () => void) {
   const answer = useAnswer();

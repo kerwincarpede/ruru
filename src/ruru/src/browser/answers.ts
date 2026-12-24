@@ -13,14 +13,13 @@ export interface Given {
   title: string;
   state: "held" | "sending" | "saved" | "failed";
   group: number;
-  together: boolean;
   until: number;
   told: boolean;
   settled: boolean;
 }
 
 type All = ReadonlyMap<string, Given>;
-type Kept = Record<string, Pick<Given, "verdict" | "title" | "until">>;
+type Kept = Record<string, Pick<Given, "verdict" | "title" | "until"> & { failed?: boolean }>;
 
 function readKept(): Kept {
   try {
@@ -33,7 +32,7 @@ function readKept(): Kept {
 
 function writeKept(given: All): void {
   const kept: Kept = {};
-  for (const [id, { state, verdict, title, until }] of given) if (state !== "saved") kept[id] = { verdict, title, until };
+  for (const [id, { state, verdict, title, until }] of given) if (state !== "saved") kept[id] = { verdict, title, until, failed: state === "failed" };
   try {
     if (Object.keys(kept).length > 0) window.localStorage.setItem(KEPT, JSON.stringify(kept));
     else window.localStorage.removeItem(KEPT);
@@ -108,13 +107,13 @@ export function createAnswers() {
       return () => void listeners.delete(listener);
     },
     given: () => given,
-    give: (items: IncidentItem[], verdict: Verdict, together = false, told = false): boolean => {
+    give: (items: IncidentItem[], verdict: Verdict): boolean => {
       const now = Date.now();
       if (now - last < APART_MS || items.length === 0) return false;
       last = now;
       groups += 1;
       const next = new Map(given);
-      for (const { id, title } of items) next.set(id, { verdict, title, state: "held", group: groups, together, until: now + UNDO_MS, told, settled: false });
+      for (const { id, title } of items) next.set(id, { verdict, title, state: "held", group: groups, until: now + UNDO_MS, told: true, settled: false });
       change(next);
       wait(groups, UNDO_MS);
       announce(`${VERDICTS[verdict]}: ${items.length === 1 ? items[0].title : `${items.length} incidents`}. You can undo this for 10 seconds.`);
@@ -128,13 +127,12 @@ export function createAnswers() {
       undo(idsOf((one) => one.group === newest));
       return true;
     },
-    pause: (group: number) => {
-      window.clearTimeout(timers.get(group));
-    },
-    resume: (group: number) => {
-      if (timers.has(group)) wait(group, UNDO_MS);
+    newest: (): { ids: string[]; verdict: Verdict; until: number } | null => {
+      const [newest] = [...given.values()].filter((one) => one.state === "held" && one.told).sort((a, b) => b.group - a.group);
+      return newest ? { ids: idsOf((one) => one.group === newest.group && one.state === "held"), verdict: newest.verdict, until: newest.until } : null;
     },
     again: () => send(idsOf((one) => one.state === "failed")),
+    giveUp: () => drop(idsOf((one) => one.state === "failed")),
     flush: () => {
       for (const timer of timers.values()) window.clearTimeout(timer);
       timers.clear();
@@ -156,11 +154,11 @@ export function createAnswers() {
       }
       const open = new Set(items.filter(waits).map((item) => item.id));
       const next = new Map(given);
-      for (const [id, { verdict, title, until }] of Object.entries(readKept())) {
+      for (const [id, { verdict, title, until, failed }] of Object.entries(readKept())) {
         if (!open.has(id) || next.has(id)) continue;
         groups += 1;
-        next.set(id, { verdict, title, until, state: "held", group: groups, together: true, told: false, settled: false });
-        wait(groups, Math.min(UNDO_MS, Math.max(0, until - Date.now())));
+        next.set(id, { verdict, title, until, state: failed ? "failed" : "held", group: groups, told: false, settled: false });
+        if (!failed) wait(groups, Math.min(UNDO_MS, Math.max(0, until - Date.now())));
       }
       change(next);
     },

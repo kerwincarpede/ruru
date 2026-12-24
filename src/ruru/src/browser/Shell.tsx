@@ -3,8 +3,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { securityIncidents, type IncidentItem } from "../app/api";
 import Owl from "../app/Owl";
 import { clock } from "../app/times";
-import { useReach } from "../app/reach";
-import Icon from "../ui/Icon";
 import Message from "../ui/Message";
 import { clearUndo } from "../ui/message";
 import { Names } from "../ui/names";
@@ -13,7 +11,7 @@ import { useAccess } from "./access";
 import Activity from "./activity/Activity";
 import { activityAddress, dayAddress } from "./address";
 import { announce, useAnnounced } from "./announce";
-import { AnswersContext, useAnswering } from "./answers";
+import { AnswersContext, useAnswering, useAnswers } from "./answers";
 import { namesIn, rang } from "./cause";
 import { live, toCheck } from "./checks";
 import { createDetails, DetailsContext, useKnownDetail } from "./details";
@@ -23,7 +21,7 @@ import { PlaceContext, useMakePlace } from "./incidents/usePlace";
 import { useKeys } from "./keys";
 import Rail from "./Rail";
 import { Saved } from "./saved";
-import { useFailedAnswers } from "./useAnswer";
+import TopLine from "./TopLine";
 import { LIVE_MS, useLive } from "./useLive";
 
 const COUNT_MS = 30_000;
@@ -39,24 +37,6 @@ function Announced() {
   );
 }
 
-function Offline() {
-  const { ok, last } = useReach();
-  useEffect(() => {
-    document.documentElement.toggleAttribute("data-offline", !ok);
-    return () => document.documentElement.removeAttribute("data-offline");
-  }, [ok]);
-  return (
-    <div className="offline" role="status" hidden={ok}>
-      {!ok && (
-        <>
-          <Icon name="offline" />
-          <span className="number">Can’t reach Ruru. Last updated {clock(last)}</span>
-        </>
-      )}
-    </div>
-  );
-}
-
 const DAY = new Intl.DateTimeFormat("en-GB", { weekday: "short" });
 
 function linkWorks(ended: number | null): string {
@@ -67,6 +47,10 @@ function linkWorks(ended: number | null): string {
 
 function LinkBar({ id }: { id: string | null }) {
   const incident = useKnownDetail(id);
+  const { answers } = useAnswers();
+  useEffect(() => {
+    if (incident) answers.saw([incident]);
+  }, [answers, incident]);
   return (
     <header className="link-bar">
       <Owl mood="scanning" />
@@ -76,11 +60,6 @@ function LinkBar({ id }: { id: string | null }) {
       </p>
     </header>
   );
-}
-
-function FailedAnswers() {
-  useFailedAnswers();
-  return null;
 }
 
 interface ShellProps {
@@ -146,7 +125,7 @@ export default function Shell({ agent, name, settings, onSignOut, children }: Sh
           <DetailsContext value={details}>
             <PlaceContext value={place}>
               <div ref={root} className={["ruru", linked && "is-linked", barred && "has-live-bar", active && "is-behind"].filter(Boolean).join(" ")}>
-                <Offline />
+                <TopLine />
                 <div className="shell" inert={over !== null}>
                   <a
                     className="skip"
@@ -184,7 +163,6 @@ export default function Shell({ agent, name, settings, onSignOut, children }: Sh
                 </Sheet>
                 {over?.kind === "settings" && settings}
                 <Message />
-                <FailedAnswers />
                 <Announced />
               </div>
             </PlaceContext>

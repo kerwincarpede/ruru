@@ -1,12 +1,23 @@
-import { useCallback, useEffect } from "react";
+import { useCallback } from "react";
 import type { IncidentItem, Verdict } from "../app/api";
 import { reachNow } from "../app/reach";
 import { showMessage } from "../ui/message";
-import { answered, useAnswers } from "./answers";
+import { answered, useAnswers, type Answers } from "./answers";
 
 function said(count: number, verdict: Verdict): string {
   if (verdict === "confirmed") return "Marked a real concern";
   return count === 1 ? "Marked all fine" : `Marked ${count} all fine`;
+}
+
+function offerUndo(answers: Answers): void {
+  const newest = answers.newest();
+  if (!newest) return;
+  const { ids, verdict, until } = newest;
+  const undo = () => {
+    answers.undo(ids);
+    offerUndo(answers);
+  };
+  showMessage(said(ids.length, verdict), undo, until - Date.now());
 }
 
 export function useAnswer(): (items: IncidentItem[], verdict: Verdict) => boolean {
@@ -17,8 +28,8 @@ export function useAnswer(): (items: IncidentItem[], verdict: Verdict) => boolea
         showMessage("Can’t reach Ruru, so nothing was saved.");
         return false;
       }
-      if (!answers.give(items, verdict, items.length > 1, true)) return false;
-      showMessage(said(items.length, verdict), () => answers.undo(items.map(({ id }) => id)));
+      if (!answers.give(items, verdict)) return false;
+      offerUndo(answers);
       return true;
     },
     [answers],
@@ -27,14 +38,4 @@ export function useAnswer(): (items: IncidentItem[], verdict: Verdict) => boolea
 
 export function useAnswered<T extends IncidentItem>(item: T): T {
   return answered([item], useAnswers().given)[0];
-}
-
-export function useFailedAnswers(): void {
-  const { answers, given } = useAnswers();
-  const lost = [...given.values()].filter(({ state, told }) => state === "failed" && told);
-  const text = lost.length === 1 ? `Not saved: ${lost[0].title}` : `${lost.length} answers were not saved`;
-  const some = lost.length > 0;
-  useEffect(() => {
-    if (some) showMessage(text, () => void answers.again(), "Try again");
-  }, [answers, some, text]);
 }
