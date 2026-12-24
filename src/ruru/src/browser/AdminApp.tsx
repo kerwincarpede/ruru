@@ -19,7 +19,7 @@ export default function AdminApp({ reload, onSignedOut }: { reload: () => void; 
   const [release, setRelease] = useState<Release | null>(null);
   const { loaded, failure } = admin;
   const { page, over } = visit;
-  const problem = failure !== null && <Problem text={failure} onRetry={admin.retry} quietly={admin.retry} />;
+  const problem = failure !== null && <Problem failure={failure} onRetry={admin.retry} quietly={admin.again} />;
   if (!loaded) return <Lone mood={failure === null ? "searching" : "puzzled"}>{problem}</Lone>;
 
   const signOut = async () => {

@@ -22,7 +22,6 @@ export default function LiveBar({ incident }: LiveBarProps) {
   );
 }
 
-/** For what covers the whole page, where the shell's own bar can't be seen. */
 export function LiveOver({ besides }: { besides?: string }) {
   const { items } = useSaved();
   const [happening] = sorted(items ?? []).live;

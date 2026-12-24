@@ -23,7 +23,6 @@ export interface Given {
 type All = ReadonlyMap<string, Given>;
 type Kept = Record<string, Pick<Given, "verdict" | "title" | "until"> & { failed?: boolean }>;
 
-/** Kept by another page, or by this one before it was loaded again. */
 const elsewhere = ({ state, told }: Given) => state === "held" && !told;
 
 function readKept(): Kept {

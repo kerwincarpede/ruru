@@ -17,8 +17,8 @@ These apply to `src/ruru/src/`: React, TypeScript (strict) and Vite.
 
 ## Styling
 
-- Ruru is always dark: graphite, with orange for what is chosen, the main action and the playhead. Red is only for an alarm, something happening now, a high threat, a problem or deleting.
-- Every colour, text size, radius, shadow and size of the frame is a token in `app/tokens.css`. Use the token; add one there only when several places need it. Nothing else redefines them. `app/aliases.css` maps the old names for styles that still use them; new code does not.
+- Ruru is always dark: graphite, with orange for what is chosen, the main action and the playhead. Red is only for an incident where the alarm went off, a high threat, a problem or deleting.
+- Every colour, text size, radius, shadow and size of the frame is a token in `app/tokens.css`. Use the token; add one there only when several places need it. Nothing else redefines them.
 - The stylesheets are global. A component has one root class of its own, and every class inside it starts with that name (`.live-bar`, `.live-bar-text`). States are `is-` classes on the element they describe.
 - Use the parts in `ui/` before you write a button, switch, chip, menu, sheet or question. Camera and sensor names go through `ui/Name.tsx`, so two names never shorten to the same text.
 - Layout follows space: `browser/layout.ts` picks it and writes `data-layout` and `data-rail` on `<html>`. Style from those, not from a new width query. `useLayout()` is for when the elements themselves differ.

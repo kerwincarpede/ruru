@@ -5,6 +5,7 @@ import type { Camera } from "../app/frigate";
 import { message } from "../settings/securityText";
 import type { Page } from "./address";
 import type { Visit } from "./history";
+import type { Failure } from "./Lone";
 
 export const CAMERAS_RETRY_MS = 10_000;
 
@@ -28,10 +29,11 @@ export interface Admin {
   loaded: Loaded | null;
   fresh: boolean;
   opened: number;
-  failure: string | null;
+  failure: Failure | null;
   cameras: Camera[] | null | undefined;
   services: Services;
   retry: () => void;
+  again: () => void;
   lookAgain: () => void;
   fail: (failure: unknown) => void;
   change: (next: Change) => void;
@@ -44,7 +46,7 @@ const NEEDS_SETTINGS: Page[] = ["home", "wall"];
 
 export function useAdmin({ page, over, path }: Visit): Admin {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<Failure | null>(null);
   const [cameras, setCameras] = useState<{ url: string; found: Camera[] | null } | null>(null);
   const [look, setLook] = useState(0);
   const [services, setServices] = useState<Services>({});
@@ -70,7 +72,7 @@ export function useAdmin({ page, over, path }: Visit): Admin {
         setFailure(null);
       },
       (error: unknown) => {
-        if (current && !(error instanceof SignedOut)) setFailure(message(error));
+        if (current && !(error instanceof SignedOut)) setFailure({ why: message(error) });
       },
     );
     return () => {
@@ -95,6 +97,7 @@ export function useAdmin({ page, over, path }: Visit): Admin {
     };
   }, [url, known, look]);
 
+  const again = useCallback(() => setAsked((now) => ({ ...now, read: now.read + 1, opened: now.opened === now.read ? now.read + 1 : now.opened })), []);
   const told = useCallback((service: Services) => setServices((now) => ({ ...now, ...service })), []);
   const listed = open !== null && loaded !== null;
   const agent = listed && loaded.info.securityAgent;
@@ -137,10 +140,11 @@ export function useAdmin({ page, over, path }: Visit): Admin {
     services,
     retry: () => {
       setFailure(null);
-      setAsked((now) => ({ ...now, read: now.read + 1, opened: now.opened === now.read ? now.read + 1 : now.opened }));
+      again();
     },
+    again,
     lookAgain: () => setLook((now) => now + 1),
-    fail: (error) => setFailure(message(error)),
+    fail: (error) => setFailure({ why: message(error) }),
     change: (next) => changed(next),
     save: (next) => changed(next, ({ revision }) => ({ revision: revision + 1, saved: true })),
     told,

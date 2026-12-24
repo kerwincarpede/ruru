@@ -193,7 +193,7 @@ export default function Settings({ page, admin, onClose, onSignOut, ...rest }: S
     >
       {failure !== null && (
         <State mood="puzzled" alert>
-          <p>{failure}</p>
+          <p>{failure.why}</p>
           <Button kind="main" onClick={admin.retry}>
             Try again
           </Button>

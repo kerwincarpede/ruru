@@ -16,11 +16,7 @@ function offerUndo(answers: Answers): void {
   const newest = answers.newest();
   if (!newest) return;
   const { ids, verdict, until } = newest;
-  const undo = () => {
-    answers.undo(ids);
-    offerUndo(answers);
-  };
-  showMessage(said(ids.length, verdict), undo, until - Date.now(), inShort(ids.length, verdict));
+  showMessage(said(ids.length, verdict), () => answers.undo(ids), until - Date.now(), inShort(ids.length, verdict));
 }
 
 export function useAnswer(): (items: IncidentItem[], verdict: Verdict) => boolean {

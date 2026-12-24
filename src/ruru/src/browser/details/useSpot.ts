@@ -10,7 +10,6 @@ interface Spot {
   below: number;
 }
 
-/** Only the first words, because a narrow column shortens names. */
 function wordsOf(part: Element): string {
   const said = part.getAttribute("aria-label");
   if (said) return said;
@@ -39,7 +38,6 @@ function show(view: Element, { words, nth, below }: Spot): void {
   if (Math.abs(off) > 0.5) view.scrollBy(0, off);
 }
 
-/** Folding the phone lays the page out again, so what was at the top is found by its words. */
 export function useSpot(box: RefObject<HTMLElement | null>, columns: boolean): void {
   const spot = useRef<Spot | null>(null);
   const settled = useRef(0);

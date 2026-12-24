@@ -16,11 +16,6 @@ export const knownModels = (provider: AiProvider): Model[] => (provider === "cla
 
 export const firstModel = (provider: AiProvider): string => knownModels(provider)[0]?.model ?? "";
 
-export function modelName(provider: AiProvider, model: string): string {
-  const own = model.trim();
-  return knownModels(provider).find((known) => known.model === own)?.name ?? own;
-}
-
 export const plainModels = (text: string): string => CLAUDE.reduce((told, { model, name }) => told.replaceAll(model, name), text);
 
 export function modelProblem(model: string, example: string): string | null {

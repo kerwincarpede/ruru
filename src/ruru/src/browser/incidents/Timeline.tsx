@@ -48,7 +48,7 @@ const Card = memo(function Card({ item, picture, top, now, onChoose }: CardProps
         </span>
       </span>
       <span className="timeline-words">
-        {live(item) && <span className="live-tag">Now</span>}
+        {live(item) && <span className={rang(item) ? "live-tag is-alarm" : "live-tag"}>Now</span>}
         <b>{item.title}</b>
         <small className={alarm ? "is-alarm" : undefined}>{words ? <Name>{words}</Name> : startedBy.kind === "recent" ? "Recent events" : <Name>{camera ? cameraLabel(camera) : "No camera"}</Name>}</small>
         {later && (

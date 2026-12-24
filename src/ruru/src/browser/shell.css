@@ -411,7 +411,6 @@
 
 .today {
   --beside: var(--rail-width);
-  --today: calc(var(--page-height) - var(--bar-height));
   height: 100%;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -426,5 +425,4 @@
 }
 
 :root[data-rail="bottom"] .today {
-  --today: calc(var(--page-height) - var(--bar-height) - var(--nav-space));
 }

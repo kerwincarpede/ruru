@@ -5,20 +5,24 @@ import Button from "../ui/Button";
 
 export const RETRY_MS = 5000;
 
+export interface Failure {
+  why: string;
+}
+
 interface ProblemProps {
-  text: string;
+  failure: Failure;
   onRetry: () => void;
   quietly: () => void;
 }
 
-export function Problem({ text, onRetry, quietly }: ProblemProps) {
+export function Problem({ failure, onRetry, quietly }: ProblemProps) {
   useEffect(() => {
-    const timer = setInterval(quietly, RETRY_MS);
-    return () => clearInterval(timer);
-  }, [quietly]);
+    const timer = setTimeout(quietly, RETRY_MS);
+    return () => clearTimeout(timer);
+  }, [failure, quietly]);
   return (
     <>
-      <p role="alert">{text}</p>
+      <p role="alert">{failure.why}</p>
       <div className="alone-ways">
         <Button kind="main" onClick={onRetry}>
           Try again
