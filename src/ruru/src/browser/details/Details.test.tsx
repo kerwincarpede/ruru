@@ -323,7 +323,7 @@ describe("the end of the panel", () => {
     await settle(500);
     fireEvent.click(fine());
     press("Next to check: Cat on the wall");
-    await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Cat on the wall"));
+    await waitFor(() => expect(screen.getByTestId("title")).toHaveTextContent("Cat on the wall"));
   });
 
   it("downloads the report", async () => {
@@ -348,7 +348,7 @@ describe("the end of the panel", () => {
     fireEvent.click(ask().getByRole("button", { name: "Cancel" }));
     expect(calls.map(({ cmd }) => cmd)).not.toContain("delete_security_report");
     fireEvent.click(ask().getByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Cat on the wall"));
+    await waitFor(() => expect(screen.getByTestId("title")).toHaveTextContent("Cat on the wall"));
     expect(calls).toContainEqual({ cmd: "delete_security_report", payload: { id: "1000-ab" } });
     expect(document.querySelector(".message")).toHaveTextContent("Deleted");
   });
@@ -361,7 +361,7 @@ describe("the end of the panel", () => {
     const question = ask();
     fireEvent.click(question.getByRole("button", { name: "Delete" }));
     expect(await question.findByRole("alert")).toHaveTextContent("The disk is full.");
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Person climbed the gate");
+    expect(screen.getByTestId("title")).toHaveTextContent("Person climbed the gate");
   });
 
   it("goes home after the last one, but leaves a page opened meanwhile alone", async () => {

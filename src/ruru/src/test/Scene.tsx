@@ -28,6 +28,7 @@ function View({ inline }: { inline?: boolean }) {
   return (
     <div className="scene">
       <div className="scene-stage">
+        <p data-testid="title">{item.title}</p>
         <button type="button">On the stage</button>
         {visit.report && <Report detail={detail} onClose={() => goBackTo(incidentAddress(item.id))} />}
       </div>
