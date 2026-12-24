@@ -239,11 +239,22 @@ The Ruru device gains:
 | **Incident** | `none`, `open` or `ended`. Its `id` attribute names the incident. While one is open it also has `cameras`, `objects`, `reasons` and `started`. |
 | **Incident picture** | The newest picture from the incident. |
 | **Threat detected** | On for 60 seconds after the AI last confirmed someone [while the alarm is on](#check-the-cameras-for-your-alarm). Its attributes are `where`, `cameras`, `what` (`person` or `vehicle`), `title`, `why`, `when`, `threat`, `confidence` and `incident`, of the last confirmation. |
+| **Announcement** | An event with a [message to read out](#announce-an-incident) once the AI has looked at an incident. |
 | **Threat level** | `none`, `low`, `medium`, `high` or `not assessed`, for the newest incident. Its attributes are `incident`, `at`, `confidence`, `seen`, `why` and `model`. Treat `not assessed` as unknown, not as safe. |
 | **Assessments in the last hour** | How often the AI was asked, without the checks for the alarm. |
 | **Last report** | The newest report's threat level and title, or `none`. Its attributes are `id`, `title`, `from`, `to`, `threat`, `confidence`, `summary`, `cameras`, `response` and `report`, which is the report in Markdown, shortened when it is long. |
 | **Last report picture** | The picture that best shows what the report is about. |
 | **Agent fault** | On while something is wrong, such as Frigate, Gotify, Home Assistant or the AI not answering, or Home Assistant refusing the token. Its `message` attribute says what, and whose Gotify it is. |
+
+### Announce an incident
+
+**Announcement** has a short message for a speaker, a few seconds after an incident starts: what set off the alarm, or the camera, then the threat, how sure the AI is, what happened and its main doubt. For example: "Main gate beam set off the alarm at 13:50. No threat, fairly sure. An adult walks up the driveway to the closed gate. The pictures do not show why the alarm went off."
+
+- **There is a message** when the AI confirmed a person or a moving vehicle, saw a low, medium or high threat, or when the alarm went off or a [request](#requests) came in.
+- **There is none** when a camera noticed something, but the AI found nothing there and no threat, or when the AI did not answer.
+- **The same incident is announced again** only when the threat gets higher than before, the AI confirms someone for the first time, or the alarm goes off again.
+
+Ruru only publishes the message. An automation decides which speakers read it out, when and how loud. Its attributes are `message`, `incident`, `at`, `threat`, `confidence`, `confirmed`, `alarm` (whether the alarm went off) and `cameras`. The same JSON is on `ruru/<device id>/security/announcement`, without retain, so an old message is not read out after a restart. One that could not be published within 2 minutes is dropped.
 
 ### Requests
 
@@ -358,7 +369,24 @@ actions:
       entity_id: light.porch
 ```
 
-In Node-RED, use an **mqtt out** node with the same topics and payloads, QoS 1 and retain off.
+Read every incident out on a speaker. Listening to the topic, not the entity, keeps Home Assistant from repeating the last message when it restarts:
+
+```yaml
+alias: Read incidents out
+mode: queued
+triggers:
+  - trigger: mqtt
+    topic: ruru/<device id>/security/announcement
+actions:
+  - action: tts.speak
+    target:
+      entity_id: tts.home_assistant_cloud
+    data:
+      media_player_entity_id: media_player.kitchen_speaker
+      message: "{{ trigger.payload_json.message }}"
+```
+
+In Node-RED, use an **mqtt out** node with the same topics and payloads, QoS 1 and retain off, and an **mqtt in** node for announcements.
 
 ## Broker permissions
 

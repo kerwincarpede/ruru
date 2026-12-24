@@ -55,6 +55,8 @@ mod shrink;
 #[cfg(target_os = "linux")]
 mod spent;
 #[cfg(target_os = "linux")]
+mod spoken;
+#[cfg(target_os = "linux")]
 mod store;
 #[cfg(all(test, target_os = "linux"))]
 mod testing;

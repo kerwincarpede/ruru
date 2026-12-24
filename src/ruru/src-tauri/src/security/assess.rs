@@ -241,6 +241,13 @@ impl Assessment {
         }
     }
 
+    pub fn doubt(&self) -> &str {
+        self.sighting
+            .and_then(|sighting| self.why.strip_prefix(sighting.words()))
+            .unwrap_or(&self.why)
+            .trim()
+    }
+
     pub fn confirmed(&self) -> bool {
         self.sighting.is_some_and(Sighting::confirmed)
     }

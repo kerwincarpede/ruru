@@ -328,6 +328,16 @@ impl Wire {
             ),
             self.threat_detected(),
             self.entity(
+                "event",
+                "announcement",
+                "Announcement",
+                json!({
+                    "state_topic": self.topic("announcement"),
+                    "event_types": ["announcement"],
+                    "icon": "mdi:bullhorn", "qos": 1,
+                }),
+            ),
+            self.entity(
                 "binary_sensor",
                 "agent_fault",
                 "Agent fault",
@@ -637,6 +647,7 @@ mod tests {
                 "homeassistant/sensor/0123456789ab/last_report/config",
                 "homeassistant/image/0123456789ab/last_report_picture/config",
                 "homeassistant/binary_sensor/0123456789ab/threat_detected/config",
+                "homeassistant/event/0123456789ab/announcement/config",
                 "homeassistant/binary_sensor/0123456789ab/agent_fault/config",
             ]
         );
