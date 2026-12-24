@@ -1,17 +1,18 @@
 import "./ui.css";
-import { useId, type InputHTMLAttributes } from "react";
+import { useId, type InputHTMLAttributes, type ReactNode, type Ref } from "react";
 import Icon from "./Icon";
 
 interface TextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement | HTMLTextAreaElement>, "onChange" | "className" | "value"> {
   label: string;
   value: string;
   onChange: (value: string) => void;
-  hint?: string;
+  hint?: ReactNode;
+  field?: Ref<HTMLInputElement>;
   wrong?: string | null;
   long?: boolean;
 }
 
-export default function TextField({ label, value, onChange, hint, wrong, long = false, id, ...rest }: TextFieldProps) {
+export default function TextField({ label, value, onChange, hint, field, wrong, long = false, id, ...rest }: TextFieldProps) {
   const own = useId();
   const name = id ?? own;
   const about = [hint && `${name}-hint`, wrong && `${name}-wrong`].filter(Boolean).join(" ") || undefined;
@@ -19,7 +20,7 @@ export default function TextField({ label, value, onChange, hint, wrong, long = 
   return (
     <div className="field-box">
       <label htmlFor={name}>{label}</label>
-      {long ? <textarea {...props} onChange={(event) => onChange(event.target.value)} /> : <input type="text" {...props} onChange={(event) => onChange(event.target.value)} />}
+      {long ? <textarea {...props} onChange={(event) => onChange(event.target.value)} /> : <input ref={field} type="text" {...props} onChange={(event) => onChange(event.target.value)} />}
       {hint && <p id={`${name}-hint`}>{hint}</p>}
       {wrong && (
         <p id={`${name}-wrong`} className="is-wrong" role="alert">

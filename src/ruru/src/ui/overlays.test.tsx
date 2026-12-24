@@ -40,6 +40,36 @@ describe("a menu", () => {
 });
 
 describe("a question", () => {
+  it("that asks for something answers on Enter, and can't be left while it works", () => {
+    const [yes, no, around] = [vi.fn(), vi.fn(), vi.fn()];
+    const ask = (more: { disabled?: boolean; busy?: boolean }) => (
+      <form onSubmit={around}>
+        <Question asks title="Who is it?" yes="Save" onYes={yes} onNo={no} {...more}>
+          <input aria-label="Name" />
+        </Question>
+      </form>
+    );
+    const { rerender } = render(ask({ disabled: true }));
+    const enter = () => fireEvent.submit(screen.getByLabelText<HTMLInputElement>("Name").form as HTMLFormElement);
+    enter();
+    expect(yes).not.toHaveBeenCalled();
+    rerender(ask({}));
+    enter();
+    expect(yes).toHaveBeenCalledOnce();
+    expect(around).not.toHaveBeenCalled();
+    rerender(ask({ busy: true }));
+    enter();
+    key("Escape");
+    expect(yes).toHaveBeenCalledOnce();
+    expect(no).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  it("with nothing to answer only closes", () => {
+    render(<Question title="Scan this code" no="Close" onNo={vi.fn()} />);
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+  });
+
   it("starts on No, keeps Tab inside, and Escape means no", () => {
     const [yes, no] = [vi.fn(), vi.fn()];
     render(
