@@ -164,3 +164,26 @@ describe("what an incident shows", () => {
     expect(document.querySelectorAll(".owl")).toHaveLength(3);
   });
 });
+
+describe("a name that must fit", () => {
+  it("is fitted again when the box around it changes, or the one asked for", () => {
+    const seen: Element[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe = (element: Element) => void seen.push(element);
+        unobserve = () => {};
+      },
+    );
+    render(
+      <figure>
+        <p>
+          <Name>Front door</Name>
+          <Name within="figure">Garage</Name>
+        </p>
+      </figure>,
+    );
+    expect(seen.map((element) => element.tagName)).toEqual(["P", "FIGURE"]);
+    vi.unstubAllGlobals();
+  });
+});
