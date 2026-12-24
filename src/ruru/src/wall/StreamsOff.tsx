@@ -1,3 +1,4 @@
+import Button from "../ui/Button";
 import WallNotice from "./WallNotice";
 
 interface StreamsOffProps {
@@ -19,9 +20,9 @@ export default function StreamsOff({ homeAssistant, onStart }: StreamsOffProps) 
         )}
       </p>
       <div className="wall-notice-buttons">
-        <button type="button" className="primary" onClick={onStart}>
+        <Button kind="main" onClick={onStart}>
           Start streams
-        </button>
+        </Button>
       </div>
     </WallNotice>
   );

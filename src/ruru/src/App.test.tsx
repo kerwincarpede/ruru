@@ -368,9 +368,9 @@ describe("App", () => {
     expect(screen.getByRole("menuitemcheckbox", { name: "Fit to window" })).toBeChecked();
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Fit to window" }));
     fireEvent.click(screen.getByRole("button", { name: "Edit layout" }));
-    expect(screen.getByRole("checkbox", { name: "Lock to 16:9" })).not.toBeChecked();
-    expect(screen.getByRole("checkbox", { name: "Fit to window" })).not.toBeChecked();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Lock to 16:9" }));
+    expect(screen.getByRole("switch", { name: "Lock to 16:9" })).not.toBeChecked();
+    expect(screen.getByRole("switch", { name: "Fit to window" })).not.toBeChecked();
+    fireEvent.click(screen.getByRole("switch", { name: "Lock to 16:9" }));
     await waitFor(() => expect(calls.filter((call) => call.cmd === "save_wall_options").map((call) => call.payload)).toEqual([
       { options: { lockRatio: false, fitToWindow: true, streamInfo: true, activity: true, activityStyle: "ring", mainWhenEnlarged: true, dynamicWall: false } },
       { options: { lockRatio: false, fitToWindow: false, streamInfo: true, activity: true, activityStyle: "ring", mainWhenEnlarged: true, dynamicWall: false } },
@@ -681,7 +681,7 @@ describe("App", () => {
     render(<App />);
     await screen.findByRole("figure", { name: "Garage" });
     fireEvent.click(screen.getByRole("button", { name: "Edit layout" }));
-    expect(screen.getByRole("main")).toHaveClass("is-editing");
+    expect(screen.getByRole("toolbar", { name: "Wall" })).toHaveClass("is-editing");
 
     fireEvent.click(screen.getByRole("button", { name: "Hide Garage" }));
     expect(screen.queryByRole("figure", { name: "Garage" })).not.toBeInTheDocument();

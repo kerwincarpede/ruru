@@ -1,0 +1,80 @@
+.toolbar {
+  display: flex;
+  position: fixed;
+  z-index: 20;
+  top: 12px;
+  right: 12px;
+  gap: 2px;
+  padding: 3px;
+  border-radius: calc(var(--radius-control) + 3px);
+  background: var(--shade-strong);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+
+.toolbar.is-shown,
+.toolbar:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.toolbar p {
+  margin: 0;
+}
+
+.toolbar.is-editing {
+  position: relative;
+  top: 0;
+  right: 0;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 8px 12px 8px 18px;
+  border-radius: 0;
+  background: var(--panel);
+}
+
+.toolbar-hint {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.toolbar-version {
+  margin-right: 8px;
+  color: var(--faint);
+  font-size: var(--size-sm);
+}
+
+.toolbar-hidden {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.toolbar-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-right: 8px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+@media (max-width: 900px), (max-height: 420px) {
+  .toolbar-hint,
+  .toolbar-version {
+    display: none;
+  }
+
+  .toolbar.is-editing {
+    justify-content: flex-end;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toolbar {
+    transition: none;
+  }
+}
