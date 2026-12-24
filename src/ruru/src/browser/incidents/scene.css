@@ -1,6 +1,9 @@
 .scene {
   --timeline-width: 372px;
+  --timeline-beside: var(--timeline-width);
   --details-width: 384px;
+  --stage-least: 440px;
+  --details-now: min(var(--details-width), calc(100vw - var(--rail-width) - var(--timeline-beside) - var(--stage-least)));
   display: grid;
   position: relative;
   overflow: hidden;
@@ -10,7 +13,13 @@
 }
 
 .scene.has-details {
-  grid-template-columns: var(--timeline-width) minmax(0, 1fr) var(--details-width);
+  grid-template-columns: var(--timeline-width) minmax(0, 1fr) var(--details-now);
+}
+
+.scene[data-resizing] {
+  cursor: col-resize;
+  user-select: none;
+  transition: none;
 }
 
 .scene.is-linked {
@@ -376,6 +385,7 @@
 @media (max-width: 1240px) {
   .scene {
     --timeline-width: 312px;
+    --timeline-beside: 0px;
     --details-width: 352px;
   }
 
@@ -398,7 +408,7 @@
   }
 
   :root[data-layout="desk"] .scene.has-details:not(.is-linked) {
-    grid-template-columns: 0 minmax(0, 1fr) var(--details-width);
+    grid-template-columns: 0 minmax(0, 1fr) var(--details-now);
   }
 
   :root[data-layout="desk"] .scene.has-details .timeline {
@@ -410,6 +420,7 @@
   .scene {
     --timeline-width: 400px;
     --details-width: 420px;
+    --stage-least: 760px;
   }
 
   :root[data-layout="desk"] .scene-stage {

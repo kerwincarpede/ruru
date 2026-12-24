@@ -135,14 +135,15 @@ interface State extends Choice {
 }
 
 interface Outside {
+  panel?: boolean;
   detailOf: (id: string) => IncidentDetail | null;
   moved: (choice: Choice & { id: string }) => void;
 }
 
-export function createPlace({ detailOf, moved }: Outside) {
+export function createPlace({ detailOf, moved, panel = false }: Outside) {
   let items: IncidentItem[] = [];
   let passed = new Set<string>();
-  let state: State = { id: null, at: null, camera: null, kind: "all", playing: false, clip: null, panel: false };
+  let state: State = { id: null, at: null, camera: null, kind: "all", playing: false, clip: null, panel };
   let timer: ReturnType<typeof setInterval> | undefined;
   const listeners = new Set<() => void>();
 
