@@ -1,26 +1,33 @@
 {
-  "version": "0.29.0",
-  "notes": "- Give Ruru a new look, with incidents you can scrub through",
-  "pub_date": "2026-12-24T06:03:01Z",
+  "version": "0.31.0",
+  "notes": "- Drag Details to the width you want, and keep it open\n- Give Home Assistant a message to read out about each incident",
+  "pub_date": "2026-12-24T07:35:05Z",
   "platforms": {
     "linux-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3B1L1hmMElPYmJ6enhkeS9WbVZlN0NoOXFSei9oMG1kNnlOTjBudHplWWdXSWFxdUxIdkxyMzBucjI5MWh4NHNuZ0kvNnRuWEdTWUYrTGtPM2JXNmdNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDkyMTQ2CWZpbGU6UnVydV8wLjI5LjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjI5LjAKV3hZNkgzblgvRzcvTktTRUNpdkRLdk9aKzdDV3dRdWtrRVUwNVZRYmFmbFR1RVplY1Rpb0hzeW9xVzVobFBEa2ZOd21ia2RRbE5sUXMvVGt4a3dsQnc9PQo=",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.29.0/Ruru_0.29.0_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK24vLytNeGt5aVZZVWFXaWZHRTBYRzIwQXdYcEFHQXJOU3lBb2Y0OGdJdHhUYXMxdG9zNUdRaHVDNFlQREhORlF4OTdYVDM0b200UTVZSTNtUWZzZXd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDk3Njc4CWZpbGU6UnVydV8wLjMxLjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjMxLjAKSlhWZGMvN3dYL3BudGVwWVJOZHI1dHVkNTJHR0V6dUJmazZJZDArTzVhTDh5djJMd0xmdDVBYTVXNktVdklvZjA5WDMwckZScEh1Sy8rYnU2aHVKRGc9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.31.0/Ruru_0.31.0_amd64.AppImage"
     },
     "linux-x86_64-appimage": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3B1L1hmMElPYmJ6enhkeS9WbVZlN0NoOXFSei9oMG1kNnlOTjBudHplWWdXSWFxdUxIdkxyMzBucjI5MWh4NHNuZ0kvNnRuWEdTWUYrTGtPM2JXNmdNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDkyMTQ2CWZpbGU6UnVydV8wLjI5LjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjI5LjAKV3hZNkgzblgvRzcvTktTRUNpdkRLdk9aKzdDV3dRdWtrRVUwNVZRYmFmbFR1RVplY1Rpb0hzeW9xVzVobFBEa2ZOd21ia2RRbE5sUXMvVGt4a3dsQnc9PQo=",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.29.0/Ruru_0.29.0_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK24vLytNeGt5aVZZVWFXaWZHRTBYRzIwQXdYcEFHQXJOU3lBb2Y0OGdJdHhUYXMxdG9zNUdRaHVDNFlQREhORlF4OTdYVDM0b200UTVZSTNtUWZzZXd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDk3Njc4CWZpbGU6UnVydV8wLjMxLjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjMxLjAKSlhWZGMvN3dYL3BudGVwWVJOZHI1dHVkNTJHR0V6dUJmazZJZDArTzVhTDh5djJMd0xmdDVBYTVXNktVdklvZjA5WDMwckZScEh1Sy8rYnU2aHVKRGc9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.31.0/Ruru_0.31.0_amd64.AppImage"
     },
     "linux-x86_64-deb": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK29oYUE0VVhzZTFySFJST3ZWRnpReHVtVmxubUFEazZqRExOc29oZ1RNbUlZZU52cXM4UkszZkRwZ0UxeDJpNE9kNHMzd2lZOUx2eWwrbkF1SSt2MEE0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDkyMTQ1CWZpbGU6UnVydV8wLjI5LjBfYW1kNjQuZGViCXZlcnNpb246MC4yOS4wCk84VzlYU3ZuUFMvdExybWRqbEFlNDZET2NWQVNwUkZmK1FRWHgrTGxFVjhHNlNzZjNsUDRQajdJQ0VsdW1rVTlEUlJVelZqV05iQzFjM2t0MksvQ0NnPT0K",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.29.0/Ruru_0.29.0_amd64.deb"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2p0YTBzSWxXU0x3Y1BWMjM1ako1UGNvbjRzeVV5SDZ0N0xWcytLbFRrcWozY0NPbXBZNDF0MVYvbHI0UUZ2R3pRd2d1SUFZZnU5MllHbGRaRXVOR3c0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDk3Njc4CWZpbGU6UnVydV8wLjMxLjBfYW1kNjQuZGViCXZlcnNpb246MC4zMS4wClo2RXlSdm9oT2dzRnJVSkd6MWl4YTVHVnRyRDd1aWNUS0lHUGZ6MWh5VjRUV3ZxaUdsZVB0VUNsWU5BdVZGZk5IOFA3c2xQTDc5ZzZVK3JjSDl3UEN3PT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.31.0/Ruru_0.31.0_amd64.deb"
     },
     "linux-x86_64-rpm": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK21mSGpCbnZoUFg0b2wyTVpGZk94cFRkZFFQM1p1b1NFVS9MQk5nSXduZVlWQ0E1N0ZUS0llbzZ1MzJlNExLWFlhampzOW8wQ3c5Q0xDVXlJQ2dXdWc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDkyMTQ2CWZpbGU6UnVydS0wLjI5LjAtMS54ODZfNjQucnBtCXZlcnNpb246MC4yOS4wClR2MU9POU1PYVlLM1RjM0dhdzNmQzdvOFdJZEdDeWlnSE0zQkJWNjBybVVubS9HYktDOGQ4TGk1TXNqckZmbFdHWXZMZFBBQlBkMVlqLzlLNVVIN0RBPT0K",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.29.0/Ruru-0.29.0-1.x86_64.rpm"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK281K2R0RzRRdExaRFArYjBiK0hrVVFLTVF2RkdOcnJoeGFSd1hlQTc1MmlmRmlnZWtTdGFzeS9XaDBxNk04RlpTYlRuRkt6VVJxVHVoNmNmamNFU3d3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDk3Njc4CWZpbGU6UnVydS0wLjMxLjAtMS54ODZfNjQucnBtCXZlcnNpb246MC4zMS4wCkZIUy94VFA1eWNHMXNaVlF2cm1QdlJyZmZwQjF2Skt6ZkJmMEhYWFlSa2U1NjlFR3RiZjh3eXZsSzhtK0F6Njk0c0tjSnErY2lyNXBSYjlIWGFVNEJBPT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.31.0/Ruru-0.31.0-1.x86_64.rpm"
     }
   },
   "changes": [
+    {
+      "version": "0.31.0",
+      "items": [
+        "Drag Details to the width you want, and keep it open",
+        "Give Home Assistant a message to read out about each incident"
+      ]
+    },
     {
       "version": "0.29.0",
       "items": [
