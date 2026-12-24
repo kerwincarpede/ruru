@@ -79,7 +79,7 @@ function citedIn({ report }: IncidentDetail): Set<string> {
   return new Set(said.flatMap(({ cites }) => picturesIn(cites)));
 }
 
-function during({ at, until, camera }: IncidentEvent, shot: Shot): boolean {
+export function during({ at, until, camera }: IncidentEvent, shot: { camera: string; at: number }): boolean {
   return camera === shot.camera && shot.at >= at - NEAR && shot.at <= (until ?? Infinity) + NEAR;
 }
 

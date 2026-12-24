@@ -100,6 +100,10 @@ export function spreadOut(cameras: number, width: number, text: number): Room & 
   return { ...NOTHING, cameras: cameras > 1 ? "wrap" : "none", columns: between(cameras, 3, 5), own: cameras > 3 && width < OWN_ROW * text };
 }
 
+export function fullHeight({ width, height }: { width: number; height: number }, layout: Layout): number {
+  return layout === "side" ? Math.max(height, width / WIDE) : height;
+}
+
 export function tall(left: number, cameras: number, layout: Layout, rail: Rail): boolean {
   if (layout === "top") return left >= TALL;
   return layout === "side" && rail === "left" && left >= TALL_BESIDE + (cameras > 1 ? STRIP : 0);
@@ -142,7 +146,8 @@ export function useRoom({ key, cameras, linked, glance }: Fitting): { scene: Ref
   useLayoutEffect(() => {
     const element = scene.current;
     if (!element) return;
-    const under = element.clientHeight - (element.querySelector<HTMLElement>(".stage")?.offsetHeight ?? 0);
+    const stage = element.querySelector<HTMLElement>(".stage");
+    const under = element.clientHeight - fullHeight({ width: stage?.offsetWidth ?? 0, height: stage?.offsetHeight ?? 0 }, layout);
     const whole = tall(under / textSize(), cameras, layout, rail);
     const wide = linked && whole && layout === "top";
     const column = whole && !linked;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { IncidentDetail } from "../../app/api";
 import { incidentDetail, incidentItem } from "../../test/incidents";
-import { ahead, cameraShot, eventAt, iconFor, momentsIn, trackOf, unread } from "./moments";
+import { ahead, cameraShot, eventAt, iconFor, momentsIn, pictureOf, trackOf, unread } from "./moments";
 import type { Place } from "./place";
 
 const picture = (token: string, at: number, camera = "gate") => ({ token, at, camera });
@@ -48,6 +48,20 @@ describe("moments", () => {
     const moments = momentsIn(list[1], list[1]);
     expect(cameraShot(moments, "gate", 2011)?.token).toBe("b1");
     expect(cameraShot(moments, "yard", 2011)).toBeNull();
+  });
+});
+
+describe("the picture of a clip", () => {
+  const event = { at: 1000, until: 1030, camera: "gate", what: "Person" };
+  const pictures = [990, 1000, 1010, 1030].map((at) => ({ token: `gate-${at}`, camera: "gate", at }));
+
+  it("is the incident's own when it was taken then, or else one from the middle", () => {
+    expect(pictureOf(incidentDetail({ pictures, picture: "gate-1030" }), event)).toBe("gate-1030");
+    expect(pictureOf(incidentDetail({ pictures, picture: "gate-990" }), event)).toBe("gate-1010");
+  });
+
+  it("is never from another camera or another time", () => {
+    expect(pictureOf(incidentDetail({ pictures: [{ token: "yard", camera: "yard", at: 1010 }, pictures[0]], picture: "yard" }), event)).toBeNull();
   });
 });
 

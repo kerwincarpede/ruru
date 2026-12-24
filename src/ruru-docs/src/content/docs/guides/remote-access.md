@@ -98,7 +98,8 @@ The title says what happened, what set it off, and how serious the AI thinks it 
 - **Move through the pictures** with a swipe, the scroll wheel or the buttons below. After the last one, you go on into the next incident. The play button shows an incident's pictures one after another.
 - **Change camera** with the camera's name on the picture, or with the small pictures below it.
 - **Zoom** with a pinch, a double-tap, or `Ctrl` and the scroll wheel. **Full screen** fills the screen with the picture.
-- **Play the clip** with the button on the picture that names what was seen, such as **Person**.
+- **Watch the clips** in the row under the picture, one for each event a camera saw. **Play all** says how many there are and plays them one after another, from the first. The button on the picture that names what was seen, such as **Person**, plays the clip of that moment.
+- **See all the pictures** at once on a computer, with **Details** open. They are folded away under the clips. Choose the line that counts them, such as **13 pictures**.
 
 You can open an incident while it is still going on. New pictures, events and assessments appear as they come. **Go to now** takes you to the newest picture.
 
@@ -119,12 +120,12 @@ An answer is saved with the incident, like a [response](/ruru/guides/security-ag
 
 - **What started it:** the [sensor that set off the alarm](/ruru/guides/security-agent/#which-sensor-set-off-the-alarm), or the camera, and how the alarm was set.
 - **What the AI thinks:** the threat, how sure it is, what happened step by step, and what is **Not known**. **Read the report** opens the [report](#read-the-report).
-- **Recorded by the cameras:** every event. Choose one to go to its picture, or **Clip** to play it. **Play all clips** plays them one after another, from the first.
+- **Recorded by the cameras:** every event. Choose one to go to its picture, or **Clip** to play it. On a phone held sideways, **Play all** is here.
 - **AI cost:** [what the AI cost](/ruru/guides/security-agent/#what-it-costs), for admins only.
 
 On a computer, drag the left edge of **Details** to make it wider or narrower, or choose the edge and press `←` or `→`. Double-click it to go back to the usual width. Your browser remembers the width, and whether **Details** was open, for the next time you visit.
 
-**A clip** is Frigate's recording of an event, from 5 seconds before it to 5 seconds after, and at most 5 minutes. A long one takes a moment to start. The button beside the time changes the speed, and the one after it goes on to the next clip when this one ends. **Play all clips** turns that on for you. While you watch one clip, Ruru gets the next two from Frigate, so they start sooner. A clip that cannot be played is skipped. Frigate needs up to a minute to save what it records, so you may have to try a new one again. Frigate deletes recordings after the days you set there, and the button then says **No longer kept**.
+**A clip** is Frigate's recording of an event, from 5 seconds before it to 5 seconds after, and at most 5 minutes. A long one takes a moment to start. The button beside the time changes the speed, and the one after it goes on to the next clip when this one ends. **Play all** turns that on for you. While you watch one clip, Ruru gets the next two from Frigate, so they start sooner. A clip that cannot be played is skipped. Frigate needs up to a minute to save what it records, so you may have to try a new one again. Frigate deletes recordings after the days you set there, and the button then says **No longer kept**.
 
 **More**, the three dots, has:
 

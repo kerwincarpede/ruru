@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { shareOut, spreadOut, tall, type Room } from "./room";
+import { fullHeight, shareOut, spreadOut, tall, type Room } from "./room";
 
 const heights = { none: 0, names: 46 };
 const share = (free: number, cameras: number, more: { glance?: boolean; width?: number; text?: number } = {}) => {
@@ -56,6 +56,12 @@ describe("the space under the picture", () => {
     expect(tall(400, 1, "side", "left")).toBe(true);
     expect(tall(600, 1, "side", "bottom")).toBe(false);
     expect(tall(600, 1, "phone", "bottom")).toBe(false);
+  });
+
+  it("is the same beside the timeline while the picture is squeezed", () => {
+    expect(fullHeight({ width: 800, height: 300 }, "side")).toBe(450);
+    expect(fullHeight({ width: 800, height: 450 }, "side")).toBe(450);
+    expect(fullHeight({ width: 800, height: 300 }, "top")).toBe(300);
   });
 
   it("then to what the AI thinks", () => {

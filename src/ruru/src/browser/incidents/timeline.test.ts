@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { incidentDetail, incidentItem } from "../../test/incidents";
-import { along, carried, layOut, mostOffset, nearestPoint, pointFor, restAt, roundly, rowOf, shortDay, tooTall, type Row } from "./timeline";
+import { along, carried, layOut, mostOffset, nearestPoint, playLength, pointFor, restAt, roundly, rowOf, shortDay, tooTall, type Row } from "./timeline";
 
 const now = 1_700_000_000;
 const row = (id: string, started: number, count = 1, more: Partial<Row> = {}): Row => ({
@@ -20,6 +20,12 @@ const lay = (rows: Row[], view = VIEW) => layOut(rows, rows.map(() => 70), view,
 describe("the day at the top", () => {
   it("has a short form that is never cut", () => {
     expect(["20 December", "3 January 2025", "Yesterday", "20 May"].map(shortDay)).toEqual(["20 Dec", "3 Jan 2025", "Yesterday", "20 May"]);
+  });
+});
+
+describe("the length of a clip", () => {
+  it("is in minutes and seconds", () => {
+    expect([0.2, 9, 66, 3599.6, -3].map(playLength)).toEqual(["0:00", "0:09", "1:06", "60:00", "0:00"]);
   });
 });
 
