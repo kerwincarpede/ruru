@@ -70,6 +70,18 @@ describe("controls", () => {
     expect(type.mock.calls).toEqual([["x"], ["y"], ["gate"]]);
   });
 
+  it("say beside a choice what it is for, and mark a wrong one", () => {
+    render(
+      <>
+        <Select label="Encryption" value="a" options={[{ value: "a", label: "A" }]} describedBy="why" wrong onChange={vi.fn()} />
+        <p id="why">Choose TLS or STARTTLS.</p>
+      </>,
+    );
+    const select = screen.getByRole("combobox", { name: "Encryption" });
+    expect(select).toBeInvalid();
+    expect(select).toHaveAccessibleDescription("Choose TLS or STARTTLS.");
+  });
+
   it("show the answer given, and take another", () => {
     const answer = vi.fn();
     render(<AnswerButtons wide answer="dismissed" onAnswer={answer} />);

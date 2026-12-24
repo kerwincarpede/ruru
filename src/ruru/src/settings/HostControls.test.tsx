@@ -25,13 +25,13 @@ describe("Settings, host controls", () => {
     });
     render(<HostControls mqttEnabled />);
     fireEvent.click(await screen.findByRole("button", { name: "Enable host controls" }));
-    expect(screen.getByRole("checkbox", { name: /Use Ruru’s Home Assistant account/ })).toBeChecked();
+    expect(screen.getByRole("switch", { name: /Use Ruru’s Home Assistant account/ })).toBeChecked();
     expect(screen.queryByLabelText("Host controls MQTT username")).toBeNull();
     const enable = screen.getByRole("button", { name: "Enable and restart Ruru" });
     expect(enable).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Test host controls connection" }));
     expect(await screen.findByText("Connected with Ruru’s Home Assistant account.")).toBeVisible();
-    fireEvent.click(screen.getByRole("checkbox", { name: /Let Ruru manage its user service/ }));
+    fireEvent.click(screen.getByRole("switch", { name: /Let Ruru manage its user service/ }));
     fireEvent.click(enable);
     const shared = { shared: true, username: "", password: "" };
     await waitFor(() => expect(calls).toContainEqual({
@@ -49,16 +49,17 @@ describe("Settings, host controls", () => {
     });
     render(<HostControls mqttEnabled />);
     fireEvent.click(await screen.findByRole("button", { name: "Enable host controls" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: /Use Ruru’s Home Assistant account/ }));
+    fireEvent.click(screen.getByRole("switch", { name: /Use Ruru’s Home Assistant account/ }));
     const enable = screen.getByRole("button", { name: "Enable and restart Ruru" });
     expect(enable).toBeDisabled();
     expect(screen.getByRole("button", { name: "Test host controls connection" })).toBeDisabled();
     fireEvent.change(screen.getByLabelText("Host controls MQTT username"), { target: { value: "agent" } });
     fireEvent.change(screen.getByLabelText("Host controls MQTT password"), { target: { value: "password" } });
-    fireEvent.click(screen.getByRole("button", { name: "Test host controls connection" }));
+    fireEvent.keyDown(screen.getByLabelText("Host controls MQTT password"), { key: "Enter" });
     expect(await screen.findByText("Connected with the host controls account.")).toBeVisible();
+    expect(screen.getByLabelText("Host controls MQTT password")).toHaveValue("password");
     expect(enable).toBeDisabled();
-    fireEvent.click(screen.getByRole("checkbox", { name: /Let Ruru manage its user service/ }));
+    fireEvent.click(screen.getByRole("switch", { name: /Let Ruru manage its user service/ }));
     fireEvent.click(enable);
     await waitFor(() => expect(calls).toContainEqual({
       cmd: "enable_host_controls",
@@ -110,7 +111,7 @@ describe("Settings, host controls", () => {
       },
     });
     render(<HostControls mqttEnabled />);
-    const optIn = await screen.findByRole("checkbox", { name: "Enable host reboot" });
+    const optIn = await screen.findByRole("switch", { name: "Enable host reboot" });
     expect(optIn).not.toBeChecked();
     expect(screen.queryByRole("button", { name: "Authorise host reboot" })).toBeNull();
 

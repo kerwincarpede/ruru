@@ -1,5 +1,7 @@
 import { testSecurityMail, type MailSecurity, type SecurityAgent } from "../app/api";
 import { MAIL_PORTS, mailInput, mailPasswordKept, type MailDraft, type ReportDraft } from "./reportDraft";
+import { CheckRow, FieldRow, SelectRow, SwitchRow } from "./rows";
+import type { Problem } from "./securityDraft";
 import { computer, message, type Test } from "./securityText";
 
 interface SecurityDeliveryProps {
@@ -10,72 +12,65 @@ interface SecurityDeliveryProps {
   onReport: (part: Partial<ReportDraft>) => void;
   mailTest: Test;
   onMailTest: (test: Test) => void;
+  problem: Problem | null;
   remote?: boolean;
 }
 
-export default function SecurityDelivery({ saved, linkAddress, onLinkAddress, report, onReport, mailTest, onMailTest, remote = false }: SecurityDeliveryProps) {
-  const settings = saved.report;
+export default function SecurityDelivery({ saved, linkAddress, onLinkAddress, report, onReport, mailTest, onMailTest, problem, remote = false }: SecurityDeliveryProps) {
   return (
     <>
-      <p className="field-hint">Alerts go to Home Assistant, and to everyone with a Gotify server in Settings → People.</p>
-      <div className="field">
-        <label className="field-label" htmlFor="security-link-address">
-          Link address
-        </label>
-        <input
-          id="security-link-address"
-          type="text"
-          inputMode="url"
-          aria-describedby="security-link-address-hint"
-          value={linkAddress}
-          placeholder="http://192.168.1.10:8790"
-          autoComplete="off"
-          spellCheck={false}
-          onChange={(event) => onLinkAddress(event.target.value)}
-        />
-        <span id="security-link-address-hint" className="field-hint">
-          For pictures in Gotify: where phones reach {computer(remote)}, with a free port. Ruru serves them there unencrypted, at links nobody can guess, for 7 days. Leave it empty
-          for no pictures.
-        </span>
+      <p className="settings-fold-about">Alerts go to Home Assistant, and to everyone with a Gotify server in Settings → People.</p>
+      <FieldRow
+        id="security-link-address"
+        label="Link address"
+        hint={`For pictures in Gotify: where phones reach ${computer(remote)}, with a free port. Ruru serves them there unencrypted, at links nobody can guess, for 7 days. Leave it empty for no pictures.`}
+        size="wide"
+        inputMode="url"
+        value={linkAddress}
+        placeholder="http://192.168.1.10:8790"
+        wrong={problem?.field === "security-link-address" ? problem.message : null}
+        onChange={onLinkAddress}
+      />
+      <div role="group" aria-labelledby="reports-to">
+        <h5 id="reports-to" className="settings-sub">
+          Send reports to
+        </h5>
+        <SwitchRow id="reports-gotify" label="Gotify" checked={report.gotify} onChange={(gotify) => onReport({ gotify })} />
+        <SwitchRow id="reports-home" label="Home Assistant" checked={report.homeAssistant} onChange={(homeAssistant) => onReport({ homeAssistant })} />
+        <SwitchRow id="reports-email" label="Email" checked={report.email} onChange={(email) => onReport({ email })} />
       </div>
-      <fieldset className="dynamic-priority">
-        <legend className="field-label">Send reports to</legend>
-        <div className="choices">
-          <label className="field-check">
-            <input type="checkbox" checked={report.gotify} onChange={(event) => onReport({ gotify: event.target.checked })} />
-            <span>Gotify</span>
-          </label>
-          <label className="field-check">
-            <input type="checkbox" checked={report.homeAssistant} onChange={(event) => onReport({ homeAssistant: event.target.checked })} />
-            <span>Home Assistant</span>
-          </label>
-          <label className="field-check">
-            <input type="checkbox" checked={report.email} onChange={(event) => onReport({ email: event.target.checked })} />
-            <span>Email</span>
-          </label>
-        </div>
-      </fieldset>
       {report.email && (
         <MailFields
           mail={report.mail}
-          passwordSaved={settings.mailPasswordSaved}
-          passwordKept={mailPasswordKept(report.mail, settings)}
+          passwordSaved={saved.report.mailPasswordSaved}
+          passwordKept={mailPasswordKept(report.mail, saved.report)}
           onChange={(mail) => onReport({ mail })}
           test={mailTest}
           onTest={onMailTest}
+          problem={problem}
         />
       )}
     </>
   );
 }
 
-const ENCRYPTION: { value: MailSecurity; name: string }[] = [
-  { value: "tls", name: "TLS" },
-  { value: "starttls", name: "STARTTLS" },
-  { value: "none", name: "None" },
+const ENCRYPTION: { value: MailSecurity; label: string }[] = [
+  { value: "tls", label: "TLS" },
+  { value: "starttls", label: "STARTTLS" },
+  { value: "none", label: "None" },
 ];
 
-function MailFields({ mail, passwordSaved, passwordKept, onChange, test, onTest: setTest }: { mail: MailDraft; passwordSaved: boolean; passwordKept: boolean; onChange: (mail: MailDraft) => void; test: Test; onTest: (test: Test) => void }) {
+interface MailFieldsProps {
+  mail: MailDraft;
+  passwordSaved: boolean;
+  passwordKept: boolean;
+  onChange: (mail: MailDraft) => void;
+  test: Test;
+  onTest: (test: Test) => void;
+  problem: Problem | null;
+}
+
+function MailFields({ mail, passwordSaved, passwordKept, onChange, test, onTest: setTest, problem }: MailFieldsProps) {
   const change = (part: Partial<MailDraft>) => {
     onChange({ ...mail, ...part });
     setTest({ kind: "idle" });
@@ -90,70 +85,41 @@ function MailFields({ mail, passwordSaved, passwordKept, onChange, test, onTest:
       setTest({ kind: "failed", message: message(error) });
     }
   };
-  const field = (id: string, label: string, name: "host" | "port" | "username" | "password" | "from" | "to", placeholder: string, className = "field-grow") => (
-    <div className={`field ${className}`}>
-      <label className="field-label" htmlFor={id}>
-        {label}
-      </label>
-      <input
-        id={id}
-        type={name === "password" ? "password" : "text"}
-        inputMode={name === "port" ? "numeric" : undefined}
-        value={mail[name]}
-        placeholder={placeholder}
-        autoComplete="off"
-        spellCheck={false}
-        onChange={(event) => change({ [name]: event.target.value })}
-      />
-    </div>
-  );
+  const field = (name: Exclude<keyof MailDraft, "security">) => ({
+    id: `mail-${name}`,
+    value: mail[name],
+    wrong: problem?.field === `mail-${name}` ? problem.message : null,
+    onChange: (value: string) => change({ [name]: value }),
+  });
+  const again = passwordSaved && !passwordKept && mail.username.trim() !== "" && "Enter the password again: Ruru never sends the saved one to another server or account. ";
 
   return (
-    <div className="settings-part" role="group" aria-label="Mail server">
-      <div className="field-row">
-        {field("mail-host", "Mail server", "host", "smtp.example.com")}
-        {field("mail-port", "Port", "port", "", "field-port")}
-        <div className="field">
-          <label className="field-label" htmlFor="mail-security">
-            Encryption
-          </label>
-          <select id="mail-security" value={mail.security} onChange={(event) => secure(event.target.value as MailSecurity)}>
-            {ENCRYPTION.map((choice) => (
-              <option key={choice.value} value={choice.value}>
-                {choice.name}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-      <div className="field-row">
-        {field("mail-username", "Mail username", "username", "")}
-        {field("mail-password", "Mail password", "password", passwordKept ? "Saved" : "")}
-      </div>
-      <div className="field-row">
-        {field("mail-from", "From", "from", "ruru@example.com")}
-        {field("mail-to", "To", "to", "you@example.com")}
-      </div>
-      {passwordSaved && !passwordKept && mail.username.trim() !== "" && <p className="field-hint">Enter the password again: Ruru never sends the saved one to another server or account.</p>}
-      <span className="field-hint">
-        Put commas between addresses. Leave the username empty if the server needs none. Ruru keeps the password in a file only your desktop account can read.
-      </span>
-      <div className="settings-test" aria-live="polite">
-        <button
-          type="button"
-          aria-label="Test the mail server"
-          onClick={() => void runTest()}
-          disabled={!mail.host.trim() || !mail.from.trim() || !mail.to.trim() || test.kind === "testing"}
-        >
-          {test.kind === "testing" ? "Testing…" : "Test"}
-        </button>
-        {test.kind === "ok" && <p className="test-ok">Sent. Check your inbox.</p>}
-        {test.kind === "failed" && (
-          <p className="test-failed" role="alert">
-            {test.message}
-          </p>
-        )}
-      </div>
+    <div role="group" aria-label="Mail server">
+      <FieldRow {...field("host")} label="Mail server" inputMode="url" placeholder="smtp.example.com" />
+      <SelectRow
+        id="mail-security"
+        label="Encryption"
+        value={mail.security}
+        options={ENCRYPTION}
+        wrong={problem?.field === "mail-security" ? problem.message : null}
+        onChange={secure}
+      />
+      <FieldRow {...field("port")} label="Port" size="short" inputMode="numeric" />
+      <FieldRow {...field("username")} label="Mail username" hint="Leave it empty if the server needs none." />
+      <FieldRow {...field("password")} label="Mail password" type="password" placeholder={passwordKept ? "Saved" : ""} hint={<>{again}Kept in a file only your desktop account can read.</>} />
+      <FieldRow {...field("from")} label="From" inputMode="email" placeholder="ruru@example.com" />
+      <FieldRow {...field("to")} label="To" hint="Put commas between addresses." placeholder="you@example.com" />
+      <CheckRow
+        label="Connection"
+        name="Test the mail server"
+        button="Test"
+        hint="Sends a test email."
+        busy={test.kind === "testing" && "Testing…"}
+        disabled={!mail.host.trim() || !mail.from.trim() || !mail.to.trim()}
+        well={test.kind === "ok" && "Sent. Check your inbox."}
+        failed={test.kind === "failed" ? test.message : null}
+        onRun={() => void runTest()}
+      />
     </div>
   );
 }

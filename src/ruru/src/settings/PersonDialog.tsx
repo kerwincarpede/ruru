@@ -1,6 +1,10 @@
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { savePerson, testPersonGotify, type People, type Person, type PersonAccess } from "../app/api";
-import Dialog from "../app/Dialog";
+import Button from "../ui/Button";
+import Question from "../ui/Question";
+import Segments from "../ui/Segments";
+import TextField from "../ui/TextField";
+import { Wrong } from "./rows";
 import { message, type Test } from "./securityText";
 
 interface PersonDialogProps {
@@ -11,9 +15,16 @@ interface PersonDialogProps {
   onClose: () => void;
 }
 
-const ACCESS: { value: PersonAccess; name: string; about: string }[] = [
-  { value: "incidents", name: "Incidents only", about: "Sees and answers incidents, and downloads reports. Nothing else." },
-  { value: "admin", name: "Admin", about: "Does everything a browser can, settings too." },
+const ACCESS: { value: PersonAccess; label: string; about: string }[] = [
+  { value: "incidents", label: "Incidents only", about: "Sees and answers incidents, and downloads reports. Nothing else." },
+  { value: "admin", label: "Admin", about: "Does everything a browser can, settings too." },
+];
+
+const SIGNS: [RegExp, string][] = [
+  [/\bname\b/i, "name"],
+  [/application token/i, "token"],
+  [/gotify URL/i, "url"],
+  [/password/i, "password"],
 ];
 
 export default function PersonDialog({ person, alerts, remote, onSaved, onClose }: PersonDialogProps) {
@@ -29,6 +40,16 @@ export default function PersonDialog({ person, alerts, remote, onSaved, onClose 
   const hasToken = person?.gotifyTokenSaved ?? false;
   const tokenSaved = hasToken && url.trim().replace(/\/+$/, "") === person?.gotifyUrl;
   const gotify = { url, token: token || null };
+  const field = error && SIGNS.find(([sign, field]) => sign.test(error) && (alerts || (field !== "url" && field !== "token")) && (remote || field !== "password"))?.[1];
+  const wrong = (one: string) => (field === one ? error : null);
+  const changing = (set: (value: string) => void) => (value: string) => {
+    set(value);
+    setError(null);
+  };
+  const changingGotify = (set: (value: string) => void) => (value: string) => {
+    changing(set)(value);
+    setTest({ kind: "idle" });
+  };
 
   const runTest = async () => {
     setTest({ kind: "testing" });
@@ -39,8 +60,7 @@ export default function PersonDialog({ person, alerts, remote, onSaved, onClose 
       setTest({ kind: "failed", message: message(failure) });
     }
   };
-  const save = async (event: FormEvent) => {
-    event.preventDefault();
+  const save = async () => {
     setBusy(true);
     setError(null);
     try {
@@ -53,108 +73,64 @@ export default function PersonDialog({ person, alerts, remote, onSaved, onClose 
   };
 
   return (
-    <Dialog title={person ? `Edit ${person.name}` : "Add a person"} className="person-dialog" onClose={() => !busy && onClose()}>
-      <form className="person-form" onSubmit={save}>
-        <div className="field">
-          <label className="field-label" htmlFor="person-name">
-            Name
-          </label>
-          <input id="person-name" type="text" data-autofocus maxLength={40} value={name} autoComplete="off" onChange={(event) => setName(event.target.value)} />
-        </div>
+    <Question
+      asks
+      title={person ? `Edit ${person.name}` : "Add a person"}
+      yes={busy ? "Saving…" : "Save"}
+      busy={busy}
+      disabled={!name.trim() || (remote && !password)}
+      onYes={() => void save()}
+      onNo={onClose}
+    >
+      <div className="settings-ask">
+        <TextField id="person-name" label="Name" data-autofocus={!person || undefined} maxLength={40} autoComplete="off" value={name} wrong={wrong("name")} onChange={changing(setName)} />
         {person?.owner ? (
-          <p className="field-hint">The owner is always an admin. The remote access password signs a device in as the owner.</p>
+          <p className="settings-ask-note">The owner is always an admin. The remote access password signs a device in as the owner.</p>
         ) : (
-          <fieldset className="dynamic-priority">
-            <legend className="field-label">Access</legend>
-            {ACCESS.map((choice) => (
-              <label key={choice.value} className="field-check">
-                <input type="radio" name="access" checked={access === choice.value} onChange={() => setAccess(choice.value)} />
-                <span>{choice.name}</span>
-                <span className="field-hint">{choice.about}</span>
-              </label>
-            ))}
-          </fieldset>
+          <div className="field-box">
+            <b>Access</b>
+            <Segments label="Access" value={access} options={ACCESS} onChange={setAccess} />
+            <p aria-live="polite">{ACCESS.find(({ value }) => value === access)?.about}</p>
+          </div>
         )}
         {alerts && (
           <>
-            <div className="field">
-              <label className="field-label" htmlFor="person-gotify-url">
-                Gotify URL
-              </label>
-              <input
-                id="person-gotify-url"
-                type="text"
-                inputMode="url"
-                value={url}
-                placeholder="https://gotify.local"
-                autoComplete="off"
-                spellCheck={false}
-                aria-describedby="person-gotify-url-hint"
-                onChange={(event) => {
-                  setUrl(event.target.value);
-                  setTest({ kind: "idle" });
-                }}
-              />
-              <span id="person-gotify-url-hint" className="field-hint">
-                Leave it empty to send them no alerts.
-              </span>
-            </div>
-            <div className="field">
-              <label className="field-label" htmlFor="person-gotify-token">
-                Application token
-              </label>
-              <input
-                id="person-gotify-token"
-                type="password"
-                value={token}
-                placeholder={tokenSaved ? "Saved" : ""}
-                autoComplete="off"
-                aria-describedby="person-gotify-token-hint"
-                onChange={(event) => {
-                  setToken(event.target.value);
-                  setTest({ kind: "idle" });
-                }}
-              />
-              <span id="person-gotify-token-hint" className="field-hint">
-                {hasToken && !tokenSaved && url.trim() !== "" && "Enter the token again: Ruru never sends the saved one to another URL. "}
-                From an application of their own Gotify user. Only that user gets its messages.
-              </span>
-            </div>
-            <div className="settings-test" aria-live="polite">
-              <button type="button" disabled={!url.trim() || (!token && !tokenSaved) || test.kind === "testing"} onClick={() => void runTest()}>
+            <TextField
+              id="person-gotify-url"
+              label="Gotify URL"
+              hint="Leave it empty to send them no alerts."
+              inputMode="url"
+              placeholder="https://gotify.local"
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              value={url}
+              wrong={wrong("url")}
+              onChange={changingGotify(setUrl)}
+            />
+            <TextField
+              id="person-gotify-token"
+              label="Application token"
+              hint={`${hasToken && !tokenSaved && url.trim() !== "" ? "Enter the token again: Ruru never sends the saved one to another URL. " : ""}From an application of their own Gotify user. Only that user gets its messages.`}
+              type="password"
+              placeholder={tokenSaved ? "Saved" : ""}
+              autoComplete="off"
+              value={token}
+              wrong={wrong("token")}
+              onChange={changingGotify(setToken)}
+            />
+            <div className="settings-ask-test" aria-live="polite">
+              <Button disabled={!url.trim() || (!token && !tokenSaved) || test.kind === "testing"} onClick={() => void runTest()}>
                 {test.kind === "testing" ? "Testing…" : "Test"}
-              </button>
-              {test.kind === "ok" && <p className="test-ok">Sent. Check their phone.</p>}
-              {test.kind === "failed" && (
-                <p className="test-failed" role="alert">
-                  {test.message}
-                </p>
-              )}
+              </Button>
+              {test.kind === "ok" && <p className="settings-well">Sent. Check their phone.</p>}
+              {test.kind === "failed" && <Wrong>{test.message}</Wrong>}
             </div>
           </>
         )}
-        {remote && (
-          <div className="field">
-            <label className="field-label" htmlFor="person-password">
-              Remote access password
-            </label>
-            <input id="person-password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} />
-          </div>
-        )}
-        {error && (
-          <p className="test-failed" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="dialog-foot">
-          <button type="button" disabled={busy} onClick={onClose}>
-            Cancel
-          </button>
-          <button type="submit" className="primary" disabled={busy || !name.trim() || (remote && !password)}>
-            {busy ? "Saving…" : "Save"}
-          </button>
-        </div>
-      </form>
-    </Dialog>
+        {remote && <TextField id="person-password" label="Remote access password" type="password" autoComplete="current-password" value={password} wrong={wrong("password")} onChange={changing(setPassword)} />}
+        {error && !field && <Wrong>{error}</Wrong>}
+      </div>
+    </Question>
   );
 }

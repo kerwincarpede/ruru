@@ -2,14 +2,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { cameraLabel } from "../app/frigate";
 import { moment } from "../app/times";
 import { analyseRecentEvents, deleteSecurityReport, exportSecurityReport, securityReport, securityReports, type ReportItem, type SecurityAgent } from "../app/api";
+import Button from "../ui/Button";
 import { wholeNumber } from "./reportDraft";
+import { FieldRow, Row, SelectRow, Wrong } from "./rows";
 import { LEVELS, message } from "./securityText";
 
 const REFRESH_MS = 3000;
 const EXPECT_MS = 15_000;
 
 export function ReportFrame({ title, html }: { title: string; html: string }) {
-  return <iframe className="report-frame" title={title} sandbox="" srcDoc={html} />;
+  return <iframe className="settings-report-frame" title={title} sandbox="" srcDoc={html} />;
 }
 
 function level(report: ReportItem): string {
@@ -34,15 +36,11 @@ const FIRST = 5;
 
 interface SecurityReportsProps {
   agent: SecurityAgent;
-  keepDays: string;
-  invalid: string | undefined;
-  onKeepDays: (days: string) => void;
   onReports: (reports: ReportItem[]) => void;
   remote?: boolean;
 }
 
-export default function SecurityReports({ agent, keepDays, invalid, onKeepDays, onReports, remote = false }: SecurityReportsProps) {
-  const Sub = remote ? "h3" : "h5";
+export default function SecurityReports({ agent, onReports, remote = false }: SecurityReportsProps) {
   const [reports, setReports] = useState<ReportItem[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -129,57 +127,55 @@ export default function SecurityReports({ agent, keepDays, invalid, onKeepDays, 
     return deleting === report.id ? (
       <>
         <span>Delete it with its pictures?</span>
-        <button type="button" className="report-delete" aria-label={`Delete now: ${name}`} onClick={() => void remove(report.id)}>
+        <Button kind="danger" aria-label={`Delete now: ${name}`} onClick={() => void remove(report.id)}>
           Delete
-        </button>
-        <button type="button" aria-label={`Keep: ${name}`} onClick={() => setDeleting(null)}>
+        </Button>
+        <Button aria-label={`Keep: ${name}`} onClick={() => setDeleting(null)}>
           Keep
-        </button>
+        </Button>
       </>
     ) : (
       <>
         {opened === null && (
-          <button type="button" aria-label={`Open: ${name}`} disabled={!report.finished} onClick={() => void open(report)}>
+          <Button aria-label={`Open: ${name}`} disabled={!report.finished} onClick={() => void open(report)}>
             Open
-          </button>
+          </Button>
         )}
-        <button type="button" aria-label={`${exporting}: ${name}`} disabled={!report.finished} onClick={() => void save(report)}>
+        <Button kind="flat" aria-label={`${exporting}: ${name}`} disabled={!report.finished} onClick={() => void save(report)}>
           {exporting}
-        </button>
-        <button type="button" className="report-remove" aria-label={`Delete: ${name}`} onClick={() => setDeleting(report.id)}>
+        </Button>
+        <Button kind="flat" className="settings-remove" aria-label={`Delete: ${name}`} onClick={() => setDeleting(report.id)}>
           Delete
-        </button>
+        </Button>
       </>
     );
   };
 
-  const messages = (
-    <>
-      <div aria-live="polite">{notice && <p className="security-state report-notice">{notice}</p>}</div>
-      {problem && (
-        <p className="test-failed" role="alert">
-          {problem}
-        </p>
-      )}
-    </>
+  const messages = (notice || problem) && (
+    <Row stacked>
+      <div aria-live="polite">{notice && <p>{notice}</p>}</div>
+      {problem && <Wrong>{problem}</Wrong>}
+    </Row>
   );
   if (opened) {
     return (
       <>
-        <div className="report-actions">
-          <button
-            type="button"
+        <div className="settings-actions">
+          <Button
+            icon="chevron-left"
             onClick={() => {
               setOpened(null);
               setDeleting(null);
             }}
           >
             Back to reports
-          </button>
+          </Button>
           {actions(opened.report)}
         </div>
         {messages}
-        <ReportFrame title={opened.report.title} html={opened.html} />
+        <Row stacked>
+          <ReportFrame title={opened.report.title} html={opened.html} />
+        </Row>
       </>
     );
   }
@@ -187,77 +183,38 @@ export default function SecurityReports({ agent, keepDays, invalid, onKeepDays, 
   const listed = all ? reports : reports?.slice(0, FIRST);
   return (
     <>
-      {reports?.length === 0 && <p className="security-state">No reports yet. One is written when an incident ends, or when you ask.</p>}
+      {reports?.length === 0 && <p className="settings-fold-about">No reports yet. One is written when an incident ends, or when you ask.</p>}
       {listed && listed.length > 0 && (
-        <ul className="report-list" aria-label="Reports">
+        <ul className="settings-reports" aria-label="Reports">
           {listed.map((report) => (
             <li key={report.id}>
-              <div className="report-about">
-                <span className="report-title">{report.title}</span>
-                <span className="field-hint">
+              <div className="settings-row-about">
+                <b>{report.title}</b>
+                <span>
                   {moment(report.created)} · {level(report)}
                 </span>
               </div>
-              <div className="report-actions">{actions(report)}</div>
+              <div className="settings-report-actions">{actions(report)}</div>
             </li>
           ))}
         </ul>
       )}
       {reports && reports.length > FIRST && (
-        <div className="report-actions">
-          <button type="button" aria-expanded={all} onClick={() => setAll((now) => !now)}>
+        <div className="settings-actions">
+          <Button kind="flat" aria-expanded={all} onClick={() => setAll((now) => !now)}>
             {all ? "Show fewer" : `Show all ${reports.length}`}
-          </button>
+          </Button>
         </div>
       )}
       {messages}
-      <div className="settings-part">
-        <Sub>Make one now</Sub>
-        <div className="field-row report-recent">
-          <div className="field field-grow">
-            <label className="field-label" htmlFor="report-target">
-              Cameras to analyse
-            </label>
-            <select id="report-target" value={target} onChange={(event) => setTarget(event.target.value)}>
-              {agent.report.targets.map((choice) => (
-                <option key={choice} value={choice}>
-                  {targetLabel(choice)}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="field field-port">
-            <label className="field-label" htmlFor="report-minutes">
-              Last minutes
-            </label>
-            <input id="report-minutes" type="text" inputMode="numeric" value={minutes} autoComplete="off" onChange={(event) => setMinutes(event.target.value)} />
-          </div>
-          <button type="button" disabled={!running} onClick={() => void analyse()}>
-            Analyse recent events
-          </button>
-        </div>
-        {!running && <p className="field-hint">Turn on the security agent and save first.</p>}
-      </div>
-      <div className="settings-part">
-        <div className="field">
-          <label className="field-label" htmlFor="report-keep">
-            Days to keep
-          </label>
-          <input
-            id="report-keep"
-            className="report-days"
-            type="text"
-            inputMode="numeric"
-            aria-describedby="report-keep-hint"
-            aria-invalid={invalid === "report-keep" || undefined}
-            value={keepDays}
-            autoComplete="off"
-            onChange={(event) => onKeepDays(event.target.value)}
-          />
-          <span id="report-keep-hint" className="field-hint">
-            From 1 to 365. Older incidents are deleted with their reports and pictures.
-          </span>
-        </div>
+      <h5 className="settings-sub">Make one now</h5>
+      <SelectRow id="report-target" label="Cameras to analyse" value={target} options={agent.report.targets.map((choice) => ({ value: choice, label: targetLabel(choice) }))} onChange={setTarget} />
+      <FieldRow id="report-minutes" label="Last minutes" size="short" inputMode="numeric" value={minutes} onChange={setMinutes} />
+      <div className="settings-actions">
+        <Button disabled={!running} onClick={() => void analyse()}>
+          Analyse recent events
+        </Button>
+        {!running && <span>Turn on the security agent and save first.</span>}
       </div>
     </>
   );

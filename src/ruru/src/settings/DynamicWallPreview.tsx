@@ -43,7 +43,7 @@ export default function DynamicWallPreview({ cameras, layout, heroSlots, priorit
           })}
         </div>
       </div>
-      {note && <p className="field-hint">{note}</p>}
+      {note && <p className="dynamic-preview-note">{note}</p>}
     </div>
   );
 }

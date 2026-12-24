@@ -1,4 +1,4 @@
-import Dialog from "../app/Dialog";
+import Question from "../ui/Question";
 
 interface LeaveDialogProps {
   children?: string;
@@ -7,17 +7,5 @@ interface LeaveDialogProps {
 }
 
 export default function LeaveDialog({ children = "Your changes on this page have not been saved, and will be lost.", onStay, onLeave }: LeaveDialogProps) {
-  return (
-    <Dialog title="Leave without saving?" className="ask-dialog" onClose={onStay}>
-      <p>{children}</p>
-      <div className="dialog-foot">
-        <button type="button" data-autofocus onClick={onStay}>
-          Stay
-        </button>
-        <button type="button" className="is-danger" onClick={onLeave}>
-          Leave
-        </button>
-      </div>
-    </Dialog>
-  );
+  return <Question danger title="Leave without saving?" about={children} yes="Leave" no="Stay" onYes={onLeave} onNo={onStay} />;
 }

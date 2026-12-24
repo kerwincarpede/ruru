@@ -1,11 +1,8 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import SettingsDialog from "./SettingsDialog";
-import { DEFAULT_MQTT_SETTINGS, DEFAULT_WALL_OPTIONS, type HostControlsStatus, type MqttSettings, type Settings } from "../app/api";
-import { mockCommands, type CommandCall } from "../test/mockCommands";
-function mqttCalls(calls: CommandCall[]): CommandCall[] {
-  return calls.filter(({ cmd }) => cmd !== "host_controls_status");
-}
+import { DEFAULT_MQTT_SETTINGS, DEFAULT_WALL_OPTIONS, type MqttSettings, type Settings } from "../app/api";
+import { mockCommands } from "../test/mockCommands";
 
 const empty: Settings = { frigateUrl: null, fullScreen: false, wall: DEFAULT_WALL_OPTIONS, updateChannel: "stable", autoUpdate: false, mqtt: DEFAULT_MQTT_SETTINGS, layouts: {}, dynamicWalls: {} };
 
@@ -35,7 +32,7 @@ describe("SettingsDialog Home Assistant page", () => {
   it("starts off, with the usual port and prefixes", () => {
     openHomeAssistant();
     expect(screen.getByRole("heading", { name: "Home Assistant" })).toBeInTheDocument();
-    expect(screen.getByRole("checkbox", { name: "Connect to Home Assistant" })).not.toBeChecked();
+    expect(screen.getByRole("switch", { name: "Connect to Home Assistant" })).not.toBeChecked();
     expect(screen.getByLabelText("Port")).toHaveValue("1883");
     expect(screen.getByRole("region", { name: "MQTT broker" })).toContainElement(screen.getByLabelText("Broker"));
     expect(screen.getByRole("region", { name: "MQTT topics" })).toContainElement(screen.getByLabelText("Discovery prefix"));
@@ -54,7 +51,7 @@ describe("SettingsDialog Home Assistant page", () => {
     type("Password", "secret");
     fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
     expect(await screen.findByText("Connected to the broker at ha.local:1883.")).toBeInTheDocument();
-    expect(mqttCalls(calls)).toEqual([
+    expect(calls).toEqual([
       {
         cmd: "test_mqtt",
         payload: {
@@ -86,17 +83,17 @@ describe("SettingsDialog Home Assistant page", () => {
     type("Port", "70000");
     fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Enter a port from 1 to 65535.");
-    expect(mqttCalls(calls)).toEqual([]);
+    expect(calls).toEqual([]);
   });
 
   it("moves the usual port along with TLS", () => {
     openHomeAssistant();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Use TLS" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Use TLS" }));
     expect(screen.getByLabelText("Port")).toHaveValue("8883");
-    fireEvent.click(screen.getByRole("checkbox", { name: "Use TLS" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Use TLS" }));
     expect(screen.getByLabelText("Port")).toHaveValue("1883");
     type("Port", "1884");
-    fireEvent.click(screen.getByRole("checkbox", { name: "Use TLS" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Use TLS" }));
     expect(screen.getByLabelText("Port")).toHaveValue("1884");
   });
 
@@ -105,11 +102,11 @@ describe("SettingsDialog Home Assistant page", () => {
     const calls = mockCommands({ save_mqtt: () => saved });
     const { onMqttSaved, onClose } = openHomeAssistant({ host: "ha.local", username: "ruru", passwordStorage: "keychain" });
     expect(screen.getByLabelText("Password")).toHaveAttribute("placeholder", "Saved");
-    fireEvent.click(screen.getByRole("checkbox", { name: "Connect to Home Assistant" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Connect to Home Assistant" }));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onMqttSaved).toHaveBeenCalledWith(saved));
     expect(onClose).toHaveBeenCalled();
-    expect(mqttCalls(calls)).toEqual([
+    expect(calls).toEqual([
       {
         cmd: "save_mqtt",
         payload: {
@@ -126,9 +123,11 @@ describe("SettingsDialog Home Assistant page", () => {
     type("Password", "typo");
     type("Password", "");
     expect(screen.getByLabelText("Password")).toHaveAttribute("placeholder", "Saved");
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    type("Username", "wall");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(mqttCalls(calls)).toHaveLength(1));
-    expect(mqttCalls(calls)[0].payload).toMatchObject({ password: null });
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0].payload).toMatchObject({ password: null });
   });
 
   it("says the keychain holds a saved password", () => {
@@ -148,7 +147,7 @@ describe("SettingsDialog Home Assistant page", () => {
       },
     });
     const { onClose } = openHomeAssistant();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Connect to Home Assistant" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Connect to Home Assistant" }));
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     type("Broker", "ha.local");
     type("Discovery prefix", "home assistant");
@@ -164,38 +163,6 @@ describe("SettingsDialog Home Assistant page", () => {
     type("Port", "port");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Enter a port from 1 to 65535.");
-    expect(mqttCalls(calls)).toEqual([]);
-  });
-
-  it("tests host controls on Enter in their fields instead of saving the broker", async () => {
-    const status: HostControlsStatus = {
-      supported: true,
-      enabled: false,
-      connected: false,
-      cleanupPending: false,
-      message: null,
-      rebootEnabled: false,
-      rebootAvailable: false,
-      rebootCanAuthorise: false,
-      rebootMessage: null,
-    };
-    const calls = mockCommands({
-      host_controls_status: () => status,
-      test_host_controls: () => null,
-      save_mqtt: () => empty,
-    });
-    const { onClose } = openHomeAssistant({ enabled: true, host: "ha.local" });
-    expect(await screen.findByRole("region", { name: "Host controls" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Enable host controls" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: /Use Ruru’s Home Assistant account/ }));
-    type("Host controls MQTT username", "agent");
-    type("Host controls MQTT password", "password");
-    const password = screen.getByLabelText<HTMLInputElement>("Host controls MQTT password");
-    if (fireEvent.keyDown(password, { key: "Enter" })) password.form?.requestSubmit();
-    expect(await screen.findByText("Connected with the host controls account.")).toBeVisible();
-    expect(calls).toContainEqual({ cmd: "test_host_controls", payload: { credentials: { shared: false, username: "agent", password: "password" } } });
-    expect(calls.map(({ cmd }) => cmd)).not.toContain("save_mqtt");
-    expect(onClose).not.toHaveBeenCalled();
-    expect(password).toHaveValue("password");
+    expect(calls).toEqual([]);
   });
 });

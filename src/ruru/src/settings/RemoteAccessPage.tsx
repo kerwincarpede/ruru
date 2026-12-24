@@ -1,11 +1,23 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { remoteAccess, saveRemoteAccess, type RemoteAccess, type RemoteAccessInput } from "../app/api";
 import PasswordDialog from "./PasswordDialog";
-import SaveBar from "./SaveBar";
+import { FieldRow, Group, Note, Row, Standing, SwitchRow, Wrong } from "./rows";
+import { message } from "./securityText";
+import SettingsForm from "./SettingsForm";
 
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+interface Problem {
+  field: string | null;
+  message: string;
 }
+
+const SIGNS: [RegExp, string][] = [
+  [/enter a port/i, "remote-port"],
+  [/proxy's IP address/i, "remote-proxy"],
+  [/address you will open/i, "remote-address"],
+  [/password for remote access|password of at least|password is too long/i, "remote-password"],
+];
+
+const problemFrom = (text: string): Problem => ({ field: SIGNS.find(([sign]) => sign.test(text))?.[1] ?? null, message: text });
 
 interface Draft {
   enabled: boolean;
@@ -20,7 +32,6 @@ const draftOf = (saved: RemoteAccess): Draft => ({ enabled: saved.enabled, addre
 const WARNING = "With a wrong address, port or proxy, no browser can open Ruru, and you can only put it right on Ruru’s computer.";
 
 interface RemoteAccessPageProps {
-  onClose?: () => void;
   remote?: boolean;
 }
 
@@ -36,14 +47,17 @@ function outcome(before: RemoteAccess, now: RemoteAccess, newPassword: boolean):
   return newPassword ? "Saved. Sign in with the new password." : "Saved. Remote access starts again in a moment.";
 }
 
-export default function RemoteAccessPage({ onClose, remote = false }: RemoteAccessPageProps) {
-  const [Title, Section] = remote ? (["h1", "h2"] as const) : (["h3", "h4"] as const);
+export default function RemoteAccessPage({ remote = false }: RemoteAccessPageProps) {
   const [confirming, setConfirming] = useState<RemoteAccessInput | null>(null);
   const [notice, setNotice] = useState<ReactNode>(null);
   const [saved, setSaved] = useState<RemoteAccess | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (problem?.field) form.current?.querySelector<HTMLElement>(`#${problem.field}`)?.focus();
+  }, [problem]);
 
   useEffect(() => {
     let current = true;
@@ -54,7 +68,7 @@ export default function RemoteAccessPage({ onClose, remote = false }: RemoteAcce
         setDraft(draftOf(now));
       },
       (failure: unknown) => {
-        if (current) setError(message(failure));
+        if (current) setProblem({ field: null, message: message(failure) });
       },
     );
     return () => {
@@ -64,7 +78,7 @@ export default function RemoteAccessPage({ onClose, remote = false }: RemoteAcce
 
   const change = (next: Partial<Draft>) => {
     setDraft((now) => now && { ...now, ...next });
-    setError(null);
+    setProblem(null);
     setNotice(null);
   };
 
@@ -75,125 +89,117 @@ export default function RemoteAccessPage({ onClose, remote = false }: RemoteAcce
     setDraft(draftOf(now));
   };
 
-  const save = async (event: FormEvent) => {
-    event.preventDefault();
+  const save = async () => {
     if (!draft) return;
     const port = /^\d+$/.test(draft.port.trim()) ? Number(draft.port.trim()) : 0;
-    if (port < 1024 || port > 65535) return setError("Enter a port from 1024 to 65535.");
-    setError(null);
+    if (port < 1024 || port > 65535) return setProblem({ field: "remote-port", message: "Enter a port from 1024 to 65535." });
+    setProblem(null);
     const input = { enabled: draft.enabled, address: draft.address, port, proxy: draft.proxy, password: draft.password || null };
     if (remote) return setConfirming(input);
     setSaving(true);
     try {
       await store(input);
     } catch (failure) {
-      setError(message(failure));
+      setProblem(problemFrom(message(failure)));
     }
     setSaving(false);
   };
 
   const unsaved = draft !== null && saved !== null && JSON.stringify(draft) !== JSON.stringify(draftOf(saved));
-  const form = (
-    <form className="settings-body" onSubmit={save}>
-      <Title className="settings-title">Remote access</Title>
-      <div className="settings-content">
-        {draft && saved && (
-          <>
-            <label className="check">
-              <input type="checkbox" checked={draft.enabled} data-autofocus onChange={(event) => change({ enabled: event.target.checked })} />
-              Change settings from a browser
-            </label>
-            <p className="field-hint">
-              Opens settings, the wall’s layout and saved incidents in a browser, through a reverse proxy you run, such as Caddy. Never your cameras live.
-            </p>
-            <div className="settings-results" aria-live="polite">
-              {notice && <p className="test-ok">{notice}</p>}
-              {!notice && saved.running && <p className="security-state is-line is-well">Remote access is on. Ruru is waiting for the proxy on port {saved.port}.</p>}
-              {saved.error && (
-                <p className="test-failed" role="alert">
-                  {saved.error}
-                </p>
-              )}
-            </div>
-            {remote && (
-              <p className="security-warning" role="note">
-                {WARNING}
-              </p>
-            )}
-            <section className="settings-section" aria-labelledby="remote-browser-title">
-              <Section id="remote-browser-title">In the browser</Section>
-              <div className="field">
-                <label className="field-label" htmlFor="remote-address">
-                  Address
-                </label>
-                <input id="remote-address" type="text" inputMode="url" value={draft.address} placeholder="https://ruru.example.net" autoComplete="off" spellCheck={false} aria-describedby="remote-address-hint" onChange={(event) => change({ address: event.target.value })} />
-                <span id="remote-address-hint" className="field-hint">
-                  The https:// address your proxy gives Ruru.
-                </span>
-              </div>
-              <div className="field">
-                <label className="field-label" htmlFor="remote-password">
-                  Password
-                </label>
-                <input id="remote-password" type="password" value={draft.password} placeholder={saved.passwordSet ? "Saved" : ""} autoComplete="new-password" aria-describedby="remote-password-hint" onChange={(event) => change({ password: event.target.value })} />
-                <span id="remote-password-hint" className="field-hint">
-                  At least 12 characters. It signs in as the owner. A new password signs everyone out and stops every alert link.
-                </span>
-              </div>
-            </section>
-            <section className="settings-section" aria-labelledby="remote-proxy-title">
-              <Section id="remote-proxy-title">For the proxy</Section>
-              <div className="field-row">
-                <div className="field field-grow">
-                  <label className="field-label" htmlFor="remote-proxy">
-                    Allowed proxy
-                  </label>
-                  <input id="remote-proxy" type="text" value={draft.proxy} placeholder="192.168.1.10" autoComplete="off" spellCheck={false} aria-describedby="remote-proxy-hint" onChange={(event) => change({ proxy: event.target.value })} />
-                </div>
-                <div className="field field-port">
-                  <label className="field-label" htmlFor="remote-port">
-                    Port
-                  </label>
-                  <input id="remote-port" type="text" inputMode="numeric" value={draft.port} onChange={(event) => change({ port: event.target.value })} />
-                </div>
-              </div>
-              <span id="remote-proxy-hint" className="field-hint">
-                The proxy’s IP address. Ruru refuses every other computer. Use 127.0.0.1 when the proxy runs on {remote ? "Ruru’s" : "this"} computer.
-              </span>
-              {saved.certificate && (
-                <div className="field">
-                  <label className="field-label" htmlFor="remote-certificate">
-                    Certificate
-                  </label>
-                  <textarea id="remote-certificate" className="certificate" readOnly rows={5} value={saved.certificate} aria-describedby="remote-certificate-hint" onFocus={(event) => event.target.select()} />
-                  <span id="remote-certificate-hint" className="field-hint certificate-path">
-                    Tell the proxy to trust this certificate, for the name {saved.certificateName}. It is also in {saved.certificatePath}.
-                  </span>
-                </div>
-              )}
-            </section>
-          </>
-        )}
-      </div>
-      <SaveBar unsaved={unsaved} error={error} saving={saving} disabled={!draft} remote={remote} closing="Close" onClose={onClose} />
-    </form>
-  );
+  const wrong = (field: string) => (problem?.field === field ? problem.message : null);
   const moves = confirming && saved && (confirming.address.trim() !== saved.address || confirming.port !== saved.port || confirming.proxy.trim() !== saved.proxy);
   return (
-    <>
-      {form}
+    <SettingsForm
+      form={form}
+      onSave={() => void save()}
+      unsaved={unsaved}
+      error={problem && !problem.field ? problem.message : null}
+      saving={saving}
+      disabled={!draft}
+      offered={saved !== null && saved.enabled && !saved.running}
+      remote={remote}
+      onDiscard={() => {
+        setDraft(saved && draftOf(saved));
+        setProblem(null);
+      }}
+    >
+      {!draft && !problem && <Note>Loading…</Note>}
+      {draft && saved && (
+        <>
+          <Group>
+            <SwitchRow
+              id="remote-enabled"
+              label="Change settings from a browser"
+              hint="Opens settings, the wall’s layout and saved incidents in a browser, through a reverse proxy you run, such as Caddy. Never your cameras live."
+              checked={draft.enabled}
+              onChange={(enabled) => change({ enabled })}
+            />
+            {(notice || saved.running || saved.error) && (
+              <Row>
+                <div className="settings-row-about" aria-live="polite">
+                  {notice && <p className="settings-well">{notice}</p>}
+                  {!notice && saved.running && <Standing mood="well">Remote access is on. Ruru is waiting for the proxy on port {saved.port}.</Standing>}
+                  {saved.error && <Wrong>{saved.error}</Wrong>}
+                </div>
+              </Row>
+            )}
+          </Group>
+          {remote && <Note warning>{WARNING}</Note>}
+          <Group title="In the browser">
+            <FieldRow id="remote-address" label="Address" hint="The https:// address your proxy gives Ruru." size="wide" inputMode="url" value={draft.address} placeholder="https://ruru.example.net" wrong={wrong("remote-address")} onChange={(address) => change({ address })} />
+            <FieldRow
+              id="remote-password"
+              label="Password"
+              hint="At least 12 characters. It signs in as the owner. A new password signs everyone out and stops every alert link."
+              type="password"
+              autoComplete="new-password"
+              value={draft.password}
+              placeholder={saved.passwordSet ? "Saved" : ""}
+              wrong={wrong("remote-password")}
+              onChange={(password) => change({ password })}
+            />
+          </Group>
+          <Group title="For the proxy">
+            <FieldRow
+              id="remote-proxy"
+              label="Allowed proxy"
+              hint={`The proxy’s IP address. Ruru refuses every other computer. Use 127.0.0.1 when the proxy runs on ${remote ? "Ruru’s" : "this"} computer.`}
+              value={draft.proxy}
+              placeholder="192.168.1.10"
+              wrong={wrong("remote-proxy")}
+              onChange={(proxy) => change({ proxy })}
+            />
+            <FieldRow id="remote-port" label="Port" size="short" inputMode="numeric" value={draft.port} wrong={wrong("remote-port")} onChange={(port) => change({ port })} />
+            {saved.certificate && (
+              <FieldRow
+                id="remote-certificate"
+                label="Certificate"
+                hint={`Tell the proxy to trust this certificate, for the name ${saved.certificateName}. It is also in ${saved.certificatePath}.`}
+                long
+                size="wide"
+                readOnly
+                value={saved.certificate}
+                onChange={() => {}}
+                onFocus={(event) => event.target.select()}
+              />
+            )}
+          </Group>
+        </>
+      )}
       {confirming && (
         <PasswordDialog
+          danger={!confirming.enabled}
           title={confirming.enabled ? "Change remote access" : "Turn off remote access"}
           action={confirming.enabled ? "Save" : "Turn off"}
           onConfirm={(password) => store(confirming, password)}
           onClose={() => setConfirming(null)}
         >
-          {!confirming.enabled && <p className="security-warning">Every browser loses Ruru, this one too. You can only turn it on again on Ruru’s computer.</p>}
-          {confirming.enabled && moves && <p className="security-warning">{WARNING}</p>}
-          {confirming.enabled && confirming.password && <p>The new password signs everyone out and stops every alert link. Enter the present one below.</p>}
+          {!confirming.enabled && "Every browser loses Ruru, this one too. You can only turn it on again on Ruru’s computer."}
+          {confirming.enabled && moves && WARNING}
+          {confirming.enabled && moves && confirming.password && " "}
+          {confirming.enabled && confirming.password && "The new password signs everyone out and stops every alert link. Enter the present one below."}
         </PasswordDialog>
       )}
-    </>
+    </SettingsForm>
   );
 }
