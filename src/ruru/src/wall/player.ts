@@ -33,6 +33,9 @@ export const OVERRUN_MS = 1000;
 export const HOLD_MS = 100;
 export const HOLD_LIMIT_MS = 150;
 export const SAMPLE_WAIT_MS = 1000;
+export const LATE_SAMPLES = 2;
+export const CATCH_UP_EVERY_MS = 60 * 1000;
+const LATE_SHARE = 0.5;
 const OFFSET_ERROR_S = 0.01;
 const RETRY_SPREAD = 0.25;
 const BEFORE_KEY_S = 0.001;
@@ -430,6 +433,8 @@ export class Go2rtcPlayer {
     let measured = false;
     let counting = false;
     let lastPresented = 0;
+    let lateSamples = 0;
+    let caughtUpAt = -Infinity;
     const countFrame = (chunk: ArrayBuffer): Queued => {
       counters.arrived();
       if (arrivals++ === 0) this.restartClock?.();
@@ -484,11 +489,14 @@ export class Go2rtcPlayer {
           due.shift();
           turns++;
         }
-        if (counting && turns > delta) {
-          dropped += turns - delta;
-          counters.dropped(turns - delta);
+        const missed = counting ? Math.max(0, turns - delta) : 0;
+        if (missed > 0) {
+          dropped += missed;
+          counters.dropped(missed);
         }
+        lateSamples = missed > turns * LATE_SHARE ? lateSamples + 1 : 0;
         counting = measured = true;
+        if (lateSamples >= LATE_SAMPLES) catchUp();
       }
       frameCallback = undefined;
       endSample();
@@ -545,6 +553,7 @@ export class Go2rtcPlayer {
       offset = undefined;
       unsent = queue.length > 0 || needsKey;
       counting = false;
+      lateSamples = 0;
       underSince = overSince = undefined;
       flush();
     };
@@ -618,6 +627,19 @@ export class Go2rtcPlayer {
       video.pause();
       return false;
     };
+    const skip = (end: number, goal: number) => {
+      underSince = overSince = undefined;
+      counters.skipped();
+      counting = false;
+      lateSamples = 0;
+      jump(end, goal);
+    };
+    const catchUp = () => {
+      const now = performance.now();
+      if (now - caughtUpAt < CATCH_UP_EVERY_MS || waiting || waking || resting() || video.seeking || video.buffered.length === 0) return;
+      caughtUpAt = now;
+      skip(video.buffered.end(video.buffered.length - 1), target());
+    };
     const keepUp = () => {
       if (!buffer || buffer.updating || resting() || (waking && unsent) || !video.buffered || video.buffered.length === 0) return;
       const end = video.buffered.end(video.buffered.length - 1);
@@ -666,10 +688,7 @@ export class Go2rtcPlayer {
       overSince = behind > goal + OVERRUN_S ? (overSince ?? now) : undefined;
       underSince = behind < goal - UNDERRUN_S ? (underSince ?? now) : undefined;
       if (behind > keep || (overSince !== undefined && now - overSince >= OVERRUN_MS)) {
-        overSince = undefined;
-        counters.skipped();
-        counting = false;
-        jump(end, goal);
+        skip(end, goal);
       } else if (underSince !== undefined && now - underSince >= UNDERRUN_MS) {
         underSince = undefined;
         waiting = true;
