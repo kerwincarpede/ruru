@@ -1284,3 +1284,14 @@ label.settings-row-about {
     transition: none;
   }
 }
+
+.settings-box:has(> .live-bar) {
+  --live: 44px;
+
+  position: relative;
+  padding-top: var(--live);
+}
+
+:root .settings-box > .live-bar ~ .settings-page {
+  top: var(--live);
+}

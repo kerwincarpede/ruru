@@ -282,6 +282,23 @@ describe("while something is going on", () => {
     render(<BrowserApp />);
     expect(await screen.findByRole("link", { name: /^Happening now: Someone outside/ })).toHaveAttribute("href", "/incidents/c3");
   });
+
+  it.each(["/settings/people", "/activity/1000-ab"])("is told over %s, which covers the page", async (address) => {
+    incidents = [alarm(), gate];
+    window.history.replaceState(null, "", address);
+    render(<BrowserApp />);
+    const page = await screen.findByRole("dialog");
+    expect(await within(page).findByRole("link", { name: /^Alarm: / })).toHaveAttribute("href", "/incidents/c3");
+  });
+
+  it("is not told over its own activity", async () => {
+    incidents = [alarm(), gate];
+    window.history.replaceState(null, "", "/activity/c3");
+    render(<BrowserApp />);
+    const page = await screen.findByRole("dialog");
+    await within(page).findByRole("button", { name: /close/i });
+    expect(within(page).queryByRole("link", { name: /^Alarm: / })).toBeNull();
+  });
 });
 
 describe("what is wrong, on Home", () => {

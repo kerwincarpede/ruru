@@ -15,6 +15,11 @@
   text-decoration: none;
 }
 
+.activity > .live-bar {
+  position: relative;
+  flex: none;
+}
+
 .live-bar:focus-visible {
   outline-color: var(--on-red);
   outline-offset: -4px;

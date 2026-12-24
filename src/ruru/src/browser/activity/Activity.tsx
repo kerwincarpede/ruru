@@ -18,6 +18,7 @@ import { namesIn, rang } from "../cause";
 import { live } from "../checks";
 import { useDetail, useDetailsOf } from "../details";
 import { replacePath, visitNow } from "../history";
+import { LiveOver } from "../home/LiveBar";
 import { useMedia } from "../hooks";
 import { usePlace } from "../incidents/usePlace";
 import { useKeys } from "../keys";
@@ -55,6 +56,7 @@ function usePace(on: boolean): number {
 }
 
 interface FrameProps {
+  incident?: string;
   title: string;
   about: ReactNode;
   mode: "incident" | "day";
@@ -66,10 +68,11 @@ interface FrameProps {
   children: ReactNode;
 }
 
-function Frame({ title, about, mode, earlier, later, onMode, handle, onClose, children }: FrameProps) {
+function Frame({ incident, title, about, mode, earlier, later, onMode, handle, onClose, children }: FrameProps) {
   useKeys({ ArrowUp: () => later.go?.(), ArrowDown: () => earlier.go?.() }, { over: true });
   return (
     <div className={`activity is-${mode}`}>
+      <LiveOver besides={incident} />
       <header className="activity-head handle" {...handle}>
         <IconButton className="activity-close" icon="chevron-down" label="Close Activity" hint="Close (Esc)" kind="flat" onClick={onClose} />
         <div className="activity-title">
@@ -183,6 +186,7 @@ export default function Activity({ incident, day, handle, onClose }: ActivityPro
     return (
       <Names value={names}>
         <Frame
+        incident={incident}
           {...shared}
           mode="incident"
           title={found?.title ?? "Activity"}

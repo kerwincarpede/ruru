@@ -4,7 +4,8 @@ import Icon from "../../ui/Icon";
 import Name from "../../ui/Name";
 import { incidentAddress } from "../address";
 import PageLink from "../PageLink";
-import { heard } from "./front";
+import { useSaved } from "../saved";
+import { heard, sorted } from "./front";
 
 export interface LiveBarProps {
   incident: IncidentItem;
@@ -19,4 +20,11 @@ export default function LiveBar({ incident }: LiveBarProps) {
       <em>Open</em>
     </PageLink>
   );
+}
+
+/** For what covers the whole page, where the shell's own bar can't be seen. */
+export function LiveOver({ besides }: { besides?: string }) {
+  const { items } = useSaved();
+  const [happening] = sorted(items ?? []).live;
+  return happening && happening.id !== besides ? <LiveBar incident={happening} /> : null;
 }

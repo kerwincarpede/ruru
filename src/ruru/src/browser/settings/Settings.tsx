@@ -20,6 +20,7 @@ import State, { Loading } from "../../ui/State";
 import { wallPlacements } from "../../wall/layout";
 import { SETTINGS, settingsAddress, type SettingsPage } from "../address";
 import { goBackTo } from "../history";
+import { LiveOver } from "../home/LiveBar";
 import { useLayout } from "../layout";
 import PageLink from "../PageLink";
 import { useTitle } from "../title";
@@ -181,6 +182,7 @@ export default function Settings({ page, admin, onClose, onSignOut, ...rest }: S
           Sign out
         </Button>
       }
+      above={<LiveOver />}
       back={
         <button type="button" className="settings-back" aria-label="Back to Settings" onClick={() => goBackTo(SETTINGS)}>
           <Icon name="chevron-left" />

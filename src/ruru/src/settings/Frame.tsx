@@ -14,6 +14,7 @@ interface FrameProps {
   chosen: boolean;
   list: ReactNode;
   foot?: ReactNode;
+  above?: ReactNode;
   back: ReactNode;
   saved?: boolean;
   revision?: number;
@@ -25,7 +26,7 @@ const reveal = ({ target, currentTarget }: FocusEvent<HTMLElement>) => {
   if (target !== currentTarget && target.matches(":focus-visible")) target.scrollIntoView?.({ block: "nearest" });
 };
 
-export default function Frame({ page, title, phone, chosen, list, foot, back, saved = false, revision, onClose, children }: FrameProps) {
+export default function Frame({ page, title, phone, chosen, list, foot, above, back, saved = false, revision, onClose, children }: FrameProps) {
   const box = useModal<HTMLDivElement>(onClose);
   const scroll = useRef<HTMLDivElement>(null);
   const side = useRef<HTMLDivElement>(null);
@@ -57,6 +58,7 @@ export default function Frame({ page, title, phone, chosen, list, foot, back, sa
       }}
     >
       <div ref={box} className={`settings-box${chosen ? " is-open" : ""}`} role="dialog" aria-modal="true" aria-label="Settings" tabIndex={-1}>
+        {above}
         <div ref={side} className="settings-list" inert={phone && chosen}>
           <header>
             <h2>Settings</h2>
