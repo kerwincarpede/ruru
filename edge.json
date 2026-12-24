@@ -1,31 +1,45 @@
 {
-  "version": "0.31.0",
-  "notes": "- Drag Details to the width you want, and keep it open\n- Give Home Assistant a message to read out about each incident",
-  "pub_date": "2026-12-24T07:35:05Z",
+  "version": "0.32.0",
+  "notes": "- Drag Details to the width you want, and keep it open\n- Give Home Assistant a message to read out about each incident\n- Make the desktop settings dialog larger and blur the page behind it",
+  "pub_date": "2026-12-24T07:43:56Z",
   "platforms": {
     "linux-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK24vLytNeGt5aVZZVWFXaWZHRTBYRzIwQXdYcEFHQXJOU3lBb2Y0OGdJdHhUYXMxdG9zNUdRaHVDNFlQREhORlF4OTdYVDM0b200UTVZSTNtUWZzZXd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDk3Njc4CWZpbGU6UnVydV8wLjMxLjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjMxLjAKSlhWZGMvN3dYL3BudGVwWVJOZHI1dHVkNTJHR0V6dUJmazZJZDArTzVhTDh5djJMd0xmdDVBYTVXNktVdklvZjA5WDMwckZScEh1Sy8rYnU2aHVKRGc9PQo=",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.31.0/Ruru_0.31.0_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2w3dVJUOGs1cWJaalpXbVpETVB2Q3VDSnVCaUVSTTFHSG5VMFhmWFNUWlgrZUVieTNWL3VWL29ZcDhxNUhnWmNoTWUrSzRJM2ZPSUpoNERrdGZaeVFjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDk4MTkyCWZpbGU6UnVydV8wLjMyLjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjMyLjAKSnZML0lqMGJ0TU9qZW9IQU44OHFDSnl2UUpSb0RTZmpJNnNvL2V5WGhXVVNlem9PNWtHMnU3RW9yWlMzUFozQjVmM2MvZDNZcWQzWTVoekU0Y2prQUE9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.32.0/Ruru_0.32.0_amd64.AppImage"
     },
     "linux-x86_64-appimage": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK24vLytNeGt5aVZZVWFXaWZHRTBYRzIwQXdYcEFHQXJOU3lBb2Y0OGdJdHhUYXMxdG9zNUdRaHVDNFlQREhORlF4OTdYVDM0b200UTVZSTNtUWZzZXd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDk3Njc4CWZpbGU6UnVydV8wLjMxLjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjMxLjAKSlhWZGMvN3dYL3BudGVwWVJOZHI1dHVkNTJHR0V6dUJmazZJZDArTzVhTDh5djJMd0xmdDVBYTVXNktVdklvZjA5WDMwckZScEh1Sy8rYnU2aHVKRGc9PQo=",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.31.0/Ruru_0.31.0_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2w3dVJUOGs1cWJaalpXbVpETVB2Q3VDSnVCaUVSTTFHSG5VMFhmWFNUWlgrZUVieTNWL3VWL29ZcDhxNUhnWmNoTWUrSzRJM2ZPSUpoNERrdGZaeVFjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDk4MTkyCWZpbGU6UnVydV8wLjMyLjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjMyLjAKSnZML0lqMGJ0TU9qZW9IQU44OHFDSnl2UUpSb0RTZmpJNnNvL2V5WGhXVVNlem9PNWtHMnU3RW9yWlMzUFozQjVmM2MvZDNZcWQzWTVoekU0Y2prQUE9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.32.0/Ruru_0.32.0_amd64.AppImage"
     },
     "linux-x86_64-deb": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2p0YTBzSWxXU0x3Y1BWMjM1ako1UGNvbjRzeVV5SDZ0N0xWcytLbFRrcWozY0NPbXBZNDF0MVYvbHI0UUZ2R3pRd2d1SUFZZnU5MllHbGRaRXVOR3c0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDk3Njc4CWZpbGU6UnVydV8wLjMxLjBfYW1kNjQuZGViCXZlcnNpb246MC4zMS4wClo2RXlSdm9oT2dzRnJVSkd6MWl4YTVHVnRyRDd1aWNUS0lHUGZ6MWh5VjRUV3ZxaUdsZVB0VUNsWU5BdVZGZk5IOFA3c2xQTDc5ZzZVK3JjSDl3UEN3PT0K",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.31.0/Ruru_0.31.0_amd64.deb"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK21UU0VKNERjd0x5UnBrRE9JYnVveHN6RndyREhXL3VmNzdSYUZiV0NYZldSRzlMNHRTelNURzZoUXpDOWpNMUhUemVFaXVVNFRURVY0Q2Y0N0JTNFFFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDk4MTkyCWZpbGU6UnVydV8wLjMyLjBfYW1kNjQuZGViCXZlcnNpb246MC4zMi4wCjJkTUJnTElDV2J2Yi9rVGtRaW9VejRraDJWODM5NkVlZE5UTXpOdGloUStOMEtaS2M3MFVhTVFwRDUwUkI4Z0ltY3MxUE1lSnN0RktQZWRBWTU4dUR3PT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.32.0/Ruru_0.32.0_amd64.deb"
     },
     "linux-x86_64-rpm": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK281K2R0RzRRdExaRFArYjBiK0hrVVFLTVF2RkdOcnJoeGFSd1hlQTc1MmlmRmlnZWtTdGFzeS9XaDBxNk04RlpTYlRuRkt6VVJxVHVoNmNmamNFU3d3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDk3Njc4CWZpbGU6UnVydS0wLjMxLjAtMS54ODZfNjQucnBtCXZlcnNpb246MC4zMS4wCkZIUy94VFA1eWNHMXNaVlF2cm1QdlJyZmZwQjF2Skt6ZkJmMEhYWFlSa2U1NjlFR3RiZjh3eXZsSzhtK0F6Njk0c0tjSnErY2lyNXBSYjlIWGFVNEJBPT0K",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.31.0/Ruru-0.31.0-1.x86_64.rpm"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3A0TTBtTEl5dFZ4OEdML083ZCtueWt4MjdvMW9TYXo0cklIS2g0dStmaFV5TFY5NWxSK0RjWXNoRTA0Q3hlRDF4T2JpN29NYVZBcC9hVSt4UUtXalFnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDk4MTkyCWZpbGU6UnVydS0wLjMyLjAtMS54ODZfNjQucnBtCXZlcnNpb246MC4zMi4wCmpDL3YrUnlXbmpyNFlpa1VuVzVibDFBL091OUhReng2ajVlRVI1MEtPVDZFRUF1dnk1eU5TbHJJdWt6cGpKSWNBVndDWHBVVkVZamQ1LytwcG1XYUR3PT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.32.0/Ruru-0.32.0-1.x86_64.rpm"
     }
   },
   "changes": [
+    {
+      "version": "0.32.0",
+      "items": [
+        "Drag Details to the width you want, and keep it open",
+        "Give Home Assistant a message to read out about each incident",
+        "Make the desktop settings dialog larger and blur the page behind it"
+      ]
+    },
     {
       "version": "0.31.0",
       "items": [
         "Drag Details to the width you want, and keep it open",
         "Give Home Assistant a message to read out about each incident"
+      ]
+    },
+    {
+      "version": "0.30.0",
+      "items": [
+        "Drag Details to the width you want, and keep it open"
       ]
     },
     {
@@ -317,20 +331,6 @@
       "version": "0.2.0",
       "items": [
         "Install Ruru on Linux with one command"
-      ]
-    },
-    {
-      "version": "0.1.2",
-      "items": [
-        "Show every Frigate camera live on a wall"
-      ]
-    },
-    {
-      "version": "0.1.1",
-      "items": [
-        "Scaffold the Ruru app",
-        "Check and build every PR on all platforms",
-        "Release Edge builds and promote them to Stable"
       ]
     }
   ]
