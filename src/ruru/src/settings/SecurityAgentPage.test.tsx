@@ -675,6 +675,7 @@ describe("SecurityAgentPage", () => {
     expect(screen.getByText("Choose Test to list your entities.")).toBeInTheDocument();
     fireEvent.click(test);
     expect(await screen.findByText("Connected. Found 3 entities.")).toBeInTheDocument();
+    expect(within(screen.getByRole("group", { name: "Sensors" })).getByText(/^Choose the sensors that can set off your alarm/)).toBeInTheDocument();
     type("Find an entity", "nothing");
     expect(screen.getByText("Nothing found.")).toBeInTheDocument();
     type("Find an entity", "shed");

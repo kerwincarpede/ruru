@@ -1,4 +1,8 @@
-use std::time::Duration;
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use bytes::BytesMut;
 use rumqttc::{QoS, mqttbytes::v4};
@@ -10,7 +14,7 @@ use tokio::{
 };
 
 use futures_util::{SinkExt, StreamExt};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use tokio_tungstenite::tungstenite::Message;
 
 use super::wire::Request;
@@ -23,8 +27,128 @@ pub fn answer(person: &str, threat: &str) -> Value {
     })
 }
 
+#[derive(Clone, Default)]
+pub struct By {
+    pub id: &'static str,
+    pub parent: Option<&'static str>,
+    pub user: Option<&'static str>,
+}
+
+pub fn by(id: &'static str) -> By {
+    By {
+        id,
+        ..By::default()
+    }
+}
+
+pub fn after(id: &'static str, parent: &'static str) -> By {
+    By {
+        parent: Some(parent),
+        ..by(id)
+    }
+}
+
+struct Entity {
+    state: String,
+    attributes: Map<String, Value>,
+    by: By,
+    changed: f64,
+    updated: f64,
+}
+
+#[derive(Default)]
+pub struct House(BTreeMap<String, Entity>);
+
+impl House {
+    fn whole(entity: &Entity) -> Value {
+        let By { id, parent, user } = &entity.by;
+        let context = if parent.is_none() && user.is_none() {
+            json!(id)
+        } else {
+            json!({ "id": id, "parent_id": parent, "user_id": user })
+        };
+        let mut whole = json!({
+            "s": entity.state, "a": entity.attributes, "c": context, "lc": entity.changed,
+        });
+        if entity.updated != entity.changed {
+            whole["lu"] = json!(entity.updated);
+        }
+        whole
+    }
+
+    pub fn all(&self) -> Value {
+        let all: Map<_, _> = self
+            .0
+            .iter()
+            .map(|(id, entity)| (id.clone(), Self::whole(entity)))
+            .collect();
+        json!({ "a": all })
+    }
+
+    pub fn write(&mut self, id: &str, state: &str, attributes: Value, by: By, at: f64) -> Value {
+        let mut new = Entity {
+            state: state.into(),
+            attributes: attributes.as_object().unwrap().clone(),
+            by,
+            changed: at,
+            updated: at,
+        };
+        let Some(old) = self.0.remove(id) else {
+            let whole = Self::whole(&new);
+            self.0.insert(id.into(), new);
+            return json!({ "a": { id: whole } });
+        };
+        let mut added = json!({});
+        if old.state == new.state {
+            new.changed = old.changed;
+            added["lu"] = json!(new.updated);
+        } else {
+            added["s"] = json!(new.state);
+            added["lc"] = json!(new.changed);
+        }
+        let mut context = Map::new();
+        if old.by.parent != new.by.parent {
+            context.insert("parent_id".into(), json!(new.by.parent));
+        }
+        if old.by.user != new.by.user {
+            context.insert("user_id".into(), json!(new.by.user));
+        }
+        if !context.is_empty() {
+            if old.by.id != new.by.id {
+                context.insert("id".into(), json!(new.by.id));
+            }
+            added["c"] = context.into();
+        } else if old.by.id != new.by.id {
+            added["c"] = json!(new.by.id);
+        }
+        let mut changes = json!({});
+        let more: Map<_, _> = new
+            .attributes
+            .iter()
+            .filter(|(name, value)| old.attributes.get(*name) != Some(value))
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect();
+        if !more.is_empty() {
+            added["a"] = more.into();
+        }
+        let gone: Vec<_> = old
+            .attributes
+            .keys()
+            .filter(|name| !new.attributes.contains_key(*name))
+            .collect();
+        if !gone.is_empty() {
+            changes["-"] = json!({ "a": gone });
+        }
+        changes["+"] = added;
+        self.0.insert(id.into(), new);
+        json!({ "c": { id: changes } })
+    }
+}
+
 pub struct HomeStand {
     pub url: String,
+    pub first: Arc<Mutex<Value>>,
+    pub registry: Arc<Mutex<Value>>,
     pub send: UnboundedSender<Value>,
     pub heard: UnboundedReceiver<Value>,
 }
@@ -34,12 +158,19 @@ pub async fn home_assistant(first: Value) -> HomeStand {
     let url = format!("http://{}", listener.local_addr().unwrap());
     let (hear, heard) = unbounded_channel();
     let (send, mut events) = unbounded_channel::<Value>();
+    let first = Arc::new(Mutex::new(first));
+    let now = first.clone();
+    let registry = Arc::new(Mutex::new(json!({ "success": true, "result": {
+        "platform": "alarmo", "unique_id": "alarmo_area_1755",
+    } })));
+    let entry = registry.clone();
     tokio::spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
             let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
             let hello = json!({ "type": "auth_required" }).to_string();
             socket.send(Message::text(hello)).await.unwrap();
             let mut following = None;
+            let mut registry = Value::Null;
             loop {
                 let answers = tokio::select! {
                     message = socket.next() => {
@@ -59,9 +190,21 @@ pub async fn home_assistant(first: Value) -> HomeStand {
                             "auth" => vec![json!({ "type": "auth_invalid" })],
                             "subscribe_entities" => {
                                 following = Some(asked["id"].clone());
+                                let event = now.lock().unwrap().clone();
                                 vec![done, json!({
-                                    "id": asked["id"], "type": "event", "event": first,
+                                    "id": asked["id"], "type": "event", "event": event,
                                 })]
+                            }
+                            "config/entity_registry/get" => {
+                                registry = asked["id"].clone();
+                                let mut answer = entry.lock().unwrap().clone();
+                                if answer.is_null() {
+                                    vec![]
+                                } else {
+                                    answer["id"] = registry.clone();
+                                    answer["type"] = "result".into();
+                                    vec![answer]
+                                }
                             }
                             "get_states" => vec![json!({
                                 "id": asked["id"], "type": "result", "success": true, "result": [
@@ -77,7 +220,13 @@ pub async fn home_assistant(first: Value) -> HomeStand {
                         if event.is_null() {
                             break;
                         }
-                        vec![json!({ "id": following, "type": "event", "event": event })]
+                        if let Some(entry) = event.get("registry") {
+                            vec![json!({
+                                "id": registry, "type": "result", "success": true, "result": entry,
+                            })]
+                        } else {
+                            vec![json!({ "id": following, "type": "event", "event": event })]
+                        }
                     }
                 };
                 for answer in answers {
@@ -92,7 +241,13 @@ pub async fn home_assistant(first: Value) -> HomeStand {
             }
         }
     });
-    HomeStand { url, send, heard }
+    HomeStand {
+        url,
+        first,
+        registry,
+        send,
+        heard,
+    }
 }
 
 pub fn request(reason: &str) -> Request {

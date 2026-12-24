@@ -11,7 +11,7 @@ const settings = { frigateUrl: null, fullScreen: true, wall: DEFAULT_WALL_OPTION
 const started = Math.floor(Date.now() / 1000) - 600;
 const tokens = ["a", "b", "c"].map((letter) => letter.repeat(32));
 
-const gate: IncidentItem = { id: "1000-ab", title: "Person climbed the gate", started, ended: started + 300, recent: false, cameras: ["front_gate", "driveway"], threat: "high", picture: tokens[1], summary: "Someone climbed over.", response: null, doing: null };
+const gate: IncidentItem = { id: "1000-ab", title: "Person climbed the gate", started, ended: started + 300, recent: false, cameras: ["front_gate", "driveway"], threat: "high", picture: tokens[1], summary: "Someone climbed over.", response: null, doing: null, startedBy: { kind: "camera", camera: null, mode: null, sensors: [] }, alarms: [], moments: [] };
 const cat: IncidentItem = { ...gate, id: "900-ab", title: "Cat on the wall", started: started - 90_000, ended: started - 89_000, cameras: ["yard"], threat: "none", picture: null, summary: "", response: "dismissed" };
 const detail: IncidentDetail = {
   ...gate,
@@ -94,6 +94,20 @@ describe("the list of incidents", () => {
     expect(second).toHaveTextContent("No threatAll fine");
     expect(document.title).toBe("Incidents · Ruru");
     expect(screen.getByRole("link", { name: "Incidents 1 without an answer" })).toHaveAttribute("aria-current", "true");
+  });
+
+  it("says in one line what set off the alarm", async () => {
+    const alarm = (sensors: { name: string; at: number }[]) => ({ at: started, mode: "away" as const, sensors });
+    const beam = alarm([{ name: "Main gate beam", at: started }]);
+    answers["command/security_incidents"] = () => [
+      { ...gate, startedBy: { kind: "alarm", camera: null, ...beam }, alarms: [beam] },
+      { ...cat, startedBy: { kind: "camera", camera: "gate", mode: null, sensors: [] }, alarms: [alarm([])] },
+    ];
+    render(<BrowserApp />);
+    await listed();
+    const [first, second] = rows();
+    expect(within(first).getByText("Alarm: Main gate beam")).toBeInTheDocument();
+    expect(within(second).getByText("Alarm: Sensor not known")).toBeInTheDocument();
   });
 
   it("searches and filters, and keeps that while one is open", async () => {

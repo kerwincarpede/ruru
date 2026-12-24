@@ -5,7 +5,7 @@ import { answered, APART_MS, createAnswers, UNDO_MS } from "./answers";
 const sent = vi.hoisted(() => vi.fn<(id: string, verdict: Verdict) => Promise<unknown>>());
 vi.mock("../app/api", () => ({ respondToIncident: sent }));
 
-const item = (id: string, more: Partial<IncidentItem> = {}): IncidentItem => ({ id, title: `Cat ${id}`, started: 0, ended: 1, recent: false, cameras: [], threat: "none", picture: null, summary: "", response: null, doing: null, ...more });
+const item = (id: string, more: Partial<IncidentItem> = {}): IncidentItem => ({ id, title: `Cat ${id}`, started: 0, ended: 1, recent: false, cameras: [], threat: "none", picture: null, summary: "", response: null, doing: null, startedBy: { kind: "camera", camera: null, mode: null, sensors: [] }, alarms: [], moments: [], ...more });
 const [a, b, c] = [item("a"), item("b"), item("c")];
 
 function begin(items = [a, b, c]) {

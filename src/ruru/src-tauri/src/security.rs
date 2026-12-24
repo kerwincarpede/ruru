@@ -88,6 +88,14 @@ fn now() -> u64 {
         .as_secs()
 }
 
+#[cfg(target_os = "linux")]
+fn micros() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_micros() as u64
+}
+
 pub fn supported() -> bool {
     #[cfg(target_os = "linux")]
     {
@@ -317,6 +325,42 @@ pub struct Doing {
     pub pictures: usize,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StartedKind {
+    Alarm,
+    Camera,
+    Request,
+    Recent,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AlarmSensor {
+    pub name: String,
+    pub at: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StartedBy {
+    pub kind: StartedKind,
+    pub camera: Option<String>,
+    pub mode: Option<&'static str>,
+    pub sensors: Option<Vec<AlarmSensor>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IncidentAlarm {
+    pub at: u64,
+    pub mode: Option<&'static str>,
+    pub sensors: Option<Vec<AlarmSensor>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IncidentMoment {
+    pub camera: String,
+    pub at: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct IncidentItem {
     pub id: String,
@@ -330,6 +374,10 @@ pub struct IncidentItem {
     pub summary: String,
     pub response: Option<Verdict>,
     pub doing: Option<Doing>,
+    #[serde(rename = "startedBy")]
+    pub started_by: StartedBy,
+    pub alarms: Vec<IncidentAlarm>,
+    pub moments: Vec<IncidentMoment>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

@@ -10,12 +10,13 @@ use super::post::Post;
 use super::report::Report;
 use super::wire::Request;
 use super::{
-    Assessment, Threat,
+    AlarmSensor, Assessment, StartedKind, Threat,
     home::{Change, Home, remember},
 };
 use crate::mqtt::discovery::camera_label;
 
-const ALARM: &str = "The alarm went off";
+pub const ALARM: &str = "The alarm went off";
+const MAX_ALARMS: usize = 32;
 pub const QUIET: u64 = 120;
 const UPDATE_GAP: u64 = 60;
 const LOOK_GAP: u64 = 60;
@@ -203,6 +204,14 @@ impl Asked {
     }
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Alarm {
+    pub at: u64,
+    pub mode: Option<String>,
+    pub sensors: Vec<AlarmSensor>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Incident {
     pub id: String,
@@ -213,6 +222,10 @@ pub struct Incident {
     pub reasons: Vec<String>,
     #[serde(default)]
     pub requests: Vec<Asked>,
+    #[serde(default)]
+    pub alarms: Vec<Alarm>,
+    #[serde(default)]
+    pub opened_by: Option<StartedKind>,
     pub cameras: Vec<String>,
     #[serde(default)]
     pub(super) joined: BTreeMap<String, u64>,
@@ -269,6 +282,8 @@ impl Incident {
             last_look: now,
             reasons: Vec::new(),
             requests: Vec::new(),
+            alarms: Vec::new(),
+            opened_by: None,
             cameras: Vec::new(),
             joined: BTreeMap::new(),
             announced: 0,
@@ -556,26 +571,45 @@ impl Incident {
         self.write(Kind::Assessment, title, body, pictures, now);
     }
 
-    fn write_alarm(&mut self, now: u64, brief: Option<Brief>, ai: bool) {
+    fn drop_old_alarms(&mut self) {
+        if self.alarms.len() >= MAX_ALARMS {
+            self.alarms.drain(1..=self.alarms.len() - MAX_ALARMS + 1);
+        }
+        let sending = |message: &Outgoing| message.to.as_ref().is_some_and(Post::is_sending);
+        if self.messages.iter().any(sending) {
+            return;
+        }
+        let old = |message: &Outgoing| message.kind == Kind::Alarm && !message.unsettled();
+        let settled = self.messages.iter().filter(|message| old(message)).count();
+        let mut over = settled.saturating_sub(MAX_ALARMS);
+        self.messages.retain(|message| {
+            let drop = over > 0 && old(message);
+            over -= usize::from(drop);
+            !drop
+        });
+    }
+
+    fn write_alarm(&mut self, alarm: &Alarm, brief: Option<Brief>, ai: bool) {
+        let now = alarm.at;
         let pictures = self.pictures(&self.cameras);
         if brief.is_some() {
             let picture = self.stills.iter().max_by_key(|still| still.shows);
-            let words = brief::alarm(now, ai, picture);
+            let words = brief::alarm(alarm, ai, picture);
             self.write_brief(Kind::Alarm, words, now);
             return;
         }
+        let (title, lead) = brief::went_off(alarm);
         let next = if ai {
             "Ruru is checking the cameras."
         } else {
             "Look at the cameras."
         };
         let body = format!(
-            "Another sensor set the alarm off at {}. {next}\n\n{}Cameras: {}.",
-            brief::at(now),
+            "{lead} {next}\n\n{}Cameras: {}.",
             self.seen(),
             plain(&names(&self.cameras))
         );
-        self.write(Kind::Alarm, ALARM.into(), body, pictures, now);
+        self.write(Kind::Alarm, title, body, pictures, now);
     }
 
     fn tick(&mut self, now: u64, brief: Option<Brief>, alone: bool, ai: bool) -> bool {
@@ -788,17 +822,19 @@ impl Engine {
         }
     }
 
-    pub fn alarm(&mut self, cameras: &[String], now: u64, id: impl FnOnce() -> String) {
+    pub fn alarm(&mut self, cameras: &[String], alarm: Alarm, id: impl FnOnce() -> String) {
         let request = Request {
             cameras: cameras.to_vec(),
             group: None,
             minutes: 0,
             reason: ALARM.into(),
         };
-        self.request(cameras, &request, now, id);
+        self.request(cameras, &request, alarm.at, id);
         let (brief, ai) = (self.brief, self.ai);
         if let Some(incident) = self.incidents.iter_mut().find(|i| i.is_open()) {
-            incident.write_alarm(now, brief, ai);
+            incident.drop_old_alarms();
+            incident.write_alarm(&alarm, brief, ai);
+            incident.alarms.push(alarm);
         }
     }
 
@@ -850,11 +886,12 @@ impl Engine {
         out
     }
 
-    fn opened(&mut self, now: u64, id: impl FnOnce() -> String) -> &mut Incident {
+    fn opened(&mut self, by: StartedKind, now: u64, id: impl FnOnce() -> String) -> &mut Incident {
         let index = match self.incidents.iter().position(Incident::is_open) {
             Some(index) => index,
             None => {
-                let incident = Incident::new(id(), now);
+                let mut incident = Incident::new(id(), now);
+                incident.opened_by = Some(by);
                 self.latest = Some((incident.id.clone(), true));
                 self.assessment = None;
                 self.incidents.push(incident);
@@ -911,7 +948,7 @@ impl Engine {
         {
             return;
         }
-        let incident = self.opened(now, id);
+        let incident = self.opened(StartedKind::Camera, now, id);
         incident.last_activity = now;
         incident.severity = incident.severity.max(Some(event.severity));
         let before = incident.reviews.get(&event.id);
@@ -949,7 +986,12 @@ impl Engine {
         now: u64,
         id: impl FnOnce() -> String,
     ) {
-        let incident = self.opened(now, id);
+        let by = if request.minutes == 0 {
+            StartedKind::Alarm
+        } else {
+            StartedKind::Request
+        };
+        let incident = self.opened(by, now, id);
         incident.last_activity = now;
         if incident.reasons.last() != Some(&request.reason) && incident.reasons.len() < 32 {
             incident.reasons.push(request.reason.clone());
@@ -1106,11 +1148,20 @@ impl Engine {
             .iter()
             .enumerate()
             .filter_map(|(incident, value)| {
-                let index = value.messages.iter().position(|m| m.waits_for(person))?;
-                let message = &value.messages[index];
-                let ready = message.to.as_ref()?.get(person)?.is_ready(now)
-                    && message.held_until.is_none_or(|until| now >= until);
-                ready.then_some((message.priority != LOUD, incident, index))
+                let ready = |message: &Outgoing| {
+                    let send = message.to.as_ref().and_then(|to| to.get(person));
+                    send.is_some_and(|send| send.is_ready(now))
+                        && message.held_until.is_none_or(|until| now >= until)
+                };
+                let messages = &value.messages;
+                let first = messages.iter().position(|m| m.waits_for(person))?;
+                let index = if ready(&messages[first]) {
+                    first
+                } else {
+                    let alarm = |m: &Outgoing| m.kind == Kind::Alarm && ready(m);
+                    messages.iter().position(alarm)?
+                };
+                Some((messages[index].priority != LOUD, incident, index))
             })
             .min()
             .map(|(_, incident, index)| (incident, index))?;
@@ -1135,7 +1186,7 @@ impl Engine {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::security::{Place, Seen, Sighting};
 
@@ -1588,6 +1639,94 @@ mod tests {
         assert_eq!(sent[0].priority, SILENT);
     }
 
+    pub(in crate::security) fn went_off(at: u64, sensors: &[&str]) -> Alarm {
+        let sensors = sensors.iter().map(|name| AlarmSensor {
+            name: (*name).into(),
+            at,
+        });
+        Alarm {
+            at,
+            mode: Some("armed_away".into()),
+            sensors: sensors.collect(),
+        }
+    }
+
+    #[test]
+    fn an_alarm_s_message_names_its_sensor_first() {
+        for brief in [None, Some(BRIEF)] {
+            let mut engine = Engine {
+                brief,
+                ..Engine::default()
+            };
+            let beam = went_off(1000, &["Main *gate* beam"]);
+            engine.alarm(&["yard".into()], beam.clone(), || "a".into());
+            let four = went_off(1010, &["A", "B", "C", "D"]);
+            engine.alarm(&["yard".into()], four.clone(), || "b".into());
+            engine.tick(1010, &me());
+            let sent = deliver(&mut engine, 1010);
+            let titles: Vec<_> = sent.iter().map(|m| m.title.as_str()).collect();
+            assert_eq!(
+                titles,
+                ["Alarm: Main *gate* beam", "Alarm: A, B, C and 1 more"]
+            );
+            assert!(sent.iter().all(|m| m.priority == LOUD));
+            let lead = format!("It went off at {}. ", brief::at(1000));
+            assert!(sent[0].body.starts_with(&lead));
+            assert!(!sent[0].body.contains("beam"), "a body is Markdown");
+            let incident = engine.open().unwrap();
+            assert_eq!(incident.alarms, [beam, four]);
+            assert_eq!(incident.headline(), ALARM);
+        }
+    }
+
+    #[test]
+    fn repeated_alarms_keep_the_first_the_latest_and_what_is_not_sent() {
+        let mut engine = Engine::default();
+        let yard = ["yard".to_string()];
+        let ring = |engine: &mut Engine, at: u64| {
+            engine.alarm(&yard, went_off(at, &[&format!("S{at}")]), || "a".into());
+            engine.tick(at, &me());
+        };
+        let titles = |engine: &Engine| -> Vec<String> {
+            let messages = engine.open().unwrap().messages.iter();
+            messages.map(|m| m.title.clone()).collect()
+        };
+        for at in 1000..1100 {
+            ring(&mut engine, at);
+            assert_eq!(deliver(&mut engine, at).len(), 1, "each is sent once");
+        }
+        let alarms = &engine.open().unwrap().alarms;
+        assert_eq!((alarms.len(), alarms[0].at), (MAX_ALARMS, 1000));
+        assert_eq!(alarms[1].at, 1100 - MAX_ALARMS as u64 + 1);
+        assert_eq!(alarms.last().unwrap().at, 1099);
+        let kept = titles(&engine);
+        assert_eq!(kept.len(), MAX_ALARMS + 1);
+        assert_eq!(kept.last().unwrap(), "Alarm: S1099");
+
+        ring(&mut engine, 1100);
+        let (id, index, message) = engine.start_send(ME, 1100).unwrap();
+        for at in 1101..1150 {
+            ring(&mut engine, at);
+        }
+        assert_eq!(titles(&engine)[index], message.title, "on its way");
+        engine.sent(ME, &id, index, false, 1149);
+        let sent = deliver(&mut engine, 1200);
+        assert_eq!(sent.len(), 50, "nothing unsent is dropped");
+        assert_eq!(sent[0].title, "Alarm: S1100");
+        ring(&mut engine, 1200);
+        assert_eq!(titles(&engine).len(), MAX_ALARMS + 1);
+    }
+
+    #[test]
+    fn an_incident_saved_before_alarms_had_a_cause_loads() {
+        let mut engine = Engine::default();
+        engine.alarm(&["yard".into()], went_off(1000, &["Beam"]), || "a".into());
+        let mut old = serde_json::to_value(engine.take_changed().remove(0)).unwrap();
+        old.as_object_mut().unwrap().remove("alarms").unwrap();
+        let old: Incident = serde_json::from_value(old).unwrap();
+        assert!(old.alarms.is_empty() && old.requests[0].minutes == 0);
+    }
+
     #[test]
     fn another_sensor_s_alarm_is_sent_at_once_with_or_without_an_ai() {
         for ai in [true, false] {
@@ -1597,19 +1736,23 @@ mod tests {
                     brief,
                     ..Engine::default()
                 };
-                engine.alarm(&["yard".into()], 1000, || "a".into());
+                engine.alarm(&["yard".into()], went_off(1000, &[]), || "a".into());
                 engine.tick(1000, &me());
                 let sent = deliver(&mut engine, 1000);
                 assert_eq!(sent.len(), 1);
                 assert_eq!(sent[0].priority, LOUD);
                 assert_eq!(sent[0].title, "The alarm went off");
-                assert!(sent[0].body.contains("Another sensor set the alarm off at"));
+                let lead = format!(
+                    "It went off at {}. The sensor is not known. ",
+                    brief::at(1000)
+                );
+                assert!(sent[0].body.starts_with(&lead), "{}", sent[0].body);
                 engine.tick(1003, &me());
                 assert!(deliver(&mut engine, 1003).is_empty(), "once");
             }
         }
         let mut engine = watched(1000);
-        engine.alarm(&["yard".into()], 1020, || "b".into());
+        engine.alarm(&["yard".into()], went_off(1020, &[]), || "b".into());
         engine.tick(1020, &me());
         assert_eq!(deliver(&mut engine, 1020)[0].kind, Kind::Alarm);
         assert_eq!(engine.open().unwrap().id, "a", "it joins the open one");

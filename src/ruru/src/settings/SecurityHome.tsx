@@ -98,6 +98,7 @@ export default function SecurityHome({ agent, saved, home, noAi, cameras, onHome
           <fieldset className="dynamic-priority">
             <legend className="field-label">Sensors</legend>
             <span className="field-hint">Doors, locks, beams and motion help the AI most. People are sent as home or away, never by name.</span>
+            <span className="field-hint">Choose the sensors that can set off your alarm, so Ruru can say which one did.</span>
             {listed.length > 0 ? (
               <div className="field">
                 <input type="text" aria-label="Find an entity" placeholder="Find an entity" value={find} autoComplete="off" spellCheck={false} onChange={(event) => setFind(event.target.value)} />

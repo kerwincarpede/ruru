@@ -131,9 +131,9 @@ A door that opened or a beam that broke helps the AI understand the pictures. Ru
 
 1. In Home Assistant, open your profile, and create a long-lived access token under **Security**.
 2. In Ruru, open **Settings → Security agent → Home Assistant and the alarm**. Enter the **Home Assistant address**, such as `http://homeassistant.local:8123`, and the **Home Assistant token**, and choose **Test**.
-3. Tick the **Sensors** that say something about people coming and going, such as doors, locks, beams and motion, and choose **Save**.
+3. Tick the **Sensors** that say something about people coming and going, such as doors, locks, beams and motion, and those that can [set off your alarm](#which-sensor-set-off-the-alarm). Then choose **Save**.
 
-Only the entities you choose, and the alarm, are followed or sent to the AI. **Test** reads the full list once, to show it to you. People and their phones are sent as home or away, never by name. Other entities go by their name in Home Assistant, so do not choose one whose name says who someone is.
+Only the entities you choose, and the alarm, are followed or sent to the AI. The alarm itself can name [one more](#which-sensor-set-off-the-alarm), in messages and on the incident. **Test** reads the full list once, to show it to you. People and their phones are sent as home or away, never by name. Other entities go by their name in Home Assistant, so do not choose one whose name says who someone is.
 
 The token can do whatever its user can, so keep it as safe as a password. Ruru keeps it in a file only your desktop account can read. To limit what it could be used for, create it as a Home Assistant user who is not an administrator.
 
@@ -158,9 +158,33 @@ While the alarm is on:
 
 On means any armed mode, the entry delay, or an alarm that is going off, but not the time you have to leave. While Home Assistant cannot be reached, also after a restart, the last state Ruru saw counts. If it never saw one, the alarm counts as off.
 
-**When another sensor sets the alarm off**, Ruru sends a message at once with sound, also without an AI, and has the AI look at all the alarm cameras. If **Threat detected** was on when the alarm went off, or when its entry delay began, the alarm is Ruru's own and starts nothing new.
+**When another sensor sets the alarm off**, Ruru sends a message at once with sound, also without an AI, and has the AI look at all the alarm cameras. If **Threat detected** was on when the alarm went off, or when its entry delay began, the alarm is Ruru's own and starts nothing new. When another sensor takes over during the entry delay, or Ruru was not connected and cannot tell that it is still the same delay, it counts as another sensor's. It also warns about an alarm it finds still going off after it was not connected, unless it is the one it already told you about. When Home Assistant restarts during an alarm, you can get that message twice.
 
 An AI can miss someone, and needs your network and often the internet. Keep the door, window and motion sensors in your alarm.
+
+### Which sensor set off the alarm
+
+The message and the incident name the sensor: **Alarm: Main gate beam**. Ruru learns it from Home Assistant in two ways:
+
+- **An automation set off the alarm.** Ruru names the sensor that started the automation, if you ticked it under **Sensors**. So tick every sensor that can set off your alarm. Choose the real sensors, not helpers: Ruru can name a helper that an automation sets at a fixed time by mistake.
+- **Alarmo's own sensor set it off.** Ruru names it, also when you did not tick it. It then has no name from Home Assistant, so Ruru makes one from its entity ID. It does the same when the name in Home Assistant is itself an entity ID.
+
+Ruru never guesses from what moved at about the same time. The incident says **Alarm: Sensor not known**, and the message that the alarm went off and the sensor is not known, when:
+
+- the sensor that started the automation is not ticked;
+- it was set off by hand, by Node-RED, at a set time, or through a second automation;
+- an automation, a script or someone in Home Assistant changed the ticked entity, such as a helper, because the same action can have changed what really started it;
+- two of the ticked entities changed together, and either can have started it. A group that lists the other one does not count;
+- someone set it off by hand during an entry delay;
+- your alarm is Alarmo's panel for several areas, and a sensor set it off without an entry delay. That panel can also list a sensor that was open when an area failed to arm. Alarmo before 1.10.20 does not say whether a panel is for one area, so there it is the same with one;
+- Ruru was not connected to Home Assistant at that moment, or Home Assistant restarted, and it can no longer tell;
+- the incident is from an older Ruru.
+
+When the alarm goes off again during the same incident, the incident names the sensors of all of them. It keeps the first and the last 31. When one of them is not known, it says so: **Alarm: Main gate beam, then sensor not known**.
+
+An alarm that reaches Ruru only as a [request](#requests) shows the reason in the request, and no sensor.
+
+The name goes to everyone's Gotify, and to every browser that can open the incident, alert links included, with how the alarm was set, such as away. Ruru does not put it in reports or email, or tell the AI which sensor it was. The AI still gets what the sensors you ticked did, so its own words can mention one. A person or phone is only **Person or phone**, never a name. Rename a sensor in Home Assistant if its name, or its entity ID, says who someone is.
 
 ## Reports
 

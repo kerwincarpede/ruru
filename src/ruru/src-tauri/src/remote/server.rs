@@ -903,7 +903,10 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     use rustls::pki_types::{CertificateDer, pem::PemObject};
-    use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+    use tokio::{
+        io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
+        sync::Notify,
+    };
 
     const ORIGIN: &str = "https://ruru.example.net";
     const PASSWORD: &str = "correct horse battery";
@@ -917,6 +920,7 @@ mod tests {
         clip: Arc<Clip>,
         stamp: Arc<AtomicU64>,
         ends: Arc<AtomicU64>,
+        slow: Arc<Notify>,
     }
 
     impl Backend for Fake {
@@ -955,7 +959,7 @@ mod tests {
                 "guarded" if !confirmed => Err(Refused::Unconfirmed),
                 "guarded" => Ok(args),
                 "slow" => {
-                    tokio::time::sleep(PATIENCE * 3 / 2).await;
+                    self.slow.notified().await;
                     Ok(args)
                 }
                 "fail" => Err(Refused::Failed("It broke.".into())),
@@ -985,6 +989,7 @@ mod tests {
         dir: TempDir,
         stamp: Arc<AtomicU64>,
         ends: Arc<AtomicU64>,
+        slow: Arc<Notify>,
         sessions: SharedSessions,
         people: SharedPeople,
     }
@@ -1013,10 +1018,12 @@ mod tests {
         let clip = Arc::new(Clip { path, size });
         let stamp = Arc::new(AtomicU64::new(0));
         let ends = Arc::new(AtomicU64::new(auth::now() + 1000));
+        let slow = Arc::new(Notify::new());
         let fake = Fake {
             clip,
             stamp: stamp.clone(),
             ends: ends.clone(),
+            slow: slow.clone(),
         };
         let people = Arc::new(Mutex::new(People::load(dir.0.join(FILE), || Ok(None))));
         let serving = serve(
@@ -1042,6 +1049,7 @@ mod tests {
             dir,
             stamp,
             ends,
+            slow,
             sessions,
             people,
         }
@@ -1673,6 +1681,7 @@ mod tests {
             tokio::time::timeout(PATIENCE / 10, dropped).await.is_err(),
             "it was not done yet"
         );
+        server.slow.notify_one();
         for _ in 0..2 {
             let done = server.ask(&cookie, "/api/work", &again).await;
             assert_eq!(done.status(), 200);

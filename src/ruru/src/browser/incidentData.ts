@@ -33,6 +33,20 @@ export function cameraNames(cameras: string[]): string {
   return cameras.map(cameraLabel).join(", ");
 }
 
+export function alarmLine({ alarms }: IncidentItem): string | null {
+  if (alarms.length === 0) return null;
+  const said = new Set<string>();
+  const parts = alarms.flatMap(({ sensors }) => {
+    if (sensors === null) return [];
+    const names = sensors.length > 0 ? sensors.map(({ name }) => name) : ["sensor not known"];
+    const fresh = [...new Set(names)].filter((name) => !said.has(name));
+    fresh.forEach((name) => said.add(name));
+    return fresh.length > 0 ? [fresh.join(", ")] : [];
+  });
+  if (parts.length === 0) return "Alarm";
+  return `Alarm: ${parts.join(", then ").replace(/^sensor not known/, "Sensor not known")}`;
+}
+
 export function waits(item: IncidentItem): boolean {
   return !item.recent && item.response === null;
 }

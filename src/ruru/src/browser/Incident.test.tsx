@@ -13,7 +13,7 @@ const settings = { frigateUrl: null, fullScreen: true, wall: DEFAULT_WALL_OPTION
 const started = Math.floor(Date.now() / 1000) - 600;
 const tokens = ["a", "b", "c"].map((letter) => letter.repeat(32));
 
-const gate: IncidentItem = { id: "1000-ab", title: "Person climbed the gate", started, ended: started + 300, recent: false, cameras: ["front_gate", "driveway"], threat: "high", picture: tokens[1], summary: "Someone climbed over.", response: null, doing: null };
+const gate: IncidentItem = { id: "1000-ab", title: "Person climbed the gate", started, ended: started + 300, recent: false, cameras: ["front_gate", "driveway"], threat: "high", picture: tokens[1], summary: "Someone climbed over.", response: null, doing: null, startedBy: { kind: "camera", camera: null, mode: null, sensors: [] }, alarms: [], moments: [] };
 const detail: IncidentDetail = {
   ...gate,
   pictures: [
@@ -113,6 +113,12 @@ describe("an incident", () => {
     expect(await screen.findByRole("heading", { level: 1, name: detail.title })).toBeInTheDocument();
     expect(calls).toContainEqual({ path: "command/security_incident", body: { id: "1000-ab" } });
     expect(document.title).toBe("Person climbed the gate · Ruru");
+  });
+
+  it("says in one line what set off the alarm", async () => {
+    answers["command/security_incident"] = () => ({ ...detail, alarms: [{ at: started + 60, mode: "away", sensors: [{ name: "Main gate beam", at: started + 60 }] }] });
+    await open();
+    expect(screen.getByText("Alarm: Main gate beam")).toBeInTheDocument();
   });
 
   it("opens the picture or event a statement cites", async () => {
@@ -410,7 +416,7 @@ describe("an incident", () => {
     await next({ ...seen, pictures: detail.pictures.slice(0, 2) });
     expect(viewer().getByRole("img")).toHaveAttribute("alt", expect.stringMatching(/^Picture 2,/));
     fireEvent.click(screen.getByRole("button", { name: "Picture 1" }));
-    await next({ ...seen, pictures: detail.pictures, assessments: [detail.assessments[1]], threat: "high", doing: null });
+    await next({ ...seen, pictures: detail.pictures, assessments: [detail.assessments[1]], threat: "high", doing: null, startedBy: { kind: "camera", camera: null, mode: null, sensors: [] }, alarms: [], moments: [] });
     expect(viewer().getByRole("img")).toHaveAttribute("alt", expect.stringMatching(/^Picture 1,/));
     expect(screen.getByText("Watching. The AI looks again when something changes.")).toBeInTheDocument();
     expect(screen.getByText("They climb over. It looks like a break-in.")).toBeInTheDocument();
