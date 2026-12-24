@@ -1,13 +1,14 @@
 .scrim.settings-scrim {
   z-index: 60;
+  backdrop-filter: blur(14px);
 }
 
 .settings-box {
   display: grid;
   grid-template-columns: 256px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
-  width: min(1000px, calc(100vw - 48px));
-  height: min(720px, calc(var(--page-height) - 60px));
+  width: min(1240px, calc(100vw - 48px));
+  height: min(900px, calc(var(--page-height) - 48px));
   overflow: hidden;
   border-radius: var(--radius-dialog);
   outline: none;
@@ -125,13 +126,15 @@
 
 @media (min-width: 1700px) {
   :root[data-layout="desk"] .settings-box {
-    width: 1120px;
-    height: min(800px, calc(var(--page-height) - 80px));
+    grid-template-columns: 280px minmax(0, 1fr);
+    width: 1440px;
+    height: min(1040px, calc(var(--page-height) - 80px));
   }
 }
 
-:root[data-layout]:not([data-layout="desk"]) .settings-scrim {
+:root[data-layout]:not([data-layout="desk"]) .scrim.settings-scrim {
   background: var(--bg);
+  backdrop-filter: none;
 }
 
 :root[data-layout]:not([data-layout="desk"]) .settings-box {
