@@ -716,6 +716,7 @@ impl Agent {
             "triggered" => detected || (memory.own && same_delay),
             _ => false,
         };
+        let own = own && !cause.another;
         memory.own = own;
         let sounds = (state == "triggered").then_some(cause.since);
         let another = sounds.is_some() && memory.sounded != sounds;
@@ -3478,7 +3479,7 @@ mod tests {
     fn only_the_same_entry_delay_stays_ruru_s_own() {
         use crate::security::testing::{House, by};
         const PANEL: &str = "alarm_control_panel.home";
-        const OWN: &str = "binary_sensor.ruru";
+        const OWN: &str = "binary_sensor.ruru_threat_detected";
         const DOOR: &str = "binary_sensor.door";
         let run = |what: &str, seen: &[(&str, Option<&str>)], missed: &[(&str, Option<&str>)]| {
             let dir = TestDir::new();
@@ -3544,6 +3545,55 @@ mod tests {
         assert!(!run("it cannot be told", &[], &[own]));
         assert!(!run("another took over", &[("pending", Some(DOOR))], &[]));
         assert!(!run("another cut in", &[("triggered", Some(DOOR))], &[]));
+    }
+
+    #[test]
+    fn another_sensor_s_alarm_sounds_though_someone_was_just_confirmed() {
+        use crate::security::testing::{House, after, by};
+        const PANEL: &str = "alarm_control_panel.home";
+        const OWN: &str = "binary_sensor.ruru_on_nuc_threat_detected";
+        const DOOR: &str = "binary_sensor.door";
+        const BEAM: &str = "binary_sensor.beam";
+        let run = |open: &[&str], delayed: bool, automated: bool| {
+            let dir = TestDir::new();
+            let mut config = home_config();
+            config.home.entities = vec![BEAM.into()];
+            Files::at(&dir.0).save_config(&config).unwrap();
+            let (mut agent, _events) = still_agent(&dir);
+            agent.heard_home(Heard::OneArea);
+            let mut house = House::default();
+            let at = now() as f64 - 30.0;
+            house.write(BEAM, "off", json!({}), by("b0"), at);
+            house.write(PANEL, "armed_away", json!({}), by("p0"), at);
+            agent.heard_home(Heard::States(house.all()));
+            agent.remember(Memory {
+                confirmed: Some(now()),
+                ..agent.memory.clone()
+            });
+            let open: serde_json::Map<_, _> =
+                open.iter().map(|id| ((*id).into(), json!("on"))).collect();
+            let open = json!({ "open_sensors": open });
+            if delayed {
+                let event = house.write(PANEL, "pending", open.clone(), by("p1"), at + 5.0);
+                agent.heard_home(Heard::States(event));
+            }
+            let mut how = by("p2");
+            if automated {
+                let event = house.write(BEAM, "on", json!({}), by("b1"), at + 9.9);
+                agent.heard_home(Heard::States(event));
+                how = after("p2", "b1");
+            }
+            let event = house.write(PANEL, "triggered", open, how, at + 10.0);
+            agent.heard_home(Heard::States(event));
+            agent.engine.open().is_some()
+        };
+        for delayed in [false, true] {
+            assert!(!run(&[OWN], delayed, false), "its own");
+            assert!(!run(&[], delayed, false), "nobody knows which");
+            assert!(run(&[DOOR], delayed, false));
+            assert!(run(&[OWN, DOOR], delayed, false), "both");
+        }
+        assert!(run(&[], false, true), "through an automation");
     }
 
     #[test]

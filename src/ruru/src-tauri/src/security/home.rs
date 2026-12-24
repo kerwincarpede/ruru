@@ -187,6 +187,7 @@ pub struct Cause {
     pub sensors: Vec<AlarmSensor>,
     pub mode: Option<String>,
     pub since: u64,
+    pub another: bool,
     context: String,
     open: Vec<String>,
     tripped: BTreeMap<String, u64>,
@@ -635,6 +636,14 @@ fn is_person(id: &str) -> bool {
     id.starts_with("person.") || id.starts_with("device_tracker.")
 }
 
+fn is_threat_detected(id: &str) -> bool {
+    let number = |end: &str| end.chars().all(|c| c == '_' || c.is_ascii_digit());
+    id.starts_with("binary_sensor.")
+        && id
+            .rsplit_once("threat_detected")
+            .is_some_and(|(_, end)| number(end))
+}
+
 fn made_up(id: &str) -> String {
     crate::mqtt::discovery::camera_label(id.split('.').nth(1).unwrap_or(id))
 }
@@ -720,7 +729,9 @@ impl Activity {
                 panel.state == "triggered" && (!gap || context.is(delay))
             }
         });
+        let same_delay = delay.is_some_and(|delay| delay.open == panel.open);
         let mut cause = Cause {
+            another: same_delay && delay.is_some_and(|delay| delay.another),
             mode: match delay {
                 Some(delay) => delay.mode.clone(),
                 None if gap => None,
@@ -749,6 +760,7 @@ impl Activity {
             let started = automated.then(|| self.started(&context.parent, panel.since));
             if let Some(write) = started.flatten() {
                 cause.sensors = vec![self.sensor(home, &write.id, write.at, now)];
+                cause.another = !is_threat_detected(&write.id);
             } else if let Some(delay) = delay
                 && panel.open.is_empty()
                 && delay.open.is_empty()
@@ -759,6 +771,7 @@ impl Activity {
             if !cause.tripped.is_empty() {
                 let mut tripped: Vec<_> = cause.tripped.iter().collect();
                 tripped.sort_by_key(|(_, at)| **at);
+                cause.another = tripped.iter().any(|(id, _)| !is_threat_detected(id));
                 let first = tripped.into_iter().take(MAX_SENSORS);
                 cause.sensors = first
                     .map(|(id, at)| self.sensor(home, id, *at, now))
@@ -767,7 +780,7 @@ impl Activity {
         }
         Panel {
             state: panel.state.clone(),
-            same_delay: delay.is_some_and(|delay| delay.open == cause.open),
+            same_delay,
             gap,
             cause,
         }
@@ -1657,6 +1670,19 @@ mod tests {
         let open: Vec<_> = house.doors.iter().map(|door| door.open).collect();
         assert_eq!(open, [Some(true), Some(false), None]);
         assert_eq!(house.doors[0].name, "Back door");
+    }
+
+    #[test]
+    fn ruru_s_own_sensor_is_known_by_the_end_of_its_id() {
+        for (id, own) in [
+            ("binary_sensor.ruru_on_nuc_threat_detected", true),
+            ("binary_sensor.ruru_on_nuc_threat_detected_2", true),
+            ("binary_sensor.threat_detected_garage", false),
+            ("sensor.threat_detected", false),
+            ("binary_sensor.door", false),
+        ] {
+            assert_eq!(is_threat_detected(id), own, "{id}");
+        }
     }
 
     #[test]
