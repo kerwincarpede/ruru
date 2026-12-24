@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { GridItem } from "../wall/layout";
-import { arranged, carried, move, placeOf, resize, sameLayout, scale, settle, spanOf, stretched, swap } from "./arrange";
+import type { GridItem } from "../../wall/layout";
+import { arranged, boardHeight, boxOf, carried, equal, inOrder, move, oneLarge, placeOf, resize, sameLayout, scale, settle, shapeOf, spanOf, stretched, swap, tallerFor } from "./arrange";
 
 const box = (i: string, x: number, y: number, w = 6, h = w): GridItem => ({ i, x, y, w, h });
 const text = (items: GridItem[]) => items.map(({ i, x, y, w, h }) => `${i} ${x},${y} ${w}x${h}`);
@@ -139,5 +139,49 @@ describe("saying where a camera is", () => {
     expect([said(0, 0, 24), said(12, 0, 12, 12), said(6, 0, 6)]).toEqual(["Whole wall", "Right", "Top, left of centre"]);
     expect(said(12, 0, 6)).toBe("Top, right of centre");
     expect([spanOf(8), spanOf(24), spanOf(10)]).toEqual(["⅓ width", "Full width", "42% width"]);
+  });
+});
+
+describe("the ready shapes", () => {
+  const many = (count: number) => Array.from({ length: count }, (_, index) => box(`c${index}`, (index % 4) * 6, Math.floor(index / 4) * 6));
+  const inside = (items: GridItem[]) => items.every((one) => one.x >= 0 && one.x + one.w <= 24 && !items.some((other) => other !== one && one.x < other.x + other.w && other.x < one.x + one.w && one.y < other.y + other.h && other.y < one.y + one.h));
+
+  it.each([1, 2, 3, 4, 5, 6, 8, 10, 13, 16, 25])("keep all of %i cameras on the wall, none over another", (count) => {
+    const items = many(count);
+    const same = equal(items);
+    const large = oneLarge(items, items[count - 1].i);
+    expect(inside(same) && inside(large)).toBe(true);
+    expect(same.map(({ i }) => i)).toEqual(items.map(({ i }) => i));
+    expect(large.map(({ i }) => i)).toEqual(items.map(({ i }) => i));
+    expect(shapeOf(same)).toEqual({ kind: "equal" });
+    if (count > 1) expect(shapeOf(large)).toEqual({ kind: "large", camera: items[count - 1].i });
+    expect(settle(large)).toEqual(large);
+  });
+
+  it("keep the order the cameras had", () => {
+    const items = [box("b", 6, 0), box("a", 0, 0), box("c", 0, 6)];
+    expect(inOrder(equal(items)).map(({ i }) => i)).toEqual(["a", "b", "c"]);
+    expect(inOrder(oneLarge(items, "c")).map(({ i }) => i)).toEqual(["c", "a", "b"]);
+  });
+
+  it("are told from a wall of one's own", () => {
+    expect(shapeOf([box("a", 0, 0, 12), box("b", 12, 0, 8), box("c", 12, 8, 4)])).toEqual({ kind: "own" });
+    expect(shapeOf([])).toEqual({ kind: "equal" });
+  });
+});
+
+describe("a wall for fingers", () => {
+  it("draws every camera at least 44 px high, and stays as it is when they are", () => {
+    const small = [box("a", 0, 0, 4), box("b", 4, 0, 4), box("c", 0, 4, 20)];
+    const taller = tallerFor(small, 375, 44, false);
+    expect(boxOf(small[0], 375, taller).height).toBeGreaterThanOrEqual(43.9);
+    expect(tallerFor(small, 1200, 44, false)).toBe(1);
+    expect(tallerFor(small, 375, 0, false)).toBe(1);
+  });
+
+  it("fills the screen's shape for a short wall, and never doubles past twice", () => {
+    expect(tallerFor([box("a", 0, 0, 8), box("b", 8, 0, 16)], 1200, 0, true)).toBe(4 / 3);
+    expect(tallerFor([box("a", 0, 0, 2)], 375, 44, true)).toBe(2);
+    expect(boardHeight(375, 24, 2)).toBeGreaterThan(boardHeight(375, 24) * 1.9);
   });
 });

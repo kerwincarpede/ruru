@@ -1,5 +1,5 @@
-import type { SavedLayout } from "../app/api";
-import { COLUMNS, fromGridItems, GAP, gridRows, ROW_RATIO, rowHeight, toGridItems, wallPlacements, type GridItem } from "../wall/layout";
+import type { SavedLayout } from "../../app/api";
+import { COLUMNS, defaultPlacements, fromGridItems, GAP, gridRows, ROW_RATIO, rowHeight, toGridItems, wallPlacements, type GridItem } from "../../wall/layout";
 
 export const MAX_ROWS = 48;
 const MAGNET = 1.5;
@@ -43,10 +43,21 @@ export interface Plan {
 
 const clamp = (value: number, least: number, most: number) => Math.max(least, Math.min(most, value));
 
-export const step = (width: number): Point => ({ x: (width - GAP) / COLUMNS, y: rowHeight(width) + GAP * ROW_RATIO });
+export const step = (width: number, taller = 1): Point => ({ x: (width - GAP) / COLUMNS, y: (rowHeight(width) + GAP * ROW_RATIO) * taller });
 
-export function boxOf({ x, y, w, h }: Spot, width: number) {
-  const one = step(width);
+export const boardHeight = (width: number, rows: number, taller = 1) => rows * step(width, taller).y - GAP * ROW_RATIO + 2 * GAP;
+
+const MOST_TALLER = 2;
+
+export function tallerFor(items: GridItem[], width: number, least: number, fill: boolean): number {
+  const lowest = Math.min(COLUMNS, ...items.map(({ h }) => h));
+  const reachable = (least + GAP * ROW_RATIO) / (lowest * step(width).y);
+  const filling = fill ? Math.min(COLUMNS / Math.max(1, gridRows(items)), 4 / 3) : 1;
+  return clamp(Math.max(reachable, filling), 1, MOST_TALLER);
+}
+
+export function boxOf({ x, y, w, h }: Spot, width: number, taller = 1) {
+  const one = step(width, taller);
   return { left: GAP + x * one.x, top: GAP + y * one.y, width: w * one.x - GAP, height: h * one.y - GAP * ROW_RATIO };
 }
 
@@ -154,4 +165,51 @@ export function arranged(cameras: string[], layout: SavedLayout | undefined): Sa
 export function sameLayout(a: SavedLayout, b: SavedLayout): boolean {
   const key = ({ tiles, hidden }: SavedLayout) => JSON.stringify([tiles.map(({ camera, x, y, w, h, stream }) => [camera, x, y, w, h, stream]), hidden]);
   return key(a) === key(b);
+}
+
+export const inOrder = (items: GridItem[]) => [...items].sort((a, b) => a.y - b.y || a.x - b.x);
+
+function placed(items: GridItem[], places: GridItem[]): GridItem[] {
+  const known = new Map(places.map((place) => [place.i, place]));
+  return items.map((item) => known.get(item.i) as GridItem);
+}
+
+export function equal(items: GridItem[]): GridItem[] {
+  return placed(items, toGridItems(defaultPlacements(inOrder(items).map(({ i }) => i))));
+}
+
+const LARGE = [
+  { big: 18, small: 6 },
+  { big: 16, small: 8 },
+  { big: 16, small: 4 },
+  { big: 12, small: 6 },
+  { big: 12, small: 4 },
+];
+
+export function oneLarge(items: GridItem[], camera: string): GridItem[] {
+  const rest = inOrder(items).filter(({ i }) => i !== camera);
+  if (rest.length === 0) return equal(items);
+  const plans = LARGE.map(({ big, small }) => {
+    const across = COLUMNS / small;
+    const beside = (across - big / small) * (big / small);
+    const rows = big + Math.ceil(Math.max(0, rest.length - beside) / across) * small;
+    return { big, small, across, beside, used: (big * big + rest.length * small * small) / Math.max(COLUMNS, rows) ** 2 };
+  });
+  const { big, small, across, beside } = plans.reduce((best, plan) => (plan.used > best.used + 0.01 ? plan : best));
+  const perRow = across - big / small;
+  const others = rest.map(({ i }, index) => {
+    const under = index - beside;
+    const spot = under < 0 ? { x: big + (index % perRow) * small, y: Math.floor(index / perRow) * small } : { x: (under % across) * small, y: big + Math.floor(under / across) * small };
+    return { i, ...spot, w: small, h: small };
+  });
+  return placed(items, [{ i: camera, x: 0, y: 0, w: big, h: big }, ...others]);
+}
+
+export type Shape = { kind: "equal" } | { kind: "large"; camera: string } | { kind: "own" };
+
+export function shapeOf(items: GridItem[]): Shape {
+  const same = (some: GridItem[]) => some.every(({ w, h }) => w === some[0].w && h === some[0].h);
+  if (same(items)) return { kind: "equal" };
+  const [largest, ...others] = [...items].sort((a, b) => b.w * b.h - a.w * a.h);
+  return same(others) && largest.w > others[0].w ? { kind: "large", camera: largest.i } : { kind: "own" };
 }
