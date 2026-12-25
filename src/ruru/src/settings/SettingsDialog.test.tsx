@@ -285,6 +285,13 @@ describe("SettingsDialog with unsaved changes", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onClose).toHaveBeenCalledOnce();
   });
+
+  it("does not ask to leave when clicking the already-open first page", () => {
+    const { field } = open({ ...empty, frigateUrl: "http://frigate:5000" });
+    fireEvent.change(field, { target: { value: "http://frigate:5001" } });
+    fireEvent.click(screen.getByRole("button", { name: "Frigate" }));
+    expect(screen.queryByRole("dialog", { name: "Leave without saving?" })).not.toBeInTheDocument();
+  });
 });
 
 describe("SettingsDialog Updates page", () => {

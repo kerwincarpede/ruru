@@ -62,7 +62,7 @@ export default function SettingsDialog({ settings, info, onSaved, onChannelSaved
   }, []);
   const [leaving, setLeaving] = useState<{ go: () => void } | null>(null);
   const leave = (go: () => void) => (unsaved.current ? setLeaving({ go }) : go());
-  const open = (next: SettingsPage | null) => next !== chosen && leave(() => setChosen(next));
+  const open = (next: SettingsPage | null) => next !== (phone ? chosen : page) && leave(() => setChosen(next));
 
   return (
     <Frame

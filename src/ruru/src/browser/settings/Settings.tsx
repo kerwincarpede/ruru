@@ -172,7 +172,7 @@ export default function Settings({ page, admin, onClose, onSignOut, ...rest }: S
       list={
         loaded &&
         pagesFor(loaded.info).map((item) => (
-          <PageLink key={item.page} instead={!phone} to={settingsAddress(item.page)} className={`settings-link${!page && shown === item.page ? " is-beside" : ""}`} current={page === item.page ? "page" : undefined}>
+          <PageLink key={item.page} instead={!phone} stay={!phone && shown === item.page} to={settingsAddress(item.page)} className={`settings-link${!page && shown === item.page ? " is-beside" : ""}`} current={page === item.page ? "page" : undefined}>
             <ListItem item={item} summary={summary(item.page, loaded, admin.cameras, admin.services)} />
           </PageLink>
         ))

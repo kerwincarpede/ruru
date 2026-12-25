@@ -8,16 +8,18 @@ interface PageLinkProps {
   incident?: string;
   extra?: boolean;
   instead?: boolean;
+  stay?: boolean;
   title?: string;
   style?: CSSProperties;
   label?: string;
   children?: ReactNode;
 }
 
-export default function PageLink({ to, className, current, incident, extra, instead, title, style, label, children }: PageLinkProps) {
+export default function PageLink({ to, className, current, incident, extra, instead, stay = false, title, style, label, children }: PageLinkProps) {
   const open = (event: MouseEvent) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
+    if (stay) return;
     if (instead) replacePath(to);
     else openPath(to);
   };
