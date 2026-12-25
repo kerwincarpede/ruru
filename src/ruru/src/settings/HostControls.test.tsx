@@ -130,6 +130,33 @@ describe("Settings, host controls", () => {
     expect(calls.some(({ cmd }) => cmd === "authorise_host_reboot")).toBe(true);
   });
 
+  it("shows progress and recovers after a failed status check", async () => {
+    vi.useFakeTimers();
+    try {
+      let offline = true;
+      mockCommands({
+        host_controls_status: () => {
+          if (offline) throw new Error("Could not check host controls.");
+          return available;
+        },
+      });
+      render(<HostControls mqttEnabled />);
+      expect(screen.getByText("Loading…")).toBeInTheDocument();
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      expect(screen.getByRole("alert")).toHaveTextContent("Could not check host controls.");
+      offline = false;
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Enable host controls" })).toBeEnabled();
+      offline = true;
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      expect(screen.getByRole("alert")).toHaveTextContent("Could not check host controls.");
+      expect(screen.getByRole("button", { name: "Enable host controls" })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("polls on its interval even when the parent passes a new status callback each render", async () => {
     vi.useFakeTimers();
     try {

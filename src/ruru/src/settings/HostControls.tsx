@@ -26,11 +26,13 @@ export default function HostControls({ mqttEnabled, remote = false, onStatus }: 
   const [approving, setApproving] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [status, showStatus] = useState<HostControlsStatus>();
+  const [loadError, setLoadError] = useState<string>();
   const statusCallback = useRef(onStatus);
   useEffect(() => {
     statusCallback.current = onStatus;
   });
   const setStatus = useCallback((next: HostControlsStatus) => {
+    setLoadError(undefined);
     showStatus(next);
     if (next.connected) setRestarting(false);
     statusCallback.current?.(next);
@@ -50,7 +52,8 @@ export default function HostControls({ mqttEnabled, remote = false, onStatus }: 
       try {
         const next = await hostControlsStatus();
         if (active) setStatus(next);
-      } catch {
+      } catch (failure) {
+        if (active) setLoadError(message(failure));
       }
     };
     if (busy === undefined) void refresh();
@@ -66,7 +69,9 @@ export default function HostControls({ mqttEnabled, remote = false, onStatus }: 
   if (!status || !(status.supported || status.enabled || status.cleanupPending)) {
     return (
       <div className="settings-pane">
-        <div className="settings-groups">{status && <Note>Host controls need Ruru’s Ubuntu .deb and a GNOME Wayland desktop.</Note>}</div>
+        <div className="settings-groups">
+          {loadError ? <Wrong>{loadError}</Wrong> : <Note>{status ? "Host controls need Ruru’s Ubuntu .deb and a GNOME Wayland desktop." : "Loading…"}</Note>}
+        </div>
       </div>
     );
   }
@@ -130,7 +135,7 @@ export default function HostControls({ mqttEnabled, remote = false, onStatus }: 
     setTested(false);
   };
   const working = busy !== undefined;
-  const problem = error ?? status.message;
+  const problem = error ?? loadError ?? status.message;
 
   return (
     <div className="settings-pane">
