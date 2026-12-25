@@ -76,7 +76,20 @@ export default function SecurityHome({ agent, saved, home, noAi, cameras, onHome
             onToggle={(id, on) => onHome({ entities: toggled(home.entities, id, on) })}
             before={
               listed.length > 0 ? (
-                <input className="text-field" type="text" aria-label="Find an entity" placeholder="Find an entity" value={find} autoComplete="off" autoCapitalize="none" spellCheck={false} onChange={(event) => setFind(event.target.value)} />
+                <input
+                  className="text-field"
+                  type="text"
+                  aria-label="Find an entity"
+                  placeholder="Find an entity"
+                  value={find}
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && !event.nativeEvent.isComposing) event.preventDefault();
+                  }}
+                  onChange={(event) => setFind(event.target.value)}
+                />
               ) : (
                 <p className="settings-ticks-hint">Choose Test to list your entities.</p>
               )

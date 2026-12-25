@@ -751,4 +751,25 @@ describe("SecurityAgentPage", () => {
       vi.useRealTimers();
     }
   });
+
+  it("does not submit the settings form when pressing Enter in Find an entity or Last minutes", async () => {
+    const { calls } = await open(on, {
+      test_security_home: () => [{ id: "binary_sensor.gate", name: "Gate", domain: "binary_sensor" }],
+      analyse_recent_events: () => null,
+      save_security_agent: () => on,
+    });
+    part("Home Assistant and the alarm");
+    type("Home Assistant address", "http://ha:8123");
+    type("Home Assistant token", "secret");
+    click("button", "Test Home Assistant");
+    const find = await screen.findByLabelText("Find an entity");
+    expect(fireEvent.keyDown(find, { key: "Enter" })).toBe(false);
+    expect(calls.some((call) => call.cmd === "save_security_agent")).toBe(false);
+
+    part("Saved reports");
+    const minutes = screen.getByLabelText("Last minutes");
+    expect(fireEvent.keyDown(minutes, { key: "Enter" })).toBe(false);
+    await waitFor(() => expect(calls.some((call) => call.cmd === "analyse_recent_events")).toBe(true));
+    expect(calls.some((call) => call.cmd === "save_security_agent")).toBe(false);
+  });
 });

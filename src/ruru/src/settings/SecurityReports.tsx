@@ -209,7 +209,19 @@ export default function SecurityReports({ agent, onReports, remote = false }: Se
       {messages}
       <h5 className="settings-sub">Make one now</h5>
       <SelectRow id="report-target" label="Cameras to analyse" value={target} options={agent.report.targets.map((choice) => ({ value: choice, label: targetLabel(choice) }))} onChange={setTarget} />
-      <FieldRow id="report-minutes" label="Last minutes" size="short" inputMode="numeric" value={minutes} onChange={setMinutes} />
+      <FieldRow
+        id="report-minutes"
+        label="Last minutes"
+        size="short"
+        inputMode="numeric"
+        value={minutes}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          if (running) void analyse();
+        }}
+        onChange={setMinutes}
+      />
       <div className="settings-actions">
         <Button disabled={!running} onClick={() => void analyse()}>
           Analyse recent events
