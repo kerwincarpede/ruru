@@ -364,4 +364,17 @@ describe("answering from the list", () => {
     expect(window.location.pathname).toBe("/incidents/all");
     expect(pressed()).toBe("true");
   });
+
+  it("captures horizontal touch swipes and springs back when pointer capture is lost", async () => {
+    await open();
+    const item = screen.getByRole("link", { name: /Cat on the wall/ }).closest("li")!;
+    const capture = vi.fn();
+    item.setPointerCapture = capture;
+    fireEvent.pointerDown(item, { pointerId: 3, pointerType: "touch", isPrimary: true, clientX: 60, clientY: 100 });
+    fireEvent.pointerMove(item, { pointerId: 3, pointerType: "touch", clientX: 140, clientY: 100 });
+    expect(capture).toHaveBeenCalledWith(3);
+    expect(item).toHaveClass("is-swiped");
+    fireEvent.lostPointerCapture(item, { pointerId: 3 });
+    expect(item).not.toHaveClass("is-swiped");
+  });
 });
