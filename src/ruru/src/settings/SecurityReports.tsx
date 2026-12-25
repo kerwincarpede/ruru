@@ -43,6 +43,7 @@ interface SecurityReportsProps {
 export default function SecurityReports({ agent, onReports, remote = false }: SecurityReportsProps) {
   const [reports, setReports] = useState<ReportItem[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [opened, setOpened] = useState<{ report: ReportItem; html: string } | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
@@ -85,12 +86,16 @@ export default function SecurityReports({ agent, onReports, remote = false }: Se
   }, [expecting]);
 
   const attempt = async (work: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
     setProblem(null);
     setNotice(null);
     try {
       await work();
     } catch (error) {
       setProblem(message(error));
+    } finally {
+      setBusy(false);
     }
   };
   const analyse = () =>
@@ -127,24 +132,24 @@ export default function SecurityReports({ agent, onReports, remote = false }: Se
     return deleting === report.id ? (
       <>
         <span>Delete it with its pictures?</span>
-        <Button kind="danger" aria-label={`Delete now: ${name}`} onClick={() => void remove(report.id)}>
+        <Button kind="danger" disabled={busy} aria-label={`Delete now: ${name}`} onClick={() => void remove(report.id)}>
           Delete
         </Button>
-        <Button aria-label={`Keep: ${name}`} onClick={() => setDeleting(null)}>
+        <Button disabled={busy} aria-label={`Keep: ${name}`} onClick={() => setDeleting(null)}>
           Keep
         </Button>
       </>
     ) : (
       <>
         {opened === null && (
-          <Button aria-label={`Open: ${name}`} disabled={!report.finished} onClick={() => void open(report)}>
+          <Button aria-label={`Open: ${name}`} disabled={busy || !report.finished} onClick={() => void open(report)}>
             Open
           </Button>
         )}
-        <Button kind="flat" aria-label={`${exporting}: ${name}`} disabled={!report.finished} onClick={() => void save(report)}>
+        <Button kind="flat" aria-label={`${exporting}: ${name}`} disabled={busy || !report.finished} onClick={() => void save(report)}>
           {exporting}
         </Button>
-        <Button kind="flat" className="settings-remove" aria-label={`Delete: ${name}`} onClick={() => setDeleting(report.id)}>
+        <Button kind="flat" className="settings-remove" disabled={busy} aria-label={`Delete: ${name}`} onClick={() => setDeleting(report.id)}>
           Delete
         </Button>
       </>
@@ -162,6 +167,7 @@ export default function SecurityReports({ agent, onReports, remote = false }: Se
       <>
         <div className="settings-actions">
           <Button
+            disabled={busy}
             icon="chevron-left"
             onClick={() => {
               setOpened(null);
@@ -223,7 +229,7 @@ export default function SecurityReports({ agent, onReports, remote = false }: Se
         onChange={setMinutes}
       />
       <div className="settings-actions">
-        <Button disabled={!running} onClick={() => void analyse()}>
+        <Button disabled={busy || !running} onClick={() => void analyse()}>
           Analyse recent events
         </Button>
         {!running && <span>Turn on the security agent and save first.</span>}

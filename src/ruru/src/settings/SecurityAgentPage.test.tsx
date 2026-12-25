@@ -332,6 +332,33 @@ describe("SecurityAgentPage", () => {
     expect(screen.getByRole("region", { name: "New answer" })).toHaveTextContent("For the new text.");
   });
 
+  it("keeps a pending report action from running twice", async () => {
+    let finish = () => {};
+    const pending = () => new Promise<null>((resolve) => (finish = () => resolve(null)));
+    const { calls } = await open(on, {
+      security_reports: () => [report],
+      analyse_recent_events: pending,
+      delete_security_report: pending,
+    });
+    part("Saved reports");
+    const analyse = screen.getByRole("button", { name: "Analyse recent events" });
+    fireEvent.click(analyse);
+    expect(analyse).toBeDisabled();
+    fireEvent.keyDown(screen.getByLabelText("Last minutes"), { key: "Enter" });
+    await act(async () => finish());
+    expect(calls.filter(({ cmd }) => cmd === "analyse_recent_events")).toHaveLength(1);
+    expect(analyse).toBeEnabled();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Delete:/ }));
+    const remove = screen.getByRole("button", { name: /^Delete now/ });
+    fireEvent.click(remove);
+    expect(remove).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Keep:/ })).toBeDisabled();
+    fireEvent.click(remove);
+    await act(async () => finish());
+    expect(calls.filter(({ cmd }) => cmd === "delete_security_report")).toHaveLength(1);
+  });
+
   it("lists the reports, and opens, exports and deletes one", async () => {
     let listed = [report, { ...report, id: "1000-ab", title: "Alert at Yard", threat: null }];
     const { calls } = await open(on, {
