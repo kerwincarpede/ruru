@@ -115,8 +115,16 @@ describe("signing in", () => {
     render(<BrowserApp />);
     const field = await screen.findByLabelText("Remote access password");
     fireEvent.change(field, { target: { value: "wrong" } });
-    press("Sign in");
+    const submit = screen.getByRole("button", { name: "Sign in" });
+    submit.focus();
+    fireEvent.click(submit);
+    const keep = screen.getByLabelText("Keep me signed in");
+    expect(keep).toBeDisabled();
+    expect(field).toHaveAttribute("readonly");
     expect(await screen.findByRole("alert")).toHaveTextContent("The password is not right.");
+    expect(keep).toBeEnabled();
+    expect(field).not.toHaveAttribute("readonly");
+    expect(field).toHaveFocus();
     expect(calls[calls.length - 1].body).toEqual({ password: "wrong", keep: true });
     fireEvent.change(field, { target: { value: "right" } });
     press("Sign in");
