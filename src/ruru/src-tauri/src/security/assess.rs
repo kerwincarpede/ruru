@@ -81,7 +81,7 @@ fn schema(cameras: &[String]) -> Value {
             "vehicle_moving": choice(&answers, "Whether that vehicle moves."),
             "threat": choice(&["none", "low", "medium", "high"], "How serious it is."),
             "confidence": choice(&["low", "medium", "high"], "How sure you are of this answer."),
-            "title": text("What happens, in two to eight words and without a full stop, such as: Person climbed the front gate"),
+            "title": text("What happens, in two to eight words, without a time and without a full stop, such as: Person climbed the front gate"),
             "happened": text("What happened."),
             "uncertain": text("What is uncertain, or empty."),
         },
@@ -152,7 +152,7 @@ impl Sighting {
         self.person_confirmed() || self.vehicle_confirmed()
     }
 
-    fn words(self) -> &'static str {
+    pub(super) fn words(self) -> &'static str {
         if self.person_confirmed() {
             match self.person_where {
                 Place::AtGate => "Confirmed: a person close up at the gate.",

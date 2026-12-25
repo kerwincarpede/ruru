@@ -248,7 +248,7 @@ The Ruru device gains:
 
 ### Announce an incident
 
-**Announcement** has a short message for a speaker, a few seconds after an incident starts: what set off the alarm, or the camera, then the threat, how sure the AI is, what happened and its main doubt. For example: "Main gate beam set off the alarm at 13:50. No threat, fairly sure. An adult walks up the driveway to the closed gate. The pictures do not show why the alarm went off."
+**Announcement** has a short message for a speaker, a few seconds after an incident starts: what set off the alarm, or the camera, then the threat and what happened in a few words. It says so when the AI is not very sure. For example: "Main gate beam set off the alarm. No threat. Adult walks up to the closed gate." It leaves out times and details, which are in the incident.
 
 - **There is a message** when the AI confirmed a person or a moving vehicle, saw a low, medium or high threat, or when the alarm went off or a [request](#requests) came in.
 - **There is none** when a camera noticed something, but the AI found nothing there and no threat, or when the AI did not answer.
