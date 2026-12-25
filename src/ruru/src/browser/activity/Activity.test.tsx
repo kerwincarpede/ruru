@@ -273,6 +273,27 @@ describe("one incident", () => {
     render(<BrowserApp />);
     expect(await screen.findByText("This incident is not here any more")).toBeInTheDocument();
   });
+
+  it("ignores Activity shortcuts while a confirmation dialog is open or while the sheet is closing", async () => {
+    incidents = [{ ...night, threat: "high", response: null, responses: [] }, quiet, before];
+    const sheet = await open("/activity/a1", "People at the gate");
+    fireEvent.click(sheet.getByRole("button", { name: "All fine" }));
+    expect(screen.getByRole("dialog", { name: "Mark a high threat as fine?" })).toBeInTheDocument();
+    const beforeTime = time(sheet);
+    key("ArrowDown");
+    key("End");
+    key("a");
+    expect(path()).toBe("/activity/a1");
+    expect(time(sheet)).toBe(beforeTime);
+    expect(screen.getByRole("dialog", { name: "Mark a high threat as fine?" })).toBeInTheDocument();
+    key("Escape");
+    expect(screen.queryByRole("dialog", { name: "Mark a high threat as fine?" })).not.toBeInTheDocument();
+    key("Escape");
+    await waitFor(() => expect(path()).not.toBe("/activity/a1"));
+    const closedAt = path();
+    key("ArrowDown");
+    expect(path()).toBe(closedAt);
+  });
 });
 
 describe("a whole day", () => {
