@@ -5,6 +5,7 @@ import { cameraLabel } from "../../app/frigate";
 import { exactClock } from "../../app/times";
 import { message } from "../../settings/securityText";
 import Button, { IconButton } from "../../ui/Button";
+import { useVisit } from "../history";
 import { useKeys } from "../keys";
 import PlayBar from "./PlayBar";
 import { partsAt, realAt, reelOf, tilesAt, timeAt, type Piece } from "./reel";
@@ -76,24 +77,29 @@ const Film = memo(function Film({ piece: { clip, key, address, camera }, keep, o
 });
 
 export default function ClipWall({ detail, start, speed, onSpeed, onShown, onClose }: ClipWallProps) {
+  const { report } = useVisit();
   const [{ events, reel }] = useState(() => ({ events: detail.events, reel: reelOf(detail) }));
   const { found, again, broken } = useFound(reel.pieces, onClose);
   const { root, larger, over, toggle: enlarge } = useLarger();
   const [chosen, setChosen] = useState<string | null>(null);
-  const { time, playing, aim, seek, toggle, keep } = useWallClock({ reel, speed, bad: (clip) => failed(found[clip]) });
+  const { time, playing, go, aim, seek, toggle, keep } = useWallClock({ reel, speed, bad: (clip) => failed(found[clip]) });
 
   useEffect(() => {
     const span = reel.spans.find(({ clip }) => clip === start.clip);
     aim(() => (span ? timeAt(reel, span.from) : 0), false);
   }, [reel, start, aim]);
 
+  useEffect(() => {
+    if (report && playing) go(time, false);
+  }, [report, playing, time, go]);
+
   const shown = partsAt(reel, reel.spans, time)
     .map(({ clip }) => clip)
     .join(" ");
   useEffect(() => onShown(shown.split(" ").map(Number)), [shown, onShown]);
 
-  usePlayKeys({ now: time, length: reel.length, onToggle: toggle, onSeek: seek });
-  useKeys({ f: enlarge, Escape: larger ? enlarge : onClose });
+  usePlayKeys({ now: time, length: reel.length, onToggle: toggle, onSeek: seek, on: !report });
+  useKeys({ f: enlarge, Escape: larger ? enlarge : onClose }, { on: !report });
 
   const active = partsAt(reel, reel.pieces, time);
   const large = active.length > 1 && active.some(({ camera }) => camera === chosen) ? chosen : null;

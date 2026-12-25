@@ -90,6 +90,12 @@ const stage = () => document.querySelector<HTMLElement>(".stage")!;
 const canvas = () => document.querySelector<HTMLCanvasElement>(".stage-picture")!;
 const width = (element: Element, size = 1000) => vi.spyOn(element, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: size, height: size, right: size, bottom: size } as DOMRect);
 
+async function showReport() {
+  act(() => window.history.pushState(null, "", "/incidents/a1/report"));
+  act(() => void window.dispatchEvent(new PopStateEvent("popstate")));
+  await pass(100);
+}
+
 const played = new Map<HTMLMediaElement, { from: number; since: number | null }>();
 let unready: string[] = [];
 const at = (element: HTMLMediaElement) => {
@@ -339,6 +345,15 @@ describe("the picture and its moments", () => {
     await open();
     const cameras = within(screen.getByRole("group", { name: "Camera" })).getAllByRole("button");
     expect(cameras.map((camera) => camera.classList.contains("is-cut"))).toEqual([false, true]);
+  });
+
+  it("pauses the pictures under an open report", async () => {
+    await open();
+    key(" ");
+    const moment = track();
+    await showReport();
+    await pass(PLAY_MS * 2);
+    expect(moment).toHaveAttribute("aria-valuenow", "1");
   });
 
   it("plays on by itself, and pauses", async () => {
@@ -629,6 +644,16 @@ describe("a clip", () => {
     });
   };
 
+  it("pauses a clip under an open report", async () => {
+    await open();
+    press("Watch the clip: Person");
+    const element = await video("Gate");
+    runs(element, 40);
+    await showReport();
+    expect(element.pause).toHaveBeenCalled();
+    expect(element.autoplay).toBe(false);
+  });
+
   it("plays on the picture, and can be paused, moved through and sped up", async () => {
     await open();
     press("Watch the clip: Person");
@@ -776,6 +801,16 @@ describe("a clip", () => {
     };
 
     beforeEach(() => playVideos(30));
+
+    it("pauses all clips under an open report", async () => {
+      await playAll();
+      const first = await video("Gate");
+      expect(first.paused).toBe(false);
+      await showReport();
+      expect(first.paused).toBe(true);
+      key("f");
+      expect(document.querySelector(".clipwall")).not.toHaveClass("is-over");
+    });
 
     it("plays those of the same time side by side, skips the time between, and stops at the end", async () => {
       await playAll();
@@ -1102,9 +1137,7 @@ describe("the footage", () => {
 
   it("stops under an open report", async () => {
     await watch();
-    act(() => window.history.pushState(null, "", "/incidents/a1/report"));
-    act(() => void window.dispatchEvent(new PopStateEvent("popstate")));
-    await pass(100);
+    await showReport();
     expect(document.querySelector("video")!.paused).toBe(true);
   });
 

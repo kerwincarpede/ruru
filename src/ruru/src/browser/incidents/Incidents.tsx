@@ -51,7 +51,10 @@ function Scene({ item, error }: { item: IncidentItem; error: string | null }) {
   const { report } = useVisit();
   const { layout, drawers: fits } = useLayout();
   const drawers = fits && !linked;
-  const { showPanel } = usePlaceActions();
+  const { showPanel, pause } = usePlaceActions();
+  useEffect(() => {
+    if (report) pause();
+  }, [report, pause]);
   const detail = usePlacePart((place) => place.detail);
   const cameras = usePlacePart((place) => place.cameras.length);
   const panel = usePlacePart((place) => place.panel);
