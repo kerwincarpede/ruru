@@ -23,6 +23,8 @@ const UPDATE_GAP: u64 = 60;
 const LOOK_GAP: u64 = 60;
 const PICTURE_WAIT: u64 = 3;
 pub const STILLS_A_LOOK: u64 = 4;
+const LEAD_UP_GAP: u64 = 5;
+const LEAD_UP_WAIT: u64 = 30;
 const MAX_STILLS: usize = 400;
 const MAX_CAMERAS: usize = crate::settings::MAX_TILES;
 const LIVE_TRIES: u8 = 3;
@@ -41,6 +43,14 @@ pub struct Shot {
     tries: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closeup: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    lead_up: Option<LeadUp>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+struct LeadUp {
+    next: u64,
+    until: u64,
 }
 
 impl Shot {
@@ -57,7 +67,27 @@ impl Shot {
             at: None,
             tries: 0,
             closeup: None,
+            lead_up: None,
         }
+    }
+
+    fn lead_up(camera: &str, at: u64, now: u64) -> Self {
+        Self {
+            lead_up: Some(LeadUp {
+                next: now,
+                until: now + LEAD_UP_WAIT,
+            }),
+            ..Self::recorded(camera, at)
+        }
+    }
+
+    fn is_retried(&self) -> bool {
+        self.lead_up
+            .is_some_and(|lead_up| lead_up.next + LEAD_UP_WAIT > lead_up.until)
+    }
+
+    fn is_ready(&self, now: u64) -> bool {
+        self.lead_up.is_none_or(|lead_up| now >= lead_up.next)
     }
 
     pub fn closeup(track: &Track) -> Self {
@@ -193,6 +223,10 @@ pub struct Asked {
     pub at: u64,
     pub minutes: u8,
     pub reason: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub near: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lead_up: Option<u64>,
 }
 
 impl Asked {
@@ -273,6 +307,14 @@ pub(super) fn names(cameras: &[String]) -> String {
         .map(|camera| camera_label(camera))
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+pub fn nearest_first<'a>(
+    cameras: &'a [String],
+    near: &'a [String],
+) -> impl Iterator<Item = &'a String> {
+    let rest = cameras.iter().filter(|camera| !near.contains(camera));
+    near.iter().chain(rest)
 }
 
 impl Incident {
@@ -425,7 +467,44 @@ impl Incident {
 
     pub fn pictures_are_in(&self, now: u64) -> bool {
         let looked = self.joined.values().copied().fold(self.last_look, u64::max);
-        self.shots.is_empty() || now >= looked + PICTURE_WAIT
+        self.shots.iter().all(Shot::is_retried) || now >= looked + PICTURE_WAIT
+    }
+
+    pub fn near(&self) -> &[String] {
+        self.requests.last().map_or(&[], |asked| &asked.near)
+    }
+
+    fn look_before(&mut self, camera: &str, started: u64, before: u64, now: u64) {
+        let at = started.saturating_sub(before);
+        let same = |shot: &Shot| shot.lead_up.is_some() && shot.camera == camera;
+        if before > 0
+            && self.cameras.iter().any(|name| name == camera)
+            && self.stills.len() < MAX_STILLS
+            && !self.shots.iter().any(|s| same(s) && s.at == Some(at))
+        {
+            self.shots.push(Shot::lead_up(camera, at, now));
+        }
+    }
+
+    pub fn has_new_lead_up(&self, cameras: &[String]) -> bool {
+        let waiting = |shot: &Shot| shot.lead_up.is_some() && cameras.contains(&shot.camera);
+        if self.shots.iter().any(waiting) {
+            return false;
+        }
+        let asked: HashSet<&str> = self
+            .assessments
+            .iter()
+            .flat_map(|assessed| &assessed.stills)
+            .map(|still| still.token.as_str())
+            .collect();
+        self.stills.iter().any(|still| {
+            cameras.contains(&still.camera)
+                && !asked.contains(still.token.as_str())
+                && self
+                    .requests
+                    .iter()
+                    .any(|asked| asked.lead_up == Some(still.shows))
+        })
     }
 
     pub fn remember(&mut self, changes: Vec<Change>) -> bool {
@@ -716,6 +795,7 @@ pub struct Engine {
     pub brief: Option<Brief>,
     pub holding: bool,
     pub ai: bool,
+    pub before: u64,
     going_on: BTreeMap<String, (String, u64)>,
 }
 
@@ -773,6 +853,11 @@ impl Engine {
             for still in stills {
                 let new = !still.close && !incident.stills.iter().any(|s| s.token == still.token);
                 if new && incident.stills.len() < MAX_STILLS {
+                    incident.shots.retain(|shot| {
+                        shot.lead_up.is_none()
+                            || shot.camera != still.camera
+                            || shot.at != Some(still.shows)
+                    });
                     incident.stills.push(still.clone());
                 }
             }
@@ -831,6 +916,7 @@ impl Engine {
         let request = Request {
             cameras: cameras.to_vec(),
             group: None,
+            near: Vec::new(),
             minutes: 0,
             reason: ALARM.into(),
         };
@@ -959,6 +1045,7 @@ impl Engine {
         {
             return;
         }
+        let lead = self.before;
         let incident = self.opened(StartedKind::Camera, now, id);
         incident.last_activity = now;
         incident.severity = incident.severity.max(Some(event.severity));
@@ -974,7 +1061,10 @@ impl Engine {
                 incident.objects.insert(object);
             }
         }
-        incident.join(&event.camera, now);
+        if !incident.cameras.contains(&event.camera) {
+            incident.join(&event.camera, now);
+            incident.look_before(&event.camera, started, lead, now);
+        }
         incident.reviews.insert(
             event.id,
             Review {
@@ -997,6 +1087,8 @@ impl Engine {
         now: u64,
         id: impl FnOnce() -> String,
     ) {
+        let lead = self.before;
+        let (near, _) = request.nearest(cameras);
         let by = if request.minutes == 0 {
             StartedKind::Alarm
         } else {
@@ -1012,21 +1104,23 @@ impl Engine {
                 at: now,
                 minutes: request.minutes,
                 reason: request.reason.clone(),
+                near: near.clone(),
+                lead_up: (lead > 0).then(|| now.saturating_sub(lead)),
             });
         }
         let window = u64::from(request.minutes) * 60;
         let back = STILLS_A_LOOK - 1;
-        for camera in cameras {
+        for camera in nearest_first(cameras, &near) {
             incident.join(camera, now);
             if !incident.cameras.contains(camera) {
                 continue;
             }
             incident.look(camera);
+            incident.look_before(camera, now, lead, now);
             if window == 0
-                || incident
-                    .shots
-                    .iter()
-                    .any(|shot| shot.at.is_some() && shot.camera == *camera)
+                || incident.shots.iter().any(|shot| {
+                    shot.at.is_some() && shot.lead_up.is_none() && shot.camera == *camera
+                })
             {
                 continue;
             }
@@ -1096,13 +1190,13 @@ impl Engine {
         }
     }
 
-    pub fn next_shot(&self) -> Option<(String, Shot)> {
+    pub fn next_shot(&self, now: u64) -> Option<(String, Shot)> {
         let incident = self.open()?;
         let shot = incident
             .shots
             .iter()
-            .find(|shot| shot.at.is_none())
-            .or_else(|| incident.shots.first())?;
+            .filter(|shot| shot.is_ready(now))
+            .min_by_key(|shot| (shot.at.is_some(), shot.lead_up.is_none()))?;
         Some((incident.id.clone(), shot.clone()))
     }
 
@@ -1113,12 +1207,25 @@ impl Engine {
         }
     }
 
-    pub fn shot_failed(&mut self, id: &str, shot: &Shot, unreachable: bool) {
+    pub fn shot_failed(&mut self, id: &str, shot: &Shot, unreachable: bool, now: u64) {
         if let Some(incident) = self.get_mut(id) {
             incident.shots.retain(|waiting| waiting != shot);
             if shot.at.is_some() {
                 if unreachable {
-                    incident.shots.retain(|waiting| waiting.at.is_none());
+                    incident
+                        .shots
+                        .retain(|waiting| waiting.at.is_none() || waiting.lead_up.is_some());
+                }
+                if let Some(LeadUp { until, .. }) = shot.lead_up
+                    && now + LEAD_UP_GAP <= until
+                {
+                    incident.shots.push(Shot {
+                        lead_up: Some(LeadUp {
+                            next: now + LEAD_UP_GAP,
+                            until,
+                        }),
+                        ..shot.clone()
+                    });
                 }
             } else if shot.tries + 1 < LIVE_TRIES {
                 incident.shots.push(Shot {
@@ -1222,6 +1329,7 @@ pub(super) mod tests {
         Request {
             cameras: Vec::new(),
             group: None,
+            near: Vec::new(),
             minutes,
             reason: "Gate beam".into(),
         }
@@ -1239,7 +1347,7 @@ pub(super) mod tests {
 
     fn take_shots(engine: &mut Engine, now: u64) -> Vec<Shot> {
         let mut taken = Vec::new();
-        while let Some((id, shot)) = engine.next_shot() {
+        while let Some((id, shot)) = engine.next_shot(now) {
             engine.shot_saved(&id, &shot, still(&shot.camera, shot.at.unwrap_or(now)));
             taken.push(shot);
         }
@@ -1316,8 +1424,8 @@ pub(super) mod tests {
 
         let mut engine = Engine::default();
         engine.review(event("r1", "front_door", Stage::New), 1000, || "a".into());
-        while let Some((id, shot)) = engine.next_shot() {
-            engine.shot_failed(&id, &shot, true);
+        while let Some((id, shot)) = engine.next_shot(1000) {
+            engine.shot_failed(&id, &shot, true, 1000);
         }
         engine.tick(1000, &me());
         assert_eq!(
@@ -1328,7 +1436,7 @@ pub(super) mod tests {
     }
 
     fn take_shot(engine: &mut Engine, now: u64) {
-        let (id, shot) = engine.next_shot().unwrap();
+        let (id, shot) = engine.next_shot(now).unwrap();
         engine.shot_saved(&id, &shot, still(&shot.camera, now));
     }
 
@@ -1423,6 +1531,79 @@ pub(super) mod tests {
         assert_eq!(first[0].pictures.len(), 2);
         engine.tick(10_121, &me());
         assert!(engine.open().is_none());
+    }
+
+    fn beam(near: &[&str], before: u64) -> Engine {
+        let mut engine = Engine {
+            before,
+            ..Engine::default()
+        };
+        let asked = Request {
+            near: near.iter().map(|name| (*name).into()).collect(),
+            ..request(10)
+        };
+        let cameras = ["back", "bins", "drive", "front", "gate"].map(String::from);
+        engine.request(&cameras, &asked, 10_000, || "a".into());
+        engine
+    }
+
+    fn order(engine: &mut Engine) -> Vec<(String, Option<u64>)> {
+        let shots = take_shots(engine, 10_000);
+        shots.into_iter().map(|s| (s.camera, s.at)).collect()
+    }
+
+    #[test]
+    fn the_nearest_camera_comes_first_live_then_before_the_trigger() {
+        let taken = order(&mut beam(&["gate"], 5));
+        let cameras: Vec<_> = taken.iter().map(|(camera, _)| camera.as_str()).collect();
+        assert_eq!(cameras[..3], ["gate", "back", "bins"]);
+        assert!(taken[..5].iter().all(|(_, at)| at.is_none()));
+        assert_eq!(cameras[5..7], ["gate", "back"]);
+        assert!(taken[5..10].iter().all(|(_, at)| *at == Some(9995)));
+        assert_eq!(taken[10], ("gate".into(), Some(9800)));
+        assert_eq!(taken.len(), 25);
+
+        let without = order(&mut beam(&[], 0));
+        assert_eq!(without.len(), 20);
+        assert_eq!(without[0], ("back".into(), None));
+        assert!(without.iter().all(|(_, at)| *at != Some(9995)));
+    }
+
+    #[test]
+    fn a_picture_before_the_trigger_is_tried_for_half_a_minute() {
+        let mut engine = beam(&["gate"], 5);
+        let mut tried = Vec::new();
+        for now in 10_000..10_060 {
+            while let Some((id, shot)) = engine.next_shot(now) {
+                if shot.at == Some(9995) {
+                    engine.shot_failed(&id, &shot, now % 2 == 0, now);
+                    if shot.camera == "gate" {
+                        tried.push(now - 10_000);
+                    }
+                } else {
+                    engine.shot_saved(&id, &shot, still(&shot.camera, shot.at.unwrap_or(now)));
+                }
+            }
+            let waits = !engine.open().unwrap().pictures_are_in(now);
+            assert!(!waits, "a second try holds nothing back");
+        }
+        assert_eq!(tried, [0, 5, 10, 15, 20, 25, 30]);
+        engine.tick(10_120, &me());
+        assert!(engine.open().is_none());
+    }
+
+    #[test]
+    fn a_camera_that_sees_something_gets_its_lead_up_once() {
+        let mut engine = Engine {
+            before: 5,
+            ..Engine::default()
+        };
+        for stage in [Stage::New, Stage::Update] {
+            engine.review(event("r1", "gate", stage), 1000, || "a".into());
+        }
+        let shots = take_shots(&mut engine, 1000);
+        let times: Vec<_> = shots.iter().map(|shot| shot.at).collect();
+        assert_eq!(times, [None, Some(995)]);
     }
 
     #[test]

@@ -13,7 +13,7 @@ use super::{
     ReportSettings, SecurityAgent, SecurityInput,
     ai::{self, Ai},
     assess::{self, Texts},
-    config::{Config, Connection, Files, MAX_MINUTES, Recent},
+    config::{Config, Connection, Files, MAX_BEFORE, MAX_MINUTES, Recent},
     gotify,
     home::{self, Home},
     library, links,
@@ -133,6 +133,7 @@ pub fn describe(files: &Files) -> Result<SecurityAgent, String> {
         cameras: config.cameras,
         alerts: config.alerts,
         detections: config.detections,
+        before: config.before,
         link_address: config.link_address,
         ai_provider: config.ai.provider,
         ai_model: config.ai.model,
@@ -202,6 +203,12 @@ fn apply(config: &mut Config, input: SecurityInput) -> Result<(), String> {
     if !input.alerts && !input.detections {
         return Err("Choose Alerts, Detections or both.".into());
     }
+    let before = input.before.unwrap_or(config.before);
+    if before > MAX_BEFORE {
+        return Err(format!(
+            "Start from 0 to {MAX_BEFORE} seconds before the trigger."
+        ));
+    }
     config.ai.set(input.ai)?;
     set_texts(config, &input.instructions, &input.normal)?;
     apply_reports(config, input.report)?;
@@ -220,6 +227,7 @@ fn apply(config: &mut Config, input: SecurityInput) -> Result<(), String> {
     config.cameras = input.cameras;
     config.alerts = input.alerts;
     config.detections = input.detections;
+    config.before = before;
     Ok(())
 }
 
@@ -689,6 +697,7 @@ mod tests {
             cameras: vec!["yard".into()],
             alerts: true,
             detections: false,
+            before: None,
             link_address: "http://wall.local:8790/".into(),
             ai: AiInput {
                 provider: Provider::OpenAi,
@@ -747,6 +756,15 @@ mod tests {
         assert_eq!(shown["normal"], "A cat.");
         assert_eq!(shown["instructions"], shown["defaultInstructions"]);
         assert_eq!(shown["assessmentLimit"], 30);
+        assert_eq!(shown["before"], 5, "a page without it changes nothing");
+        for (before, kept) in [(0, 0), (60, 60), (61, 60)] {
+            let input = SecurityInput {
+                before: Some(before),
+                ..input()
+            };
+            assert_eq!(apply(&mut config, input).is_ok(), before == kept);
+            assert_eq!(config.before, kept);
+        }
         assert!(!shown.to_string().contains("\"key\""));
         let typed = AiInput {
             key: None,

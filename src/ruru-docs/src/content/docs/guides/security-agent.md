@@ -47,6 +47,7 @@ Gotify cannot store pictures, so its messages link to them on this computer. The
 
 - **It starts** when Frigate reports an alert on a camera you chose, or when a [request](#requests) arrives. Tick **Detections** to start on those too. There is one incident at a time.
 - **The first alert** goes to Gotify at priority 8, which sounds, with a picture from each camera, up to four. It waits up to 3 seconds for them, then goes with the ones it has. With an AI, that is only so for a [request](#requests): an alert from Frigate sends nothing until the AI [confirms](#what-is-confirmed) it. **Incident picture** in Home Assistant shows the same picture.
+- **The seconds before** count too. When a camera joins, the agent takes a picture from Frigate's recording 5 seconds before the trigger, or the **Seconds before the trigger** you set. Frigate saves its recordings a little late, so the agent keeps trying for half a minute.
 - **Other cameras join** the open incident. Gotify gets a silent update, at most once a minute, naming the cameras that joined, with their pictures. Pictures that missed an earlier message come in the next update. While Frigate still sees something, the agent takes a new picture of those cameras each minute.
 - **It ends** after 2 minutes with nothing new, with a silent message, then a [report](#reports).
 
@@ -99,7 +100,7 @@ Each can be up to 4,000 characters. **Restore default** brings Ruru's own text b
 
 ### What each AI gets
 
-A live question about a camera has up to 11 still pictures: the whole view 4 seconds before Frigate first saw something and 1 second after, a close-up of that place before, and 8 close-ups half a second apart. When Frigate does not say where to look, it has whole views only. A question about a request or an alarm has up to three views of each camera, six cameras at a time, and up to 6 pictures from the incident. With them go the camera names and times, what Frigate detected, where and how it moved, the reasons in requests, your two texts, and, if you [connect Home Assistant](#let-it-see-your-sensors), what the entities you chose did from 10 minutes before and their states now. A report has up to 25 pictures, close-ups of what Frigate followed among them, with the path each person, animal or vehicle took through a camera's view, the events, the most serious live assessment and your responses, the same changes from Home Assistant, and **Report instructions** and **What is normal at home**. The second AI gets the same, and the draft. Ruru makes the pictures smaller first, which costs less and answers sooner. It never has clips, addresses, passwords, the names in **Settings → People**, or your Gotify or Home Assistant addresses and tokens. The AI gets no tools, so it can only answer.
+A live question about a camera has up to 11 still pictures: the whole view from the **Seconds before the trigger** you set, 5 to begin with, and 1 second after Frigate first saw something, a close-up of that place before, and 8 close-ups half a second apart. When Frigate does not say where to look, it has whole views only. A question about a request or an alarm is about up to six cameras at a time. It has two views of each, 2 seconds apart, and up to 6 pictures the incident already has from those cameras, those nearest the trigger first. The cameras a request says are [near](#requests) get a question of their own, before the others. When nothing is confirmed there and their picture from before the trigger comes later, Ruru asks about them once more. With them go the camera names and times, what Frigate detected, where and how it moved, the reasons in requests, your two texts, and, if you [connect Home Assistant](#let-it-see-your-sensors), what the entities you chose did from 10 minutes before and their states now. A report has up to 28 pictures, close-ups of what Frigate followed among them, with the path each person, animal or vehicle took through a camera's view, the events, the most serious live assessment and your responses, the same changes from Home Assistant, and **Report instructions** and **What is normal at home**. The second AI gets the same, and the draft. Ruru makes the pictures smaller first, which costs less and answers sooner. It never has clips, addresses, passwords, the names in **Settings → People**, or your Gotify or Home Assistant addresses and tokens. The AI gets no tools, so it can only answer.
 
 | AI | Where that goes |
 | --- | --- |
@@ -197,7 +198,7 @@ A report has:
 - **A diagram** of what happened, when a [second AI](#a-second-ai-checks-it) checks the report: a simple map of the places that matter, and each step in order.
 - **What the cameras recorded**, apart from **What it probably means**.
 - **Timeline** of Frigate's events, requests, pictures, live assessments and your response.
-- **Pictures**, mostly from the moments Frigate saw someone or something best and as they moved, not only one a minute.
+- **Pictures** from when the alarm went off or a request came in, and from just before, then mostly from the moments Frigate saw someone or something best and as they moved, those nearest the alarm first.
 - **What is uncertain**, including cameras without a picture.
 
 Every statement in the summary and under those two headings cites a picture or an event. Ruru leaves out any that do not, and says how many. It can still be wrong, so look at the pictures yourself.
@@ -234,7 +235,7 @@ The Ruru device gains:
 | --- | --- |
 | **Incident analysis** | Switch. Off, only requests run, and checks for the alarm while it is on. The same setting as in Ruru. |
 | **Minutes to analyse** | How far **Analyse recent events** looks back, from 1 to 60. 10 to begin with. |
-| **Cameras to analyse** | **All cameras**, one of Frigate's camera groups, or one camera. |
+| **Cameras to analyse** | **All cameras**, one of Frigate's camera groups, or one camera. Its `request_fields` attribute lists the fields a [request](#requests) may have. |
 | **Analyse recent events** | Button. Writes a [report](#analyse-recent-events) on those cameras and minutes. |
 | **Incident** | `none`, `open` or `ended`. Its `id` attribute names the incident. While one is open it also has `cameras`, `objects`, `reasons` and `started`. |
 | **Incident picture** | The newest picture from the incident. |
@@ -258,13 +259,13 @@ Ruru only publishes the message. An automation decides which speakers read it ou
 
 ### Requests
 
-Alarms such as a gate beam often go off without Frigate noticing. Publish a request and the agent takes a picture of each camera now, and up to three more from Frigate's recordings of the last minutes. Publish to `ruru/<device id>/security/request`:
+Alarms such as a gate beam often go off without Frigate noticing. Publish a request and the agent takes a picture of each camera now, one from [just before](#what-happens-in-an-incident), and up to three more from Frigate's recordings of the last minutes. Publish to `ruru/<device id>/security/request`:
 
 ```json
-{"cameras": ["front_door"], "minutes": 10, "reason": "Gate beam"}
+{"cameras": ["front_door", "gate"], "near": ["gate"], "minutes": 10, "reason": "Gate beam"}
 ```
 
-Name `cameras`, or one of Frigate's camera groups with `"group": "Front"`, but not both. `minutes` is from 1 to 60. `reason` is up to 200 characters and becomes the message's title. Requests work with **Incident analysis** off. During an open incident, a request's cameras join it.
+Name `cameras`, or one of Frigate's camera groups with `"group": "Front"`, but not both. `minutes` is from 1 to 60. `reason` is up to 200 characters and becomes the message's title. `near` is optional: the cameras that see what set the request off. The agent takes their pictures and asks the AI about them first. Each must be one of the request's cameras; one that is not is ignored, and turns **Agent fault** on until the next good request. Requests work with **Incident analysis** off. During an open incident, a request's cameras join it.
 
 Publish without retain. The agent ignores retained and redelivered messages. A malformed request, or one for a camera or group Frigate does not have, is refused and turns **Agent fault** on until the next good request.
 

@@ -47,12 +47,12 @@ const PLACES: Record<Exclude<AiProvider, "none">, string> = {
 
 export function aiGets(provider: AiProvider): string {
   if (provider === "none") return "Nothing. No AI is chosen.";
-  return `Up to 6 pictures a question, the incident’s details, and your texts, to ${PLACES[provider]}.`;
+  return `Up to 18 pictures a question, the incident’s details, and your texts, to ${PLACES[provider]}.`;
 }
 
 export function reportAiGets(provider: AiProvider): string {
   if (provider === "none") return "Nothing. No AI is chosen for reports.";
-  return `Up to 25 pictures a report, its events and paths, the most serious live assessment, your responses and your texts, to ${PLACES[provider]}.`;
+  return `Up to 28 pictures a report, its events and paths, the most serious live assessment, your responses and your texts, to ${PLACES[provider]}.`;
 }
 
 export function reviewerGets(provider: AiProvider): string {

@@ -24,6 +24,7 @@ const agent: SecurityAgent = {
   cameras: [],
   alerts: true,
   detections: false,
+  before: 5,
   linkAddress: "",
   aiProvider: "claude-code",
   aiModel: "sonnet",

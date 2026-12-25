@@ -33,6 +33,7 @@ const ACTIVE: &str = "active";
 pub const ALL_CAMERAS: &str = "All cameras";
 pub const GROUP: &str = "Group: ";
 pub const MAX_MINUTES: u8 = 60;
+pub const MAX_BEFORE: u8 = 60;
 
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -82,6 +83,7 @@ pub struct Config {
     pub cameras: Vec<String>,
     pub alerts: bool,
     pub detections: bool,
+    pub before: u8,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub gotify_url: String,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -146,6 +148,7 @@ impl Default for Config {
             cameras: Vec::new(),
             alerts: true,
             detections: false,
+            before: 5,
             gotify_url: String::new(),
             gotify_token: String::new(),
             link_address: String::new(),

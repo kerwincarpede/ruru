@@ -560,6 +560,7 @@ mod tests {
         assert_eq!(taken, 5, "a close-up and four moments");
         assert_eq!(report.tracks[0].closeup, Some(still("yard", 1010)));
         let times: Vec<_> = report.stills.iter().map(|still| still.shows).collect();
-        assert_eq!(times, [1005, 1010, 1015, 1025], "not the ones by the clock");
+        let kept = [1001, 1005, 1010, 1015, 1025];
+        assert_eq!(times, kept, "the one at the alarm and what was followed");
     }
 }

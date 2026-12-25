@@ -22,6 +22,7 @@ use crate::{
 const MAX_REASON: usize = 200;
 const NOT_ASSESSED: &str = "not assessed";
 const MAX_PAYLOAD: usize = 64 * 1024;
+const REQUEST_FIELDS: [&str; 5] = ["cameras", "group", "near", "minutes", "reason"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -30,6 +31,8 @@ pub struct Request {
     pub cameras: Vec<String>,
     #[serde(default)]
     pub group: Option<String>,
+    #[serde(default)]
+    pub near: Vec<String>,
     pub minutes: u8,
     pub reason: String,
 }
@@ -41,10 +44,10 @@ impl Request {
         if request.cameras.is_empty() == request.group.is_none() {
             return Err("name either cameras or a group".into());
         }
-        if request.cameras.len() > MAX_TILES
-            || !request.cameras.iter().all(|name| valid_camera_name(name))
-        {
-            return Err("a camera name is not valid".into());
+        for cameras in [&request.cameras, &request.near] {
+            if cameras.len() > MAX_TILES || !cameras.iter().all(|name| valid_camera_name(name)) {
+                return Err("a camera name is not valid".into());
+            }
         }
         if !(1..=MAX_MINUTES).contains(&request.minutes) {
             return Err(format!("minutes must be from 1 to {MAX_MINUTES}"));
@@ -67,9 +70,23 @@ impl Request {
         Self {
             cameras,
             group,
+            near: Vec::new(),
             minutes,
             reason: reason.into(),
         }
+    }
+
+    pub fn nearest(&self, cameras: &[String]) -> (Vec<String>, Option<String>) {
+        let mut near: Vec<String> = Vec::new();
+        let mut unknown = None;
+        for name in &self.near {
+            if !cameras.contains(name) {
+                unknown.get_or_insert_with(|| name.clone());
+            } else if !near.contains(name) {
+                near.push(name.clone());
+            }
+        }
+        (near, unknown)
     }
 
     pub fn resolve(&self, layout: Option<&Layout>) -> Result<Vec<String>, String> {
@@ -250,6 +267,7 @@ impl Wire {
                 "Cameras to analyse",
                 json!({
                     "state_topic": self.topic("cameras/state"),
+                    "json_attributes_topic": self.topic("cameras/attributes"),
                     "command_topic": self.topic("command/cameras"),
                     "options": targets(layout, controls),
                     "icon": "mdi:cctv", "qos": 1, "retain": false,
@@ -407,6 +425,10 @@ impl Wire {
             message("analysis/state", on_off(controls.analysis).into()),
             message("minutes/state", controls.minutes.to_string()),
             message("cameras/state", controls.target.clone()),
+            message(
+                "cameras/attributes",
+                json!({ "request_fields": REQUEST_FIELDS }).to_string(),
+            ),
             message("incident/state", incident.into()),
             message("incident/attributes", attributes.to_string()),
             message("fault/state", on_off(fault.is_some()).into()),
@@ -525,6 +547,7 @@ mod tests {
             panic!("the request was not read");
         };
         assert_eq!(request.minutes, 10);
+        assert!(request.near.is_empty(), "as before");
         assert_eq!(request.resolve(Some(&layout())).unwrap(), ["front_door"]);
         let Ok(Some(Input::Request(request))) =
             read(REQUEST, r#"{"group":"Front","minutes":1,"reason":"PIR"}"#)
@@ -533,6 +556,23 @@ mod tests {
         };
         assert_eq!(request.resolve(Some(&layout())).unwrap(), ["front_door"]);
         assert!(request.resolve(None).is_err());
+    }
+
+    #[test]
+    fn a_request_says_which_of_its_cameras_are_nearest() {
+        let text = r#"{"cameras":["front_door","yard"],"near":["yard","shed","yard"],
+            "minutes":10,"reason":"Gate beam"}"#;
+        let Ok(Some(Input::Request(request))) = read(REQUEST, text) else {
+            panic!("the request was not read");
+        };
+        let cameras = request.resolve(Some(&layout())).unwrap();
+        assert_eq!(cameras, ["front_door", "yard"]);
+        assert_eq!(
+            request.nearest(&cameras),
+            (vec!["yard".into()], Some("shed".into())),
+            "one it does not look at costs no pictures"
+        );
+        assert_eq!(request.nearest(&cameras[..1]).0, Vec::<String>::new());
     }
 
     #[test]
@@ -547,6 +587,8 @@ mod tests {
             r#"{"cameras":["a"],"minutes":10,"reason":" "}"#,
             r#"{"cameras":["a"],"minutes":10,"reason":"a\nb"}"#,
             r#"{"cameras":[" "],"minutes":10,"reason":"x"}"#,
+            r#"{"cameras":["a"],"near":[" "],"minutes":10,"reason":"x"}"#,
+            r#"{"cameras":["a"],"near":"a","minutes":10,"reason":"x"}"#,
             r#"{"cameras":["a"],"minutes":10,"reason":"x","clip":true}"#,
         ] {
             assert!(read(REQUEST, bad).is_err(), "{bad}");
@@ -578,6 +620,7 @@ mod tests {
         let request = Request {
             cameras: vec!["gone".into()],
             group: None,
+            near: Vec::new(),
             minutes: 1,
             reason: "x".into(),
         };
@@ -659,6 +702,30 @@ mod tests {
                 .unwrap_or(&config["availability"][0]["topic"]);
             assert_eq!(availability, "ruru/0123456789ab/security/availability");
         }
+        let choices: Value = serde_json::from_str(&messages[2].payload).unwrap();
+        let states = wire.states(&Controls::default(), "none", Value::Null, None);
+        let told = states
+            .iter()
+            .find(|m| choices["json_attributes_topic"] == m.topic)
+            .unwrap();
+        let fields: Value = serde_json::from_str(&told.payload).unwrap();
+        assert!(told.retain);
+        for field in fields["request_fields"].as_array().unwrap() {
+            let mut asked = json!({ "cameras": ["yard"], "minutes": 1, "reason": "x" });
+            if field == "near" {
+                asked["near"] = json!(["yard"]);
+            } else if field == "group" {
+                asked = json!({ "group": "Front", "minutes": 1, "reason": "x" });
+            }
+            assert!(!asked[field.as_str().unwrap()].is_null());
+            assert!(read(REQUEST, &asked.to_string()).is_ok(), "{field}");
+        }
+        assert!(
+            fields["request_fields"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("near"))
+        );
         let cleanup = wire.cleanup();
         assert!(cleanup.iter().all(|m| m.payload.is_empty() && m.retain));
         for topic in topics {

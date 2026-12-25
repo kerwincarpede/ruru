@@ -234,8 +234,20 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
           />
         </Group>
       </div>
-      <div ref={place("keep")} className="settings-part-place">
-        <Group title="Pictures">
+      <Group title="Pictures">
+        <div ref={place("before")}>
+          <FieldRow
+            id="security-before"
+            label="Seconds before the trigger"
+            hint="From 0 to 60. A picture from this long before is looked at and kept too. 0 takes none."
+            size="short"
+            inputMode="numeric"
+            value={draft.before}
+            wrong={wrong("security-before")}
+            onChange={(before) => change({ before })}
+          />
+        </div>
+        <div ref={place("keep")}>
           <FieldRow
             id="report-keep"
             label="Days to keep"
@@ -246,8 +258,8 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
             wrong={wrong("report-keep")}
             onChange={(keepDays) => changeReport({ keepDays })}
           />
-        </Group>
-      </div>
+        </div>
+      </Group>
       <Group title="More">
         <Fold {...fold("watch")} now={watchNow(draft, analysis)}>
           <SwitchRow

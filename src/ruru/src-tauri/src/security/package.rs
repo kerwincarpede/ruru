@@ -16,7 +16,6 @@ use super::{
 const FRAMES: u32 = 8;
 const APART: Duration = Duration::from_millis(500);
 const AFTER: usize = 2;
-const BEFORE: u64 = 4;
 const WHOLE: u32 = 480;
 const CLOSE: u32 = 448;
 const EARLIER_WAIT: Duration = Duration::from_secs(4);
@@ -34,6 +33,7 @@ pub struct Taker {
     pub base: Option<String>,
     pub files: Files,
     pub since: Option<u64>,
+    pub before: u64,
 }
 
 struct Taken {
@@ -128,7 +128,7 @@ impl Taker {
     }
 
     async fn earlier(&self, camera: &str, at: u64) -> Option<(u64, Vec<u8>)> {
-        if self.since.is_some_and(|since| at < since) {
+        if self.before == 0 || self.since.is_some_and(|since| at < since) {
             return None;
         }
         timeout(EARLIER_WAIT, self.frame(camera, Some(at)))
@@ -173,7 +173,7 @@ impl Taker {
             sleep_until(begun + APART * step).await;
             self.frame(camera, None).await
         }));
-        let before = self.earlier(camera, seen.started.saturating_sub(BEFORE));
+        let before = self.earlier(camera, seen.started.saturating_sub(self.before));
         let (frames, before, found) = tokio::join!(frames, before, self.placed(&seen.detections));
         let details = found.iter().map(described).collect();
         let area = main_one(&found, first);
@@ -186,18 +186,13 @@ impl Taker {
     }
 
     async fn scan(&self, cameras: &[String]) -> Vec<Taken> {
-        let at = now();
         let looks = cameras.iter().map(|camera| async move {
             let later = async {
                 sleep(SCAN_GAP).await;
                 self.frame(camera, None).await
             };
-            let (before, here, later) = tokio::join!(
-                self.earlier(camera, at.saturating_sub(BEFORE)),
-                self.frame(camera, None),
-                later
-            );
-            [before, here, later]
+            let (here, later) = tokio::join!(self.frame(camera, None), later);
+            [here, later]
                 .into_iter()
                 .flatten()
                 .map(|(at, jpeg)| (camera.clone(), at, jpeg))
