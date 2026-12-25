@@ -1,26 +1,32 @@
 {
-  "version": "0.40.0",
-  "notes": "- Show at a glance which incidents are still happening or being worked on",
-  "pub_date": "2026-12-25T19:37:52Z",
+  "version": "0.40.1",
+  "notes": "- Show only the cameras that saw something in an incident's video, and lay them out better",
+  "pub_date": "2026-12-25T22:14:42Z",
   "platforms": {
     "linux-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3ZIQk5PdERmMjFKNWwxQXRoclk0bXVkTE9EOXZFaWk2d3VDZHY4ckhNcy9HNXBTR09UTys0b1MzaDg0amQ2dnpPU1RkS1BQSWdZT2FqV24xQmQ4Q2dFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjI3NDM1CWZpbGU6UnVydV8wLjQwLjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjQwLjAKcG8xMXpaZUFmSmt3THptRGNEVGxsdmcrV1F1Rnp6bG1DS3FOOGVVc2loZlI1T1ZSenNkWmJEbVhDcHB2Tyt3THI0M09wU0pqM21WRmw4TExwTmhlQVE9PQo=",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.40.0/Ruru_0.40.0_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2paWENqNVMwV1pXNWg3YndXczNJR294dm5EalFvOVZ2R3VYNzlLQ0VwdXZqODh0UktFSzc5ei95ZFlOWEd2R21rcTNIWWE2ZFQ1bVgzK3owTDIzRXd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjM2ODQ3CWZpbGU6UnVydV8wLjQwLjFfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjQwLjEKMk0yTjJkcGhxWmRoZy8zNlZ6QXlHTzZ6SEQxcktPOC9DOG1vWXBmOHZGa3Q3SlFnZGJhMEx1a0owN1BjZllDT29LVW1ydmx0bWJtTG4wZDdhY3ZnQmc9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.40.1/Ruru_0.40.1_amd64.AppImage"
     },
     "linux-x86_64-appimage": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3ZIQk5PdERmMjFKNWwxQXRoclk0bXVkTE9EOXZFaWk2d3VDZHY4ckhNcy9HNXBTR09UTys0b1MzaDg0amQ2dnpPU1RkS1BQSWdZT2FqV24xQmQ4Q2dFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjI3NDM1CWZpbGU6UnVydV8wLjQwLjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjQwLjAKcG8xMXpaZUFmSmt3THptRGNEVGxsdmcrV1F1Rnp6bG1DS3FOOGVVc2loZlI1T1ZSenNkWmJEbVhDcHB2Tyt3THI0M09wU0pqM21WRmw4TExwTmhlQVE9PQo=",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.40.0/Ruru_0.40.0_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2paWENqNVMwV1pXNWg3YndXczNJR294dm5EalFvOVZ2R3VYNzlLQ0VwdXZqODh0UktFSzc5ei95ZFlOWEd2R21rcTNIWWE2ZFQ1bVgzK3owTDIzRXd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjM2ODQ3CWZpbGU6UnVydV8wLjQwLjFfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjQwLjEKMk0yTjJkcGhxWmRoZy8zNlZ6QXlHTzZ6SEQxcktPOC9DOG1vWXBmOHZGa3Q3SlFnZGJhMEx1a0owN1BjZllDT29LVW1ydmx0bWJtTG4wZDdhY3ZnQmc9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.40.1/Ruru_0.40.1_amd64.AppImage"
     },
     "linux-x86_64-deb": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK29HL0FCTzlYcGdBdGpWdVEvWFBqU0hITjBHRjJGaU1LSDRKRnc1Rmt4ckgxb3JoZ0s3OCsxSDlKNVhyeWFuMUJLdzB2TFVKZld6a3REOG81Ly9JV1FrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjI3NDM1CWZpbGU6UnVydV8wLjQwLjBfYW1kNjQuZGViCXZlcnNpb246MC40MC4wCmtCcTRoTzZaQ1ltK1cyS2JkZCsrSG9qQ0dXak5KbkVlQkcrbTBRUFpqcGNaWm1CTnRXZlVlOGdXUDhDbEoveVRid3RKV2FTL1RNaVhkZGZZUVBhVUR3PT0K",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.40.0/Ruru_0.40.0_amd64.deb"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3RLeklDbGdHQkRTVExRYlpJS1VGY1l3dzhUUVNUYXpNbVRuN0dSWmpWYXFGS2VoYitxWCs2S1Vac0w2U09kdHFsUG8ydG9WL2U5bTYreURxMlNtSWdZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjM2ODQ3CWZpbGU6UnVydV8wLjQwLjFfYW1kNjQuZGViCXZlcnNpb246MC40MC4xCkUrei9ZOXg3N2VFYkdUS0RhZksxWStaQlpqdXdOdmdneHMvWjloR1lEN0ZTMGNiRVdWWVZXZ0E0VVdWRWxTUm9aYnNEY1JqOTB1ZUZMN1lOSmgrT0JnPT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.40.1/Ruru_0.40.1_amd64.deb"
     },
     "linux-x86_64-rpm": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK24vV0c1YWZVWklPUFJZY0dFQ3R2em5xY0crbGRjcG45QWYrd081ZUJJMkJwQUljbU4vR09YQ0M4K2N6YTRMd291anpYMjdHdmlGVFNmbVl6ZHlFMXc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjI3NDM1CWZpbGU6UnVydS0wLjQwLjAtMS54ODZfNjQucnBtCXZlcnNpb246MC40MC4wCjNwZlhOT2o1OVFyaGNSbkJqSWVwQlY0ZzR6aUcrMzhEa0M1YVNSOWRYS2F4c2hwdEZzdDZYa1IzZnF2T0VxNzNxQks4dUYwbitXRVEvODRmbjJodkN3PT0K",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.40.0/Ruru-0.40.0-1.x86_64.rpm"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2x5a3BVd1lLajdKbnZMYVlWRGMwdjBuQTA1aHdaRDNnT1hYMVYyUkpxSXhQdW1sM2RQQStrdU1wRkFsRUVhVE5rYWR6TG1GdE1QVG5SQXM2a3J6YmdRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjM2ODQ3CWZpbGU6UnVydS0wLjQwLjEtMS54ODZfNjQucnBtCXZlcnNpb246MC40MC4xCm5iVFZYcHU1NlpzYm9kV2NNejlBcXJhZVRpSHMrN3FjZlZjcE0ra095cDBKL2NBZmRaeEgxVVF1a3NKRTBzSEJYY1IvOGFMRG9Xa2Q4VWRYRnhOeUJRPT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.40.1/Ruru-0.40.1-1.x86_64.rpm"
     }
   },
   "changes": [
+    {
+      "version": "0.40.1",
+      "items": [
+        "Show only the cameras that saw something in an incident's video, and lay them out better"
+      ]
+    },
     {
       "version": "0.40.0",
       "items": [
@@ -325,12 +331,6 @@
       "version": "0.9.2",
       "items": [
         "Retry camera discovery while Frigate starts"
-      ]
-    },
-    {
-      "version": "0.9.1",
-      "items": [
-        "Stop the keyring unlock prompt covering the wall after an automatic login"
       ]
     }
   ]
