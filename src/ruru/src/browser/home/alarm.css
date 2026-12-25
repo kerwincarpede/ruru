@@ -165,11 +165,13 @@
 
 .alarm-ai {
   display: flex;
+  position: relative;
   grid-area: ai;
   align-items: center;
   gap: 14px;
   min-width: 0;
   padding: 14px 16px;
+  overflow: hidden;
   border-radius: var(--radius);
   background: var(--panel);
 }

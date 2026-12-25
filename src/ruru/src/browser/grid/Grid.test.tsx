@@ -169,6 +169,18 @@ describe("all incidents", () => {
     expect(await screen.findByText(/needs Ruru’s Ubuntu .deb/)).toBeInTheDocument();
   });
 
+  it.each(["Grid", "List"])("says in %s what Ruru is doing about an incident, until it is done", async (view) => {
+    await open();
+    press(view);
+    incidents = [{ ...gate, doing: { what: "writing", since: gate.started, pictures: 2 } }, cat];
+    await pass(LIVE_MS + 100);
+    expect(links()[0]).toHaveTextContent("Writing the report");
+    expect(links()[1]).not.toHaveTextContent("Writing the report");
+    incidents = [gate, cat];
+    await pass(LIVE_MS + 100);
+    expect(links()[0]).not.toHaveTextContent("Writing the report");
+  });
+
   it("follows along, and keeps the last list when Ruru can't be reached or fails", async () => {
     await open();
     incidents = [outside, gate, cat];

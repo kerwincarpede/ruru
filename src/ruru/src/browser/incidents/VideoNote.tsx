@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { IncidentDetail, Video } from "../../app/api";
 import { IconButton } from "../../ui/Button";
 import { showMessage } from "../../ui/message";
+import Working from "../../ui/Working";
 
 const READ_MS = 8000;
 
@@ -17,7 +18,7 @@ function Note({ video }: { video: keyof typeof NOTES }) {
   return (
     <div className="stage-pill is-video" role="status">
       <span>{NOTES[video]}</span>
-      {video !== "making" && <IconButton icon="close" label="Close this note" kind="flat" onClick={() => setClosed(true)} />}
+      {video === "making" ? <Working /> : <IconButton icon="close" label="Close this note" kind="flat" onClick={() => setClosed(true)} />}
     </div>
   );
 }

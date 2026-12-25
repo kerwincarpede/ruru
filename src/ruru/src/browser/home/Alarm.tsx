@@ -9,6 +9,7 @@ import Icon from "../../ui/Icon";
 import Name from "../../ui/Name";
 import Picture, { PictureLabel } from "../../ui/Picture";
 import ThreatChip from "../../ui/ThreatChip";
+import Working from "../../ui/Working";
 import { incidentAddress } from "../address";
 import { rang } from "../cause";
 import { useDetail } from "../details";
@@ -100,6 +101,7 @@ export default function Alarm({ item, others, watching, children }: AlarmProps) 
             <ThreatChip threat={item.threat} />
             <p>{!watching ? "Not watching" : item.doing ? DOING[item.doing.what] : "Watching"}</p>
           </div>
+          {watching && item.doing && <Working />}
         </div>
       </div>
       <div className="alarm-more">

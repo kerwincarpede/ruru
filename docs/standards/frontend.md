@@ -25,6 +25,7 @@ These apply to `src/ruru/src/`: React, TypeScript (strict) and Vite.
 - Size of what is pressed follows the pointer: at least 44 px where `pointer` is `coarse`, through `--control`.
 - Keep clear of safe areas with the frame's tokens (`--nav-space`, `--page-height`, `--rail-width`).
 - The server's content policy blocks `style` attributes in markup and anything from another server. React's `style` prop works; use it only for values worked out while running.
+- Show that an incident still goes on with `LiveTag`, and that Ruru works on something with `Working` or `WorkingDot`. Motion that repeats changes only `transform` and `opacity`.
 - Under `prefers-reduced-motion`, use `transition: none`.
 - Never change the owl (`app/Owl.tsx`, `owl.css`).
 

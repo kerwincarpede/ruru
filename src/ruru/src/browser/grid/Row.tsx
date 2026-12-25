@@ -5,8 +5,10 @@ import AnswerButtons from "../../ui/AnswerButtons";
 import Icon from "../../ui/Icon";
 import Picture from "../../ui/Picture";
 import ThreatChip, { LiveTag } from "../../ui/ThreatChip";
+import Working from "../../ui/Working";
 import { incidentAddress } from "../address";
 import { rang } from "../cause";
+import { DOING } from "../following";
 import { useReply } from "../useReply";
 import { marked, pictureAddress, VERDICTS, waits } from "../incidentData";
 import PageLink from "../PageLink";
@@ -33,7 +35,9 @@ export default function Row({ item, sought }: { item: IncidentItem; sought: stri
         )}
         <div className="grid-row-over">
           <PageLink to={incidentAddress(item.id)} incident={item.id} className="grid-row-link">
-            <Picture src={item.picture && pictureAddress(item.id, item.picture)} className="grid-row-picture" />
+            <Picture src={item.picture && pictureAddress(item.id, item.picture)} className="grid-row-picture">
+              {item.doing && <Working label={DOING[item.doing.what]} />}
+            </Picture>
             <span className="grid-row-words">
               <b>
                 <Sought text={item.title} sought={sought} />

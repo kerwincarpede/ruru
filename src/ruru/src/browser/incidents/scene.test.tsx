@@ -564,6 +564,19 @@ describe("the timeline", () => {
     expect(track()).toHaveAttribute("aria-valuenow", "2");
   });
 
+  it("says what Ruru is doing on the card and below the picture, until it is done", async () => {
+    incidents = [{ ...gate, doing: { what: "checking", since: now - 5, pictures: 3 } }, cat];
+    await open();
+    const glance = () => document.querySelector(".glance");
+    expect(cards()[0]).toHaveTextContent("Checking the report");
+    expect(cards()[1]).not.toHaveTextContent("Checking the report");
+    expect(glance()).toHaveTextContent("Checking the report");
+    incidents = [gate, cat];
+    await pass(LIVE_MS + 500);
+    expect(cards()[0]).not.toHaveTextContent("Checking the report");
+    expect(glance()).not.toHaveTextContent("Checking the report");
+  });
+
   it("opens the details and all pictures, and closes them again", async () => {
     await open();
     key("d");

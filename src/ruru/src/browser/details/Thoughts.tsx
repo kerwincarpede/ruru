@@ -5,6 +5,7 @@ import { exactClock, lasting } from "../../app/times";
 import { plainModels } from "../../settings/models";
 import Button from "../../ui/Button";
 import ThreatChip from "../../ui/ThreatChip";
+import { WorkingDot } from "../../ui/Working";
 import { useAccess } from "../access";
 import { progress, unfinished } from "../following";
 import { useNow } from "../hooks";
@@ -24,7 +25,8 @@ export function Doing({ detail }: { detail: IncidentDetail }) {
   if (!line) return null;
   const seconds = detail.doing ? Math.floor(now - detail.doing.since) : 0;
   return (
-    <p className={line.busy ? "details-doing is-busy" : "details-doing"}>
+    <p className="details-doing">
+      {line.busy && <WorkingDot />}
       {line.text} {seconds > SLOW && <span className="number">{lasting(seconds)}</span>}
     </p>
   );
