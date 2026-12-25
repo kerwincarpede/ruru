@@ -53,6 +53,20 @@ describe("the report", () => {
     expect(where()).toHaveTextContent(`driveway ${exactClock(started + 120)}`);
   });
 
+  it("keeps the jumped moment after returning from a report opened from the incident", async () => {
+    await showScene({ read: () => [{ ...gate, report: drawn }, cat], access: "incidents" });
+    expect(where()).toHaveTextContent(`front_gate ${exactClock(started + 60)}`);
+    fireEvent.click(screen.getByRole("button", { name: "Read the report" }));
+    fireEvent.click(within(steps()[4]).getByRole("button", { name: /Opens the garage/ }));
+    await waitFor(() => expect(window.location.pathname).toBe("/incidents/1000-ab"));
+    expect(where()).toHaveTextContent(`driveway ${exactClock(started + 120)}`);
+    fireEvent.click(screen.getByRole("button", { name: "Read the report" }));
+    fireEvent.click(within(inside().getByRole("complementary", { name: "Pictures it used" })).getByRole("button", { name: new RegExp(exactClock(started)) }));
+    press("See it in the incident");
+    await waitFor(() => expect(window.location.pathname).toBe("/incidents/1000-ab"));
+    expect(where()).toHaveTextContent(`front_gate ${exactClock(started)}`);
+  });
+
   it("previews what a sentence cites", async () => {
     await read();
     const cite = inside().getAllByRole("button", { name: /^Picture 1,/ })[0];

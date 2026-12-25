@@ -15,7 +15,7 @@ import { WorkingDot } from "../../ui/Working";
 import { unfinished } from "../following";
 import { useVisit } from "../history";
 import { pictureAddress } from "../incidentData";
-import { usePlaceActions, usePlacePart } from "../incidents/usePlace";
+import { usePlaceActions, usePlacePart, usePlaceStore } from "../incidents/usePlace";
 import { useLayout } from "../layout";
 import { targetOf } from "./diagram";
 import Larger from "./Larger";
@@ -32,7 +32,7 @@ const STAGES: Partial<Record<Stage, string>> = { writing: "Being written", check
 
 export interface ReportProps {
   detail: IncidentDetail | null;
-  onClose: () => void;
+  onClose: (kept?: { at: number | null; camera: string | null }) => void;
 }
 
 interface Looking {
@@ -163,12 +163,17 @@ function Pictures({ detail, onPicture }: Omit<Looking, "onEvent">) {
   );
 }
 
-function Story({ detail, onClose }: { detail: IncidentDetail; onClose: () => void }) {
+function Story({ detail, onClose }: { detail: IncidentDetail; onClose: (kept?: { at: number | null; camera: string | null }) => void }) {
+  const store = usePlaceStore();
   const { jump } = usePlaceActions();
   const [larger, setLarger] = useState<string | null>(null);
   const told = toldOf(detail, detail);
   const { report } = detail;
   const written = report && told.stage !== "failed" && (report.finished || report.summary.length > 0) ? report : null;
+  const leaveAt = () => {
+    const { time, camera } = store.now();
+    onClose({ at: time, camera });
+  };
   const see = (token: string) => {
     const picture = detail.pictures.find((item) => item.token === token);
     if (picture) jump(picture.at, picture.camera);
@@ -180,7 +185,7 @@ function Story({ detail, onClose }: { detail: IncidentDetail; onClose: () => voi
     onEvent: (index) => {
       const { at, camera } = detail.events[index];
       jump(at, camera || undefined);
-      onClose();
+      leaveAt();
     },
   };
   return (
@@ -199,7 +204,7 @@ function Story({ detail, onClose }: { detail: IncidentDetail; onClose: () => voi
         </p>
         {told.stage !== "writing" && <Doing detail={detail} />}
         {written ? (
-          <Written {...looking} report={written} stage={told.stage} onClose={onClose} />
+          <Written {...looking} report={written} stage={told.stage} onClose={leaveAt} />
         ) : (
           <>
             <div className="story-lead">
@@ -238,7 +243,7 @@ function Story({ detail, onClose }: { detail: IncidentDetail; onClose: () => voi
           onClose={() => setLarger(null)}
           onGo={() => {
             setLarger(null);
-            onClose();
+            leaveAt();
           }}
         />
       )}
@@ -326,14 +331,14 @@ export default function Report({ detail, onClose }: ReportProps) {
                 {stage}
               </span>
             )}
-            <IconButton icon="close" label="Close the report" kind="flat" onClick={onClose} />
+            <IconButton icon="close" label="Close the report" kind="flat" onClick={() => onClose()} />
           </header>
           <div ref={body} className="story-body" tabIndex={-1}>
             {own ? (
               <Story key={own.id} detail={own} onClose={onClose} />
             ) : detail ? (
               <State mood="puzzled" title="There is no report">
-                <Button onClick={onClose}>Close</Button>
+                <Button onClick={() => onClose()}>Close</Button>
               </State>
             ) : (
               <Loading />

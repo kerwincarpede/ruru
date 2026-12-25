@@ -34,7 +34,7 @@ function View({ inline, spread }: { inline?: boolean; spread?: boolean }) {
         <p data-testid="title">{item.title}</p>
         <button type="button">On the stage</button>
         {!linked && <More item={item} />}
-        {visit.report && <Report detail={detail} onClose={() => goBackTo(incidentAddress(item.id))} />}
+        {visit.report && <Report detail={detail} onClose={(kept) => goBackTo(incidentAddress(item.id), kept)} />}
       </div>
       <Details item={item} detail={detail} error={error} head={inline && <Words item={item} />} spread={spread} onReport={() => openPath(reportAddress(item.id))} />
     </div>

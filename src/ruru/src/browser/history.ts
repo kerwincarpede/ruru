@@ -212,10 +212,12 @@ export function landAt(path: string, kept: () => Kept): () => void {
   };
 }
 
-export function goBackTo(path: string): void {
+export function goBackTo(path: string, kept?: Kept): void {
   settle();
-  if (entry.from === path) window.history.back();
-  else replacePath(path);
+  if (entry.from === path) {
+    arriving = kept ? { path, kept } : null;
+    window.history.back();
+  } else replacePath(path, kept);
 }
 
 export function keptNow(): Kept {
