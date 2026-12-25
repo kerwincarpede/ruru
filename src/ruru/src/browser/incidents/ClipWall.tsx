@@ -80,12 +80,12 @@ export default function ClipWall({ detail, start, speed, onSpeed, onShown, onClo
   const { found, again, broken } = useFound(reel.pieces, onClose);
   const { root, larger, over, toggle: enlarge } = useLarger();
   const [chosen, setChosen] = useState<string | null>(null);
-  const { time, playing, go, seek, toggle, keep } = useWallClock({ reel, speed, bad: (clip) => failed(found[clip]) });
+  const { time, playing, aim, seek, toggle, keep } = useWallClock({ reel, speed, bad: (clip) => failed(found[clip]) });
 
   useEffect(() => {
     const span = reel.spans.find(({ clip }) => clip === start.clip);
-    go(span ? timeAt(reel, span.from) : 0, true);
-  }, [reel, start, go]);
+    aim(() => (span ? timeAt(reel, span.from) : 0), false);
+  }, [reel, start, aim]);
 
   const shown = partsAt(reel, reel.spans, time)
     .map(({ clip }) => clip)
@@ -111,7 +111,7 @@ export default function ClipWall({ detail, start, speed, onSpeed, onShown, onClo
                 <Button
                   className="clipwall-again"
                   onClick={() => {
-                    go(timeAt(reel, piece.from), true);
+                    aim(() => timeAt(reel, piece.from), false);
                     again(piece);
                   }}
                 >

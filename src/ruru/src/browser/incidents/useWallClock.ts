@@ -32,6 +32,7 @@ export function useWallClock({ reel, speed, first = () => ({ time: 0, playing: t
     latest.current = { speed, bad, jump };
   });
 
+  const moved = useRef(false);
   const before = useRef(reel);
   const aimed = useRef<((reel: Reel) => number) | null>(null);
   useLayoutEffect(() => {
@@ -41,6 +42,7 @@ export function useWallClock({ reel, speed, first = () => ({ time: 0, playing: t
     const { time: at, playing } = clock.current;
     const ended = at >= was.length;
     const time = aimed.current?.(reel) ?? timeAt(reel, realAt(was, at));
+    moved.current ||= aimed.current !== null;
     aimed.current = null;
     const over = time >= reel.length;
     clock.current = { time: over && !ended ? 0 : time, playing: playing || (ended && !over) };
@@ -49,6 +51,7 @@ export function useWallClock({ reel, speed, first = () => ({ time: 0, playing: t
 
   useEffect(() => {
     const waited = new Map<string, number>();
+    let due = new Set<string>();
     let failing = 0;
     let last = performance.now();
     const turn = (at: number) => {
@@ -62,11 +65,17 @@ export function useWallClock({ reel, speed, first = () => ({ time: 0, playing: t
       const active = partsAt(reel, reel.pieces, now.time);
       const good = active.filter(({ clip }) => !isBad(clip));
       const paces = new Map<string, Pace>();
+      if (moved.current) due = new Set(good.map(({ key }) => key));
+      moved.current = false;
       for (const { key, starts } of good) {
         const video = videos.current.get(key);
         const want = real - starts;
-        const pace = video ? paceOf({ want, now: video.currentTime, length: video.duration, ready: video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA, seeking: video.seeking, speed: rate }) : "wait";
-        if (video && pace === "seek") video.currentTime = want;
+        const near = video ? paceOf({ want, now: video.currentTime, length: video.duration, ready: video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA, seeking: video.seeking, speed: rate }) : "wait";
+        const pace = due.has(key) && (near === "go" || near === "catch" || near === "rest") ? "seek" : near;
+        if (video && pace === "seek") {
+          video.currentTime = want;
+          due.delete(key);
+        }
         paces.set(key, pace);
       }
       const behind = [...paces].filter(([, pace]) => pace !== "go" && pace !== "rest").map(([key]) => key);
@@ -112,11 +121,15 @@ export function useWallClock({ reel, speed, first = () => ({ time: 0, playing: t
   const aim = useCallback(
     (find: (reel: Reel) => number, changes: boolean) => {
       aimed.current = changes ? find : null;
+      moved.current = !changes;
       go(changes ? clock.current.time : find(before.current), true);
     },
     [go],
   );
-  const seek = (to: number) => go(between(to, 0, reel.length));
+  const seek = (to: number) => {
+    moved.current = true;
+    go(between(to, 0, reel.length));
+  };
   const toggle = () => {
     const now = clock.current;
     if (!now.playing && now.time >= reel.length) now.time = 0;

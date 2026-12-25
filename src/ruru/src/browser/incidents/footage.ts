@@ -26,7 +26,15 @@ export function footageAddress(id: string, { number }: Footage): string {
 
 export function reelOfFootage(id: string, footage: Footage, cut: AiCut | null = null): Reel {
   const address = footageAddress(id, footage);
-  const whole = footage.pieces.map((piece, clip): Piece => ({ clip, key: piece.camera, camera: piece.camera, starts: seconds(piece.from - piece.at), ...onClock(piece), address }));
+  const covered = new Map<string, number>();
+  const whole = footage.pieces.flatMap((piece, clip): Piece[] => {
+    const { camera } = piece;
+    const { from, to } = onClock(piece);
+    const begins = Math.max(from, covered.get(camera) ?? from);
+    if (to <= begins) return [];
+    covered.set(camera, to);
+    return [{ clip, key: camera, camera, starts: seconds(piece.from - piece.at), from: begins, to, address }];
+  });
   if (!cut) return reelFrom(whole);
   const shown = cut.scenes.flatMap(({ cameras, from, to }) =>
     whole
@@ -57,14 +65,13 @@ export function spotOn({ pieces }: Footage, camera: string, at: number): Spot | 
 }
 
 export function timeOf(reel: Reel, { at, camera }: Spot): number {
-  if (reel.pieces.length === 0) return 0;
   const mine = reel.pieces.filter((piece) => piece.camera === camera);
   const piece = nearest(mine.some((one) => away(one, at) <= EDGE) ? mine : reel.pieces, at);
   return timeAt(reel, between(at, piece.from, piece.to - LAST));
 }
 
 export function camerasAt(reel: Reel, time: number): Piece[] {
-  return reel.runs.length > 0 ? partsAt(reel, reel.pieces, time) : [];
+  return partsAt(reel, reel.pieces, time);
 }
 
 export function marksOf(reel: Reel, triggers: number[], cut: AiCut | null = null): Mark[] {
@@ -76,7 +83,7 @@ export function marksOf(reel: Reel, triggers: number[], cut: AiCut | null = null
 }
 
 export function originalAddress(id: string, { pieces }: Footage, reel: Reel, time: number, camera: string): string | null {
-  const at = reel.runs.length > 0 ? realAt(reel, time) : 0;
+  const at = realAt(reel, time);
   const mine = pieces.filter((piece) => piece.camera === camera);
   if (mine.length === 0) return null;
   const { from, to } = nearest(mine.map(onClock), at);

@@ -964,6 +964,23 @@ describe("the footage", () => {
     expect(isPlaying()).toBe(true);
   });
 
+  it("plays the last seconds again at four times the speed, and shows a near moment while it is paused", async () => {
+    await watch();
+    await goTo(20);
+    press("Speed 1×");
+    press("Speed 2×");
+    await pass(50);
+    expect(player().playbackRate).toBe(4);
+    const before = time();
+    key("ArrowLeft");
+    await pass(50);
+    expect(at(player())).toBeLessThan(before - 4);
+    key(" ");
+    await goTo(10);
+    await goTo(11);
+    expect(at(player())).toBeCloseTo(11, 0);
+  });
+
   it("follows the track of the incident", async () => {
     await watch();
     width(track());
@@ -1171,6 +1188,14 @@ describe("the footage", () => {
       await grow({ ...filmed, footage: { ...film, number: 2 }, video: "kept" });
       expect(screen.getAllByText(/so the old one stays/)).not.toHaveLength(0);
       expect(screen.queryByText("Parts missing")).not.toBeInTheDocument();
+    });
+
+    it("does not say so when the video of an incident that went on is finished", async () => {
+      incidents = [{ ...filmed, ended: null, footage: { ...film, more: true } }, cat];
+      await watch();
+      await grow({ ...filmed, footage: { ...film, more: true }, video: "making" });
+      await grow({ ...filmed, footage: { ...film, number: 2 }, video: null });
+      expect(screen.queryByText("The video was made again.")).not.toBeInTheDocument();
     });
 
     it("says why it cannot be asked for", async () => {

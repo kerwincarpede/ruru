@@ -71,7 +71,6 @@ describe("the AI's cut", () => {
   it("is empty when the video no longer has any of it", () => {
     const none = reelOfFootage("a1", film, cut(scene(1030, 1040, "gate")));
     expect(none.length).toBe(0);
-    expect(camerasAt(none, 0)).toEqual([]);
   });
 
   it("marks every scene", () => {

@@ -133,7 +133,7 @@ An AI can choose which parts to watch, from which cameras, and when to show some
 - **It can miss something.** The AI sees the incident's saved pictures and what Frigate tracked when, not the video itself.
 - **Make AI cut again** replaces it with a new one.
 
-It counts towards the [30 questions an hour](/ruru/guides/security-agent/#when-it-assesses) and the incident's [AI cost](/ruru/guides/security-agent/#what-it-costs). Ruru never makes one by itself. If your reverse proxy stops waiting sooner, the browser says that it failed, but Ruru still saves the cut. Open the incident again to see it.
+It counts towards the [30 questions an hour](/ruru/guides/security-agent/#when-it-assesses) and the incident's [AI cost](/ruru/guides/security-agent/#what-it-costs). Ruru never makes one by itself. It waits for your alarm: a new incident stops it, and you can ask again when that is over.
 
 #### Make a video of an older incident
 
