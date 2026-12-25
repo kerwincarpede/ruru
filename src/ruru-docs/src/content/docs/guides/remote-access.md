@@ -93,7 +93,23 @@ Under **Display**, **Dynamic wall**, **Keep tiles 16:9**, **Fit to window** and 
 
 With the [security agent](/ruru/guides/security-agent/) on, **Incidents** opens the newest one, beside a timeline of what the agent saved. Drag the timeline or scroll to move through time, or choose an incident in it. **All**, **Alarm** and **To check** choose which ones it shows. An orange dot marks an incident to check, and a hollow one an incident without an answer that can wait.
 
-The title says what happened, what set it off, and how serious the AI thinks it is. With the picture you can:
+The title says what happened, what set it off, and how serious the AI thinks it is.
+
+#### Watch the footage
+
+An incident opens with its [one video](/ruru/guides/security-agent/#one-video-of-each-incident), without sound, from a few seconds before the trigger. The parts Frigate has no recording of are cut out.
+
+- **Move through all of it** with the bar on the video. White marks show where it cuts to another time or camera, and a red one where the trigger was. The time beside the bar is the time of day.
+- **Go to a moment** with the line under the video, or by choosing an event in **Details**. Choose a camera to see what it saw.
+- **Larger** fills the screen, and the button before it changes the speed.
+- **Original** opens Frigate's own recording of the part you see, for as long as Frigate keeps it.
+- **Pictures** shows the pictures instead, from the same moment, and **Footage** goes back.
+
+While an incident goes on, a longer version comes in when you pause, move, or reach the end. If the video is first ready while you look at the pictures, you stay with them until you choose **Footage**. **Cut short** means that the incident was longer than Ruru keeps. An incident without a video opens with its pictures.
+
+#### Look at the pictures
+
+With the picture you can:
 
 - **Move through the pictures** with a swipe, the scroll wheel or the buttons below. After the last one, you go on into the next incident. The play button shows an incident's pictures one after another.
 - **Change camera** with the camera's name on the picture, or with the small pictures below it.
@@ -130,7 +146,7 @@ An answer is saved with the incident, like a [response](/ruru/guides/security-ag
 
 - **What started it:** the [sensor that set off the alarm](/ruru/guides/security-agent/#which-sensor-set-off-the-alarm), or the camera, and how the alarm was set.
 - **What the AI thinks:** the threat, how sure it is, what happened step by step, and what is **Not known**. **Read the report** opens the [report](#read-the-report).
-- **Recorded by the cameras:** every event. Choose one to go to its picture, or **Clip** to play it. On a phone held sideways, **Play all** is here.
+- **Recorded by the cameras:** every event. Choose one to go to it, or **Clip** to play Frigate's recording of it. On a phone held sideways, **Play all** is here.
 - **AI cost:** [what the AI cost](/ruru/guides/security-agent/#what-it-costs), for admins only.
 
 On a computer, drag the left edge of **Details** to make it wider or narrower, or choose the edge and press `←` or `→`. Double-click it to go back to the usual width. Your browser remembers the width, and whether **Details** was open, for the next time you visit.

@@ -38,6 +38,7 @@ struct Stretch {
     from: f64,
     to: f64,
     over: bool,
+    cut: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -134,6 +135,7 @@ fn stretches(incident: &Incident, before: u64, now: u64) -> Vec<Stretch> {
             from: real(from),
             to: real(to),
             over: over || to < ends,
+            cut: to < ends,
         });
     };
     for review in incident.reviews.values() {
@@ -172,12 +174,9 @@ fn stretches(incident: &Incident, before: u64, now: u64) -> Vec<Stretch> {
     for one in all {
         match merged.last_mut() {
             Some(last) if last.camera == one.camera && one.from <= last.to + TOGETHER => {
-                last.over = if one.to > last.to {
-                    one.over
-                } else {
-                    last.over
-                };
-                last.to = last.to.max(one.to);
+                if one.to > last.to {
+                    (last.to, last.over, last.cut) = (one.to, one.over, one.cut);
+                }
             }
             _ => merged.push(one),
         }
@@ -279,6 +278,11 @@ impl Job {
             from = from.max(ends);
         }
         (stretch.to > from + SLIVER).then_some((from, stretch.to, f64::INFINITY))
+    }
+
+    fn is_cut(&self) -> bool {
+        self.is_full() && !self.lacking().is_empty()
+            || self.stretches.iter().any(|stretch| stretch.cut)
     }
 
     fn wanted(&self) -> Vec<Ask> {
@@ -405,7 +409,7 @@ impl Job {
                 pieces,
                 triggers: self.triggers.clone(),
                 more: self.ended.is_none() || !self.is_settled(now),
-                cut: self.is_full() && !self.lacking().is_empty(),
+                cut: self.is_cut(),
             },
             span,
         }
@@ -490,6 +494,7 @@ impl Reels {
             .map(|job| {
                 let footage = Footage {
                     more: false,
+                    cut: job.is_cut(),
                     ..job.footage
                 };
                 (job.id, footage)
@@ -689,6 +694,8 @@ pub mod tests {
             ("gate", 0, 300, true),
             "one camera does not fill the whole video"
         );
+        assert!(stretches(&going, 0, AT + 900)[0].cut);
+        assert!(!stretches(&going, 0, AT + 40)[0].cut);
     }
 
     #[test]
