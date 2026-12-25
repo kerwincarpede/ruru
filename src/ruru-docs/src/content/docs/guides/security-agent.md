@@ -160,7 +160,7 @@ Frigate's own sensors can set off an alarm for a shadow. **Threat detected** is 
 
 You can set it up in two ways. In both, [choose an AI](#let-an-ai-assess-it), and in your alarm, such as Alarmo, add **Threat detected** as a sensor and take out Frigate's sensors for those cameras. Home Assistant shows it as **Detected** or **Clear**.
 
-Alarmo takes it for a motion sensor, which counts only in **Armed Away** and **Armed Vacation** until you tick the other modes, such as **Armed Night**. Turn **Use entry delay** off there if it should sound at once, and leave **Always on** off, or it sounds with the alarm off too. If you added the sensor before Ruru showed it as **Detected** or **Clear**, check both: Alarmo then added it like a smoke detector, with **Always on** on.
+Alarmo takes it for a motion sensor, which counts only in **Armed Away** and **Armed Vacation** until you tick the other modes, such as **Armed Night**. Turn **Use entry delay** off there if it should sound at once, and leave **Always on** off, or it sounds with the alarm off too. If you added the sensor before Ruru showed it as **Detected** or **Clear**, remove it from Alarmo and add it again: Alarmo took it for a smoke detector then, with **Always on** on.
 
 ### With Incident analysis
 
