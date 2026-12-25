@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { incidentDetail } from "../../test/incidents";
-import { columnsFor, nextGood, paceOf, partsAt, realAt, reelOf, timeAt } from "./reel";
+import { leadOf, nextGood, paceOf, partsAt, realAt, reelOf, timeAt } from "./reel";
 
 const event = (camera: string, at: number, until: number | null) => ({ camera, at, until, what: "Person" });
 const reel = (...events: ReturnType<typeof event>[]) => reelOf(incidentDetail({ id: "a", started: 1000, ended: 1300, events }));
@@ -68,10 +68,18 @@ describe("the pace of one video", () => {
   });
 });
 
-describe("the size of the tiles", () => {
-  it("is as large as the room allows", () => {
-    const wide = { width: 1600, height: 900 };
-    expect([1, 2, 3, 4, 5, 7].map((tiles) => columnsFor(tiles, wide))).toEqual([1, 2, 2, 2, 3, 3]);
-    expect(columnsFor(3, { width: 390, height: 800 })).toBe(1);
+describe("the large one", () => {
+  const lead = (one: ReturnType<typeof reel>, time: number) => leadOf(partsAt(one, one.pieces, time), "starts");
+
+  it("is where something began last, once there are three", () => {
+    const one = reel(event("gate", 1000, 1040), event("yard", 1010, 1040), event("street", 1020, 1030));
+    expect(lead(one, 15)).toBeNull();
+    expect(lead(one, 25)).toBe("street");
+    expect(lead(one, 42)).toBeNull();
+  });
+
+  it("stays when an earlier clip of another camera goes on in the next", () => {
+    const one = reel(event("gate", 1000, 1040), event("street", 1005, 1090), event("gate", 1010, 1090), event("yard", 1030, 1090));
+    expect([lead(one, 40), lead(one, 60)]).toEqual(["yard", "yard"]);
   });
 });

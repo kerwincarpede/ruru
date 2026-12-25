@@ -59,7 +59,7 @@ While [remote access](/ruru/guides/remote-access/) is on, the agent also keeps t
 
 - **It starts early**, 5 seconds before the trigger, or the **Seconds before the trigger** you set.
 - **It grows** as Frigate saves its recordings, so the first part is there while the incident goes on, and usually all of it by the end.
-- **It has each camera** that Frigate saw something on, and those a request names as [near](#requests). Cameras that saw the same moment play side by side. An alarm or a request without any events has 30 seconds of the cameras it asked about.
+- **It has each camera** that Frigate saw something on, and those a request names as [near](#requests). Cameras that saw something at the same moment [play side by side](/ruru/guides/remote-access/#watch-the-footage). An alarm or a request without any events has 30 seconds of the cameras it asked about.
 - **Missing parts are cut out**, so nothing in it is blank.
 - **It has limits:** 5 minutes at a time from one camera, 20 minutes in all, and 1 GB. All the videos together take at most 20 GB, and the oldest go first. Their pictures and reports stay.
 
@@ -156,11 +156,22 @@ When Home Assistant does not answer, **Agent fault** turns on and Ruru keeps try
 
 ## Check the cameras for your alarm
 
-Frigate's own sensors can set off an alarm for a shadow. **Threat detected** is one sensor for your alarm to use instead. It turns on only while the alarm is on and the AI [confirms](#what-is-confirmed) someone.
+Frigate's own sensors can set off an alarm for a shadow. **Threat detected** is one sensor for your alarm to use instead. It turns on when the AI [confirms](#what-is-confirmed) a person or vehicle while **Incident analysis** is on, whatever the threat level. If you choose your alarm in Ruru, it also does so while the alarm is on.
 
-1. [Choose an AI](#let-an-ai-assess-it) and [connect Home Assistant](#let-it-see-your-sensors).
-2. Under **More → Home Assistant and the alarm**, choose your **Alarm** and the **Alarm cameras**, and choose **Save**. The same cameras count in every armed mode.
-3. In your alarm, such as Alarmo, add **Threat detected** as a sensor, and take out Frigate's sensors for those cameras.
+You can set it up in two ways. In both, [choose an AI](#let-an-ai-assess-it), and in your alarm, such as Alarmo, add **Threat detected** as a sensor and take out Frigate's sensors for those cameras. Home Assistant shows it as **Detected** or **Clear**.
+
+Alarmo takes it for a motion sensor, which counts only in **Armed Away** and **Armed Vacation** until you tick the other modes, such as **Armed Night**. Turn **Use entry delay** off there if it should sound at once, and leave **Always on** off, or it sounds with the alarm off too. If you added the sensor before Ruru showed it as **Detected** or **Clear**, remove it from Alarmo and add it again: Alarmo took it for a smoke detector then, with **Always on** on.
+
+### With Incident analysis
+
+Leave **Incident analysis** on, or have an automation turn it on when your alarm is armed and off when it is disarmed. Ruru needs nothing else from Home Assistant, and every camera it [assesses](#when-it-assesses) counts. It looks again a minute after each answer, and at most 30 times an hour, so someone it cannot make out at first is confirmed later than with your alarm chosen.
+
+### With your alarm chosen in Ruru
+
+Ruru then checks more often while the alarm is on, and knows when another sensor set it off.
+
+1. [Connect Home Assistant](#let-it-see-your-sensors).
+2. Under **More → Home Assistant and the alarm**, choose your **Alarm** and the **Alarm cameras**, and choose **Save**. The same cameras count in every armed mode, and only they turn **Threat detected** on, also through **Incident analysis**.
 
 While the alarm is on:
 
@@ -169,9 +180,9 @@ While the alarm is on:
 - **When the AI fails** it asks again with the same pictures after 5 seconds, then less often, for up to 10 minutes. One message, with sound, says that the AI cannot check the cameras, and a silent one says when it answers again.
 - **At most 60 checks an hour**, repeats included. They do not use up the 30 other assessments.
 
-**Threat detected** stays on for 60 seconds after the last confirmation, and turns off at once when the alarm is turned off. It is off after a restart, and unavailable without an AI or an alarm chosen.
+**Threat detected** stays on for 60 seconds after the last confirmation, and turns off at once when the alarm is turned off, or **Incident analysis** is turned off with the alarm off or not chosen. When the alarm turns on, it takes a new confirmation. It is off after a restart, and unavailable without an AI chosen.
 
-On means any armed mode, the entry delay, or an alarm that is going off, but not the time you have to leave. While Home Assistant cannot be reached, also after a restart, the last state Ruru saw counts. If it never saw one, the alarm counts as off.
+The alarm is on in any armed mode, during the entry delay and while it is going off, but not in the time you have to leave. While Home Assistant cannot be reached, also after a restart, the last state Ruru saw counts. If it never saw one, the alarm counts as off.
 
 **When another sensor sets the alarm off**, Ruru sends a message at once with sound, also without an AI, and has the AI look at all the alarm cameras. If **Threat detected** was on when the alarm went off, or when its entry delay began, the alarm is Ruru's own and starts nothing new, unless Ruru knows that [another sensor](#which-sensor-set-off-the-alarm) set it off, also together with **Threat detected**. Ruru knows its own sensor by the end of its entity ID, `_threat_detected`, so keep that when you rename it. When another sensor takes over during the entry delay, or Ruru was not connected and cannot tell that it is still the same delay, it counts as another sensor's. It also warns about an alarm it finds still going off after it was not connected, unless it is the one it already told you about. When Home Assistant restarts during an alarm, you can get that message twice.
 
@@ -253,7 +264,7 @@ The Ruru device gains:
 | **Analyse recent events** | Button. Writes a [report](#analyse-recent-events) on those cameras and minutes. |
 | **Incident** | `none`, `open` or `ended`. Its `id` attribute names the incident. While one is open it also has `cameras`, `objects`, `reasons` and `started`. |
 | **Incident picture** | The newest picture from the incident. |
-| **Threat detected** | On for 60 seconds after the AI last confirmed someone [while the alarm is on](#check-the-cameras-for-your-alarm). Its attributes are `where`, `cameras`, `what` (`person` or `vehicle`), `title`, `why`, `when`, `threat`, `confidence` and `incident`, of the last confirmation. |
+| **Threat detected** | On for 60 seconds after the AI last confirmed a person or vehicle [while **Incident analysis** or the alarm is on](#check-the-cameras-for-your-alarm). Its attributes are `where`, `cameras`, `what` (`person` or `vehicle`), `title`, `why`, `when`, `threat`, `confidence` and `incident`, of the last confirmation. |
 | **Announcement** | An event with a [message to read out](#announce-an-incident) once the AI has looked at an incident. |
 | **Threat level** | `none`, `low`, `medium`, `high` or `not assessed`, for the newest incident. Its attributes are `incident`, `at`, `confidence`, `seen`, `why` and `model`. Treat `not assessed` as unknown, not as safe. |
 | **Assessments in the last hour** | How often the AI was asked, without the checks for the alarm. |
