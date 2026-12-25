@@ -56,7 +56,9 @@ export function useSwipe(on: boolean, onSwiped: () => void) {
         if (done) onSwiped();
       },
       onPointerCancel: release,
-      onLostPointerCapture: release,
+      onLostPointerCapture: (event: PointerEvent) => {
+        if (event.target === event.currentTarget) release(event);
+      },
       onClickCapture,
     },
   };

@@ -367,6 +367,20 @@ describe("answering from the list", () => {
     expect(pressed()).toBe("true");
   });
 
+  it("finishes a swipe when the row takes touch capture from its link", async () => {
+    await open();
+    const cat = row("Cat on the wall");
+    const link = cat.getByRole("link");
+    const item = link.closest("li")!;
+    item.setPointerCapture = vi.fn();
+    const touch = { pointerId: 3, pointerType: "touch", isPrimary: true, clientY: 100 };
+    fireEvent.pointerDown(link, { ...touch, clientX: 60 });
+    fireEvent.pointerMove(link, { ...touch, clientX: 140 });
+    fireEvent.lostPointerCapture(link, touch);
+    fireEvent.pointerUp(item, { ...touch, clientX: 210 });
+    expect(cat.getByRole("button", { name: "All fine" })).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("captures horizontal touch swipes and springs back when pointer capture is lost", async () => {
     await open();
     const item = screen.getByRole("link", { name: /Cat on the wall/ }).closest("li")!;
