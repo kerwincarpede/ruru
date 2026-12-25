@@ -80,4 +80,30 @@ describe("RemoteAccessPage", () => {
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   });
+
+  it("closes the password dialog and highlights the invalid field in remote mode, while keeping wrong-password errors in the dialog", async () => {
+    let fail = "Enter the proxy's IP address, such as 192.168.1.10, or 127.0.0.1 when it runs on this computer.";
+    mockCommands({
+      remote_access: () => on,
+      save_remote_access: () => {
+        throw new Error(fail);
+      },
+    });
+    render(<RemoteAccessPage remote />);
+    await screen.findByLabelText("Allowed proxy");
+    type("Allowed proxy", "localhost");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.change(screen.getByLabelText("Remote access password"), { target: { value: "current-password" } });
+    fireEvent.click(screen.getAllByRole("button", { name: "Save" }).at(-1)!);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByLabelText("Allowed proxy")).toHaveAccessibleDescription(/Enter the proxy's IP address/);
+    expect(screen.getByLabelText("Allowed proxy")).toHaveFocus();
+
+    fail = "That password is not right.";
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.change(screen.getByLabelText("Remote access password"), { target: { value: "wrong-password" } });
+    fireEvent.click(screen.getAllByRole("button", { name: "Save" }).at(-1)!);
+    expect(await screen.findByText("That password is not right.")).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
 });

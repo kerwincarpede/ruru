@@ -191,7 +191,15 @@ export default function RemoteAccessPage({ remote = false }: RemoteAccessPagePro
           danger={!confirming.enabled}
           title={confirming.enabled ? "Change remote access" : "Turn off remote access"}
           action={confirming.enabled ? "Save" : "Turn off"}
-          onConfirm={(password) => store(confirming, password)}
+          onConfirm={async (password) => {
+            try {
+              await store(confirming, password);
+            } catch (failure) {
+              const found = problemFrom(message(failure));
+              if (!found.field) throw failure;
+              setProblem(found);
+            }
+          }}
           onClose={() => setConfirming(null)}
         >
           {!confirming.enabled && "Every browser loses Ruru, this one too. You can only turn it on again on Ruru’s computer."}
