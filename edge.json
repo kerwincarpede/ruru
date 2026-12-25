@@ -1,26 +1,32 @@
 {
-  "version": "0.40.1",
-  "notes": "- Show only the cameras that saw something in an incident's video, and lay them out better",
-  "pub_date": "2026-12-25T22:14:42Z",
+  "version": "0.40.2",
+  "notes": "- Turn Threat detected on when the AI confirms someone while Incident analysis is on",
+  "pub_date": "2026-12-25T23:06:15Z",
   "platforms": {
     "linux-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2paWENqNVMwV1pXNWg3YndXczNJR294dm5EalFvOVZ2R3VYNzlLQ0VwdXZqODh0UktFSzc5ei95ZFlOWEd2R21rcTNIWWE2ZFQ1bVgzK3owTDIzRXd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjM2ODQ3CWZpbGU6UnVydV8wLjQwLjFfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjQwLjEKMk0yTjJkcGhxWmRoZy8zNlZ6QXlHTzZ6SEQxcktPOC9DOG1vWXBmOHZGa3Q3SlFnZGJhMEx1a0owN1BjZllDT29LVW1ydmx0bWJtTG4wZDdhY3ZnQmc9PQo=",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.40.1/Ruru_0.40.1_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2dJUDFwZG8rYTI3VXd5L0RVMGVGNW51RGhwY3lMSEVsNkZCYjVtYnVuMmpFRW5XdVFwcitOajM3OFdTblBYaGRFNlpuS2FTSXhmS2cydW5zeW1iR2dVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjM5OTQ3CWZpbGU6UnVydV8wLjQwLjJfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjQwLjIKTEljcXdCVnJFMDlRMmVQK01RU1ZjUFpQTWFMbFJGeXg1ODdJMHVKQmFWanJ5RU9RcE1aRTk2ZVN5YjRMUXdrRjVCSEpUVE5hRnB5ZndHSTJGdEhTQkE9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.40.2/Ruru_0.40.2_amd64.AppImage"
     },
     "linux-x86_64-appimage": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2paWENqNVMwV1pXNWg3YndXczNJR294dm5EalFvOVZ2R3VYNzlLQ0VwdXZqODh0UktFSzc5ei95ZFlOWEd2R21rcTNIWWE2ZFQ1bVgzK3owTDIzRXd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjM2ODQ3CWZpbGU6UnVydV8wLjQwLjFfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjQwLjEKMk0yTjJkcGhxWmRoZy8zNlZ6QXlHTzZ6SEQxcktPOC9DOG1vWXBmOHZGa3Q3SlFnZGJhMEx1a0owN1BjZllDT29LVW1ydmx0bWJtTG4wZDdhY3ZnQmc9PQo=",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.40.1/Ruru_0.40.1_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2dJUDFwZG8rYTI3VXd5L0RVMGVGNW51RGhwY3lMSEVsNkZCYjVtYnVuMmpFRW5XdVFwcitOajM3OFdTblBYaGRFNlpuS2FTSXhmS2cydW5zeW1iR2dVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjM5OTQ3CWZpbGU6UnVydV8wLjQwLjJfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjQwLjIKTEljcXdCVnJFMDlRMmVQK01RU1ZjUFpQTWFMbFJGeXg1ODdJMHVKQmFWanJ5RU9RcE1aRTk2ZVN5YjRMUXdrRjVCSEpUVE5hRnB5ZndHSTJGdEhTQkE9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.40.2/Ruru_0.40.2_amd64.AppImage"
     },
     "linux-x86_64-deb": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3RLeklDbGdHQkRTVExRYlpJS1VGY1l3dzhUUVNUYXpNbVRuN0dSWmpWYXFGS2VoYitxWCs2S1Vac0w2U09kdHFsUG8ydG9WL2U5bTYreURxMlNtSWdZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjM2ODQ3CWZpbGU6UnVydV8wLjQwLjFfYW1kNjQuZGViCXZlcnNpb246MC40MC4xCkUrei9ZOXg3N2VFYkdUS0RhZksxWStaQlpqdXdOdmdneHMvWjloR1lEN0ZTMGNiRVdWWVZXZ0E0VVdWRWxTUm9aYnNEY1JqOTB1ZUZMN1lOSmgrT0JnPT0K",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.40.1/Ruru_0.40.1_amd64.deb"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2tGOGtrcmFveXFodFBJRXB3V0E1SXU2Q2RRMDUvYitwK2N5aVdOVVJQUXcrZmp4NmNiOVVlNWZMNXIrRFgrQVJmL0d4QStkL1dxTjFOYW9Gbzd5RFFBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjM5OTQ3CWZpbGU6UnVydV8wLjQwLjJfYW1kNjQuZGViCXZlcnNpb246MC40MC4yCk1YZ2RweXlVMW5jUDJRZG9SZi96RXhrbEhITXBORUhwTmNROVpRME5qeFlYWGhSSmJ5LzFyRnZZM2Fkc2tJT0RYWXFSUFpKb2cyMDM1bzhpb21sUERnPT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.40.2/Ruru_0.40.2_amd64.deb"
     },
     "linux-x86_64-rpm": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2x5a3BVd1lLajdKbnZMYVlWRGMwdjBuQTA1aHdaRDNnT1hYMVYyUkpxSXhQdW1sM2RQQStrdU1wRkFsRUVhVE5rYWR6TG1GdE1QVG5SQXM2a3J6YmdRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjM2ODQ3CWZpbGU6UnVydS0wLjQwLjEtMS54ODZfNjQucnBtCXZlcnNpb246MC40MC4xCm5iVFZYcHU1NlpzYm9kV2NNejlBcXJhZVRpSHMrN3FjZlZjcE0ra095cDBKL2NBZmRaeEgxVVF1a3NKRTBzSEJYY1IvOGFMRG9Xa2Q4VWRYRnhOeUJRPT0K",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.40.1/Ruru-0.40.1-1.x86_64.rpm"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3NlNlNod0JmcWxGemVFZkNqa2dMRWlhTEtqeE1iSlRvSmNPOFBuemRVcjVuKzBwQWVKdm1pZ0p3L3dFaGJGNkZLL1p2OC8rOWNBZ0VWcGQ2Y1FFUXd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjM5OTQ3CWZpbGU6UnVydS0wLjQwLjItMS54ODZfNjQucnBtCXZlcnNpb246MC40MC4yCjFwZE1ZQ2JGSHQvWldGOXBxbHB0bnkxSUNkemNna21RcVNGUkVDS1IzTlRnOGNrL2tUUU1hZ0RIQW9yV2h2NU5YWEdWUXBsK3pNZDdLeWJVYVl4RENRPT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.40.2/Ruru-0.40.2-1.x86_64.rpm"
     }
   },
   "changes": [
+    {
+      "version": "0.40.2",
+      "items": [
+        "Turn Threat detected on when the AI confirms someone while Incident analysis is on"
+      ]
+    },
     {
       "version": "0.40.1",
       "items": [
@@ -325,12 +331,6 @@
       "version": "0.10.0",
       "items": [
         "Show an update's progress on the wall, however it started"
-      ]
-    },
-    {
-      "version": "0.9.2",
-      "items": [
-        "Retry camera discovery while Frigate starts"
       ]
     }
   ]
