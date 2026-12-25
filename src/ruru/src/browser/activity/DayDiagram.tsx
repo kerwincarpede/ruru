@@ -148,8 +148,8 @@ export default function DayDiagram({ inside, detailOf, now, player, first, from,
     const one = incidents.find(({ item }) => item.id === first);
     if (from && (!loaded.current || !settled.current)) player.load(tape, Math.min(map.total, map.toPlay(from.at) + from.inside), false);
     else if (loaded.current) player.load(tape, still && play >= total ? map.total : carried(loaded.current, map, play, false), playing);
-    else if (still) player.load(tape, one?.settled ?? map.total);
-    else player.load(tape, one && one !== incidents[0] ? one.opened - BEFORE : 0);
+    else if (still) player.load(tape, one?.settled ?? map.total, false);
+    else player.load(tape, one && one !== incidents[0] ? one.opened - BEFORE : 0, false);
     loaded.current = map;
     settled.current = known;
   }, [player, map, stops, incidents, first, from, path, still, known]);

@@ -106,13 +106,17 @@ function Frame({ incident, title, about, mode, earlier, later, onMode, handle, o
 
 function useStart(player: Player, ready: boolean, still: boolean): void {
   const [risen, setRisen] = useState(false);
+  const [initial] = useState(() => player.touched());
+  const started = useRef(false);
   useEffect(() => {
     const timer = setTimeout(() => setRisen(true), SHEET_MS);
     return () => clearTimeout(timer);
   }, []);
   useEffect(() => {
-    if (risen && ready && !still) player.play();
-  }, [player, risen, ready, still]);
+    if (started.current || !risen || !ready || still) return;
+    started.current = true;
+    if (player.touched() === initial) player.play();
+  }, [player, risen, ready, still, initial]);
 }
 
 function OneIncident({ item, player, from, still }: { item: IncidentItem; player: Player; from: Left | null; still: boolean }) {

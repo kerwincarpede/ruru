@@ -85,6 +85,15 @@ describe("one incident", () => {
     expect(time(sheet)).toBe(`Today ${exactClock(START + 9)}`);
   });
 
+  it("does not start playing on its own if the user already picked a moment while opening", async () => {
+    const sheet = await open("/activity/a1", "People at the gate");
+    fireEvent.click(sheet.getByRole("button", { name: /^Camera 2: / }));
+    expect(time(sheet)).toBe(`Today ${exactClock(START + 9)}`);
+    await pass(600);
+    expect(sheet.getByRole("button", { name: "Play" })).toBeInTheDocument();
+    expect(time(sheet)).toBe(`Today ${exactClock(START + 9)}`);
+  });
+
   it("goes by the keys", async () => {
     const sheet = await open("/activity/a1", "People at the gate");
     key(" ");

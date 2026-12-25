@@ -24,6 +24,7 @@ interface Tape {
 export function createPlayer() {
   let now: Playing = { play: 0, total: 1, playing: false, speed: 1 };
   let tape: Tape = { total: 1, stops: [], live: false };
+  let touched = 0;
   let frame = 0;
   let before: number | null = null;
   const listeners = new Set<() => void>();
@@ -62,6 +63,7 @@ export function createPlayer() {
 
   return {
     now: () => now,
+    touched: () => touched,
     subscribe: (listener: () => void) => {
       if (listeners.size === 0) document.addEventListener("visibilitychange", onHidden);
       listeners.add(listener);
@@ -78,13 +80,24 @@ export function createPlayer() {
       put({ total: next.total, play: clamp(play, 0, next.total), playing });
     },
     toggle: () => {
+      touched += 1;
       if (now.playing) put({ playing: false });
       else put({ playing: true, play: now.play >= tape.total - LONGEST ? 0 : now.play });
     },
-    play: () => put({ playing: true }),
-    pause: () => put({ playing: false }),
-    seek: (play: number) => put({ playing: false, play: clamp(play, 0, tape.total) }),
+    play: () => {
+      touched += 1;
+      put({ playing: true });
+    },
+    pause: () => {
+      touched += 1;
+      put({ playing: false });
+    },
+    seek: (play: number) => {
+      touched += 1;
+      put({ playing: false, play: clamp(play, 0, tape.total) });
+    },
     step: (by: 1 | -1) => {
+      touched += 1;
       const { play } = now;
       const next = by === 1 ? tape.stops.find((stop) => stop > play + ON_IT) : tape.stops.findLast((stop) => stop < play - ON_IT);
       put({ playing: false, play: next === undefined ? (by === 1 ? tape.total : 0) : Math.min(tape.total, next + JUST) });

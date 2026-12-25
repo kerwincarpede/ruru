@@ -372,7 +372,7 @@ export default function IncidentDiagram({ item, detail: read, now, player, from,
     const { play, playing } = player.now();
     const lit = story.answer?.lit ?? null;
     if (from && !(before?.read ?? false)) player.load(tape, Math.min(map.total, map.toPlay(from.at) + from.inside), false);
-    else if (!before) player.load(tape, still ? map.total : 0);
+    else if (!before) player.load(tape, still ? map.total : 0, false);
     else if (lit !== null && !before.answered && !still && read !== null) player.load(tape, Math.max(0, lit - RUN_UP), true);
     else player.load(tape, still && play >= player.now().total ? map.total : carried(before.map, map, play, live), playing);
     loaded.current = { map, answered: lit !== null || read === null, read: read !== null };
