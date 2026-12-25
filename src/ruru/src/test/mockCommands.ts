@@ -53,6 +53,7 @@ type Commands = {
   security_incident: (args: { id: string }) => IncidentDetail;
   incident_cost: (args: { id: string }) => IncidentCost;
   respond_to_incident: (args: { id: string; response: Verdict }) => IncidentDetail;
+  make_incident_video: (args: { id: string }) => IncidentDetail;
   analyse_recent_events: (args: { target: string; minutes: number }) => null;
   test_security_home: (args: { home: HomeInput }) => HomeEntity[];
   test_security_mail: (args: { mail: MailInput }) => null;

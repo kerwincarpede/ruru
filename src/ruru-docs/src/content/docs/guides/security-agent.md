@@ -63,6 +63,8 @@ While [remote access](/ruru/guides/remote-access/) is on, the agent also keeps t
 - **Missing parts are cut out**, so nothing in it is blank.
 - **It has limits:** 5 minutes at a time from one camera, 20 minutes in all, and 1 GB. All the videos together take at most 20 GB, and the oldest go first. Their pictures and reports stay.
 
+An older incident, such as one from before remote access was on, has no video. An admin can [make it](/ruru/guides/remote-access/#make-a-video-of-an-older-incident) for as long as Frigate still has the recordings.
+
 The video is Frigate's own recording, not made smaller, so your cameras must record in H.264. A camera that records in H.265 is left out, and you can still play its clips from Frigate.
 
 Incidents, their pictures and videos, the assessments, the messages sent and the reports are kept for 30 days, or the **Days to keep** you set, in the `security-agent/incidents` folder of [Ruru's config folder](/ruru/reference/settings/#where-settings-are-kept), in files only your desktop account can read.

@@ -494,6 +494,16 @@ pub struct IncidentDetail {
     pub responses: Vec<IncidentResponse>,
     pub report: Option<IncidentReport>,
     pub footage: Option<Footage>,
+    pub video: Option<Video>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Video {
+    Making,
+    Partial,
+    Gone,
+    Failed,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -999,6 +1009,18 @@ pub async fn respond_to_incident(
     #[cfg(not(target_os = "linux"))]
     {
         let _ = (id, response, by);
+        Err(UNSUPPORTED.into())
+    }
+}
+
+pub async fn make_incident_video(id: String) -> Result<IncidentDetail, String> {
+    #[cfg(target_os = "linux")]
+    {
+        blocking(move |files| incidents::make_video(&files, &id)).await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = id;
         Err(UNSUPPORTED.into())
     }
 }

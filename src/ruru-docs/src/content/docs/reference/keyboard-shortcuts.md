@@ -45,7 +45,7 @@ These work in a browser with [remote access](/ruru/guides/remote-access/) on. `E
 
 | Key | Action |
 | --- | --- |
-| `←` and `→` | Earlier or later picture, and on into the next incident. In the footage, 5 seconds back or forward |
+| `←` and `→` | Earlier or later picture, and on into the next incident. In the footage, 5 seconds back or forward, over the parts it skips |
 | `↑` and `↓` | Newer or older incident |
 | `Space` | Play or pause |
 | `Home` and `End` | The newest or oldest incident. In the footage, its start or end |

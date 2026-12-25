@@ -1,16 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Footage as Film } from "../../app/api";
+import type { Footage as Film, Video } from "../../app/api";
 import { fileReady } from "../../app/bridge";
 import { cameraLabel } from "../../app/frigate";
-import { exactClock } from "../../app/times";
+import { exactClock, lasting } from "../../app/times";
 import { message } from "../../settings/securityText";
 import Button, { IconButton } from "../../ui/Button";
 import Icon from "../../ui/Icon";
 import Name from "../../ui/Name";
+import Switch from "../../ui/Switch";
+import { keepSkip, keptSkip } from "../details/kept";
 import { useVisit } from "../history";
 import { useKeys } from "../keys";
 import { footageAddress, lengthOf, marksOf, originalAddress, pieceAt, spotAt, timeOf, type Spot } from "./footage";
 import PlayBar from "./PlayBar";
+import { jumpFrom, quietOf, stepOver, type Stretch } from "./quiet";
 import { between } from "./timeline";
 import { useLarger } from "./useLarger";
 import { usePlayKeys } from "./usePlayKeys";
@@ -18,13 +21,17 @@ import { usePlayKeys } from "./usePlayKeys";
 interface FootageProps {
   id: string;
   footage: Film;
+  video: Video | null;
+  alarms: number[];
   start: Spot | null;
   speed: number;
   onSpeed: (speed: number) => void;
   onShown: (spot: Spot) => void;
 }
 
-export default function Footage({ id, footage, start, speed, onSpeed, onShown }: FootageProps) {
+const ALL: Stretch[] = [];
+
+export default function Footage({ id, footage, video: making, alarms, start, speed, onSpeed, onShown }: FootageProps) {
   const { report: covered } = useVisit();
   const { root, larger, over, toggle: enlarge } = useLarger();
   const [film, setFilm] = useState(footage);
@@ -33,10 +40,14 @@ export default function Footage({ id, footage, start, speed, onSpeed, onShown }:
   const [waiting, setWaiting] = useState(true);
   const [playing, setPlaying] = useState(true);
   const [now, setNow] = useState(() => (start ? timeOf(footage, start) : 0));
+  const [skips, setSkips] = useState(keptSkip);
+  const chosen = useRef(start ? now : null);
   const video = useRef<HTMLVideoElement>(null);
   const next = useRef<{ to: number; plays: boolean } | null>({ to: now, plays: true });
   const length = lengthOf(film);
   const newer = footage.number !== film.number;
+  const quiet = useMemo(() => quietOf(film, alarms), [film, alarms]);
+  const skipped = skips ? quiet : ALL;
 
   const play = () => void video.current?.play()?.catch(() => setPlaying(false));
   const move = (to: number, plays: boolean) => {
@@ -49,8 +60,9 @@ export default function Footage({ id, footage, start, speed, onSpeed, onShown }:
     element.currentTime = to;
     if (plays && element.paused) play();
   };
-  const renew = (spot: Spot, plays: boolean) => {
+  const renew = (spot: Spot, plays: boolean, picked = false) => {
     const to = timeOf(footage, spot);
+    if (picked || chosen.current !== null) chosen.current = to;
     if (!newer && failure === null) return move(to, plays);
     next.current = { to, plays };
     setFailure(null);
@@ -59,6 +71,7 @@ export default function Footage({ id, footage, start, speed, onSpeed, onShown }:
   };
   const seek = (to: number) => {
     const time = between(to, 0, length);
+    chosen.current = time;
     if (newer) renew(spotAt(film, time), playing);
     else move(time, playing);
   };
@@ -66,8 +79,9 @@ export default function Footage({ id, footage, start, speed, onSpeed, onShown }:
     const element = video.current;
     if (!element) return;
     if (!element.paused) return element.pause();
-    if (element.ended) move(0, true);
-    else play();
+    if (!element.ended) return play();
+    chosen.current = null;
+    move(0, true);
   };
   const loaded = () => {
     const wanted = next.current;
@@ -99,7 +113,7 @@ export default function Footage({ id, footage, start, speed, onSpeed, onShown }:
   useEffect(() => {
     if (first.current === start) return;
     first.current = start;
-    if (start) latest.current.renew(start, true);
+    if (start) latest.current.renew(start, true, true);
   }, [start]);
 
   useEffect(() => {
@@ -108,11 +122,23 @@ export default function Footage({ id, footage, start, speed, onSpeed, onShown }:
   useEffect(() => {
     if (covered) video.current?.pause();
   }, [covered]);
+  const follow = useRef(() => {});
+  useEffect(() => {
+    follow.current = () => {
+      const element = video.current;
+      if (next.current !== null || !element) return;
+      const to = element.paused ? null : jumpFrom(skipped, element.currentTime, chosen.current);
+      if (to !== null) element.currentTime = to;
+      if (to === null || to < length) return setNow(element.currentTime);
+      element.pause();
+      setNow(length);
+    };
+  });
   useEffect(() => {
     if (!playing) return;
-    let frame = requestAnimationFrame(function follow() {
-      if (next.current === null && video.current) setNow(video.current.currentTime);
-      frame = requestAnimationFrame(follow);
+    let frame = requestAnimationFrame(function again() {
+      follow.current();
+      frame = requestAnimationFrame(again);
     });
     return () => cancelAnimationFrame(frame);
   }, [playing]);
@@ -121,7 +147,7 @@ export default function Footage({ id, footage, start, speed, onSpeed, onShown }:
   const second = Math.floor(spot.at);
   useEffect(() => onShown({ at: second, camera: spot.camera }), [second, spot.camera, onShown]);
 
-  usePlayKeys({ now, length, onToggle: toggle, onSeek: seek, on: !covered });
+  usePlayKeys({ now, length, onToggle: toggle, onSeek: seek, onStep: (by) => seek(stepOver(skipped, now, by)), on: !covered });
   useKeys({ f: enlarge }, { on: !covered });
   useKeys({ Escape: enlarge }, { on: larger && !covered });
 
@@ -163,16 +189,36 @@ export default function Footage({ id, footage, start, speed, onSpeed, onShown }:
           </Button>
         </div>
       )}
-      <div className="clip-what is-footage">
-        <Name>{camera}</Name>
-        {film.cut && <small title="Ruru keeps at most 20 minutes">Cut short</small>}
-        <a href={originalAddress(id, pieceAt(film, now))} target="_blank" rel="noreferrer" aria-label={`Original clip from ${camera}`} title="Open the original clip from Frigate">
-          Original
-          <Icon name="expand" />
-        </a>
+      <div className="clip-top">
+        {quiet.length > 0 && failure === null && (
+          <div className="clip-skip" title={`${lasting(quiet.reduce((sum, { from, to }) => sum + to - from, 0))} in which Frigate tracked nothing`}>
+            <span aria-hidden="true">
+              Skip quiet<span className="clip-skip-parts"> parts</span>
+            </span>
+            <Switch
+              label="Skip quiet parts"
+              checked={skips}
+              onChange={(on) => {
+                chosen.current = null;
+                keepSkip(on);
+                setSkips(on);
+              }}
+            />
+          </div>
+        )}
+        <div className="clip-what is-footage">
+          <Name>{camera}</Name>
+          {making === "making" && <small>Still being made</small>}
+          {making === "partial" && <small title="Frigate did not have all the recordings">Parts missing</small>}
+          {film.cut && <small title="Ruru keeps at most 20 minutes">Cut short</small>}
+          <a href={originalAddress(id, pieceAt(film, now))} target="_blank" rel="noreferrer" aria-label={`Original clip from ${camera}`} title="Open the original clip from Frigate">
+            Original
+            <Icon name="expand" />
+          </a>
+        </div>
       </div>
       {failure === null && (
-        <PlayBar what="footage" playing={playing} now={now} length={length} at={exactClock(spot.at)} speed={speed} marks={marks} onToggle={toggle} onSeek={seek} onSpeed={onSpeed}>
+        <PlayBar what="footage" playing={playing} now={now} length={length} at={exactClock(spot.at)} speed={speed} marks={marks} skipped={skipped} onToggle={toggle} onSeek={seek} onSpeed={onSpeed}>
           <IconButton icon="full-screen" label="Larger" hint={larger ? "Make the footage smaller (F)" : "Make the footage larger (F)"} kind="flat" pressed={larger} onClick={enlarge} />
         </PlayBar>
       )}

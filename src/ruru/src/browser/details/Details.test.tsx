@@ -109,8 +109,9 @@ describe("the panel", () => {
     expect(inside().getByRole("button", { name: "More" })).toBeInTheDocument();
     first.unmount();
     await showScene({ access: "incident" });
-    expect(inside().getByRole("button", { name: "Export" })).toBeInTheDocument();
-    expect(inside().queryByRole("button", { name: "More" })).not.toBeInTheDocument();
+    expect(inside().queryByRole("button", { name: "Export" })).not.toBeInTheDocument();
+    press("More");
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Export"]);
     expect(inside().getByRole("group", { name: "Your answer" })).toBeInTheDocument();
     key("d");
     expect(panel()).not.toHaveAttribute("inert");

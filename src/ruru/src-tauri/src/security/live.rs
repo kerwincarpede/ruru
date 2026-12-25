@@ -5,9 +5,10 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use super::{Doing, House, What, config::Files, report::Draft};
+use super::{Doing, House, Video, What, config::Files, report::Draft};
 
 const STALE: u64 = 10 * 60;
+const STUCK: u64 = 30 * 60;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -15,6 +16,7 @@ pub struct Live {
     changes: u64,
     doing: BTreeMap<String, Doing>,
     draft: Option<(String, Draft)>,
+    videos: BTreeMap<String, (Video, u64)>,
     pub house: Option<House>,
 }
 
@@ -36,6 +38,30 @@ impl Live {
     pub fn draft(&self, id: &str) -> Option<&Draft> {
         let (of, draft) = self.draft.as_ref()?;
         (of == id).then_some(draft)
+    }
+
+    pub fn video(&self, id: &str, now: u64) -> Option<Video> {
+        let (video, since) = *self.videos.get(id)?;
+        let fresh = match video {
+            Video::Making => now < since + STUCK,
+            Video::Gone | Video::Failed => now < since + STALE,
+            Video::Partial => true,
+        };
+        fresh.then_some(video)
+    }
+
+    pub fn show_videos(&mut self, now: u64, videos: BTreeMap<String, Video>) -> bool {
+        let videos: BTreeMap<_, _> = videos
+            .into_iter()
+            .map(|(id, video)| {
+                let before = self.videos.get(&id).filter(|before| before.0 == video);
+                let since = before.map_or(now, |before| before.1);
+                (id, (video, since))
+            })
+            .collect();
+        let changed = videos != self.videos;
+        self.videos = videos;
+        changed
     }
 
     pub fn update(
@@ -113,6 +139,23 @@ mod tests {
         let before = live.clone();
         assert!(live.update(1005, true, doing(What::Writing, 3), None, None));
         assert_ne!(live, before, "something was saved");
+    }
+
+    #[test]
+    fn a_video_is_told_until_it_is_old_news() {
+        let mut live = Live::begin(1000);
+        let shows = |video| BTreeMap::from([("1000-ab".to_string(), video)]);
+        assert!(live.show_videos(1000, shows(Video::Making)));
+        assert!(!live.show_videos(1100, shows(Video::Making)));
+        assert_eq!(live.video("1000-ab", 1100), Some(Video::Making));
+        assert_eq!(live.video("1000-ab", 1000 + STUCK), None, "left over");
+        assert!(live.show_videos(1200, shows(Video::Gone)));
+        assert_eq!(live.video("1000-ab", 1200), Some(Video::Gone));
+        assert_eq!(live.video("1000-ab", 1200 + STALE), None);
+        assert!(live.show_videos(1300, shows(Video::Partial)));
+        assert_eq!(live.video("1000-ab", 1_000_000), Some(Video::Partial));
+        assert_eq!(live.video("2000-ab", 1300), None);
+        assert!(live.show_videos(1400, BTreeMap::new()));
     }
 
     #[test]

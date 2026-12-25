@@ -42,6 +42,12 @@ const DRAWINGS = {
       <circle cx="12" cy="12" r="3" />
     </>
   ),
+  film: (
+    <>
+      <path d="M7 3v18 M17 3v18 M3 7.5h4 M3 12h18 M3 16.5h4 M17 7.5h4 M17 16.5h4" />
+      <rect width="18" height="18" x="3" y="3" rx="2" />
+    </>
+  ),
   filter: <path d="M3 6h18 M7 12h10 M10 18h4" />,
   flag: <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z M4 22v-7" />,
   grid: (

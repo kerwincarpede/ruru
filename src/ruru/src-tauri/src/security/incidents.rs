@@ -9,8 +9,8 @@ use std::{
 use super::{
     Cite, DiagramStep, Doing, Footage, IncidentAlarm, IncidentAssessment, IncidentDetail,
     IncidentDiagram, IncidentEvent, IncidentItem, IncidentMoment, IncidentPicture, IncidentReport,
-    IncidentResponse, Recording, StartedBy, StartedKind, Statement, Verdict, brief,
-    config::{Files, Given},
+    IncidentResponse, Recording, StartedBy, StartedKind, Statement, Verdict, Video, brief,
+    config::{AskedVideo, Files, Given},
     incident::{Incident, Response, Still},
     now, render,
     report::{Claim, Draft, Report, Written, number},
@@ -33,6 +33,7 @@ struct Saved {
     doing: Option<Doing>,
     draft: Option<Draft>,
     footage: Option<Footage>,
+    video: Option<Video>,
 }
 
 fn mode(state: &str) -> Option<&'static str> {
@@ -127,6 +128,7 @@ fn load(files: &Files, store: &Store, id: &str, waiting: &[Given]) -> Result<Sav
         doing: None,
         draft: None,
         footage: store.footage(id).ok(),
+        video: None,
     })
 }
 
@@ -400,6 +402,7 @@ impl Saved {
             responses: self.responses(),
             report: self.report_view(),
             footage: self.footage.clone(),
+            video: self.video,
         }
     }
 }
@@ -449,6 +452,13 @@ pub fn open(files: &Files, id: &str) -> Result<IncidentDetail, String> {
     let mut saved = load(files, &store(files)?, id, &files.responses())?;
     saved.doing = live.doing(id, now());
     saved.draft = live.draft(id).cloned();
+    let videos = files.videos();
+    let asked = |asked: &AskedVideo| asked.incident == id && asked.is_fresh(now());
+    saved.video = if videos.iter().any(asked) {
+        Some(Video::Making)
+    } else {
+        live.video(id, now())
+    };
     Ok(saved.detail())
 }
 
@@ -505,6 +515,36 @@ fn answer(
         };
         result.map_err(|err| format!("Your answer could not be saved: {err}"))?;
     }
+    open(files, id)
+}
+
+pub fn make_video(files: &Files, id: &str) -> Result<IncidentDetail, String> {
+    ask_video(files, id, setup::running().is_some())
+}
+
+fn ask_video(files: &Files, id: &str, running: bool) -> Result<IncidentDetail, String> {
+    let saved = load(files, &store(files)?, id, &[])?;
+    let Some(incident) = &saved.incident else {
+        return Err("There is no video of a report you asked for.".into());
+    };
+    if incident.ended.is_none() {
+        return Err("That incident is still going on. Its video is made as it happens.".into());
+    }
+    let config = files.config()?;
+    if !running || !config.enabled {
+        return Err("Turn on the security agent first. It makes the video.".into());
+    }
+    if config.frigate_url.is_none() {
+        return Err("There is no Frigate address.".into());
+    }
+    let shown = open(files, id)?;
+    if shown.footage.is_some() || shown.video == Some(Video::Making) {
+        return Ok(shown);
+    }
+    files.ask_video(AskedVideo {
+        incident: id.into(),
+        at: now(),
+    })?;
     open(files, id)
 }
 
@@ -698,6 +738,55 @@ mod tests {
             .collect();
         assert_eq!(serde_json::json!(sent), alarms);
         assert_eq!(shown["alarms"], alarms[0]);
+    }
+
+    #[test]
+    fn a_video_is_asked_for_once_an_incident_is_over_and_the_agent_runs() {
+        let dir = TestDir::new();
+        let (files, store, report) = saved(&dir);
+        let id = &report.id;
+        let mut config = files.config().unwrap();
+        config.enabled = true;
+        let refused = |running| ask_video(&files, id, running).unwrap_err();
+        assert!(refused(false).starts_with("Turn on the security agent"));
+        files.save_config(&config).unwrap();
+        assert!(refused(false).starts_with("Turn on the security agent"));
+        assert_eq!(refused(true), "There is no Frigate address.");
+        config.frigate_url = Some("http://frigate".into());
+        files.save_config(&config).unwrap();
+        let ended = store.load(id).unwrap();
+        let mut going = ended.clone();
+        going.ended = None;
+        store.save(&going).unwrap();
+        assert!(refused(true).starts_with("That incident is still going on."));
+        store.save(&ended).unwrap();
+        assert_eq!(open(&files, id).unwrap().video, None);
+
+        for _ in 0..2 {
+            let shown = ask_video(&files, id, true).unwrap();
+            assert_eq!(shown.video, Some(Video::Making));
+        }
+        let asked = files.take_videos();
+        assert_eq!(asked.len(), 1, "asked once");
+        assert!(asked[0].incident == *id && asked[0].is_fresh(now()));
+        assert!(files.take_videos().is_empty());
+        assert_eq!(open(&files, id).unwrap().video, None);
+        let left = AskedVideo {
+            at: now() - 100,
+            ..asked[0].clone()
+        };
+        files.ask_video(left).unwrap();
+        assert_eq!(open(&files, id).unwrap().video, None, "nobody took it");
+        files.take_videos();
+
+        store.list_footage(id, &Footage::default()).unwrap();
+        assert!(ask_video(&files, id, true).unwrap().footage.is_some());
+        assert!(files.take_videos().is_empty(), "it has one");
+        let mut recent = finished();
+        recent.id = "900-ab".into();
+        store.begin_report(&recent).unwrap();
+        assert!(ask_video(&files, "900-ab", true).is_err());
+        assert_eq!(ask_video(&files, "1-ab", true).unwrap_err(), GONE);
     }
 
     #[test]

@@ -6,7 +6,7 @@ import BrowserApp from "./BrowserApp";
 import { LIVE_MS } from "./useLive";
 
 const started = Math.floor(Date.now() / 1000) - 600;
-const detail: IncidentDetail = { id: "1000-ab", title: "Person at the gate", started, ended: started + 300, recent: false, cameras: ["gate"], threat: "low", picture: null, summary: "", response: null, doing: null, startedBy: { kind: "camera", camera: null, mode: null, sensors: [] }, alarms: [], moments: [], pictures: [], events: [], assessments: [], responses: [], report: null, footage: null };
+const detail: IncidentDetail = { id: "1000-ab", title: "Person at the gate", started, ended: started + 300, recent: false, cameras: ["gate"], threat: "low", picture: null, summary: "", response: null, doing: null, startedBy: { kind: "camera", camera: null, mode: null, sensors: [] }, alarms: [], moments: [], pictures: [], events: [], assessments: [], responses: [], report: null, footage: null, video: null };
 
 class Failure {
   constructor(readonly status: number, readonly text: string) {}
@@ -118,8 +118,9 @@ describe("an alert link", () => {
     expect(calls[0]).toEqual({ path: "session", body: { incident: "1000-ab", code: "abc" } });
     expect(window.location.hash).toBe("");
     expect(screen.queryByRole("link", { name: /Incidents|Home|Settings|Ruru/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Export" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^(More|Activity|Delete)$/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^(Export|Activity|Delete)$/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Export"]);
     answers["command/respond_to_incident"] = () => ({ ...detail, response: "confirmed", responses: [{ response: "confirmed", at: started + 400, by: "Sam" }] });
     const concern = () => screen.getAllByRole("button", { name: "Real concern" })[0];
     fireEvent.click(concern());
