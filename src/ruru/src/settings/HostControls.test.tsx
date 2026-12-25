@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { useState } from "react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import type { HostControlsStatus } from "../app/api";
 import { mockCommands } from "../test/mockCommands";
 import HostControls from "./HostControls";
@@ -127,5 +128,23 @@ describe("Settings, host controls", () => {
     expect(calls).toContainEqual({ cmd: "set_host_reboot", payload: { enabled: true } });
     expect(calls).toContainEqual({ cmd: "set_host_reboot", payload: { enabled: false } });
     expect(calls.some(({ cmd }) => cmd === "authorise_host_reboot")).toBe(true);
+  });
+
+  it("polls on its interval even when the parent passes a new status callback each render", async () => {
+    vi.useFakeTimers();
+    try {
+      const calls = mockCommands({ host_controls_status: () => available });
+      function Wrapper() {
+        const [, setSeen] = useState<HostControlsStatus | null>(null);
+        return <HostControls mqttEnabled onStatus={(next) => setSeen({ ...next })} />;
+      }
+      render(<Wrapper />);
+      await act(() => vi.advanceTimersByTimeAsync(100));
+      expect(calls.filter((call) => call.cmd === "host_controls_status")).toHaveLength(1);
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      expect(calls.filter((call) => call.cmd === "host_controls_status")).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

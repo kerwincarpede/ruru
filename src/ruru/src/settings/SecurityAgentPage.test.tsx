@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import SecurityAgentPage from "./SecurityAgentPage";
@@ -726,5 +727,28 @@ describe("SecurityAgentPage", () => {
     await open({ ...on, home: ha });
     part("Home Assistant and the alarm");
     expect(screen.getByRole("note")).toHaveTextContent("Threat detected is unavailable");
+  });
+
+  it("polls on its interval even when the parent passes a new status callback each render", async () => {
+    vi.useFakeTimers();
+    try {
+      const calls = mockCommands({
+        security_agent: () => off,
+        security_past_incidents: () => [],
+        security_reports: () => [],
+        security_on_this_computer: () => false,
+      });
+      function Wrapper() {
+        const [, setSeen] = useState<SecurityAgent | null>(null);
+        return <SecurityAgentPage cameras={["front_door"]} onStatus={(next) => setSeen({ ...next })} />;
+      }
+      render(<Wrapper />);
+      await act(() => vi.advanceTimersByTimeAsync(100));
+      expect(calls.filter((call) => call.cmd === "security_agent")).toHaveLength(1);
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      expect(calls.filter((call) => call.cmd === "security_agent")).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import {
   approveHostReboot,
   authoriseHostReboot,
@@ -26,13 +26,14 @@ export default function HostControls({ mqttEnabled, remote = false, onStatus }: 
   const [approving, setApproving] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [status, showStatus] = useState<HostControlsStatus>();
-  const setStatus = useCallback(
-    (next: HostControlsStatus) => {
-      showStatus(next);
-      onStatus?.(next);
-    },
-    [onStatus],
-  );
+  const statusCallback = useRef(onStatus);
+  useEffect(() => {
+    statusCallback.current = onStatus;
+  });
+  const setStatus = useCallback((next: HostControlsStatus) => {
+    showStatus(next);
+    statusCallback.current?.(next);
+  }, []);
   const [setup, setSetup] = useState(false);
   const [shared, setShared] = useState(true);
   const [username, setUsername] = useState("");

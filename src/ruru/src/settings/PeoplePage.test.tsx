@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { People, Person } from "../app/api";
@@ -144,5 +145,19 @@ describe("Settings, People", () => {
     expect(screen.queryByRole("button", { name: /^Add a device/ })).not.toBeInTheDocument();
     press("Add a person");
     expect(screen.queryByLabelText("Gotify URL")).not.toBeInTheDocument();
+  });
+
+  it("polls on its interval even when the parent passes a new callback each render", async () => {
+    vi.useFakeTimers();
+    const calls = mockCommands({ people: () => everyone });
+    function Wrapper() {
+      const [, setSeen] = useState<People | null>(null);
+      return <PeoplePage onPeople={(next) => setSeen({ ...next })} />;
+    }
+    render(<Wrapper />);
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(calls.filter((call) => call.cmd === "people")).toHaveLength(1);
+    await act(() => vi.advanceTimersByTimeAsync(PEOPLE_MS));
+    expect(calls.filter((call) => call.cmd === "people")).toHaveLength(2);
   });
 });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { addDevice, people as readPeople, removePerson, signOutDevice, type Device, type DeviceLink, type People, type Person } from "../app/api";
 import { leave as signOut } from "../browser/answers";
 import { ago, clock, dayName } from "../app/times";
@@ -40,13 +40,14 @@ export default function PeoplePage({ remote = false, onPeople, onSignedOut }: Pe
   const [error, setError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const show = useCallback(
-    (next: People) => {
-      setFound(next);
-      onPeople?.(next);
-    },
-    [onPeople],
-  );
+  const peopleCallback = useRef(onPeople);
+  useEffect(() => {
+    peopleCallback.current = onPeople;
+  });
+  const show = useCallback((next: People) => {
+    setFound(next);
+    peopleCallback.current?.(next);
+  }, []);
   const [changes, setChanges] = useState(0);
   const changed = (next: People) => {
     setChanges((now) => now + 1);

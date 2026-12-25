@@ -34,6 +34,10 @@ export default function SecurityAgentPage({ cameras, onClose, onSaved, onStatus,
   const [agent, setAgent] = useState<SecurityAgent | null>(null);
   const [saved, setSaved] = useState<SecurityAgent | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const statusCallback = useRef(onStatus);
+  useEffect(() => {
+    statusCallback.current = onStatus;
+  });
 
   useEffect(() => {
     let active = true;
@@ -42,7 +46,7 @@ export default function SecurityAgentPage({ cameras, onClose, onSaved, onStatus,
         const next = await securityAgent();
         if (!active) return;
         setAgent(next);
-        onStatus?.(next);
+        statusCallback.current?.(next);
         setSaved((current) => current ?? next);
         setLoadError(null);
       } catch (error) {
@@ -55,7 +59,7 @@ export default function SecurityAgentPage({ cameras, onClose, onSaved, onStatus,
       active = false;
       window.clearInterval(interval);
     };
-  }, [onStatus]);
+  }, []);
 
   if (!agent || !saved) {
     return (
