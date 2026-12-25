@@ -58,7 +58,7 @@ What you set once is under **More**, in parts that you open one at a time. Each 
 | **Home Assistant token** | A [long-lived access token](/ruru/guides/security-agent/#let-it-see-your-sensors). Leave it empty to keep the saved one. A new address needs it again. |
 | **Test** | Connects and lists your entities. |
 | **Sensors** | The entities Ruru follows and tells the AI about. Tick those that can set off your alarm, so Ruru can [say which one did](/ruru/guides/security-agent/#which-sensor-set-off-the-alarm). **Find an entity** searches them. |
-| **Alarm** | While it is on, the AI [checks the cameras](/ruru/guides/security-agent/#check-the-cameras-for-your-alarm) and can turn **Threat detected** on. |
+| **Alarm** | While it is on, the AI [checks the cameras](/ruru/guides/security-agent/#check-the-cameras-for-your-alarm) more often, and can turn **Threat detected** on, also with **Incident analysis** off. |
 | **Alarm cameras** | **All cameras**, or the ones you tick. The line below counts the last hour's checks. |
 
 **Alerts and reports:**

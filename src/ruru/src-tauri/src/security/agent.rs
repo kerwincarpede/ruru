@@ -615,6 +615,10 @@ impl Agent {
     }
 
     fn set_controls(&mut self, controls: Controls) {
+        if self.controls.analysis != controls.analysis {
+            self.threatened = None;
+            self.checks.start_afresh();
+        }
         if self.controls.analysis && !controls.analysis {
             self.controls.analysis = false;
             self.drop_unwatched(now());
@@ -670,13 +674,17 @@ impl Agent {
             }
         }
         let (old, new) = (&self.config.home, &config.home);
-        if !new.has_alarm() || new.alarm != old.alarm || new.url != old.url {
+        let another =
+            new.has_alarm() != old.has_alarm() || new.alarm != old.alarm || new.url != old.url;
+        if another {
+            self.threatened = None;
+            self.checks.start_afresh();
+        }
+        if another || !new.has_alarm() {
             let known = Memory {
                 ai_down: self.memory.ai_down,
                 ..Memory::default()
             };
-            self.threatened = None;
-            self.checks.start_afresh();
             self.remember(known);
         }
     }
@@ -707,6 +715,15 @@ impl Agent {
 
     fn armed(&self) -> bool {
         self.config.home.has_alarm() && self.memory.alarm.as_deref().is_some_and(home::is_armed)
+    }
+
+    fn on_guard(&self) -> bool {
+        self.controls.analysis || self.armed()
+    }
+
+    fn guards(&self, check: &Check, cameras: &[String]) -> bool {
+        let home = &self.config.home;
+        check.alarm || !home.has_alarm() || cameras.iter().any(|camera| home.watches(camera))
     }
 
     fn heard_home(&mut self, heard: Heard) {
@@ -1035,8 +1052,11 @@ impl Agent {
                 self.fault("pictures", None);
                 let confirmed = assessed.result.confirmed();
                 self.checks.answered(check, confirmed, now);
-                if confirmed && check.alarm && self.armed() && self.checks.is_current(check) {
-                    self.threaten(check, &assessed, now);
+                if confirmed && self.on_guard() && self.checks.is_current(check) {
+                    let cameras = shown_on(check, &assessed);
+                    if self.guards(check, &cameras) {
+                        self.threaten(check, &cameras, &assessed, now);
+                    }
                 }
                 self.engine.assessed(id, assessed, now);
                 if self.memory.ai_down {
@@ -1069,11 +1089,7 @@ impl Agent {
         }
     }
 
-    fn threaten(&mut self, check: &Check, assessed: &Assessed, now: u64) {
-        let cameras = match (&assessed.result.camera, &check.subject) {
-            (Some(camera), _) | (None, Subject::Camera(camera)) => vec![camera.clone()],
-            (None, Subject::Scan { cameras, .. }) => cameras.clone(),
-        };
+    fn threaten(&mut self, check: &Check, cameras: &[String], assessed: &Assessed, now: u64) {
         let person = assessed
             .result
             .sighting
@@ -1081,7 +1097,7 @@ impl Agent {
         self.threatened = Some(Threatened {
             until: now + CONFIRMED_FOR,
             attributes: json!({
-                "where": super::incident::names(&cameras),
+                "where": super::incident::names(cameras),
                 "cameras": cameras,
                 "what": if person { "person" } else { "vehicle" },
                 "title": assessed.result.title,
@@ -1092,11 +1108,13 @@ impl Agent {
                 "incident": check.incident,
             }),
         });
-        self.remember(Memory {
-            confirmed: Some(now),
-            confirmed_exactly: Some(super::micros()),
-            ..self.memory.clone()
-        });
+        if self.armed() {
+            self.remember(Memory {
+                confirmed: Some(now),
+                confirmed_exactly: Some(super::micros()),
+                ..self.memory.clone()
+            });
+        }
     }
 
     fn layout_generation(&self) -> u64 {
@@ -1998,8 +2016,8 @@ impl Agent {
         let time = now();
         self.engine.announcements.retain(|said| said.is_fresh(time));
         let problems = self.problems();
-        let armed = self.armed();
-        let available = self.config.ai.chosen() && self.config.home.has_alarm();
+        let on_guard = self.on_guard();
+        let available = self.config.ai.chosen();
         let Some(link) = &mut self.link else { return };
         if link.client.is_none() || link.closing || !self.config.enabled {
             return;
@@ -2032,7 +2050,7 @@ impl Agent {
             assess::count(&self.files, now()),
         ));
         let threatened = self.threatened.as_ref();
-        let detected = armed && threatened.is_some_and(|threat| now() < threat.until);
+        let detected = on_guard && threatened.is_some_and(|threat| now() < threat.until);
         let attributes = threatened.map_or(json!({}), |threat| threat.attributes.clone());
         messages.extend(link.wire.detected(available, detected, &attributes));
         let last = self
@@ -2228,6 +2246,13 @@ impl Agent {
             }
             self.save();
         }
+    }
+}
+
+fn shown_on(check: &Check, assessed: &Assessed) -> Vec<String> {
+    match (&assessed.result.camera, &check.subject) {
+        (Some(camera), _) | (None, Subject::Camera(camera)) => vec![camera.clone()],
+        (None, Subject::Scan { cameras, .. }) => cameras.clone(),
     }
 }
 
@@ -3702,7 +3727,7 @@ mod tests {
     }
 
     fn detected(agent: &Agent, at: u64) -> bool {
-        agent.armed() && agent.threatened.as_ref().is_some_and(|t| at < t.until)
+        agent.on_guard() && agent.threatened.as_ref().is_some_and(|t| at < t.until)
     }
 
     fn next_check(agent: &mut Agent, at: u64) -> Check {
@@ -3759,8 +3784,9 @@ mod tests {
         agent.input(alert("1.a", "gate", "person"));
         let start = now();
         let check = next_check(&mut agent, start);
+        agent.controls.analysis = false;
         agent.checked(&check, answered(Yes), start);
-        assert!(!detected(&agent, start), "the alarm is off");
+        assert!(!detected(&agent, start), "both are off");
 
         agent.heard_home(alarm("armed_home"));
         let mut at = start + 60;
@@ -3787,6 +3813,60 @@ mod tests {
         assert!(!detected(&agent, at + 57), "it takes a new confirmation");
         let (agent, _events) = still_agent(&dir);
         assert!(agent.threatened.is_none(), "off after a restart");
+    }
+
+    #[test]
+    fn while_analysis_is_on_whoever_is_confirmed_is_detected() {
+        use super::super::{
+            Place,
+            Seen::{No, Unclear, Yes},
+            Threat,
+        };
+        for (home, camera, wanted) in [
+            (home::Home::default(), "street", true),
+            (home_config().home, "gate", true),
+            (home_config().home, "street", false),
+        ] {
+            let dir = TestDir::new();
+            let config = Config {
+                home,
+                ..home_config()
+            };
+            Files::at(&dir.0).save_config(&config).unwrap();
+            let (mut agent, _events) = still_agent(&dir);
+            agent.input(alert("1.a", camera, "person"));
+            let mut at = now();
+            for person in [No, Unclear] {
+                let check = next_check(&mut agent, at);
+                agent.checked(&check, answered(person), at);
+                assert!(!detected(&agent, at));
+                at += 60;
+            }
+            let check = next_check(&mut agent, at);
+            let mut car = answered(No);
+            if let Ok(assessed) = &mut car.result {
+                assessed.result.threat = Some(Threat::None);
+                let sighting = assessed.result.sighting.as_mut().unwrap();
+                sighting.vehicle = Yes;
+                sighting.vehicle_where = Place::OnProperty;
+                sighting.vehicle_moving = Yes;
+            }
+            agent.checked(&check, car, at);
+            assert_eq!(detected(&agent, at), wanted, "{camera}");
+            assert_eq!(agent.memory.confirmed, None, "no alarm is on");
+            agent.follow_settings();
+            assert_eq!(detected(&agent, at + 59), wanted, "it stays on");
+            assert!(!detected(&agent, at + 60));
+
+            at += 60;
+            let check = next_check(&mut agent, at);
+            agent.change_controls(|controls| controls.analysis = false);
+            assert!(!detected(&agent, at), "off at once");
+            agent.change_controls(|controls| controls.analysis = true);
+            assert!(!detected(&agent, at), "it takes a new confirmation");
+            agent.checked(&check, answered(Yes), at);
+            assert!(!detected(&agent, at), "asked before it was turned on");
+        }
     }
 
     #[test]
@@ -4389,6 +4469,39 @@ mod tests {
                 }
                 agent.abort();
             }
+        });
+    }
+
+    #[test]
+    fn with_no_alarm_chosen_a_confirmation_still_reaches_the_sensor() {
+        async_runtime::block_on(async {
+            let mut stand = stand(None).await;
+            let reply = json!({ "choices": [{ "message": { "content":
+                crate::security::testing::answer("yes", "none").to_string() } }] })
+            .to_string();
+            let (ai, _asked) = server(move |_| reply.clone().into_bytes()).await;
+            let mut config = stand.files.config().unwrap();
+            config.ai = home_config().ai;
+            config.ai.url = ai;
+            stand.files.save_config(&config).unwrap();
+            let agent = tokio::spawn(serve(stand.files.clone()));
+            stand.hear("detected/availability", "online").await;
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            stand
+                .publish
+                .send(("frigate/reviews".into(), review("new")))
+                .unwrap();
+            stand.hear("detected/state", "ON").await;
+            tokio::time::sleep(Duration::from_millis(2500)).await;
+            while let Ok((topic, payload, _)) = stand.published.try_recv() {
+                assert!(!topic.ends_with("detected/state"), "{payload:?}");
+            }
+            stand
+                .files
+                .change_controls(|controls| controls.analysis = false)
+                .unwrap();
+            stand.hear("detected/state", "OFF").await;
+            agent.abort();
         });
     }
 
