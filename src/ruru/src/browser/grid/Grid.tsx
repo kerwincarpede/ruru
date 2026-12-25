@@ -101,7 +101,7 @@ export default function Grid({ supported }: GridProps) {
   const [scrolled, setScrolled] = useState(false);
   const near = useNear();
   const { steady, news, settle } = useSteady(saved ?? NONE, saved !== null && (near || scrolled));
-  const box = useKeptScroll<HTMLDivElement>(saved ? "grid" : "");
+  const box = useKeptScroll<HTMLDivElement>(saved?.length ? "grid" : "");
   const now = useMinute();
   useKeys({ g: () => openPath(INCIDENTS) });
 
