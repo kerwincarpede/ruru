@@ -24,6 +24,7 @@ const incident: IncidentDetail = {
   assessments: [{ at: 110, threat: "low", confidence: "low", seen: "", why: "", model: "", pictures: [] }],
   responses: [{ response: "confirmed", at: 300, by: null }],
   report: null,
+  footage: null,
 };
 
 describe("the length of a clip", () => {

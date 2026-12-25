@@ -32,6 +32,12 @@ pub struct Clip {
     pub size: u64,
 }
 
+impl AsRef<Path> for Clip {
+    fn as_ref(&self) -> &Path {
+        &self.path
+    }
+}
+
 impl Drop for Clip {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.path);
@@ -92,8 +98,9 @@ impl Clips {
         }
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
         let path = self.folder.join(format!("{number}.mp4"));
-        let client = self.client.clone();
+        let (client, folder) = (self.client.clone(), self.folder.clone());
         let clip = tokio::spawn(async move {
+            blocking(move || fs::create_dir_all(folder)).await?;
             let clip = Arc::new(fetch(&client, url, path).await?);
             *held = Some(clip.clone());
             Ok(clip)
@@ -105,7 +112,12 @@ impl Clips {
     }
 }
 
-pub fn address(base: &str, camera: &str, from: u64, to: u64) -> Result<url::Url, String> {
+pub fn address(
+    base: &str,
+    camera: &str,
+    from: impl ToString,
+    to: impl ToString,
+) -> Result<url::Url, String> {
     let mut url = url::Url::parse(base).map_err(|err| err.to_string())?;
     url.path_segments_mut()
         .map_err(|()| "Frigate's address cannot be used.".to_string())?
@@ -125,14 +137,11 @@ async fn blocking<T: Send + 'static>(
         .map_err(|err| Missing::Failed(format!("The clip could not be kept: {err}")))
 }
 
-fn create(path: &Path) -> io::Result<fs::File> {
-    if let Some(folder) = path.parent() {
-        fs::create_dir_all(folder)?;
-    }
-    private_file(path)
-}
-
-async fn fetch(client: &reqwest::Client, url: url::Url, path: PathBuf) -> Result<Clip, Missing> {
+pub async fn fetch(
+    client: &reqwest::Client,
+    url: url::Url,
+    path: PathBuf,
+) -> Result<Clip, Missing> {
     let lost = |err: reqwest::Error| {
         let cause = crate::frigate::describe(&err.without_url());
         Missing::Failed(format!("Frigate did not send the clip: {cause}"))
@@ -156,7 +165,7 @@ async fn fetch(client: &reqwest::Client, url: url::Url, path: PathBuf) -> Result
         path: path.clone(),
         size: 0,
     };
-    let mut file = blocking(move || create(&path)).await?;
+    let mut file = blocking(move || private_file(&path)).await?;
     let mut block = Vec::new();
     loop {
         let chunk = response.chunk().await.map_err(lost)?;

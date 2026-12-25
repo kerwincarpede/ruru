@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { IncidentDetail, IncidentPicture } from "../../app/api";
-import { incidentDetail, incidentItem } from "../../test/incidents";
+import { footage, incidentDetail, incidentItem } from "../../test/incidents";
 import { camerasOf, createPlace, momentsOf, PLAY_MS, spanOf } from "./place";
 
 const picture = (token: string, camera: string, at: number): IncidentPicture => ({ token, camera, at });
@@ -50,6 +50,129 @@ describe("the moments of an incident", () => {
     expect(spanOf(gate, { ...gate, events }, 5000)).toEqual({ from: 990, to: 1100 });
     expect(spanOf({ ...gate, ended: null }, null, 5000)).toEqual({ from: 1000, to: 5000 });
     expect(spanOf(incidentItem({ started: 7, ended: 7 }), null, 9)).toEqual({ from: 7, to: 8 });
+  });
+});
+
+describe("the footage of an incident", () => {
+  const film = footage([["gate", 995, 1015], ["drive", 1000, 1025]]);
+  const filmed = { ...gate, footage: film };
+  const open = () => {
+    const made = place(null);
+    made.read(filmed);
+    made.store.choose("3-a");
+    return made;
+  };
+
+  it("comes before the pictures, from its start", () => {
+    const { store } = open();
+    expect(store.now()).toMatchObject({ footage: { start: null, now: null }, playing: false });
+    expect(place().store.now().footage).toBeNull();
+  });
+
+  it("gives way to any picture that is chosen, and comes back when asked", () => {
+    const ways: ((store: ReturnType<typeof open>["store"]) => void)[] = [
+      (store) => store.jump(1020),
+      (store) => store.step(1),
+      (store) => store.pick(null),
+      (store) => store.play(),
+      (store) => store.choose("3-a", { at: 1000 }),
+      (store) => store.arrive({ id: "3-a", at: 1000, camera: null }),
+    ];
+    for (const way of ways) {
+      const { store } = open();
+      way(store);
+      expect(store.now().footage).toBeNull();
+      store.watch({ at: 1005, camera: "gate" });
+      expect(store.now()).toMatchObject({ footage: { start: { at: 1005, camera: "gate" } }, playing: false });
+      store.stop();
+    }
+  });
+
+  it("plays instead of the pictures where playing was asked for", () => {
+    const { store } = open();
+    store.choose("3-a", { play: true });
+    expect(store.now()).toMatchObject({ playing: false, footage: {} });
+  });
+
+  it("goes back to the picture of the moment it was at", () => {
+    const { store } = open();
+    store.tellWatched({ at: 1019, camera: "drive" });
+    expect(store.now().footage?.now).toEqual({ at: 1019, camera: "drive" });
+    store.showPictures();
+    expect(store.now()).toMatchObject({ footage: null, time: 1020, shot: { token: "d" } });
+    store.tellWatched({ at: 1, camera: "gate" });
+    expect(store.now().footage).toBeNull();
+    const again = open().store;
+    again.showPictures();
+    expect(again.now()).toMatchObject({ footage: null, index: 1 });
+  });
+
+  it("goes to a moment it has, and shows the picture of one it has not", () => {
+    const { store } = open();
+    store.visit(1010, "drive");
+    expect(store.now().footage?.start).toEqual({ at: 1010, camera: "drive" });
+    store.visit(1030, "gate");
+    expect(store.now()).toMatchObject({ footage: null, time: 1030 });
+    store.visit(1010, "gate");
+    expect(store.now()).toMatchObject({ footage: null, time: 1010 });
+  });
+
+  it("goes to the camera that is chosen, or shows its picture when it has none of it", () => {
+    const { store, read } = open();
+    store.tellWatched({ at: 996, camera: "gate" });
+    expect(store.pick("drive")).toBe(true);
+    expect(store.now().footage?.start).toEqual({ at: 1000, camera: "drive" });
+    read({ ...filmed, footage: footage([["gate", 995, 1015]]) });
+    expect(store.pick("drive")).toBe(true);
+    expect(store.now()).toMatchObject({ footage: null, shot: { camera: "drive" } });
+  });
+
+  it("waits under a clip, and goes on when the clip is closed", () => {
+    const { store } = open();
+    store.visit(1010, "gate");
+    store.showClip(0);
+    expect(store.now().footage).toBeNull();
+    store.showClip(null);
+    expect(store.now().footage?.start).toEqual({ at: 1010, camera: "gate" });
+  });
+
+  it("makes room for pictures while the timeline moves, and goes on where it stops", () => {
+    const { store } = open();
+    store.scrub("3-a", 1000);
+    store.scrub("3-a", 1010);
+    expect(store.now().footage).toBeNull();
+    store.settle();
+    expect(store.now().footage?.start).toEqual({ at: 1010, camera: "gate" });
+    store.jump(1020);
+    store.scrub("3-a", 1000);
+    store.settle();
+    expect(store.now().footage, "the pictures were chosen before").toBeNull();
+  });
+
+  it("never takes the place of pictures someone is looking at", () => {
+    const { store, read } = place();
+    expect(store.now().footage).toBeNull();
+    read(filmed);
+    expect(store.now()).toMatchObject({ footage: null, detail: { footage: { number: 1 } } });
+    store.watch();
+    expect(store.now().footage).toEqual({ start: null, now: null });
+    read({ ...filmed, footage: { ...film, number: 2 } });
+    expect(store.now().footage).not.toBeNull();
+  });
+
+  it("is shown at once where there was no picture at all", () => {
+    const { store, read } = place("1-a");
+    read({ ...dog, footage: film });
+    expect(store.now().footage).not.toBeNull();
+  });
+
+  it("goes back to what happens now in one that goes on", () => {
+    const { store, read } = open();
+    const going = { ...filmed, ended: null };
+    store.see([going, cat, dog]);
+    read(going);
+    store.showPictures();
+    expect(store.now()).toMatchObject({ footage: null, following: true });
   });
 });
 

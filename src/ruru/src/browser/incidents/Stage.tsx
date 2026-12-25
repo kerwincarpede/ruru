@@ -10,6 +10,7 @@ import { useKeys } from "../keys";
 import Clip from "./Clip";
 import ClipWall from "./ClipWall";
 import { toggleFullScreen } from "./fullScreen";
+import Footage from "./Footage";
 import { eventAt } from "./moments";
 import { pictureKey, pictures } from "./pictures";
 import { createScreen, type Screen } from "./screen";
@@ -29,8 +30,8 @@ function useFailed(key: string | null): boolean {
 }
 
 function Clips() {
-  const { clip, detail, through, wall } = usePlace();
-  const { showClip, goThrough, showWall, tellWall } = usePlaceActions();
+  const { clip, detail, through, wall, footage } = usePlace();
+  const { showClip, goThrough, showWall, tellWall, tellWatched } = usePlaceActions();
   const [speed, setSpeed] = useState(1);
   const clips = useMemo(() => (detail ? clipsOf(detail) : []), [detail]);
   const ahead = useMemo(() => (detail && through && clip !== null ? clipsAhead(detail, clip) : []), [detail, through, clip]);
@@ -40,6 +41,7 @@ function Clips() {
   const goOn = useMemo(() => (next === undefined ? null : () => showClip(next)), [next, showClip]);
   const closeWall = useCallback(() => showWall(null), [showWall]);
   if (detail && wall) return <ClipWall key={detail.id} detail={detail} start={wall.start} speed={speed} onSpeed={setSpeed} onShown={tellWall} onClose={closeWall} />;
+  if (detail?.footage && footage) return <Footage key={detail.id} id={detail.id} footage={detail.footage} start={footage.start} speed={speed} onSpeed={setSpeed} onShown={tellWatched} />;
   const event = clip === null ? undefined : detail?.events[clip];
   if (!detail || !event || place < 0) return null;
   return (
@@ -67,8 +69,8 @@ export default function Stage() {
   const screen = useRef<Screen>(null);
   const store = usePlaceStore();
   const actions = usePlaceActions();
-  const { item, detail, shot, poster, moment, cameras, live, following, clip, wall } = usePlace();
-  const covered = clip !== null || wall !== null;
+  const { item, detail, shot, poster, moment, cameras, live, following, clip, wall, footage } = usePlace();
+  const covered = clip !== null || wall !== null || footage !== null;
   const id = item?.id ?? null;
   const camera = shot?.camera ?? null;
 

@@ -1,5 +1,6 @@
 import type { Cite, IncidentDetail, IncidentEvent, IncidentItem } from "../../app/api";
 import { live, ofKind, type Kind } from "../checks";
+import { covers, spotOn, type Spot } from "./footage";
 
 export const PLAY_MS = 900;
 
@@ -29,6 +30,11 @@ export interface PlayedWall {
   on: number[];
 }
 
+export interface Watched {
+  start: Spot | null;
+  now: Spot | null;
+}
+
 export interface Place {
   incidents: IncidentItem[];
   kind: Kind;
@@ -50,6 +56,7 @@ export interface Place {
   clip: number | null;
   through: boolean;
   wall: PlayedWall | null;
+  footage: Watched | null;
   panel: boolean;
 }
 
@@ -75,6 +82,11 @@ export interface PlaceActions {
   goThrough: (on: boolean) => void;
   showWall: (from: number | null) => void;
   tellWall: (on: number[]) => void;
+  watch: (start?: Spot) => void;
+  tellWatched: (now: Spot) => void;
+  showPictures: () => void;
+  visit: (at: number, camera?: string) => void;
+  settle: () => void;
   showPanel: (open: boolean) => void;
   filterBy: (kind: Kind) => boolean;
 }
@@ -143,6 +155,10 @@ interface State extends Choice {
   clip: number | null;
   through: boolean;
   wall: PlayedWall | null;
+  watching: boolean;
+  returning: boolean;
+  start: Spot | null;
+  watched: Spot | null;
   panel: boolean;
 }
 
@@ -155,7 +171,7 @@ interface Outside {
 export function createPlace({ detailOf, moved, panel = false }: Outside) {
   let items: IncidentItem[] = [];
   let passed = new Set<string>();
-  let state: State = { id: null, at: null, camera: null, kind: "all", playing: false, clip: null, through: false, wall: null, panel };
+  let state: State = { id: null, at: null, camera: null, kind: "all", playing: false, clip: null, through: false, wall: null, watching: true, returning: false, start: null, watched: null, panel };
   let timer: ReturnType<typeof setInterval> | undefined;
   const listeners = new Set<() => void>();
 
@@ -170,6 +186,7 @@ export function createPlace({ detailOf, moved, panel = false }: Outside) {
     const moment = moments[index] ?? null;
     const shot = moment && (moment.shots.find(({ camera }) => camera === state.camera) ?? moment.best);
     const going = item !== null && live(item);
+    const footage = known?.footage && state.watching && state.clip === null && state.wall === null ? { start: state.start, now: state.watched } : null;
     return {
       incidents,
       kind: state.kind,
@@ -187,10 +204,11 @@ export function createPlace({ detailOf, moved, panel = false }: Outside) {
       cameras: item ? camerasOf(item, known) : [],
       live: going,
       following: going && state.at === null,
-      playing: state.playing,
+      playing: state.playing && !footage,
       clip: state.clip,
       through: state.through,
       wall: state.wall,
+      footage,
       panel: state.panel,
     };
   };
@@ -204,6 +222,11 @@ export function createPlace({ detailOf, moved, panel = false }: Outside) {
       state = { ...state, at: before.moment.at };
       shown = look();
     }
+    const came = shown.footage && !before.footage && before.detail && before.item?.id === shown.item?.id;
+    if (came && !before.detail?.footage && before.moments.length > 0) {
+      state = { ...state, watching: false };
+      shown = look();
+    }
     for (const listener of [...listeners]) listener();
   };
   const change = (next: Partial<State>) => {
@@ -214,7 +237,7 @@ export function createPlace({ detailOf, moved, panel = false }: Outside) {
     for (const listener of [...listeners]) listener();
   };
   const move = (next: Partial<State>) => {
-    change({ clip: null, through: false, wall: null, ...next });
+    change({ clip: null, through: false, wall: null, watching: false, returning: false, start: null, watched: null, ...next });
     if (state.id !== null) moved({ id: state.id, at: state.at, camera: state.camera });
   };
   const still = { playing: false };
@@ -230,15 +253,15 @@ export function createPlace({ detailOf, moved, panel = false }: Outside) {
 
   const actions: PlaceActions = {
     choose: (id, { at: time, camera, play = false, clip = null } = {}) => {
-      move({ id, at: time ?? null, camera: camera ?? (id === state.id ? state.camera : null), clip, ...still });
-      if (play) actions.play();
+      move({ id, at: time ?? null, camera: camera ?? (id === state.id ? state.camera : null), clip, watching: time === undefined, ...still });
+      if (play && !shown.footage) actions.play();
     },
     jump: (time, camera) => {
       const from = camera ? shown.moments.filter(({ shots }) => shots.some((shot) => shot.camera === camera)) : shown.moments;
       const among = from.length > 0 ? from : shown.moments;
       move({ at: among[nearest(among, time)]?.at ?? time, camera: camera ?? state.camera, ...still });
     },
-    scrub: (id, time) => move({ id, at: time, camera: id === state.id ? state.camera : null, ...still }),
+    scrub: (id, time) => move({ id, at: time, camera: id === state.id ? state.camera : null, returning: state.watching || state.returning, ...still }),
     step: (by) => {
       if (shown.moments[shown.index + by]) move({ ...at(shown.index + by), ...still });
     },
@@ -255,6 +278,12 @@ export function createPlace({ detailOf, moved, panel = false }: Outside) {
       if (next) actions.choose(next.id);
     },
     pick: (camera) => {
+      const film = shown.footage && shown.detail?.footage;
+      const spot = film && camera !== null && spotOn(film, camera, shown.footage?.now?.at ?? 0);
+      if (spot) {
+        actions.watch(spot);
+        return true;
+      }
       if (camera === null || shown.moment?.shots.some((shot) => shot.camera === camera)) {
         move({ camera, ...still });
         return true;
@@ -278,6 +307,24 @@ export function createPlace({ detailOf, moved, panel = false }: Outside) {
     showWall: (clip) => change({ clip: null, wall: clip === null ? null : { start: { clip }, on: state.wall?.on ?? [] }, ...still }),
     tellWall: (on) => {
       if (state.wall) change({ wall: { ...state.wall, on } });
+    },
+    watch: (start) => change({ clip: null, wall: null, watching: true, returning: false, start: start ?? null, watched: null, ...still }),
+    tellWatched: (watched) => {
+      if (shown.footage) change({ watched });
+    },
+    showPictures: () => {
+      const { live: going, footage } = shown;
+      if (going) actions.follow();
+      else if (footage?.now) actions.jump(footage.now.at, footage.now.camera);
+      else move(still);
+    },
+    visit: (time, camera) => {
+      const film = shown.footage && shown.detail?.footage;
+      if (film && covers(film, time, camera)) actions.watch({ at: time, camera: camera ?? "" });
+      else actions.jump(time, camera);
+    },
+    settle: () => {
+      if (state.returning) actions.watch(state.at === null ? undefined : { at: state.at, camera: shown.shot?.camera ?? "" });
     },
     showPanel: (panel) => change({ panel }),
     filterBy: (kind) => {
@@ -307,8 +354,9 @@ export function createPlace({ detailOf, moved, panel = false }: Outside) {
     arrive: ({ id, at: time, camera }: Choice) => {
       if (id === state.id && time === state.at && camera === state.camera) return;
       const same = id === state.id;
+      const looks = same ? state.watching && time === state.at : time === null;
       const listed = state.kind === "all" || passed.has(id ?? "");
-      change({ id, at: time, camera, clip: same ? state.clip : null, wall: same ? state.wall : null, playing: same && state.playing, ...(listed ? {} : { kind: "all" as const }) });
+      change({ id, at: time, camera, clip: same ? state.clip : null, wall: same ? state.wall : null, playing: same && state.playing, watching: looks, returning: false, start: null, watched: null, ...(listed ? {} : { kind: "all" as const }) });
     },
     stop: () => clearInterval(timer),
   };

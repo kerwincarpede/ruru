@@ -19,10 +19,10 @@ function centre(box: HTMLElement): void {
 }
 
 export default function Cameras() {
-  const { item, detail, cameras, shot, moments, moment } = usePlace();
+  const { item, detail, cameras, shot, moments, moment, footage } = usePlace();
   const { pick } = usePlaceActions();
   const strip = useRef<HTMLDivElement>(null);
-  const chosen = shot?.camera ?? null;
+  const chosen = footage?.now?.camera ?? shot?.camera ?? null;
   useEffect(() => {
     if (strip.current) centre(strip.current);
   }, [chosen, item?.id]);
@@ -54,7 +54,7 @@ export default function Cameras() {
     };
   }, [item?.id, cameras.length]);
   if (!item) return null;
-  const at = moment?.at ?? item.started;
+  const at = footage?.now?.at ?? moment?.at ?? item.started;
   const most = detail && clipsOf(detail).length > 0 ? ONE_ROW_WITH_CLIPS : ONE_ROW;
   const row = cameras.length <= most ? Math.max(cameras.length, 2) : Math.ceil(cameras.length / 2);
   return (

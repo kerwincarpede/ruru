@@ -746,8 +746,8 @@ async fn file<B: Backend>(shared: &Shared<B>, request: &Parts, name: &str) -> An
             }
             answer
         }
-        Ok(File::Clip(clip)) => {
-            let size = clip.size;
+        Ok(File::Video(video)) => {
+            let size = video.size();
             let (status, first, last) = match files::range(range, size) {
                 Ok(Some((first, last))) => (StatusCode::PARTIAL_CONTENT, first, last),
                 Ok(None) => (StatusCode::OK, 0, size.saturating_sub(1)),
@@ -758,7 +758,7 @@ async fn file<B: Backend>(shared: &Shared<B>, request: &Parts, name: &str) -> An
                 }
             };
             let mut answer = answer(status, "video/mp4", Bytes::new());
-            *answer.body_mut() = Contents::part(clip, first, last);
+            *answer.body_mut() = Contents::part(video, first, last);
             let headers = answer.headers_mut();
             headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
             if status == StatusCode::PARTIAL_CONTENT {
@@ -916,6 +916,7 @@ mod tests {
         cert::{self, tests::TempDir},
         clips::Clip,
         commands::Request,
+        files::Video,
     };
     use super::*;
     use crate::people::{FILE, People, link_code, tests::input};
@@ -993,7 +994,12 @@ mod tests {
                     name: "ruru-report.html".into(),
                     html: "<p>Report</p>".into(),
                 }),
-                Wanted::Clip { at: 0, .. } => Ok(File::Clip(self.clip.clone())),
+                Wanted::Footage { number: 1, .. } => Ok(File::Video(Video::Kept {
+                    path: self.clip.path.clone(),
+                    size: self.clip.size,
+                })),
+                Wanted::Footage { .. } => Err(Refused::Unknown),
+                Wanted::Clip { at: 0, .. } => Ok(File::Video(Video::Clip(self.clip.clone()))),
                 Wanted::Clip { at: 1, .. } => Err(Refused::Gone),
                 Wanted::Clip { at: 3, .. } => Err(Refused::NotYet),
                 Wanted::Clip { .. } => Err(Refused::Failed("Frigate is down.".into())),
@@ -1656,6 +1662,16 @@ mod tests {
         let beyond = beyond.await;
         assert_eq!(beyond.status(), 416);
         assert_eq!(beyond.headers()["content-range"], "bytes */200000");
+
+        const FOOTAGE: &str = "/files/1000-ab/footage-1.mp4";
+        for _ in 0..2 {
+            let part = server.fetch(&cookie, FOOTAGE, Some("bytes=-5")).await;
+            assert_eq!(part.status(), 206);
+            assert_eq!(part.headers()["content-type"], "video/mp4");
+            assert_eq!(part.bytes().await.unwrap(), CLIP[CLIP.len() - 5..]);
+        }
+        let older = server.fetch(&cookie, "/files/1000-ab/footage-0.mp4", None);
+        assert_eq!(older.await.status(), 404);
 
         let gone = server.fetch(&cookie, "/files/1000-ab/clip-1-0-yard.mp4", None);
         let gone = gone.await;

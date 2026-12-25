@@ -10,6 +10,7 @@ import { useKeys } from "../keys";
 import PlayBar from "./PlayBar";
 import { columnsFor, nextGood, paceOf, partsAt, realAt, reelOf, timeAt, type Pace, type Piece } from "./reel";
 import { between } from "./timeline";
+import { useLarger } from "./useLarger";
 import { usePlayKeys } from "./usePlayKeys";
 
 const AT_ONCE = 3;
@@ -70,27 +71,6 @@ function useFound(pieces: Piece[], onClose: () => void) {
   };
   const broken = useCallback((clip: number) => setFound((now) => ({ ...now, [clip]: { text: "This browser can’t play the clip.", gone: false } })), []);
   return { found, again, broken };
-}
-
-function useLarger() {
-  const root = useRef<HTMLDivElement>(null);
-  const [full, setFull] = useState(false);
-  const [over, setOver] = useState(false);
-  useEffect(() => {
-    const look = () => setFull(document.fullscreenElement?.contains(root.current) ?? false);
-    look();
-    document.addEventListener("fullscreenchange", look);
-    return () => document.removeEventListener("fullscreenchange", look);
-  }, []);
-  const larger = full || over;
-  const toggle = () => {
-    if (larger) {
-      setOver(false);
-      if (full) void document.exitFullscreen();
-    } else if (root.current?.requestFullscreen) root.current.requestFullscreen().catch(() => setOver(true));
-    else setOver(true);
-  };
-  return { root, larger, over, toggle };
 }
 
 interface FilmProps {

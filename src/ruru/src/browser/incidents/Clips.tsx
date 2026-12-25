@@ -18,7 +18,7 @@ function List({ detail, clips }: { detail: IncidentDetail; clips: number[] }) {
   const shown = usePlacePart(({ item, clip }) => (item?.id === detail.id ? clip : null));
   const through = usePlacePart((place) => place.through);
   const wall = usePlacePart((place) => (place.item?.id === detail.id ? place.wall : null));
-  const { jump, showClip, showWall } = usePlaceActions();
+  const { visit, showClip, showWall } = usePlaceActions();
   const first = shown ?? wall?.on[0] ?? null;
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -36,7 +36,7 @@ function List({ detail, clips }: { detail: IncidentDetail; clips: number[] }) {
         const press = () => {
           if (wall) return showWall(index);
           if (shown === index) return showClip(null);
-          jump(at, camera);
+          visit(at, camera);
           showClip(index, through);
         };
         return (

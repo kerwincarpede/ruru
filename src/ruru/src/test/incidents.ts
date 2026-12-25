@@ -1,4 +1,4 @@
-import type { IncidentDetail, IncidentItem } from "../app/api";
+import type { Footage, IncidentDetail, IncidentItem } from "../app/api";
 
 export function incidentItem(more: Partial<IncidentItem> = {}): IncidentItem {
   return {
@@ -20,6 +20,16 @@ export function incidentItem(more: Partial<IncidentItem> = {}): IncidentItem {
   };
 }
 
+export function footage(pieces: [camera: string, from: number, to: number][], more: Partial<Footage> = {}): Footage {
+  let at = 0;
+  const all = pieces.map(([camera, from, to]) => {
+    const piece = { camera, from: from * 1000, to: to * 1000, at, tracked: [] };
+    at += (to - from) * 1000;
+    return piece;
+  });
+  return { number: 1, length: at, pieces: all, triggers: [], more: false, cut: false, ...more };
+}
+
 export function incidentDetail(more: Partial<IncidentDetail> = {}): IncidentDetail {
   const pictures = more.pictures ?? [];
   return {
@@ -29,6 +39,7 @@ export function incidentDetail(more: Partial<IncidentDetail> = {}): IncidentDeta
     assessments: [],
     responses: [],
     report: null,
+    footage: null,
     ...more,
   };
 }

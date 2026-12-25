@@ -13,6 +13,10 @@ mod config;
 #[cfg(target_os = "linux")]
 mod diagram;
 #[cfg(target_os = "linux")]
+mod film;
+#[cfg(target_os = "linux")]
+mod footage;
+#[cfg(target_os = "linux")]
 mod frigate;
 #[cfg(target_os = "linux")]
 mod gotify;
@@ -489,6 +493,26 @@ pub struct IncidentDetail {
     pub assessments: Vec<IncidentAssessment>,
     pub responses: Vec<IncidentResponse>,
     pub report: Option<IncidentReport>,
+    pub footage: Option<Footage>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Footage {
+    pub number: u32,
+    pub length: u64,
+    pub pieces: Vec<FootagePiece>,
+    pub triggers: Vec<u64>,
+    pub more: bool,
+    pub cut: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FootagePiece {
+    pub camera: String,
+    pub from: u64,
+    pub to: u64,
+    pub at: u64,
+    pub tracked: Option<Vec<(u64, u64)>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -987,6 +1011,18 @@ pub async fn incident_picture(id: String, token: String) -> Result<Vec<u8>, Stri
     #[cfg(not(target_os = "linux"))]
     {
         let _ = (id, token);
+        Err(UNSUPPORTED.into())
+    }
+}
+
+pub async fn incident_footage(id: String, number: u32) -> Result<std::path::PathBuf, String> {
+    #[cfg(target_os = "linux")]
+    {
+        blocking(move |files| incidents::footage(&files, &id, number)).await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (id, number);
         Err(UNSUPPORTED.into())
     }
 }

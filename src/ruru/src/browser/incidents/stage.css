@@ -209,6 +209,17 @@
   object-fit: contain;
 }
 
+.clip.is-waiting {
+  background: none;
+}
+
+.clip.is-over {
+  position: fixed;
+  z-index: 59;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  touch-action: none;
+}
+
 .clip-state {
   display: grid;
   position: absolute;
@@ -239,6 +250,30 @@
   color: var(--on-shade);
   font-size: var(--size-sm);
   font-weight: 600;
+}
+
+.clip-what.is-footage {
+  gap: 10px;
+  min-height: 44px;
+}
+
+.clip-what a {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 0 12px 0 4px;
+  color: var(--soft);
+  text-decoration: none;
+}
+
+.clip-what a:hover {
+  color: var(--on-shade);
+}
+
+.clip-what a .icon {
+  width: 14px;
+  height: 14px;
 }
 
 .clip-what small {
@@ -301,6 +336,23 @@
 .playbar-track i {
   background: var(--accent);
   transform-origin: 0 0;
+}
+
+.playbar-track b {
+  position: absolute;
+  top: 17px;
+  width: 2px;
+  height: 10px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: #fff;
+}
+
+.playbar-track b.is-trigger {
+  top: 13px;
+  width: 3px;
+  height: 18px;
+  background: var(--red-line);
 }
 
 .playbar-track u {
@@ -514,6 +566,26 @@
   fill: currentColor;
 }
 
+.controls-view {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  margin: 0 4px;
+  padding: 0 11px;
+  border-radius: var(--radius-control);
+  background: var(--raised);
+  color: var(--text);
+  font-size: var(--size-sm);
+  font-weight: 600;
+}
+
+.controls-view .icon {
+  width: 16px;
+  height: 16px;
+}
+
 .controls-count {
   min-width: 52px;
   color: var(--soft);
@@ -615,6 +687,14 @@
 :root[data-layout]:not([data-layout="desk"]) .controls-press {
   width: 44px;
   height: 44px;
+}
+
+:root[data-layout]:not([data-layout="desk"]) .controls-view {
+  height: 44px;
+}
+
+:root[data-layout="phone"] .controls-view:not(.is-on) span {
+  display: none;
 }
 
 :root[data-layout]:not([data-layout="desk"]) .controls-count {

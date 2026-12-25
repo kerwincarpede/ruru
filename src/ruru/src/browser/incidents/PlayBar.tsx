@@ -1,12 +1,13 @@
 import { useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { lasting } from "../../app/times";
 import { IconButton } from "../../ui/Button";
+import type { Mark } from "./footage";
 import { between } from "./timeline";
 
 const SPEEDS = [1, 2, 4];
 
 interface PlayBarProps {
-  what: "clip" | "clips";
+  what: "clip" | "clips" | "footage";
   playing: boolean;
   now: number;
   length: number;
@@ -15,10 +16,11 @@ interface PlayBarProps {
   onToggle: () => void;
   onSeek: (to: number) => void;
   onSpeed: (speed: number) => void;
+  marks?: Mark[];
   children?: ReactNode;
 }
 
-export default function PlayBar({ what, playing, now, length, at, speed, onToggle, onSeek, onSpeed, children }: PlayBarProps) {
+export default function PlayBar({ what, playing, now, length, at, speed, onToggle, onSeek, onSpeed, marks = [], children }: PlayBarProps) {
   const track = useRef<HTMLDivElement>(null);
   const seekTo = ({ clientX }: { clientX: number }) => {
     const box = track.current?.getBoundingClientRect();
@@ -47,6 +49,9 @@ export default function PlayBar({ what, playing, now, length, at, speed, onToggl
         onPointerMove={(move) => move.currentTarget.hasPointerCapture?.(move.pointerId) && seekTo(move)}
       >
         <i style={{ transform: `scaleX(${part})` }} />
+        {marks.map(({ at: place, kind }) => (
+          <b key={`${kind} ${place}`} className={`is-${kind}`} style={{ left: `${place * 100}%` }} />
+        ))}
         <u style={{ left: `${part * 100}%` }} />
       </div>
       <span className="playbar-time">{at}</span>
