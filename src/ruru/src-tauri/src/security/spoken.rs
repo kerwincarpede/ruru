@@ -3,14 +3,12 @@ use serde_json::{Value, json};
 
 use super::{
     Confidence, Threat,
-    brief::{at, fit, list, on},
+    brief::{list, on},
     incident::{Asked, Assessed, Incident},
 };
 
 pub const FRESH: u64 = 120;
 const NAMED: usize = 3;
-const SEEN: usize = 170;
-const DOUBT: usize = 100;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Spoken {
@@ -41,7 +39,7 @@ impl Announcement {
 
 fn went_off(incident: &Incident, asked: &Asked) -> String {
     if asked.minutes > 0 {
-        return format!("{}, {}.", asked.reason.trim_end_matches('.'), at(asked.at));
+        return format!("{}.", asked.reason.trim_end_matches('.'));
     }
     let alarm = incident.alarms.last();
     let mut names: Vec<String> = alarm
@@ -50,13 +48,13 @@ fn went_off(incident: &Incident, asked: &Asked) -> String {
         .map(|sensor| sensor.name.clone())
         .collect();
     if names.is_empty() {
-        return format!("The alarm went off at {}.", at(asked.at));
+        return "The alarm went off.".into();
     }
     if names.len() > NAMED {
         let more = names.split_off(NAMED).len();
         names.push(format!("{more} more"));
     }
-    format!("{} set off the alarm at {}.", list(&names), at(asked.at))
+    format!("{} set off the alarm.", list(&names))
 }
 
 fn place(incident: &Incident, new: &Assessed) -> String {
@@ -64,6 +62,19 @@ fn place(incident: &Incident, new: &Assessed) -> String {
         Some(camera) => on(std::slice::from_ref(camera)),
         None => on(&incident.cameras),
     }
+}
+
+fn what(new: &Assessed) -> Option<String> {
+    let result = &new.result;
+    if result.title.is_empty() {
+        return result.sighting.map(|sighting| sighting.words().into());
+    }
+    let end = if result.title.ends_with(['!', '?', '…']) {
+        ""
+    } else {
+        "."
+    };
+    Some(format!("{}{end}", result.title))
 }
 
 pub fn announce(
@@ -96,26 +107,20 @@ pub fn announce(
     }
     let lead = match (cause, before) {
         (Some(asked), _) => went_off(incident, asked),
-        (None, None) => format!("Seen on {} at {}.", place(incident, new), at(now)),
+        (None, None) => format!("Seen on {}.", place(incident, new)),
         (None, Some(_)) => format!("Update from {}.", place(incident, new)),
     };
     let sure = match result.confidence {
         Some(Confidence::Low) => ", not very sure",
-        Some(Confidence::Medium) => ", fairly sure",
-        Some(Confidence::High) => ", very sure",
-        None => "",
+        _ => "",
     };
-    let level = format!("{}{sure}.", result.level());
-    let parts = [
-        lead,
-        level,
-        fit(&result.seen, SEEN, 2),
-        fit(result.doubt(), DOUBT, 1),
-    ];
-    let message: Vec<String> = parts.into_iter().filter(|part| !part.is_empty()).collect();
+    let mut message = format!("{lead} {}{sure}.", result.level());
+    if let Some(what) = what(new) {
+        message = format!("{message} {what}");
+    }
     let announcement = Announcement {
         at: now,
-        message: message.join(" "),
+        message,
         attributes: json!({
             "incident": incident.id,
             "at": now,
@@ -157,7 +162,8 @@ mod tests {
             result: Assessment {
                 threat: Some(threat),
                 confidence: Some(Confidence::Medium),
-                seen: "An adult walks to the closed gate. A red car waits outside.".into(),
+                title: "Adult walks to the closed gate".into(),
+                seen: "At 09:28:48 an adult walks to the closed gate.".into(),
                 sighting: Some(sighting),
                 ..Assessment::failed(0, format!("{words} Why they came is unknown."), "AI".into())
             },
@@ -192,23 +198,21 @@ mod tests {
     }
 
     #[test]
-    fn an_alarm_names_its_sensor_the_threat_what_happened_and_the_doubt() {
+    fn an_alarm_names_its_sensor_the_threat_and_what_happened() {
         let mut house = House::alarm(alarm(1000, &["Main gate beam"]));
         assert_eq!(
             house.says(answer(Seen::Yes, Threat::None), 1008),
-            Some(format!(
-                "Main gate beam set off the alarm at {}. No threat, fairly sure. \
-                 An adult walks to the closed gate. A red car waits outside. \
-                 Why they came is unknown.",
-                at(1000)
-            ))
+            Some(
+                "Main gate beam set off the alarm. No threat. Adult walks to the closed gate."
+                    .into()
+            )
         );
         let mut house = House::alarm(alarm(1000, &["A", "B", "C", "D", "E"]));
         let said = house.says(answer(Seen::No, Threat::None), 1008).unwrap();
-        assert!(said.starts_with("A, B, C and 2 more set off the alarm at "));
+        assert!(said.starts_with("A, B, C and 2 more set off the alarm. "));
         let mut house = House::alarm(alarm(1000, &[]));
         let said = house.says(answer(Seen::No, Threat::None), 1008).unwrap();
-        assert!(said.starts_with("The alarm went off at "));
+        assert!(said.starts_with("The alarm went off. "));
     }
 
     #[test]
@@ -217,7 +221,7 @@ mod tests {
         assert_eq!(house.says(answer(Seen::No, Threat::None), 1000), None);
         assert_eq!(house.says(answer(Seen::Unclear, Threat::None), 1010), None);
         let said = house.says(answer(Seen::Yes, Threat::None), 1020).unwrap();
-        assert!(said.starts_with(&format!("Seen on Main gate at {}. No threat", at(1020))));
+        assert!(said.starts_with("Seen on Main gate. No threat"));
         let mut house = House::camera();
         assert!(
             house
@@ -234,7 +238,7 @@ mod tests {
             assert_eq!(house.says(answer(Seen::Yes, threat), 1060), None);
         }
         let said = house.says(answer(Seen::Yes, Threat::High), 1120).unwrap();
-        assert!(said.starts_with("Update from Main gate. High threat, fairly sure."));
+        assert!(said.starts_with("Update from Main gate. High threat."));
         assert_eq!(house.says(answer(Seen::Yes, Threat::High), 1180), None);
 
         let beam = alarm(1190, &["Pool beam"]);
@@ -257,10 +261,7 @@ mod tests {
         let mut engine = Engine::default();
         engine.request(&["yard".into()], &request("Doorbell."), 1000, || "a".into());
         let said = House(engine).says(answer(Seen::No, Threat::None), 1008);
-        assert!(
-            said.unwrap()
-                .starts_with(&format!("Doorbell, {}. No threat", at(1000)))
-        );
+        assert!(said.unwrap().starts_with("Doorbell. No threat"));
     }
 
     #[test]
@@ -275,14 +276,41 @@ mod tests {
     }
 
     #[test]
-    fn long_answers_are_cut_between_sentences_and_the_facts_go_along() {
+    fn only_a_low_confidence_is_read_out() {
+        for (confidence, level) in [
+            (Confidence::Low, "Low threat, not very sure."),
+            (Confidence::Medium, "Low threat."),
+            (Confidence::High, "Low threat."),
+        ] {
+            let mut new = answer(Seen::Yes, Threat::Low);
+            new.result.confidence = Some(confidence);
+            let said = House::camera().says(new, 1000).unwrap();
+            assert_eq!(
+                said,
+                format!("Seen on Main gate. {level} Adult walks to the closed gate.")
+            );
+        }
+    }
+
+    #[test]
+    fn without_a_title_it_says_whether_someone_is_there() {
+        let mut new = answer(Seen::Yes, Threat::Low);
+        new.result.title.clear();
+        assert_eq!(
+            House::camera().says(new, 1000).unwrap(),
+            "Seen on Main gate. Low threat. Confirmed: a person on the property."
+        );
+    }
+
+    #[test]
+    fn a_long_description_is_left_out_and_the_facts_go_along() {
         let mut house = House::alarm(alarm(1000, &["Beam"]));
         let mut new = answer(Seen::Yes, Threat::Medium);
         new.result.seen = "Someone walks along the wall. ".repeat(30);
         new.result.camera = Some("side_door".into());
         house.0.assessed("a", new, 1008);
         let announcement = house.0.announcements.pop().unwrap();
-        assert_eq!(announcement.message.matches("Someone walks").count(), 2);
+        assert!(!announcement.message.contains("Someone walks"));
         assert!(announcement.is_fresh(1008) && !announcement.is_fresh(1008 + FRESH));
         let payload: Value = serde_json::from_str(&announcement.payload()).unwrap();
         assert_eq!(

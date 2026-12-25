@@ -2346,9 +2346,9 @@ mod tests {
                     if topic == "ruru/0123456789ab/security/announcement" {
                         let said: serde_json::Value = serde_json::from_slice(&payload).unwrap();
                         let message = said["message"].as_str().unwrap();
-                        assert!(message.starts_with("Seen on Front door at "), "{message}");
-                        assert!(
-                            message.contains("High threat") && message.contains("A person waits.")
+                        assert_eq!(
+                            message,
+                            "Seen on Front door. High threat. Person at the gate."
                         );
                         assert!(!retained);
                         return Some(());
