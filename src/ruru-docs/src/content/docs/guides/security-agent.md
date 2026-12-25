@@ -160,7 +160,7 @@ Frigate's own sensors can set off an alarm for a shadow. **Threat detected** is 
 
 You can set it up in two ways. In both, [choose an AI](#let-an-ai-assess-it), and in your alarm, such as Alarmo, add **Threat detected** as a sensor and take out Frigate's sensors for those cameras. Home Assistant shows it as **Detected** or **Clear**.
 
-Alarmo takes it for a motion sensor, which counts only in **Armed Away** and **Armed Vacation** until you tick the other modes, such as **Armed Night**. Turn **Use entry delay** off there if it should sound at once, and leave **Always on** off, or it sounds with the alarm off too.
+Alarmo takes it for a motion sensor, which counts only in **Armed Away** and **Armed Vacation** until you tick the other modes, such as **Armed Night**. Turn **Use entry delay** off there if it should sound at once, and leave **Always on** off, or it sounds with the alarm off too. If you added the sensor before Ruru showed it as **Detected** or **Clear**, check both: Alarmo then added it like a smoke detector, with **Always on** on.
 
 ### With Incident analysis
 
@@ -180,7 +180,7 @@ While the alarm is on:
 - **When the AI fails** it asks again with the same pictures after 5 seconds, then less often, for up to 10 minutes. One message, with sound, says that the AI cannot check the cameras, and a silent one says when it answers again.
 - **At most 60 checks an hour**, repeats included. They do not use up the 30 other assessments.
 
-**Threat detected** stays on for 60 seconds after the last confirmation, and turns off at once when the alarm or **Incident analysis** is turned off. It is off after a restart, and unavailable only without an AI chosen.
+**Threat detected** stays on for 60 seconds after the last confirmation, and turns off at once when the alarm is turned off, or **Incident analysis** is turned off with the alarm off or not chosen. When the alarm turns on, it takes a new confirmation. It is off after a restart, and unavailable without an AI chosen.
 
 The alarm is on in any armed mode, during the entry delay and while it is going off, but not in the time you have to leave. While Home Assistant cannot be reached, also after a restart, the last state Ruru saw counts. If it never saw one, the alarm counts as off.
 

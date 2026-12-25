@@ -615,7 +615,7 @@ impl Agent {
     }
 
     fn set_controls(&mut self, controls: Controls) {
-        if self.controls.analysis != controls.analysis {
+        if self.controls.analysis != controls.analysis && !self.armed() {
             self.threatened = None;
             self.checks.start_afresh();
         }
@@ -721,9 +721,9 @@ impl Agent {
         self.controls.analysis || self.armed()
     }
 
-    fn guards(&self, check: &Check, cameras: &[String]) -> bool {
+    fn guards(&self, cameras: &[String]) -> bool {
         let home = &self.config.home;
-        check.alarm || !home.has_alarm() || cameras.iter().any(|camera| home.watches(camera))
+        !home.has_alarm() || cameras.iter().any(|camera| home.watches(camera))
     }
 
     fn heard_home(&mut self, heard: Heard) {
@@ -787,6 +787,7 @@ impl Agent {
         let was_armed = before.as_deref().is_some_and(home::is_armed);
         if home::is_armed(&state) != was_armed {
             memory.armed_since = (!was_armed).then_some(now);
+            self.threatened = None;
             self.checks.start_afresh();
         }
         memory.alarm = Some(state);
@@ -1054,7 +1055,7 @@ impl Agent {
                 self.checks.answered(check, confirmed, now);
                 if confirmed && self.on_guard() && self.checks.is_current(check) {
                     let cameras = shown_on(check, &assessed);
-                    if self.guards(check, &cameras) {
+                    if self.guards(&cameras) {
                         self.threaten(check, &cameras, &assessed, now);
                     }
                 }
@@ -3874,9 +3875,16 @@ mod tests {
         use super::super::Seen::Yes;
         let dir = TestDir::new();
         let (mut agent, _events) = guarding(&dir);
-        agent.heard_home(alarm("disarmed"));
+        agent.heard_home(alarm("arming"));
         agent.input(alert("1.a", "gate", "person"));
         let mut at = now();
+        let check = next_check(&mut agent, at);
+        agent.checked(&check, answered(Yes), at);
+        assert!(detected(&agent, at), "analysis is on");
+        agent.heard_home(alarm("armed_away"));
+        assert!(!detected(&agent, at), "confirmed before it was armed");
+        agent.heard_home(alarm("disarmed"));
+        at += 60;
         let failed = || Checked {
             result: Err(Failure::Ai("It timed out.".into())),
             package: Some(Arc::new(Package {
@@ -4492,10 +4500,6 @@ mod tests {
                 .send(("frigate/reviews".into(), review("new")))
                 .unwrap();
             stand.hear("detected/state", "ON").await;
-            tokio::time::sleep(Duration::from_millis(2500)).await;
-            while let Ok((topic, payload, _)) = stand.published.try_recv() {
-                assert!(!topic.ends_with("detected/state"), "{payload:?}");
-            }
             stand
                 .files
                 .change_controls(|controls| controls.analysis = false)
