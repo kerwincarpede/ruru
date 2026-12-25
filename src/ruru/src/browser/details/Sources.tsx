@@ -1,5 +1,5 @@
 import "./sources.css";
-import { useState, type FocusEvent, type PointerEvent } from "react";
+import { useEffect, useState, type FocusEvent, type PointerEvent } from "react";
 import type { Cite, IncidentDetail, IncidentPicture } from "../../app/api";
 import { cameraLabel } from "../../app/frigate";
 import { exactClock } from "../../app/times";
@@ -8,6 +8,7 @@ import { eventNumbers, pictureAddress } from "../incidentData";
 
 const PEEK = 212;
 const EDGE = 8;
+const ABOVE = 180;
 
 interface SourcesProps {
   detail: IncidentDetail;
@@ -33,7 +34,13 @@ function closest(pictures: IncidentPicture[], at: number, camera: string): Incid
 
 export default function Sources({ detail, cites, onPicture, onEvent }: SourcesProps) {
   const { events, pictures } = detail;
-  const [peek, setPeek] = useState<{ source: Source; x: number; y: number } | null>(null);
+  const [peek, setPeek] = useState<{ source: Source; x: number; y: number; below: boolean } | null>(null);
+  useEffect(() => {
+    if (!peek) return;
+    const hide = () => setPeek(null);
+    window.addEventListener("scroll", hide, true);
+    return () => window.removeEventListener("scroll", hide, true);
+  }, [peek]);
   const numbers = eventNumbers(events);
   const sources = cites.flatMap((cite): Source[] => {
     if ("event" in cite) {
@@ -49,9 +56,10 @@ export default function Sources({ detail, cites, onPicture, onEvent }: SourcesPr
   });
   if (sources.length === 0) return null;
   const open = (source: Source, target: Element) => {
-    const { x, y, width } = target.getBoundingClientRect();
+    const { left, top, bottom, width } = target.getBoundingClientRect();
     const half = PEEK / 2 + EDGE;
-    setPeek({ source, x: Math.min(Math.max(x + width / 2, half), Math.max(half, window.innerWidth - half)), y });
+    const below = top < ABOVE;
+    setPeek({ source, x: Math.min(Math.max(left + width / 2, half), Math.max(half, window.innerWidth - half)), y: below ? bottom : top, below });
   };
   const close = () => setPeek(null);
   return (
@@ -76,7 +84,7 @@ export default function Sources({ detail, cites, onPicture, onEvent }: SourcesPr
         </button>
       ))}
       {peek && (
-        <span className="sources-peek" style={{ left: peek.x, top: peek.y }} aria-hidden="true">
+        <span className={peek.below ? "sources-peek is-below" : "sources-peek"} style={{ left: peek.x, top: peek.y }} aria-hidden="true">
           {peek.source.picture && <img src={pictureAddress(detail.id, peek.source.picture.token)} alt="" />}
           <b>{peek.source.label}</b>
           <span className="number">{peek.source.where}</span>

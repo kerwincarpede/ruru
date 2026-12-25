@@ -80,6 +80,23 @@ describe("the report", () => {
     expect(inside().queryByRole("button", { name: /gone/ })).not.toBeInTheDocument();
   });
 
+  it("flips a citation preview below near the top edge and hides it on scroll", async () => {
+    await read();
+    const cite = inside().getAllByRole("button", { name: /^Picture 1,/ })[0];
+    vi.spyOn(cite, "getBoundingClientRect").mockReturnValue({ left: 100, top: 40, bottom: 64, width: 34, right: 134, height: 24, x: 100, y: 40, toJSON: () => ({}) });
+    fireEvent.pointerEnter(cite, { pointerType: "mouse" });
+    const below = document.querySelector<HTMLElement>(".sources-peek");
+    expect(below).toHaveClass("is-below");
+    expect(below?.style.top).toBe("64px");
+    fireEvent.scroll(document.querySelector(".story-body")!);
+    expect(document.querySelector(".sources-peek")).toBeNull();
+    vi.spyOn(cite, "getBoundingClientRect").mockReturnValue({ left: 100, top: 300, bottom: 324, width: 34, right: 134, height: 24, x: 100, y: 300, toJSON: () => ({}) });
+    fireEvent.pointerEnter(cite, { pointerType: "mouse" });
+    const above = document.querySelector<HTMLElement>(".sources-peek");
+    expect(above).not.toHaveClass("is-below");
+    expect(above?.style.top).toBe("300px");
+  });
+
   it("closes when another incident is chosen", async () => {
     await read();
     fireEvent.click(screen.getByTestId("where"));
