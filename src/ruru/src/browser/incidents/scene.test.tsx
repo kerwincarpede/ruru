@@ -955,6 +955,37 @@ describe("the footage", () => {
     expect(shown()).toEqual(["Gate"]);
   });
 
+  it("shows only cameras where something was tracked, and a quiet one when it is chosen", async () => {
+    const both = footage([["gate", start, start + 60], ["yard", start, start + 60]]);
+    const [first, second] = both.pieces;
+    incidents = [{ ...filmed, footage: { ...both, pieces: [{ ...first, tracked: [[(start + 2) * 1000, (start + 50) * 1000]] }, { ...second, tracked: [[(start + 30) * 1000, (start + 40) * 1000]] }] } }, cat];
+    await watch();
+    await goTo(10);
+    expect(shown()).toEqual(["Gate"]);
+    fireEvent.click(within(screen.getByRole("group", { name: "Camera" })).getByRole("button", { name: "Yard" }));
+    await pass(50);
+    expect(shown()).toEqual(["Gate", "Yard"]);
+    expect(screen.getByRole("button", { name: "Yard larger" })).toHaveAttribute("aria-pressed", "true");
+    expect(time(), "the same moment").toBe(10);
+    await goTo(35);
+    expect(shown()).toEqual(["Gate", "Yard"]);
+    await goTo(48);
+    expect(shown()).toEqual(["Gate"]);
+  });
+
+  it("makes the camera where something began last large when three play, until they are to be the same size", async () => {
+    incidents = [{ ...filmed, footage: footage([["gate", start, start + 60], ["yard", start + 10, start + 60], ["street", start + 20, start + 60]]) }, cat];
+    await watch();
+    await goTo(15);
+    expect(screen.queryByRole("button", { name: /larger$/, pressed: true })).not.toBeInTheDocument();
+    await goTo(25);
+    expect(screen.getByRole("button", { name: "Street larger" })).toHaveAttribute("aria-pressed", "true");
+    press("Street larger");
+    expect(screen.queryByRole("button", { name: /larger$/, pressed: true })).not.toBeInTheDocument();
+    press("Gate larger");
+    expect(screen.getByRole("button", { name: "Gate larger" })).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("can be moved through, paused and sped up", async () => {
     await watch();
     await goTo(20);

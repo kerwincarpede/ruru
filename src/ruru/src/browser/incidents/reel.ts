@@ -4,11 +4,11 @@ import { clipAddress, clipLength, clipsOf, playOf } from "../incidentData";
 export const CLIP_BEFORE = 5;
 
 const LAST = 0.01;
-const WIDE = 16 / 9;
 const TILE_END = 0.1;
 const FAR = 1.5;
 const BEHIND = 0.35;
 const AHEAD = 0.15;
+const CROWD = 3;
 
 interface Part {
   clip: number;
@@ -37,6 +37,7 @@ interface Run {
 
 export interface Reel {
   pieces: Piece[];
+  recorded: Piece[];
   spans: Part[];
   runs: Run[];
   length: number;
@@ -57,7 +58,7 @@ function joinRuns(parts: { from: number; to: number }[]): { runs: Run[]; length:
 
 export function reelFrom(pieces: Piece[]): Reel {
   const sorted = [...pieces].sort((a, b) => a.from - b.from);
-  return { pieces, spans: sorted, ...joinRuns(sorted) };
+  return { pieces, recorded: pieces, spans: sorted, ...joinRuns(sorted) };
 }
 
 export function reelOf(detail: IncidentDetail): Reel {
@@ -80,7 +81,7 @@ export function reelOf(detail: IncidentDetail): Reel {
   }
   const joined = joinRuns(pieces);
   pieces.sort((a, b) => cameras.indexOf(a.camera) - cameras.indexOf(b.camera) || a.from - b.from);
-  return { pieces, spans, ...joined };
+  return { pieces, recorded: pieces, spans, ...joined };
 }
 
 const runAt = ({ runs }: Reel, time: number) => runs.findLast(({ at }) => at <= time) ?? runs[0];
@@ -98,6 +99,12 @@ export function timeAt({ runs }: Reel, real: number): number {
 export function partsAt<T extends Part>(reel: Reel, parts: T[], time: number): T[] {
   const real = Math.min(realAt(reel, time), runAt(reel, time).to - LAST);
   return parts.filter(({ from, to }) => from <= real && real < to);
+}
+
+export function leadOf(active: Piece[]): string | null {
+  const chosen = active.find(({ lead }) => lead);
+  if (chosen || active.length < CROWD) return chosen?.camera ?? null;
+  return active.reduce((newest, piece) => (piece.from > newest.from ? piece : newest)).camera;
 }
 
 export function tilesAt(reel: Reel, time: number, soon: number): Tile[] {
@@ -139,14 +146,4 @@ export function paceOf({ want, now, length, ready, seeking, speed }: Seen): Pace
   if (!ready) return "wait";
   if (want - now > BEHIND * speed) return "catch";
   return now - want > AHEAD * speed ? "rest" : "go";
-}
-
-export function columnsFor(tiles: number, { width, height }: { width: number; height: number }): number {
-  let best = 1;
-  let most = 0;
-  for (let columns = 1; columns <= tiles; columns += 1) {
-    const size = Math.min(width / columns, (height / Math.ceil(tiles / columns)) * WIDE);
-    if (size >= most) [best, most] = [columns, size];
-  }
-  return best;
 }

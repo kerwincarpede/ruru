@@ -65,8 +65,8 @@ export function spotOn({ pieces }: Footage, camera: string, at: number): Spot | 
 }
 
 export function timeOf(reel: Reel, { at, camera }: Spot): number {
-  const mine = reel.pieces.filter((piece) => piece.camera === camera);
-  const piece = nearest(mine.some((one) => away(one, at) <= EDGE) ? mine : reel.pieces, at);
+  const mine = reel.recorded.filter((piece) => piece.camera === camera);
+  const piece = nearest(mine.some((one) => away(one, at) <= EDGE) ? mine : reel.recorded, at);
   return timeAt(reel, between(at, piece.from, piece.to - LAST));
 }
 

@@ -7,7 +7,7 @@ import { message } from "../../settings/securityText";
 import Button, { IconButton } from "../../ui/Button";
 import { useKeys } from "../keys";
 import PlayBar from "./PlayBar";
-import { partsAt, realAt, reelOf, tilesAt, timeAt, type Piece } from "./reel";
+import { leadOf, partsAt, realAt, reelOf, tilesAt, timeAt, type Piece } from "./reel";
 import { useLarger } from "./useLarger";
 import { usePlayKeys } from "./usePlayKeys";
 import { useWallClock } from "./useWallClock";
@@ -79,7 +79,7 @@ export default function ClipWall({ detail, start, speed, onSpeed, onShown, onClo
   const [{ events, reel }] = useState(() => ({ events: detail.events, reel: reelOf(detail) }));
   const { found, again, broken } = useFound(reel.pieces, onClose);
   const { root, larger, over, toggle: enlarge } = useLarger();
-  const [chosen, setChosen] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<string | null | undefined>(undefined);
   const { time, playing, aim, seek, toggle, keep } = useWallClock({ reel, speed, bad: (clip) => failed(found[clip]) });
 
   useEffect(() => {
@@ -96,7 +96,8 @@ export default function ClipWall({ detail, start, speed, onSpeed, onShown, onClo
   useKeys({ f: enlarge, Escape: larger ? enlarge : onClose });
 
   const active = partsAt(reel, reel.pieces, time);
-  const large = active.length > 1 && active.some(({ camera }) => camera === chosen) ? chosen : null;
+  const wanted = chosen === null || active.some(({ camera }) => camera === chosen) ? chosen : leadOf(active);
+  const large = active.length > 1 ? (wanted ?? null) : null;
   const tiles = tilesAt(reel, time, SOON * speed).filter(({ piece, on }) => on || found[piece.clip] === "ready");
   return (
     <div ref={root} className={over ? "clipwall is-over" : "clipwall"} role="group" aria-label="All clips">

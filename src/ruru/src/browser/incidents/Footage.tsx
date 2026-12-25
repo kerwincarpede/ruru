@@ -13,10 +13,11 @@ import { keepCut, keepSkip, keptCut, keptSkip } from "../details/kept";
 import { useVisit } from "../history";
 import { useKeys } from "../keys";
 import { useLayout } from "../layout";
+import { busyReel } from "./busy";
 import { camerasAt, footageAddress, marksOf, originalAddress, reelOfFootage, sceneAt, shows, timeOf, type Spot } from "./footage";
 import PlayBar from "./PlayBar";
 import { jumpFrom, quietOf, stepOver, type Stretch } from "./quiet";
-import { realAt, tilesAt, timeAt } from "./reel";
+import { leadOf, realAt, tilesAt, timeAt } from "./reel";
 import { useCalm } from "./useCalm";
 import { useLarger } from "./useLarger";
 import { usePlayKeys } from "./usePlayKeys";
@@ -61,6 +62,7 @@ export default function Footage({ id, footage, edit, video: making, alarms, star
   const [waiting, setWaiting] = useState(true);
   const [skips, setSkips] = useState(keptSkip);
   const [large, setLarge] = useState<string | null | undefined>(start?.camera || undefined);
+  const [held, setHeld] = useState<Spot | null>(start);
   const [chosen, setChosen] = useState<number | null>(start?.at ?? null);
   const whole = useMemo(() => reelOfFootage(id, film), [id, film]);
   const short = useMemo(() => {
@@ -69,10 +71,11 @@ export default function Footage({ id, footage, edit, video: making, alarms, star
   }, [id, film, edit]);
   const [cuts, setCuts] = useState(() => keptCut() && (start === null || (short !== null && shows(short, start))));
   const cut = cuts && short ? edit : null;
-  const reel = cut && short ? short : whole;
+  const busy = useMemo(() => busyReel(whole, film, held), [whole, film, held]);
+  const reel = cut && short ? short : busy;
   const { length } = reel;
   const newer = footage.number !== film.number;
-  const quiet = useMemo(() => (cut ? ALL : quietOf(reel, film, alarms)), [cut, reel, film, alarms]);
+  const quiet = useMemo(() => (cut ? ALL : quietOf(whole, film, alarms)), [cut, whole, film, alarms]);
   const skipped = skips ? quiet : ALL;
 
   const { time: now, playing, go, aim, seek, toggle, keep } = useWallClock({
@@ -115,6 +118,7 @@ export default function Footage({ id, footage, edit, video: making, alarms, star
     const leaves = cut !== null && short !== null && !shows(short, spot);
     if (leaves) setCuts(false);
     setLarge(spot.camera || undefined);
+    setHeld(spot);
     setChosen(spot.at);
     aim((to) => timeOf(to, spot), leaves || newer);
     renew();
@@ -144,7 +148,7 @@ export default function Footage({ id, footage, edit, video: making, alarms, star
     if (covered) latest.current.pause();
   }, [covered]);
 
-  const lead = active.find((piece) => piece.lead)?.camera ?? null;
+  const lead = leadOf(active);
   const wall = active.length > 1;
   const wanted = large === undefined || (large !== null && !active.some(({ camera }) => camera === large)) ? lead : large;
   const big = wall ? wanted : null;
@@ -192,6 +196,7 @@ export default function Footage({ id, footage, edit, video: making, alarms, star
                   onChange={(on) => {
                     keepCut(on);
                     setChosen(null);
+                    setHeld(null);
                     setLarge(undefined);
                     setCuts(on);
                   }}
