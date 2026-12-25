@@ -93,7 +93,7 @@ Under **Display**, **Dynamic wall**, **Keep tiles 16:9**, **Fit to window** and 
 
 With the [security agent](/ruru/guides/security-agent/) on, **Incidents** opens the newest one, beside a timeline of what the agent saved. Drag the timeline or scroll to move through time, or choose an incident in it. **All**, **Alarm** and **To check** choose which ones it shows. **Alarm** includes an incident Home Assistant asked for when its reason mentions an alarm. An orange dot marks an incident to check, and a hollow one an incident without an answer that can wait.
 
-On a phone, folded or open, the incident gets the whole screen. The timeline slides in over it from the left, and **Details** from the right. Use the buttons at the bottom, or swipe below the picture: right for the timeline, left for **Details**. Tap beside them, or swipe back, to close them. **Older** and **Newer** go to the next incident without opening the timeline. On an open folding phone, drag the handle on the edge of either one to make it wider or narrower, and double-tap it to go back to the usual width. Your browser remembers the width.
+On a phone, folded or open, the incident gets the whole screen. The timeline slides in over it from the left, and **Details** from the right. Use the buttons at the bottom, or swipe below the picture: right for the timeline, left for **Details**. Swipe back, or tap beside them, to close them. On a small screen, **Details** fills it, so swipe back or use its close button. **Older** and **Newer** go to the next incident without opening the timeline. On an open folding phone, drag the handle on the edge of either one to make it wider or narrower, and double-tap it to go back to the usual width. Your browser remembers the width.
 
 The title says what happened, what set it off, and how serious the AI thinks it is. Under it is what Frigate saw first and on which camera, the sensor that set off the alarm, or what Home Assistant asked.
 
@@ -104,7 +104,7 @@ An incident opens with its [one video](/ruru/guides/security-agent/#one-video-of
 - **Move through all of it** with the bar on the video. White marks show where it cuts to another time or camera, and a red one where the trigger was. The time beside the bar is the time of day.
 - **Go to a moment** by choosing an event in **Details**, or, on a larger screen, with the line under the video. Choose a camera to see what it saw.
 - **Skip quiet parts** jumps over the parts where Frigate tracked nothing. See [below](#skip-the-quiet-parts).
-- **On a phone,** the buttons on the video fade while it plays. Tap it once to bring them back.
+- **On a phone held upright,** the buttons on the video fade while it plays. Tap it once to bring them back.
 - **Larger** fills the screen, and the button before it changes the speed.
 - **Original** opens Frigate's own recording of the part you see, for as long as Frigate keeps it.
 - **Pictures** shows the pictures instead, from the same moment, and **Footage** goes back.

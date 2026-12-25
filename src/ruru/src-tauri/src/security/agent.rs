@@ -4463,7 +4463,7 @@ mod tests {
                 assert_eq!(
                     shown["startedBy"],
                     json!({
-                        "kind": "alarm", "camera": null, "mode": "night",
+                        "kind": "alarm", "camera": null, "mode": "night", "what": null,
                         "sensors": [{ "name": named, "at": at as u64 + 10 }],
                     })
                 );

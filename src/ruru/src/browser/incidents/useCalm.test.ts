@@ -11,6 +11,7 @@ it("rests while it plays, and the tap that wakes it does nothing else", () => {
   const { result, rerender } = renderHook(({ on }) => useCalm(on), { initialProps: { on: true } });
   const tap = () => {
     act(() => result.current.wake());
+    act(() => void window.dispatchEvent(new Event("pointerup")));
     return result.current.woke();
   };
   expect(result.current.calm).toBe(false);
@@ -20,6 +21,12 @@ it("rests while it plays, and the tap that wakes it does nothing else", () => {
   expect(tap()).toBe(true);
   expect(result.current.calm).toBe(false);
   expect(tap()).toBe(false);
+  act(() => result.current.wake());
+  pass(9000);
+  expect(result.current.calm).toBe(false);
+  act(() => void window.dispatchEvent(new Event("pointerup")));
+  pass(3000);
+  expect(result.current.calm).toBe(true);
   rerender({ on: false });
   pass(3000);
   expect(result.current.calm).toBe(false);

@@ -76,7 +76,7 @@ function Marks({ items, geometry }: { items: IncidentItem[]; geometry: Geometry 
       {geometry.boxes.map(({ y, height, label, red, ticks }, index) => {
         const item = items[index];
         if (!item) return null;
-        const alarm = item.startedBy.kind === "alarm";
+        const { alarm } = causeOf(item);
         return (
           <div key={item.id}>
             <span
@@ -196,7 +196,6 @@ export default function Timeline({ drawer = false, closed = false, swipe, onChos
     list.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(chosen)}"]`)?.focus({ preventScroll: true });
   }, [chosen]);
 
-  const filter = (value: Kind) => actions.filterBy(value) || showMessage(NOTHING[value]);
   const chosenNow = useRef(onChosen);
   useEffect(() => {
     chosenNow.current = onChosen;
@@ -256,7 +255,7 @@ export default function Timeline({ drawer = false, closed = false, swipe, onChos
       {drawer && <Grip drawer="timeline" />}
       <header className="timeline-top">
         <Day>{day ?? ""}</Day>
-        <Segments label="Show" options={KINDS} value={kind} onChange={filter} />
+        <Segments label="Show" options={KINDS} value={kind} onChange={(value) => actions.filterBy(value) || showMessage(NOTHING[value])} />
         <IconButton icon="grid" label="Show as grid" hint="Grid (G)" kind="flat" onClick={() => openPath(GRID)} />
       </header>
       <div ref={view} className="timeline-view">

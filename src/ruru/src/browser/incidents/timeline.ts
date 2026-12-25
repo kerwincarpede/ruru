@@ -1,6 +1,6 @@
 import type { IncidentDetail, IncidentItem } from "../../app/api";
 import { dayName, lasting } from "../../app/times";
-import { laterAlarms } from "../cause";
+import { causeOf, laterAlarms } from "../cause";
 import { live } from "../checks";
 import { momentsIn } from "./moments";
 import { spanOf } from "./place";
@@ -78,7 +78,7 @@ export const between = (value: number, least: number, most: number) => Math.min(
 export function rowOf(item: IncidentItem, detail: IncidentDetail | null, now: number): Row {
   const moments = momentsIn(item, detail);
   const { from, to } = spanOf(item, detail, now);
-  const alarm = item.startedBy.kind === "alarm";
+  const { alarm } = causeOf(item);
   const later = alarm ? undefined : laterAlarms(item)[0];
   return {
     id: item.id,
