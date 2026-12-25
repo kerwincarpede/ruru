@@ -91,7 +91,7 @@ export default function SecurityHome({ agent, saved, home, noAi, cameras, onHome
           <SelectRow
             id="home-alarm"
             label="Alarm"
-            hint="While it is on, the AI checks each alert about a person or vehicle, even with Incident analysis off. Threat detected turns on in Home Assistant only when the AI confirms one."
+            hint="While it is on, the AI checks each alert about a person or vehicle, even with Incident analysis off, and more often. Threat detected turns on in Home Assistant when the AI confirms one while this or Incident analysis is on."
             value={home.alarm}
             options={[{ value: "", label: "None" }, ...(home.alarm && !alarms.some(({ id }) => id === home.alarm) ? [{ value: home.alarm, label: home.alarm }] : []), ...alarms.map(({ id, name }) => ({ value: id, label: name }))]}
             onChange={(alarm) => onHome({ alarm })}

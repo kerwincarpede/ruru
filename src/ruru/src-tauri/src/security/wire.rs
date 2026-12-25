@@ -390,7 +390,7 @@ impl Wire {
                 ]),
             ),
             ("availability_mode", json!("all")),
-            ("device_class", json!("safety")),
+            ("device_class", json!("occupancy")),
             ("icon", json!("mdi:shield-account")),
         ] {
             config.insert(key.into(), value);
@@ -696,6 +696,9 @@ mod tests {
         );
         for message in &messages {
             let config: Value = serde_json::from_str(&message.payload).unwrap();
+            if message.topic.contains("threat_detected") {
+                assert_eq!(config["device_class"], "occupancy", "detected or clear");
+            }
             assert_eq!(config["device"]["identifiers"][0], "ruru_0123456789ab");
             let availability = config
                 .get("availability_topic")
