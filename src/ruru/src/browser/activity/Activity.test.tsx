@@ -191,6 +191,24 @@ describe("one incident", () => {
     expect(screen.getByRole("slider", { name: "Moment" })).toHaveAttribute("aria-valuetext", expect.stringContaining(exactClock(START + 32)));
   });
 
+  it("clears a pinned camera when jumping to another part of the diagram", async () => {
+    window.history.replaceState(null, "", "/incidents/a1");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    render(<BrowserApp />);
+    await screen.findByRole("heading", { level: 1, name: "People at the gate" });
+    await pass(200);
+    key("a");
+    const sheet = within(await screen.findByRole("dialog", { name: "Activity" }));
+    await pass(50);
+    fireEvent.click(sheet.getByRole("button", { name: `Camera 2 ${exactClock(START + 32)}` }));
+    fireEvent.click(sheet.getByRole("button", { name: /Gate beam/ }));
+    key("Escape");
+    await waitFor(() => expect(path()).toBe("/incidents/a1"));
+    await pass(600);
+    expect(screen.getByRole("button", { name: "Camera 2" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("button", { name: "Camera 1" })).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("goes on following an incident that is still happening", async () => {
     incidents = [incidentDetail({ ...night, ended: null })];
     vi.setSystemTime((START + 60) * 1000);
