@@ -30,6 +30,7 @@ export default function SecurityHome({ agent, saved, home, noAi, cameras, onHome
   const signIn = (part: Partial<HomeDraft>) => {
     onHome(part);
     setTest({ kind: "idle" });
+    if (part.url !== undefined) setListed([]);
   };
   const runTest = async () => {
     setTest({ kind: "testing" });

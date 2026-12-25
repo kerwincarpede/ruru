@@ -124,6 +124,7 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
   const [mailTest, setMailTest] = useState<Test>({ kind: "idle" });
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
+  const [discards, setDiscards] = useState(0);
   const [reports, setReports] = useState<ReportItem[] | null>(null);
   const { open, show, place } = useOpenPart(remote);
   const form = useRef<HTMLFormElement>(null);
@@ -200,6 +201,7 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
               setDraft(draftOf(saved));
               setProblem(null);
               setMailTest({ kind: "idle" });
+              setDiscards((now) => now + 1);
             }
           : undefined
       }
@@ -220,10 +222,10 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
         </Row>
       </Group>
       <div ref={place("ai")} className="settings-part-place">
-        <LiveAi agent={agent} saved={saved} draft={draft} problem={problem} onAi={changeAi} remote={remote} />
+        <LiveAi key={discards} agent={agent} saved={saved} draft={draft} problem={problem} onAi={changeAi} remote={remote} />
       </div>
       <div ref={place("reports")} className="settings-part-place">
-        <ReportAi saved={saved} draft={draft} problem={problem} onReport={changeReport} remote={remote} />
+        <ReportAi key={discards} saved={saved} draft={draft} problem={problem} onReport={changeReport} remote={remote} />
       </div>
       <div ref={place("normal")} className="settings-part-place">
         <Group title="Your home">
@@ -296,7 +298,7 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
           />
         </Fold>
         <Fold {...fold("home")} now={homeNow(draft.home, ai.provider === "none")}>
-          <SecurityHome agent={agent} saved={saved.home} home={draft.home} noAi={ai.provider === "none"} cameras={cameras} problem={problem} onHome={(part) => change({ home: { ...draft.home, ...part } })} />
+          <SecurityHome key={discards} agent={agent} saved={saved.home} home={draft.home} noAi={ai.provider === "none"} cameras={cameras} problem={problem} onHome={(part) => change({ home: { ...draft.home, ...part } })} />
         </Fold>
         <Fold {...fold("delivery")} now={deliveryNow(draft)}>
           <SecurityDelivery

@@ -772,4 +772,33 @@ describe("SecurityAgentPage", () => {
     await waitFor(() => expect(calls.some((call) => call.cmd === "analyse_recent_events")).toBe(true));
     expect(calls.some((call) => call.cmd === "save_security_agent")).toBe(false);
   });
+
+  it("clears Home Assistant entities when the address changes and resets transient test errors on Discard", async () => {
+    let fail = false;
+    mockCommands({
+      security_agent: () => on,
+      security_past_incidents: () => [],
+      security_reports: () => [],
+      security_on_this_computer: () => false,
+      test_security_home: () => {
+        if (fail) throw new Error("Home Assistant refused the token.");
+        return [{ id: "binary_sensor.gate", name: "Gate", domain: "binary_sensor" }];
+      },
+    });
+    render(<SecurityAgentPage cameras={["front_door"]} remote />);
+    await screen.findByRole("switch", { name: "Turn on the security agent" });
+    part("Home Assistant and the alarm");
+    type("Home Assistant address", "http://ha-1:8123");
+    type("Home Assistant token", "secret");
+    click("button", "Test Home Assistant");
+    expect(await screen.findByRole("checkbox", { name: "Gate" })).toBeInTheDocument();
+    type("Home Assistant address", "http://ha-2:8123");
+    expect(screen.queryByRole("checkbox", { name: "Gate" })).not.toBeInTheDocument();
+
+    fail = true;
+    click("button", "Test Home Assistant");
+    expect(await screen.findByText("Home Assistant refused the token.")).toBeInTheDocument();
+    click("button", "Discard");
+    expect(screen.queryByText("Home Assistant refused the token.")).not.toBeInTheDocument();
+  });
 });
