@@ -32,6 +32,7 @@ export default function HostControls({ mqttEnabled, remote = false, onStatus }: 
   });
   const setStatus = useCallback((next: HostControlsStatus) => {
     showStatus(next);
+    if (next.connected) setRestarting(false);
     statusCallback.current?.(next);
   }, []);
   const [setup, setSetup] = useState(false);
@@ -86,6 +87,8 @@ export default function HostControls({ mqttEnabled, remote = false, onStatus }: 
         case "enable":
           await enableHostControls(credentials, consent);
           setPassword("");
+          setSetup(false);
+          setConsent(false);
           setRestarting(true);
           break;
         case "toggle-reboot":
@@ -193,7 +196,7 @@ export default function HostControls({ mqttEnabled, remote = false, onStatus }: 
                 <span>Control the display and see or change Ruru’s running state in Home Assistant even when the wall is closed.</span>
               </div>
               {!setup && (
-                <Button disabled={!mqttEnabled} onClick={() => setSetup(true)}>
+                <Button disabled={!mqttEnabled || restarting} onClick={() => setSetup(true)}>
                   Enable host controls
                 </Button>
               )}
