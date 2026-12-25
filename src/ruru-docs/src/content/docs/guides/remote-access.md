@@ -99,27 +99,41 @@ The title says what happened, what set it off, and how serious the AI thinks it 
 
 #### Watch the footage
 
-An incident opens with its [one video](/ruru/guides/security-agent/#one-video-of-each-incident), without sound, from a few seconds before the trigger. The parts Frigate has no recording of are cut out.
+An incident opens with its [one video](/ruru/guides/security-agent/#one-video-of-each-incident), without sound, from a few seconds before the trigger. It plays in the order things happened. Cameras that saw the same moment play side by side, on one clock, and each comes and goes with its recording. The parts Frigate has no recording of are cut out.
 
-- **Move through all of it** with the bar on the video. White marks show where it cuts to another time or camera, and a red one where the trigger was. The time beside the bar is the time of day.
+- **Move through all of it** with the bar on the video. White marks show where it jumps to a later time, and a red one where the trigger was. The time beside the bar is the time of day.
 - **Go to a moment** by choosing an event in **Details**, or, on a larger screen, with the line under the video. Choose a camera to see what it saw.
+- **Make a camera larger** by choosing it while several play. The others play on beside it. Choose it again for the same size.
 - **Skip quiet parts** jumps over the parts where Frigate tracked nothing. See [below](#skip-the-quiet-parts).
+- **AI cut** plays only what an AI chose. See [below](#let-an-ai-cut-the-video).
 - **On a phone held upright,** the buttons on the video fade while it plays. Tap it once to bring them back.
 - **Larger** fills the screen, and the button before it changes the speed.
-- **Original** opens Frigate's own recording of the part you see, for as long as Frigate keeps it.
+- **Original** opens Frigate's own recording of the part you see, for as long as Frigate keeps it. While several cameras play, make one larger first.
 - **Pictures** shows the pictures instead, from the same moment, and **Footage** goes back.
 
 While an incident goes on, a longer version comes in when you pause, move, or reach the end. If the video is first ready while you look at the pictures, you stay with them until you choose **Footage**. **Cut short** means that the incident was longer than Ruru keeps. An incident without a video opens with its pictures.
 
 #### Skip the quiet parts
 
-Turn on **Skip quiet parts**, at the top of the video, to watch only the parts where Frigate was tracking something, such as a person or a car, on the camera you see. It keeps 3 seconds before and after each of them, and always the moment of the alarm.
+Turn on **Skip quiet parts**, at the top of the video, to watch only the parts where Frigate was tracking something, such as a person or a car, on any camera you see. It keeps 3 seconds before and after each of them, and always the moment of the alarm.
 
 - **The bar shows what is skipped** as dotted stretches. Choose a place in one to watch it anyway: it plays to its end, and the next one is skipped again.
 - **Nothing is deleted.** The video stays whole, and all of it plays when you turn the switch off.
 - **It is off to begin with**, and your browser remembers your choice.
 
 The switch is not there when Frigate tracked nothing in the whole video, could not say what it tracked, or was tracking something all the time. Everything plays then.
+
+#### Let an AI cut the video
+
+An AI can choose which parts to watch, from which cameras, and when to show some side by side. Once the whole video is there, an admin chooses **More**, the three dots, then **Make AI cut**. It takes up to 2 minutes, and needs an AI in **Settings → Security agent**: the one for reports.
+
+- **AI cut**, at the top of the video, changes between the cut and the whole video. Your browser remembers your choice.
+- **A line on the video** says what each part shows.
+- **Nothing is deleted.** The AI only picks from the video you already have. When you go to a moment it left out, the whole video plays from there.
+- **It can miss something.** The AI sees the incident's saved pictures and what Frigate tracked when, not the video itself.
+- **Make AI cut again** replaces it with a new one.
+
+It counts towards the [30 questions an hour](/ruru/guides/security-agent/#when-it-assesses) and the incident's [AI cost](/ruru/guides/security-agent/#what-it-costs). Ruru never makes one by itself. If your reverse proxy stops waiting sooner, the browser says that it failed, but Ruru still saves the cut. Open the incident again to see it.
 
 #### Make a video of an older incident
 
@@ -130,6 +144,8 @@ It works only while Frigate still has the recordings:
 - **No video: Frigate no longer has the recordings** means there is nothing left to make it from.
 - **Parts missing** means Frigate had only some of them, or a camera's recording could not be joined.
 - **The video could not be made** means Frigate did not answer for a minute, or its recordings could not be used, such as ones in H.265.
+
+An incident that has a video has **Make video again** there. The old video plays on meanwhile, and stays when Frigate no longer has enough of the recordings for one as long.
 
 #### Look at the pictures
 

@@ -5,13 +5,14 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::{Footage, incident::Incident, report::Report, spent};
+use super::{AiCut, Footage, incident::Incident, report::Report, spent};
 use crate::host_controls::write_private;
 
 const INCIDENT: &str = "incident.json";
 const GOING: &str = ".going";
 const REPORT: &str = "report.json";
 const FOOTAGE: &str = "footage.json";
+const EDIT: &str = "edit.json";
 const TAKING: &str = "taking-";
 const DAY: u64 = 24 * 60 * 60;
 
@@ -174,6 +175,19 @@ impl Store {
             &self.folder(id).join(FOOTAGE),
             &serde_json::to_vec(footage)?,
         )
+    }
+
+    pub fn edit(&self, id: &str) -> io::Result<AiCut> {
+        if !valid_id(id) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        Ok(serde_json::from_slice(&fs::read(
+            self.folder(id).join(EDIT),
+        )?)?)
+    }
+
+    pub fn save_edit(&self, id: &str, edit: &AiCut) -> io::Result<()> {
+        write_private(&self.folder(id).join(EDIT), &serde_json::to_vec(edit)?)
     }
 
     pub fn trim_footage(&self, most: u64, keep: impl Fn(&str) -> bool) -> io::Result<()> {

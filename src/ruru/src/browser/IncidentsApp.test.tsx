@@ -6,7 +6,7 @@ import BrowserApp from "./BrowserApp";
 import { LIVE_MS } from "./useLive";
 
 const started = Math.floor(Date.now() / 1000) - 600;
-const detail: IncidentDetail = { id: "1000-ab", title: "Person at the gate", started, ended: started + 300, recent: false, cameras: ["gate"], threat: "low", picture: null, summary: "", response: null, doing: null, startedBy: { kind: "camera", camera: null, mode: null, sensors: [] }, alarms: [], moments: [], pictures: [], events: [], assessments: [], responses: [], report: null, footage: null, video: null };
+const detail: IncidentDetail = { id: "1000-ab", title: "Person at the gate", started, ended: started + 300, recent: false, cameras: ["gate"], threat: "low", picture: null, summary: "", response: null, doing: null, startedBy: { kind: "camera", camera: null, mode: null, sensors: [] }, alarms: [], moments: [], pictures: [], events: [], assessments: [], responses: [], report: null, footage: null, video: null, edit: null };
 
 class Failure {
   constructor(readonly status: number, readonly text: string) {}

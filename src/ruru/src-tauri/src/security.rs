@@ -13,6 +13,8 @@ mod config;
 #[cfg(target_os = "linux")]
 mod diagram;
 #[cfg(target_os = "linux")]
+mod edit;
+#[cfg(target_os = "linux")]
 mod film;
 #[cfg(target_os = "linux")]
 mod footage;
@@ -496,6 +498,22 @@ pub struct IncidentDetail {
     pub report: Option<IncidentReport>,
     pub footage: Option<Footage>,
     pub video: Option<Video>,
+    pub edit: Option<AiCut>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AiCut {
+    pub at: u64,
+    pub model: String,
+    pub scenes: Vec<Scene>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Scene {
+    pub cameras: Vec<String>,
+    pub from: u64,
+    pub to: u64,
+    pub why: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -505,6 +523,7 @@ pub enum Video {
     Partial,
     Gone,
     Failed,
+    Kept,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1018,6 +1037,18 @@ pub async fn make_incident_video(id: String) -> Result<IncidentDetail, String> {
     #[cfg(target_os = "linux")]
     {
         blocking(move |files| incidents::make_video(&files, &id)).await
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = id;
+        Err(UNSUPPORTED.into())
+    }
+}
+
+pub async fn edit_incident_video(id: String) -> Result<IncidentDetail, String> {
+    #[cfg(target_os = "linux")]
+    {
+        blocking(move |files| setup::edit_video(&files, &id)).await
     }
     #[cfg(not(target_os = "linux"))]
     {

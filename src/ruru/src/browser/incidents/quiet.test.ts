@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { FootagePiece } from "../../app/api";
 import { footage } from "../../test/incidents";
-import { jumpFrom, quietAt, quietOf, stepOver } from "./quiet";
+import { reelOfFootage } from "./footage";
+import { jumpFrom, quietAt, quietOf as quietIn, stepOver } from "./quiet";
+
+const quietOf = (one: ReturnType<typeof footage>, alarms?: number[]) => quietIn(reelOfFootage("a1", one), one, alarms);
 
 type Tracked = [from: number, to: number][] | null;
 
@@ -19,20 +22,18 @@ describe("the quiet parts of a video", () => {
     ]);
   });
 
-  it("never include the moment of the alarm, on any camera that filmed it", () => {
+  it("never include the moment of the alarm", () => {
     const quiet = [
       { from: 0, to: 17 },
       { from: 23, to: 57 },
-      { from: 100, to: 117 },
-      { from: 123, to: 150 },
     ];
     const both = (triggers: number[]) => film([["gate", 1000, 1100, [[1060, 1100]]], ["yard", 1000, 1050, []]], triggers);
     expect(quietOf(both([1020]))).toEqual(quiet);
     expect(quietOf(both([]), [1020])).toEqual(quiet);
   });
 
-  it("go by the camera that is shown, not by what another one tracked", () => {
-    expect(quietOf(film([["gate", 1000, 1100, []], ["yard", 1000, 1050, [[1000, 1050]]]]))).toEqual([{ from: 0, to: 100 }]);
+  it("are quiet on every camera that is shown", () => {
+    expect(quietOf(film([["gate", 1000, 1100, []], ["yard", 1000, 1050, [[1000, 1050]]]]))).toEqual([{ from: 50, to: 100 }]);
   });
 
   it("follow the video where time was cut out of it", () => {
@@ -47,7 +48,7 @@ describe("the quiet parts of a video", () => {
   });
 
   it("leave out what Frigate said nothing about", () => {
-    expect(quietOf(film([["gate", 1000, 1020, null], ["yard", 1000, 1050, [[1000, 1010]]]]))).toEqual([{ from: 33, to: 70 }]);
+    expect(quietOf(film([["gate", 1000, 1020, null], ["yard", 1000, 1050, [[1000, 1010]]]]))).toEqual([{ from: 20, to: 50 }]);
   });
 
   it("are none when nothing was tracked, so all of it plays", () => {

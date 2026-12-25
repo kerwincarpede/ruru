@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { Footage as Film, Video } from "../../app/api";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { AiCut, Footage as Film, Video } from "../../app/api";
 import { fileReady } from "../../app/bridge";
 import { cameraLabel } from "../../app/frigate";
 import { exactClock, lasting } from "../../app/times";
@@ -8,21 +8,26 @@ import Button, { IconButton } from "../../ui/Button";
 import Icon from "../../ui/Icon";
 import Name from "../../ui/Name";
 import Switch from "../../ui/Switch";
-import { keepSkip, keptSkip } from "../details/kept";
+import { keepCut, keepSkip, keptCut, keptSkip } from "../details/kept";
 import { useVisit } from "../history";
 import { useKeys } from "../keys";
 import { useLayout } from "../layout";
-import { footageAddress, lengthOf, marksOf, originalAddress, pieceAt, spotAt, timeOf, type Spot } from "./footage";
+import { camerasAt, footageAddress, marksOf, originalAddress, reelOfFootage, sceneAt, shows, timeOf, type Spot } from "./footage";
 import PlayBar from "./PlayBar";
 import { jumpFrom, quietOf, stepOver, type Stretch } from "./quiet";
-import { between } from "./timeline";
+import { realAt, tilesAt, timeAt } from "./reel";
 import { useCalm } from "./useCalm";
 import { useLarger } from "./useLarger";
 import { usePlayKeys } from "./usePlayKeys";
+import { useWallClock } from "./useWallClock";
+import WallGrid from "./WallGrid";
+
+const SOON = 8;
 
 interface FootageProps {
   id: string;
   footage: Film;
+  edit: AiCut | null;
   video: Video | null;
   alarms: number[];
   start: Spot | null;
@@ -33,159 +38,141 @@ interface FootageProps {
 
 const ALL: Stretch[] = [];
 
-export default function Footage({ id, footage, video: making, alarms, start, speed, onSpeed, onShown }: FootageProps) {
+interface TapeProps {
+  camera: string;
+  src: string;
+  keep: (key: string, video: HTMLVideoElement | null) => void;
+  onReady: () => void;
+  onError: () => void;
+}
+
+function Tape({ camera, src, keep, onReady, onError }: TapeProps) {
+  const video = useCallback((element: HTMLVideoElement | null) => keep(camera, element), [camera, keep]);
+  return <video ref={video} src={src} aria-label={`Footage from ${cameraLabel(camera)}`} preload="auto" muted playsInline onLoadedData={onReady} onError={onError} />;
+}
+
+export default function Footage({ id, footage, edit, video: making, alarms, start, speed, onSpeed, onShown }: FootageProps) {
   const { report: covered } = useVisit();
   const { root, larger, over, toggle: enlarge } = useLarger();
   const [film, setFilm] = useState(footage);
   const [attempt, setAttempt] = useState(0);
   const [failure, setFailure] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(true);
-  const [playing, setPlaying] = useState(true);
-  const [now, setNow] = useState(() => (start ? timeOf(footage, start) : 0));
-  const { calm, wake, woke } = useCalm(useLayout().layout === "phone" && playing && !waiting && failure === null);
   const [skips, setSkips] = useState(keptSkip);
-  const chosen = useRef(start ? now : null);
-  const video = useRef<HTMLVideoElement>(null);
-  const next = useRef<{ to: number; plays: boolean } | null>({ to: now, plays: true });
-  const length = lengthOf(film);
+  const [large, setLarge] = useState<string | null | undefined>(start?.camera || undefined);
+  const [chosen, setChosen] = useState<number | null>(start?.at ?? null);
+  const whole = useMemo(() => reelOfFootage(id, film), [id, film]);
+  const short = useMemo(() => {
+    const reel = edit && reelOfFootage(id, film, edit);
+    return reel && reel.length > 0 ? reel : null;
+  }, [id, film, edit]);
+  const [cuts, setCuts] = useState(() => keptCut() && (start === null || (short !== null && shows(short, start))));
+  const cut = cuts && short ? edit : null;
+  const reel = cut && short ? short : whole;
+  const { length } = reel;
   const newer = footage.number !== film.number;
-  const quiet = useMemo(() => quietOf(film, alarms), [film, alarms]);
+  const quiet = useMemo(() => (cut ? ALL : quietOf(reel, film, alarms)), [cut, reel, film, alarms]);
   const skipped = skips ? quiet : ALL;
 
-  const play = () => void video.current?.play()?.catch(() => setPlaying(false));
-  const move = (to: number, plays: boolean) => {
-    const element = video.current;
-    setNow(to);
-    if (!element || element.readyState < HTMLMediaElement.HAVE_METADATA) {
-      next.current = { to, plays };
-      return;
-    }
-    element.currentTime = to;
-    if (plays && element.paused) play();
-  };
-  const renew = (spot: Spot, plays: boolean, picked = false) => {
-    const to = timeOf(footage, spot);
-    if (picked || chosen.current !== null) chosen.current = to;
-    if (!newer && failure === null) return move(to, plays);
-    next.current = { to, plays };
+  const { time: now, playing, go, aim, seek, toggle, keep } = useWallClock({
+    reel,
+    speed,
+    first: () => ({ time: start ? timeOf(reel, start) : 0, playing: !covered }),
+    jump: (time) => jumpFrom(skipped, time, chosen === null ? null : timeAt(reel, chosen)),
+  });
+  const { calm, wake, woke } = useCalm(useLayout().layout === "phone" && playing && !waiting && failure === null);
+
+  const active = camerasAt(reel, now);
+  const at = realAt(reel, now);
+  const second = Math.floor(at);
+
+  const renew = () => {
     setFailure(null);
     setFilm(footage);
-    setNow(to);
   };
-  const seek = (to: number) => {
-    const time = between(to, 0, length);
-    chosen.current = time;
-    if (newer) renew(spotAt(film, time), playing);
-    else move(time, playing);
+  const move = (to: number) => {
+    setChosen(realAt(reel, Math.max(0, Math.min(to, length))));
+    seek(to);
+    if (newer) renew();
   };
-  const toggle = () => {
-    const element = video.current;
-    if (!element) return;
-    if (!element.paused) return element.pause();
-    if (!element.ended) return play();
-    chosen.current = null;
-    move(0, true);
-  };
-  const loaded = () => {
-    const wanted = next.current;
-    next.current = null;
-    if (!wanted || !video.current) return;
-    video.current.playbackRate = speed;
-    move(wanted.to, wanted.plays && !covered);
-    if (covered) setPlaying(false);
+  const press = () => {
+    if (!playing && now >= length) setChosen(null);
+    toggle();
   };
   const failed = () => {
-    if (newer) return renew(spotAt(film, now), playing);
+    if (newer) return renew();
     fileReady(footageAddress(id, film)).then(
       () => setFailure("This browser can’t play the footage."),
       (error: unknown) => setFailure(message(error)),
     );
   };
+  const visit = (spot: Spot) => {
+    if (spot.at === second && active.some((piece) => piece.camera === spot.camera)) {
+      setLarge(spot.camera);
+      return go(now, true);
+    }
+    const leaves = cut !== null && short !== null && !shows(short, spot);
+    if (leaves) setCuts(false);
+    setLarge(spot.camera || undefined);
+    setChosen(spot.at);
+    aim((to) => timeOf(to, spot), leaves || newer);
+    renew();
+  };
 
-  const latest = useRef({ move, renew });
+  const latest = useRef({ renew, visit, pause: () => {} });
   useEffect(() => {
-    latest.current = { move, renew };
+    latest.current = { renew, visit, pause: () => go(now, false) };
   });
-  const ended = !playing && now >= length;
   const stuck = newer && (!playing || failure !== null);
   useEffect(() => {
-    if (stuck) latest.current.renew(spotAt(film, now), ended || failure !== null);
-  }, [stuck, film, now, ended, failure]);
-
-  const first = useRef(start);
+    if (stuck) latest.current.renew();
+  }, [stuck]);
+  const first = useRef({ start, edited: edit?.at });
   useEffect(() => {
-    if (first.current === start) return;
-    first.current = start;
-    if (start) latest.current.renew(start, true, true);
+    if (first.current.start === start) return;
+    first.current.start = start;
+    if (start) latest.current.visit(start);
   }, [start]);
-
+  const edited = edit?.at;
   useEffect(() => {
-    if (video.current) video.current.playbackRate = speed;
-  }, [speed]);
+    if (first.current.edited === edited) return;
+    first.current.edited = edited;
+    setCuts(keptCut());
+  }, [edited]);
   useEffect(() => {
-    if (covered) video.current?.pause();
+    if (covered) latest.current.pause();
   }, [covered]);
-  const follow = useRef(() => {});
-  useEffect(() => {
-    follow.current = () => {
-      const element = video.current;
-      if (next.current !== null || !element) return;
-      const to = element.paused ? null : jumpFrom(skipped, element.currentTime, chosen.current);
-      if (to !== null) element.currentTime = to;
-      if (to === null || to < length) return setNow(element.currentTime);
-      element.pause();
-      setNow(length);
-    };
-  });
-  useEffect(() => {
-    if (!playing) return;
-    let frame = requestAnimationFrame(function again() {
-      follow.current();
-      frame = requestAnimationFrame(again);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [playing]);
 
-  const spot = spotAt(film, now);
-  const second = Math.floor(spot.at);
-  useEffect(() => onShown({ at: second, camera: spot.camera }), [second, spot.camera, onShown]);
+  const lead = active.find((piece) => piece.lead)?.camera ?? null;
+  const wall = active.length > 1;
+  const wanted = large === undefined || (large !== null && !active.some(({ camera }) => camera === large)) ? lead : large;
+  const big = wall ? wanted : null;
+  const camera = big ?? active[0]?.camera ?? "";
+  useEffect(() => onShown({ at: second, camera }), [second, camera, onShown]);
 
-  usePlayKeys({ now, length, onToggle: toggle, onSeek: seek, onStep: (by) => seek(stepOver(skipped, now, by)), on: !covered });
+  usePlayKeys({ now, length, onToggle: press, onSeek: move, onStep: (by) => move(stepOver(skipped, now, by)), on: !covered });
   useKeys({ f: enlarge }, { on: !covered });
   useKeys({ Escape: enlarge }, { on: larger && !covered });
 
-  const marks = useMemo(() => marksOf(film), [film]);
-  const camera = cameraLabel(spot.camera);
+  const marks = useMemo(() => marksOf(reel, film.triggers, cut), [reel, film, cut]);
+  const name = cameraLabel(camera);
+  const original = wall && !big ? null : originalAddress(id, film, reel, now, camera);
+  const why = cut && sceneAt(cut, at)?.why;
+  const classes = ["clip", wall && "is-wall", waiting && "is-waiting", over && "is-over", calm && "is-calm"].filter(Boolean).join(" ");
   return (
-    <div ref={root} className={["clip", waiting && "is-waiting", over && "is-over", calm && "is-calm"].filter(Boolean).join(" ")} role="group" aria-label="Footage" onPointerDownCapture={wake} onPointerDown={(down) => down.stopPropagation()} onDoubleClick={(click) => click.stopPropagation()}>
+    <div ref={root} className={classes} role="group" aria-label="Footage" onPointerDownCapture={wake} onClickCapture={(click) => woke() && click.stopPropagation()} onPointerDown={(down) => down.stopPropagation()} onDoubleClick={(click) => click.stopPropagation()}>
       {failure === null ? (
-        <video
-          key={attempt}
-          ref={video}
-          src={footageAddress(id, film)}
-          aria-label="Footage of the incident"
-          preload="auto"
-          muted
-          playsInline
-          onClick={() => woke() || toggle()}
-          onLoadedMetadata={loaded}
-          onLoadedData={() => setWaiting(false)}
-          onPlay={() => setPlaying(true)}
-          onPause={() => setPlaying(false)}
-          onEnded={() => {
-            setNow(length);
-            setPlaying(false);
-          }}
-          onError={failed}
-        />
+        <WallGrid tiles={tilesAt(reel, now, SOON * speed)} large={big} onLarge={setLarge} onAlone={press}>
+          {({ piece }) => <Tape key={attempt} camera={piece.camera} src={piece.address} keep={keep} onReady={() => setWaiting(false)} onError={failed} />}
+        </WallGrid>
       ) : (
         <div className="clip-state">
           <p role="alert">{failure}</p>
           <Button
             onClick={() => {
-              next.current = { to: now, plays: true };
               setFailure(null);
               setAttempt(attempt + 1);
+              go(now, true);
             }}
           >
             Try again
@@ -193,35 +180,57 @@ export default function Footage({ id, footage, video: making, alarms, start, spe
         </div>
       )}
       <div className="clip-top">
-        {quiet.length > 0 && failure === null && (
-          <div className="clip-skip" title={`${lasting(quiet.reduce((sum, { from, to }) => sum + to - from, 0))} in which Frigate tracked nothing`}>
-            <span aria-hidden="true">
-              Skip quiet<span className="clip-skip-parts"> parts</span>
-            </span>
-            <Switch
-              label="Skip quiet parts"
-              checked={skips}
-              onChange={(on) => {
-                chosen.current = null;
-                keepSkip(on);
-                setSkips(on);
-              }}
-            />
+        {failure === null && (short || quiet.length > 0) && (
+          <div className="clip-ways">
+            {short && (
+              <div className="clip-way" title={`${lasting(short.length)} of ${lasting(whole.length)}, chosen by ${edit?.model}`}>
+                <span aria-hidden="true">AI cut</span>
+                <Switch
+                  label="AI cut"
+                  checked={cut !== null}
+                  onChange={(on) => {
+                    keepCut(on);
+                    setChosen(null);
+                    setLarge(undefined);
+                    setCuts(on);
+                  }}
+                />
+              </div>
+            )}
+            {quiet.length > 0 && (
+              <div className="clip-way" title={`${lasting(quiet.reduce((sum, { from, to }) => sum + to - from, 0))} in which Frigate tracked nothing`}>
+                <span aria-hidden="true">
+                  Skip quiet<span className="clip-skip-parts"> parts</span>
+                </span>
+                <Switch
+                  label="Skip quiet parts"
+                  checked={skips}
+                  onChange={(on) => {
+                    setChosen(null);
+                    keepSkip(on);
+                    setSkips(on);
+                  }}
+                />
+              </div>
+            )}
           </div>
         )}
         <div className="clip-what is-footage">
-          <Name>{camera}</Name>
+          <Name>{wall && !big ? `${active.length} cameras` : name}</Name>
           {making === "making" && <small>Still being made</small>}
           {making === "partial" && <small title="Frigate did not have all the recordings">Parts missing</small>}
           {film.cut && <small title="Ruru keeps at most 20 minutes">Cut short</small>}
-          <a href={originalAddress(id, pieceAt(film, now))} target="_blank" rel="noreferrer" aria-label={`Original clip from ${camera}`} title="Open the original clip from Frigate">
-            Original
-            <Icon name="expand" />
-          </a>
+          {original && (
+            <a href={original} target="_blank" rel="noreferrer" aria-label={`Original clip from ${name}`} title="Open the original clip from Frigate">
+              Original
+              <Icon name="expand" />
+            </a>
+          )}
         </div>
       </div>
+      {failure === null && why && <p className="clip-why">{why}</p>}
       {failure === null && (
-        <PlayBar what="footage" playing={playing} now={now} length={length} at={exactClock(spot.at)} speed={speed} marks={marks} skipped={skipped} onToggle={toggle} onSeek={seek} onSpeed={onSpeed}>
+        <PlayBar what="footage" playing={playing} now={now} length={length} at={exactClock(at)} speed={speed} marks={marks} skipped={skipped} onToggle={press} onSeek={move} onSpeed={onSpeed}>
           <IconButton icon="full-screen" label="Larger" hint={larger ? "Make the footage smaller (F)" : "Make the footage larger (F)"} kind="flat" pressed={larger} onClick={enlarge} />
         </PlayBar>
       )}

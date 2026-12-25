@@ -59,7 +59,7 @@ While [remote access](/ruru/guides/remote-access/) is on, the agent also keeps t
 
 - **It starts early**, 5 seconds before the trigger, or the **Seconds before the trigger** you set.
 - **It grows** as Frigate saves its recordings, so the first part is there while the incident goes on, and usually all of it by the end.
-- **It has each camera** that Frigate saw something on, and those a request names as [near](#requests). When two cameras saw the same moment, one plays after the other. An alarm or a request without any events has 30 seconds of the cameras it asked about.
+- **It has each camera** that Frigate saw something on, and those a request names as [near](#requests). Cameras that saw the same moment play side by side. An alarm or a request without any events has 30 seconds of the cameras it asked about.
 - **Missing parts are cut out**, so nothing in it is blank.
 - **It has limits:** 5 minutes at a time from one camera, 20 minutes in all, and 1 GB. All the videos together take at most 20 GB, and the oldest go first. Their pictures and reports stay.
 
@@ -87,7 +87,7 @@ Run Ollama on another computer. On the one that shows the wall, its work is outs
 ### When it assesses
 
 - When Frigate reports something on a camera, and again a minute later while Frigate still sees it. A request is asked about once, with its pictures from the last minutes.
-- One question at a time, and at most 30 in any hour. Reports, the [second AI](#a-second-ai-checks-it)'s check of each, **Test** and **Try on a past incident** count too. Settings and Home Assistant show the last hour's count. Checks for your alarm are [faster and counted apart](#check-the-cameras-for-your-alarm).
+- One question at a time, and at most 30 in any hour. Reports, the [second AI](#a-second-ai-checks-it)'s check of each, an [AI cut](/ruru/guides/remote-access/#let-an-ai-cut-the-video), **Test** and **Try on a past incident** count too. Settings and Home Assistant show the last hour's count. Checks for your alarm are [faster and counted apart](#check-the-cameras-for-your-alarm).
 - Home Assistant gets every result.
 
 When the AI fails, takes longer than 60 seconds, gives an answer Ruru cannot use, or the hour's limit is reached, the result is **Not assessed**, with the reason, in Home Assistant and in Ruru. It is never sent as a message. Ruru asks again a minute later with the same pictures, for up to 10 minutes. **Not assessed** never means it is safe.
@@ -125,7 +125,7 @@ A live question about a camera has up to 11 still pictures: the whole view from 
 
 ### What it costs
 
-Ruru keeps how many tokens the AI used for each incident, and what that cost. It counts every live question, alarm check, report and second AI's check, from what the AI itself returns with its answer, so it asks nothing extra. **Test**, **Try on a past incident** and **Try on a saved report** are not counted. An admin sees it [in a browser](/ruru/guides/remote-access/#open-an-incident) at the end of an incident's **Details**, under **AI cost**, such as "$0.03 Estimated" and "21K Tokens".
+Ruru keeps how many tokens the AI used for each incident, and what that cost. It counts every live question, alarm check, report, second AI's check and [AI cut](/ruru/guides/remote-access/#let-an-ai-cut-the-video), from what the AI itself returns with its answer, so it asks nothing extra. **Test**, **Try on a past incident** and **Try on a saved report** are not counted. An admin sees it [in a browser](/ruru/guides/remote-access/#open-an-incident) at the end of an incident's **Details**, under **AI cost**, such as "$0.03 Estimated" and "21K Tokens".
 
 | AI | Cost in US dollars |
 | --- | --- |

@@ -73,7 +73,7 @@ struct DrawnStep {
     cites: Vec<String>,
 }
 
-fn object(properties: Value) -> Value {
+pub(super) fn object(properties: Value) -> Value {
     let names: Vec<&String> = properties
         .as_object()
         .into_iter()
@@ -111,7 +111,7 @@ pub fn schema() -> Value {
     }))
 }
 
-fn short(text: &str, most: usize) -> String {
+pub(super) fn short(text: &str, most: usize) -> String {
     let text = line(text);
     let text = text.trim_end_matches('.');
     if text.chars().count() > most {
@@ -131,7 +131,7 @@ fn seconds(time: &str) -> Option<u64> {
     fits.then_some(hour * 3600 + minute * 60 + second)
 }
 
-fn moment(time: &str, from: u64, to: u64) -> Option<u64> {
+pub(super) fn moment(time: &str, from: u64, to: u64) -> Option<u64> {
     let begun = seconds(&local(from, "%H:%M:%S"))?;
     let after = (seconds(time)? + DAY - begun) % DAY;
     if after >= DAY - SLACK {

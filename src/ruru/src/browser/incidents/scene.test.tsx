@@ -38,6 +38,7 @@ let clip: () => Response;
 let pictures: () => Response;
 let access: string;
 let made: () => Response;
+let editing: () => Response;
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -63,6 +64,7 @@ beforeEach(() => {
     if (path === "session") return new Response(JSON.stringify({ name: "Sam", access }));
     if (path.endsWith("security_incidents")) return new Response(JSON.stringify(incidents));
     if (path.endsWith("make_incident_video")) return made();
+    if (path.endsWith("edit_incident_video")) return editing();
     if (path.endsWith("get_settings")) return new Response(JSON.stringify({ frigateUrl: null }));
     if (path.endsWith("app_info")) return new Response(JSON.stringify({ name: "Ruru", version: "1.2.3", securityAgent: true }));
     const found = incidents.find((one) => one.id === id);
@@ -87,6 +89,35 @@ const handle = () => screen.getByRole("slider", { name: "Time" });
 const stage = () => document.querySelector<HTMLElement>(".stage")!;
 const canvas = () => document.querySelector<HTMLCanvasElement>(".stage-picture")!;
 const width = (element: Element, size = 1000) => vi.spyOn(element, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: size, height: size, right: size, bottom: size } as DOMRect);
+
+const played = new Map<HTMLMediaElement, { from: number; since: number | null }>();
+let unready: string[] = [];
+const at = (element: HTMLMediaElement) => {
+  const { from, since } = played.get(element) ?? { from: 0, since: null };
+  return from + (since === null ? 0 : ((performance.now() - since) / 1000) * element.playbackRate);
+};
+
+function playVideos(duration: number) {
+  played.clear();
+  unready = [];
+  const set = (name: string, get: (element: HTMLMediaElement) => unknown, put?: (element: HTMLMediaElement, to: number) => void) =>
+    vi.spyOn(HTMLMediaElement.prototype, name as "currentTime", "get").mockImplementation(function (this: HTMLMediaElement) {
+      return get(this) as number;
+    }) && put && vi.spyOn(HTMLMediaElement.prototype, name as "currentTime", "set").mockImplementation(function (this: HTMLMediaElement, to: number) {
+      put(this, to);
+    });
+  set("duration", () => duration);
+  set("seeking", () => false);
+  set("readyState", (element) => (unready.some((camera) => element.getAttribute("aria-label")?.endsWith(` from ${camera}`)) ? 1 : 4));
+  set("paused", (element) => (played.get(element)?.since ?? null) === null);
+  set("currentTime", at, (element, to) => played.set(element, { from: to, since: played.get(element)?.since == null ? null : performance.now() }));
+  vi.mocked(HTMLMediaElement.prototype.play).mockImplementation(async function (this: HTMLMediaElement) {
+    played.set(this, { from: at(this), since: performance.now() });
+  });
+  vi.mocked(HTMLMediaElement.prototype.pause).mockImplementation(function (this: HTMLMediaElement) {
+    played.set(this, { from: at(this), since: null });
+  });
+}
 
 async function open(path = "/incidents/a1", title = "Person at the gate") {
   window.history.replaceState(null, "", path);
@@ -707,14 +738,8 @@ describe("a clip", () => {
       { at: now - 590, until: now - 570, camera: "yard", what: "Dog" },
       { at: now - 300, until: now - 290, camera: "street", what: "Car" },
     ];
-    const played = new Map<HTMLMediaElement, { from: number; since: number | null }>();
     const time = () => Number(screen.getByRole("slider", { name: "Time in the clips" }).getAttribute("aria-valuenow"));
     const shown = () => screen.queryAllByLabelText(/^Clip from/).filter((element) => !element.closest("[hidden]")).map((element) => element.getAttribute("aria-label")?.replace("Clip from ", ""));
-    const at = (element: HTMLMediaElement) => {
-      const { from, since } = played.get(element) ?? { from: 0, since: null };
-      return from + (since === null ? 0 : ((performance.now() - since) / 1000) * element.playbackRate);
-    };
-    let unready: string[];
     const playAll = async (path?: string) => {
       incidents = [{ ...gate, events }];
       await open(path);
@@ -722,27 +747,7 @@ describe("a clip", () => {
       await pass(100);
     };
 
-    beforeEach(() => {
-      played.clear();
-      unready = [];
-      const set = (name: string, get: (element: HTMLMediaElement) => unknown, put?: (element: HTMLMediaElement, to: number) => void) =>
-        vi.spyOn(HTMLMediaElement.prototype, name as "currentTime", "get").mockImplementation(function (this: HTMLMediaElement) {
-          return get(this) as number;
-        }) && put && vi.spyOn(HTMLMediaElement.prototype, name as "currentTime", "set").mockImplementation(function (this: HTMLMediaElement, to: number) {
-          put(this, to);
-        });
-      set("duration", () => 30);
-      set("seeking", () => false);
-      set("readyState", (element) => (unready.some((camera) => element.getAttribute("aria-label") === `Clip from ${camera}`) ? 1 : 4));
-      set("paused", (element) => (played.get(element)?.since ?? null) === null);
-      set("currentTime", at, (element, to) => played.set(element, { from: to, since: played.get(element)?.since == null ? null : performance.now() }));
-      vi.mocked(HTMLMediaElement.prototype.play).mockImplementation(async function (this: HTMLMediaElement) {
-        played.set(this, { from: at(this), since: performance.now() });
-      });
-      vi.mocked(HTMLMediaElement.prototype.pause).mockImplementation(function (this: HTMLMediaElement) {
-        played.set(this, { from: at(this), since: null });
-      });
-    });
+    beforeEach(() => playVideos(30));
 
     it("plays those of the same time side by side, skips the time between, and stops at the end", async () => {
       await playAll();
@@ -867,60 +872,44 @@ describe("the footage", () => {
   const start = now - 605;
   const film = footage([["gate", start, start + 30], ["yard", start + 40, start + 60]], { triggers: [now - 600] });
   const filmed = { ...gate, footage: film };
-  const player = () => screen.getByLabelText<HTMLVideoElement>("Footage of the incident");
+  const videos = () => screen.queryAllByLabelText<HTMLVideoElement>(/^Footage from/).filter((element) => !element.closest("[hidden]"));
+  const player = () => videos()[0];
+  const shown = () => videos().map((element) => element.getAttribute("aria-label")?.replace("Footage from ", ""));
   const bar = () => screen.getByRole("slider", { name: "Time in the footage" });
-  let times: Map<HTMLMediaElement, number>;
-  let ready: number;
+  const time = () => Number(bar().getAttribute("aria-valuenow"));
+  const isPlaying = () => screen.queryByRole("button", { name: "Pause the footage" }) !== null;
 
   beforeEach(() => {
-    times = new Map();
-    ready = 1;
-    vi.spyOn(HTMLMediaElement.prototype, "readyState", "get").mockImplementation(() => ready);
-    vi.spyOn(HTMLMediaElement.prototype, "paused", "get").mockImplementation(function (this: HTMLMediaElement) {
-      return this.dataset.runs !== "yes";
-    });
-    vi.spyOn(HTMLMediaElement.prototype, "currentTime", "get").mockImplementation(function (this: HTMLMediaElement) {
-      return times.get(this) ?? 0;
-    });
-    vi.spyOn(HTMLMediaElement.prototype, "currentTime", "set").mockImplementation(function (this: HTMLMediaElement, to: number) {
-      times.set(this, to);
-    });
-    vi.mocked(HTMLMediaElement.prototype.play).mockImplementation(async function (this: HTMLMediaElement) {
-      this.dataset.runs = "yes";
-      fireEvent.play(this);
-    });
-    vi.mocked(HTMLMediaElement.prototype.pause).mockImplementation(function (this: HTMLMediaElement) {
-      this.dataset.runs = "no";
-      fireEvent.pause(this);
-    });
+    playVideos(500);
     incidents = [filmed, cat];
   });
 
-  const load = async () => {
-    fireEvent.loadedMetadata(player());
-    fireEvent.loadedData(player());
-    await pass(50);
-  };
-  const runTo = async (time: number) => {
-    times.set(player(), time);
-    await pass(50);
-  };
   const watch = async () => {
     await open();
-    await load();
+    fireEvent.loadedData(player());
+  };
+  const goTo = async (to: number) => {
+    const length = Number(bar().getAttribute("aria-valuemax"));
+    width(bar(), length * 10);
+    fireEvent.pointerDown(bar(), { button: 0, clientX: to * 10, pointerId: 1 });
+    await pass(50);
   };
   const grow = async (next: IncidentDetail) => {
     incidents = [next, cat];
     await pass(SETTLED_MS + 500);
   };
+  const more = () => fireEvent.click(screen.getAllByRole("button", { name: "More" })[0]);
+  const pick = (name: string) => fireEvent.click(screen.getByRole("menuitem", { name }));
 
   it("plays first, as one video with one timeline", async () => {
     await watch();
     expect(player()).toHaveAttribute("src", "/files/a1/footage-1.mp4");
-    expect(player().dataset.runs).toBe("yes");
+    expect(isPlaying()).toBe(true);
     expect(bar()).toHaveAttribute("aria-valuemax", "50");
     expect(screen.queryByRole("button", { name: "Later picture" })).not.toBeInTheDocument();
-    await runTo(35);
+    await goTo(35);
+    expect(shown()).toEqual(["Yard"]);
+    expect(at(player())).toBeCloseTo(35, 0);
     expect(bar()).toHaveAttribute("aria-valuetext", expect.stringContaining(exactClock(start + 45)));
     const original = screen.getByRole("link", { name: "Original clip from Yard" });
     expect(original).toHaveAttribute("href", `/files/a1/clip-${start + 40}-${start + 60}-yard.mp4`);
@@ -928,25 +917,51 @@ describe("the footage", () => {
     expect(document.querySelectorAll(".playbar-track b")).toHaveLength(2);
   });
 
+  it("shows cameras that saw the same moment side by side, on one clock", async () => {
+    incidents = [{ ...filmed, footage: footage([["gate", start, start + 60], ["yard", start + 10, start + 30]]) }, cat];
+    await watch();
+    expect(bar()).toHaveAttribute("aria-valuemax", "60");
+    expect(shown()).toEqual(["Gate"]);
+    for (let half = 0; half < 24; half += 1) await pass(500);
+    expect(shown()).toEqual(["Gate", "Yard"]);
+    const [first, second] = videos();
+    expect(at(second) - at(first), "the yard is 50 seconds further in the file").toBeCloseTo(50, 0);
+    expect(document.querySelector(".clip-what")).toHaveTextContent("2 cameras");
+    expect(screen.queryByRole("link", { name: /^Original/ })).not.toBeInTheDocument();
+    press("Yard larger");
+    expect(screen.getByRole("button", { name: "Yard larger" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("link", { name: "Original clip from Yard" })).toBeInTheDocument();
+    const cameras = within(screen.getByRole("group", { name: "Camera" }));
+    const before = time();
+    expect(before).toBeGreaterThanOrEqual(11);
+    fireEvent.click(cameras.getByRole("button", { name: "Gate" }));
+    await pass(50);
+    expect(screen.getByRole("button", { name: "Gate larger" })).toHaveAttribute("aria-pressed", "true");
+    expect(time(), "the same moment").toBe(before);
+    await pass(20_000);
+    expect(shown()).toEqual(["Gate"]);
+  });
+
   it("can be moved through, paused and sped up", async () => {
     await watch();
-    width(bar(), 500);
-    fireEvent.pointerDown(bar(), { button: 0, clientX: 200, pointerId: 1 });
-    expect(player().currentTime).toBe(20);
+    await goTo(20);
+    expect(at(player())).toBeCloseTo(20, 0);
     key("ArrowRight");
-    expect(player().currentTime).toBe(25);
+    expect(time()).toBe(25);
     key(" ");
-    expect(player().dataset.runs).toBe("no");
+    expect(isPlaying()).toBe(false);
     press("Resume the footage");
-    expect(player().dataset.runs).toBe("yes");
+    expect(isPlaying()).toBe(true);
     press("Speed 1×");
+    await pass(50);
     expect(player().playbackRate).toBe(2);
     key("End");
-    fireEvent.ended(player());
-    player().dataset.runs = "no";
-    vi.spyOn(HTMLMediaElement.prototype, "ended", "get").mockReturnValue(true);
-    fireEvent.click(player());
-    expect(player().currentTime).toBe(0);
+    await pass(50);
+    expect(isPlaying()).toBe(false);
+    fireEvent.click(document.querySelector(".clipwall-press")!);
+    await pass(50);
+    expect(time()).toBe(0);
+    expect(isPlaying()).toBe(true);
   });
 
   it("follows the track of the incident", async () => {
@@ -954,63 +969,61 @@ describe("the footage", () => {
     width(track());
     fireEvent.pointerDown(track(), { button: 0, clientX: 1000, pointerId: 1 });
     await pass(50);
-    expect(player().currentTime).toBeGreaterThan(40);
+    expect(time()).toBeGreaterThan(40);
     expect(screen.queryByRole("button", { name: "Later picture" })).not.toBeInTheDocument();
   });
 
   it("makes room for the pictures and comes back", async () => {
     await watch();
-    await runTo(35);
+    await goTo(35);
     press("Show the pictures");
-    expect(screen.queryByLabelText("Footage of the incident")).not.toBeInTheDocument();
+    expect(videos()).toEqual([]);
     expect(canvas()).toHaveAccessibleName(`Yard at ${exactClock(now - 560)}`);
     press("Play the footage");
-    await load();
-    expect(player().currentTime, "the moment of the picture").toBe(35);
+    await pass(50);
+    expect(time(), "the moment of the picture").toBe(35);
     const cameras = within(screen.getByRole("group", { name: "Camera" }));
     expect(cameras.getByRole("button", { name: "Yard" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(cameras.getByRole("button", { name: "Gate" }));
     await pass(50);
-    expect(player().currentTime, "the start of what it saw").toBe(0);
+    expect(time(), "the start of what it saw").toBe(0);
     expect(cameras.getByRole("button", { name: "Gate" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByRole("button", { name: "Older incident" }));
     await pass(400);
-    expect(screen.queryByLabelText("Footage of the incident")).not.toBeInTheDocument();
+    expect(videos()).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: "Newer incident" }));
     await pass(400);
-    expect(player()).toBeInTheDocument();
+    expect(shown()).toEqual(["Gate"]);
   });
 
   it("goes on in a longer version when the old one is gone", async () => {
+    incidents = [{ ...filmed, footage: footage([["gate", start, start + 30], ["yard", start + 40, start + 200]]) }, cat];
     await watch();
-    await runTo(35);
-    const longer = footage([["gate", start, start + 35], ["yard", start + 40, start + 90]], { number: 2 });
+    await goTo(35);
+    const longer = footage([["gate", start, start + 35], ["yard", start + 40, start + 230]], { number: 2 });
     await grow({ ...filmed, ended: null, footage: longer });
+    const before = time();
     expect(player()).toHaveAttribute("src", "/files/a1/footage-1.mp4");
     fireEvent.error(player());
     expect(player()).toHaveAttribute("src", "/files/a1/footage-2.mp4");
-    expect(bar()).toHaveAttribute("aria-valuemax", "85");
-    await load();
-    expect(player().currentTime, "the same moment").toBe(40);
+    expect(bar()).toHaveAttribute("aria-valuemax", "225");
+    expect(time(), "the same moment").toBe(before + 5);
   });
 
   it("changes to a longer version when it is paused or over", async () => {
     await watch();
-    await runTo(10);
-    fireEvent.click(player());
+    await goTo(10);
+    key(" ");
     await grow({ ...filmed, footage: { ...film, number: 2 } });
     expect(player()).toHaveAttribute("src", "/files/a1/footage-2.mp4");
-    await load();
-    expect(player().currentTime).toBe(10);
-    expect(player().dataset.runs).toBe("no");
-    fireEvent.click(player());
-    await runTo(50);
-    fireEvent.ended(player());
+    expect(time()).toBe(10);
+    expect(isPlaying()).toBe(false);
+    key("End");
+    await pass(50);
     await grow({ ...filmed, footage: footage([["gate", start, start + 30], ["yard", start + 40, start + 90]], { number: 3 }) });
-    await load();
     expect(player()).toHaveAttribute("src", "/files/a1/footage-3.mp4");
-    expect(player().currentTime).toBe(50);
-    expect(player().dataset.runs).toBe("yes");
+    expect(time()).toBeGreaterThanOrEqual(50);
+    expect(isPlaying()).toBe(true);
   });
 
   it("says why it does not play, and tries again", async () => {
@@ -1029,7 +1042,7 @@ describe("the footage", () => {
     act(() => window.history.pushState(null, "", "/incidents/a1/report"));
     act(() => void window.dispatchEvent(new PopStateEvent("popstate")));
     await pass(100);
-    expect(document.querySelector<HTMLElement>("video")!.dataset.runs).toBe("no");
+    expect(document.querySelector("video")!.paused).toBe(true);
   });
 
   it("fills the window where the browser cannot make it full screen, and says when it was cut short", async () => {
@@ -1045,7 +1058,6 @@ describe("the footage", () => {
   describe("without its quiet parts", () => {
     const quiet: IncidentDetail = { ...filmed, footage: { ...film, triggers: [], pieces: [film.pieces[0], { ...film.pieces[1], tracked: [[(start + 50) * 1000, (start + 55) * 1000]] }] } };
     const skip = () => screen.getByRole("switch", { name: "Skip quiet parts" });
-    const time = () => player().currentTime;
     beforeEach(() => {
       incidents = [quiet, cat];
     });
@@ -1054,7 +1066,7 @@ describe("the footage", () => {
       await watch();
       expect(skip()).not.toBeChecked();
       expect(document.querySelectorAll(".playbar-track s")).toHaveLength(0);
-      expect(time()).toBe(0);
+      expect(time()).toBeLessThan(2);
       fireEvent.click(skip());
       await pass(50);
       expect(time(), "3 seconds before something was tracked").toBe(37);
@@ -1066,7 +1078,6 @@ describe("the footage", () => {
       await pass(400);
       fireEvent.click(screen.getByRole("button", { name: "Newer incident" }));
       await pass(400);
-      await load();
       expect(skip()).toBeChecked();
       expect(time()).toBe(37);
     });
@@ -1075,17 +1086,15 @@ describe("the footage", () => {
       await watch();
       fireEvent.click(skip());
       await pass(50);
-      width(bar(), 500);
-      fireEvent.pointerDown(bar(), { button: 0, clientX: 100 });
-      await runTo(15);
+      await goTo(10);
+      await pass(5000);
       expect(time()).toBe(15);
       expect(bar()).toHaveAttribute("aria-valuetext", expect.stringContaining("a quiet part"));
-      await runTo(48.2);
+      await goTo(47);
+      await pass(1500);
       expect(time(), "to the end").toBe(50);
-      expect(player().dataset.runs).toBe("no");
-      expect(bar()).toHaveAttribute("aria-valuenow", "50");
-      vi.spyOn(HTMLMediaElement.prototype, "ended", "get").mockReturnValue(true);
-      fireEvent.click(player());
+      expect(isPlaying()).toBe(false);
+      key(" ");
       await pass(50);
       expect(time()).toBe(37);
       key("ArrowLeft");
@@ -1098,35 +1107,35 @@ describe("the footage", () => {
       fireEvent.click(skip());
       await pass(50);
       expect(time()).toBe(7);
+      key(" ");
       await grow({ ...filmed, footage: { ...film, number: 2 } });
-      fireEvent.click(player());
-      await load();
       expect(screen.queryByRole("switch")).not.toBeInTheDocument();
     });
   });
 
   describe("made when it is asked for", () => {
     const old = { ...gate, footage: null };
-    const make = async () => {
-      fireEvent.click(screen.getAllByRole("button", { name: "More" })[0]);
-      fireEvent.click(screen.getByRole("menuitem", { name: "Make video" }));
+    const make = async (name = "Make video") => {
+      more();
+      pick(name);
       await pass(50);
+    };
+    const making = (detail: IncidentDetail) => () => {
+      incidents = [{ ...detail, video: "making" }, cat];
+      return new Response(JSON.stringify(incidents[0]));
     };
     beforeEach(() => {
       access = "admin";
       incidents = [old, cat];
-      made = () => {
-        incidents = [{ ...old, video: "making" }, cat];
-        return new Response(JSON.stringify(incidents[0]));
-      };
+      made = making(old);
     });
 
     it("says that it is working, then plays the video, and says when parts are missing", async () => {
       await open();
       await make();
       expect(screen.getByText("Making the video…")).toBeInTheDocument();
-      fireEvent.click(screen.getAllByRole("button", { name: "More" })[0]);
-      expect(screen.queryByRole("menuitem", { name: "Make video" })).not.toBeInTheDocument();
+      more();
+      expect(screen.queryByRole("menuitem", { name: /^Make/ })).not.toBeInTheDocument();
       press("Earlier picture");
       await grow({ ...filmed, video: "making" });
       expect(player()).toBeInTheDocument();
@@ -1134,8 +1143,6 @@ describe("the footage", () => {
       await grow({ ...filmed, video: "partial" });
       expect(screen.getByText("Parts missing")).toBeInTheDocument();
       expect(screen.getAllByText(/Frigate no longer had all the recordings/)).not.toHaveLength(0);
-      fireEvent.click(screen.getAllByRole("button", { name: "More" })[0]);
-      expect(screen.queryByRole("menuitem", { name: "Make video" })).not.toBeInTheDocument();
     });
 
     it("says when Frigate no longer has the recordings, and can be asked again", async () => {
@@ -1151,6 +1158,21 @@ describe("the footage", () => {
       expect(screen.getByText(/^The video could not be made/)).toBeInTheDocument();
     });
 
+    it("can be made again, and says whether the old one stays", async () => {
+      incidents = [filmed, cat];
+      made = making(filmed);
+      await watch();
+      await make("Make video again");
+      expect(shown(), "the old one plays on").toEqual(["Gate"]);
+      expect(screen.getByText("Still being made")).toBeInTheDocument();
+      await grow({ ...filmed, footage: { ...film, number: 2 }, video: null });
+      expect(screen.getAllByText("The video was made again.")).not.toHaveLength(0);
+      await make("Make video again");
+      await grow({ ...filmed, footage: { ...film, number: 2 }, video: "kept" });
+      expect(screen.getAllByText(/so the old one stays/)).not.toHaveLength(0);
+      expect(screen.queryByText("Parts missing")).not.toBeInTheDocument();
+    });
+
     it("says why it cannot be asked for", async () => {
       made = () => new Response("Turn on the security agent first.", { status: 422 });
       await open();
@@ -1163,24 +1185,83 @@ describe("the footage", () => {
       ["someone who is no admin", {}, "incidents"],
       ["an incident that goes on", { ended: null }, "admin"],
       ["a report that was asked for", { recent: true }, "admin"],
-      ["an incident that has one", { footage: film }, "admin"],
-    ])("is not offered for %s", async (_, more, who) => {
+    ])("is not offered for %s", async (_, change, who) => {
       access = who;
-      incidents = [{ ...old, ...more }, cat];
+      incidents = [{ ...old, ...change }, cat];
       await open();
-      fireEvent.click(screen.getAllByRole("button", { name: "More" })[0]);
+      more();
       expect(screen.getByRole("menuitem", { name: "Export" })).toBeInTheDocument();
-      expect(screen.queryByRole("menuitem", { name: "Make video" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("menuitem", { name: /^Make/ })).not.toBeInTheDocument();
     });
   });
 
-  it("waits for the video to say how long it is", async () => {
-    ready = 0;
+  describe("cut by the AI", () => {
+    const edit = { at: now, model: "Ollama (eyes-1)", scenes: [{ cameras: ["gate"], from: start + 5, to: start + 15, why: "Someone walks in" }, { cameras: ["yard"], from: start + 45, to: start + 50, why: "They leave" }] };
+    const cut = () => screen.getByRole("switch", { name: "AI cut" });
+    beforeEach(() => {
+      access = "admin";
+    });
+
+    it("is made when an admin asks, plays only what was chosen, and leaves the whole video as it is", async () => {
+      await watch();
+      expect(screen.queryByRole("switch", { name: "AI cut" })).not.toBeInTheDocument();
+      editing = () => {
+        incidents = [{ ...filmed, edit }, cat];
+        return new Response(JSON.stringify(incidents[0]));
+      };
+      more();
+      pick("Make AI cut");
+      await pass(50);
+      await pass(50);
+      expect(cut()).toBeChecked();
+      expect(bar()).toHaveAttribute("aria-valuemax", "15");
+      expect(screen.getByText("Someone walks in")).toBeInTheDocument();
+      expect(at(player())).toBeCloseTo(5, 0);
+      await pass(11_000);
+      expect(shown()).toEqual(["Yard"]);
+      expect(at(player())).toBeGreaterThanOrEqual(35);
+      expect(screen.getByText("They leave")).toBeInTheDocument();
+      fireEvent.click(cut());
+      await pass(50);
+      expect(bar()).toHaveAttribute("aria-valuemax", "50");
+      expect(shown(), "from the same moment").toEqual(["Yard"]);
+      more();
+      expect(screen.getByRole("menuitem", { name: "Make AI cut again" })).toBeInTheDocument();
+    });
+
+    it("gives way to a moment it left out", async () => {
+      window.localStorage.setItem("ruru.ai-cut", "on");
+      incidents = [{ ...filmed, edit }, cat];
+      await watch();
+      expect(cut()).toBeChecked();
+      width(track());
+      fireEvent.pointerDown(track(), { button: 0, clientX: 1000, pointerId: 1 });
+      await pass(50);
+      expect(cut()).not.toBeChecked();
+      expect(time()).toBeGreaterThan(40);
+    });
+
+    it("says why the AI made none", async () => {
+      await watch();
+      editing = () => new Response("Choose an AI in Settings → Security agent first.", { status: 422 });
+      more();
+      pick("Make AI cut");
+      await pass(50);
+      expect(screen.getAllByText(/^Choose an AI/)).not.toHaveLength(0);
+      more();
+      expect(screen.getByRole("menuitem", { name: "Make AI cut" })).toBeInTheDocument();
+    });
+  });
+
+  it("waits for the video to be ready", async () => {
     await open();
+    unready = ["Gate"];
     key("ArrowRight");
-    expect(player().currentTime).toBe(0);
-    ready = 1;
-    await load();
-    expect(player().currentTime).toBe(5);
+    const before = time();
+    await pass(3000);
+    expect(time()).toBe(before);
+    unready = [];
+    await pass(2000);
+    expect(time()).toBeGreaterThan(before);
   });
 });

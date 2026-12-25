@@ -26,6 +26,7 @@ const incident: IncidentDetail = {
   report: null,
   footage: null,
   video: null,
+  edit: null,
 };
 
 describe("the length of a clip", () => {

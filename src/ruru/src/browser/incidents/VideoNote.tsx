@@ -5,7 +5,7 @@ import { showMessage } from "../../ui/message";
 
 const READ_MS = 8000;
 
-const NOTES: Record<Exclude<Video, "partial">, string> = {
+const NOTES: Record<Exclude<Video, "partial" | "kept">, string> = {
   making: "Making the video…",
   gone: "No video: Frigate no longer has the recordings.",
   failed: "The video could not be made. Check that Frigate works, then try again.",
@@ -24,12 +24,19 @@ function Note({ video }: { video: keyof typeof NOTES }) {
 
 export default function VideoNote({ detail }: { detail: IncidentDetail }) {
   const { id, ended, footage, video } = detail;
-  const last = useRef({ id, video });
+  const number = footage?.number ?? null;
+  const last = useRef({ id, video, number });
+  const was = useRef<number | null>(null);
   useEffect(() => {
     const before = last.current;
-    last.current = { id, video };
-    if (before.id === id && before.video === "making" && video === "partial") showMessage("Frigate no longer had all the recordings, so parts of the video are missing.", undefined, READ_MS, "Parts of the video are missing.");
-  }, [id, video]);
-  if (ended === null || footage || video === null || video === "partial") return null;
+    last.current = { id, video, number };
+    if (before.id !== id) was.current = null;
+    if (video === "making" && (before.id !== id || before.video !== "making")) was.current = number;
+    if (before.id !== id || before.video !== "making" || video === "making") return;
+    if (video === "kept") showMessage("The video could not be made again, so the old one stays. Frigate may no longer have all the recordings.", undefined, READ_MS, "The old video stays.");
+    if (video === null && was.current !== null && number !== was.current) showMessage("The video was made again.");
+    if (video === "partial") showMessage("Frigate no longer had all the recordings, so parts of the video are missing.", undefined, READ_MS, "Parts of the video are missing.");
+  }, [id, video, number]);
+  if (ended === null || footage || video === null || video === "partial" || video === "kept") return null;
   return <Note key={`${id} ${video}`} video={video} />;
 }

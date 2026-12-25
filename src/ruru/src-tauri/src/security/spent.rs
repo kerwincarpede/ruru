@@ -80,6 +80,7 @@ pub enum Purpose {
     Look,
     Report,
     Check,
+    Edit,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]

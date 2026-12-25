@@ -4,24 +4,25 @@ use std::{
     io::{Read, Write},
     path::{Path, PathBuf},
     process::{self, Command, Stdio},
+    time::Duration,
 };
 
 use serde::{Deserialize, Serialize};
 
 use super::{
-    AiInput, Assessment, HomeEntity, HomeInput, HomeSettings, MailInput, Provider, ReportInput,
-    ReportSettings, SecurityAgent, SecurityInput,
+    AiCut, AiInput, Assessment, HomeEntity, HomeInput, HomeSettings, IncidentDetail, MailInput,
+    Provider, ReportInput, ReportSettings, SecurityAgent, SecurityInput,
     ai::{self, Ai},
     assess::{self, Texts},
     config::{Config, Connection, Files, MAX_BEFORE, MAX_MINUTES, Recent},
-    gotify,
+    edit, gotify,
     home::{self, Home},
-    library, links,
+    incidents, library, links,
     mail::{self, Mail},
     now, past,
     report::{self, Writers, Written},
-    review,
-    store::valid_id,
+    review, spent,
+    store::{Store, valid_id},
     wire,
 };
 use crate::{
@@ -411,6 +412,11 @@ enum Job {
     },
     Mail(Mail),
     Home(Home),
+    Edit {
+        id: String,
+        ai: Ai,
+        texts: Texts,
+    },
     Report {
         id: String,
         ai: Ai,
@@ -607,6 +613,35 @@ pub fn try_report(
     library::open(files, &id, Some(written))
 }
 
+const EDIT_SECONDS: u8 = 140;
+
+pub fn edit_video(files: &Files, id: &str) -> Result<IncidentDetail, String> {
+    let job = edit_job(files, id)?;
+    let output = run_apart(&job, EDIT_SECONDS)?;
+    let cut: AiCut = serde_json::from_slice(&output).map_err(|_| "The AI did not finish.")?;
+    Store::open(files.incidents())
+        .and_then(|store| store.save_edit(id, &cut))
+        .map_err(|err| format!("The AI’s cut could not be saved: {err}"))?;
+    incidents::open(files, id)
+}
+
+fn edit_job(files: &Files, id: &str) -> Result<Job, String> {
+    if !valid_id(id) {
+        return Err("That incident is no longer here.".into());
+    }
+    edit::ready(files, id)?;
+    let config = files.config()?;
+    let ai = config.report_ai().clone();
+    if !config.enabled || !ai.chosen() {
+        return Err("Choose an AI in Settings → Security agent first.".into());
+    }
+    Ok(Job::Edit {
+        id: id.into(),
+        ai,
+        texts: config.report_texts(),
+    })
+}
+
 pub fn analyse_recent(files: &Files, target: String, minutes: u8) -> Result<(), String> {
     if !files.config()?.enabled || running().is_none() {
         return Err("Turn on the security agent and save first.".into());
@@ -664,6 +699,11 @@ pub fn run_test() -> Result<(), String> {
             } => library::again(files, &id, Writers { ai, reviewer }, texts)
                 .await
                 .and_then(|written| wrote(&written)),
+            Job::Edit { id, ai, texts } => {
+                let cut = edit::choose(files, &id, ai, texts).await;
+                spent::flush(Duration::from_secs(1));
+                wrote(&cut?)
+            }
             Job::Ai(ai) => assess::test(&ai, &files)
                 .await
                 .and_then(|answer| wrote(&answer)),
@@ -730,6 +770,55 @@ mod tests {
             from: "ruru@home.local".into(),
             to: "me@home.local".into(),
         }
+    }
+
+    #[test]
+    fn an_ai_cut_needs_a_whole_video_and_an_ai() {
+        let dir = TestDir::new();
+        let files = Files::at(&dir.0);
+        let store = Store::open(files.incidents()).unwrap();
+        let mut incident = report::tests::incident();
+        store.save(&incident).unwrap();
+        let id = incident.id.clone();
+        let refused = || edit_job(&files, &id).unwrap_err();
+        assert!(edit_job(&files, "../x").is_err());
+        assert_eq!(refused(), "This incident has no video yet.");
+        let piece = crate::security::FootagePiece {
+            camera: "yard".into(),
+            from: 1_000_000,
+            to: 1_020_000,
+            at: 0,
+            tracked: None,
+        };
+        let made = crate::security::Footage {
+            pieces: vec![piece],
+            ..Default::default()
+        };
+        store.list_footage(&id, &made).unwrap();
+        files.save_config(&Config::default()).unwrap();
+        assert!(refused().starts_with("Choose an AI"));
+        let mut config = Config {
+            enabled: true,
+            ..Config::default()
+        };
+        config.ai.set(input().ai).unwrap();
+        files.save_config(&config).unwrap();
+        let Ok(Job::Edit { ai, .. }) = edit_job(&files, &id) else {
+            panic!("it can be asked for");
+        };
+        assert_eq!(ai.model, "eyes-1");
+        incident.ended = None;
+        store.save(&incident).unwrap();
+        assert!(refused().contains("still going on"));
+
+        let cut = AiCut {
+            at: 1300,
+            model: "eyes-1".into(),
+            scenes: Vec::new(),
+        };
+        store.save_edit(&id, &cut).unwrap();
+        assert_eq!(incidents::open(&files, &id).unwrap().edit, Some(cut));
+        assert!(store.edit("../x").is_err());
     }
 
     #[test]

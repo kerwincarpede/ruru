@@ -862,7 +862,7 @@ pub struct Writers {
     pub reviewer: Option<Ai>,
 }
 
-fn pictures(files: &Files, report: &Report) -> io::Result<Vec<Picture>> {
+pub(super) fn pictures(files: &Files, report: &Report) -> io::Result<Vec<Picture>> {
     let store = Store::open(files.incidents())?;
     let read = |token: &str| -> io::Result<Vec<u8>> {
         let jpeg = fs::read(store.still_path(&report.id, token))?;

@@ -7,7 +7,7 @@ use std::{
 };
 
 use super::{
-    Cite, DiagramStep, Doing, Footage, IncidentAlarm, IncidentAssessment, IncidentDetail,
+    AiCut, Cite, DiagramStep, Doing, Footage, IncidentAlarm, IncidentAssessment, IncidentDetail,
     IncidentDiagram, IncidentEvent, IncidentItem, IncidentMoment, IncidentPicture, IncidentReport,
     IncidentResponse, Recording, StartedBy, StartedKind, Statement, Verdict, Video, brief,
     config::{AskedVideo, Files, Given},
@@ -34,6 +34,7 @@ struct Saved {
     draft: Option<Draft>,
     footage: Option<Footage>,
     video: Option<Video>,
+    edit: Option<AiCut>,
 }
 
 fn mode(state: &str) -> Option<&'static str> {
@@ -147,6 +148,7 @@ fn load(files: &Files, store: &Store, id: &str, waiting: &[Given]) -> Result<Sav
         draft: None,
         footage: store.footage(id).ok(),
         video: None,
+        edit: None,
     })
 }
 
@@ -421,6 +423,7 @@ impl Saved {
             report: self.report_view(),
             footage: self.footage.clone(),
             video: self.video,
+            edit: self.edit.clone(),
         }
     }
 }
@@ -467,7 +470,9 @@ pub fn list(files: &Files) -> Result<Vec<IncidentItem>, String> {
 
 pub fn open(files: &Files, id: &str) -> Result<IncidentDetail, String> {
     let live = files.live_now();
-    let mut saved = load(files, &store(files)?, id, &files.responses())?;
+    let store = store(files)?;
+    let mut saved = load(files, &store, id, &files.responses())?;
+    saved.edit = store.edit(id).ok();
     saved.doing = live.doing(id, now());
     saved.draft = live.draft(id).cloned();
     let videos = files.videos();
@@ -556,7 +561,7 @@ fn ask_video(files: &Files, id: &str, running: bool) -> Result<IncidentDetail, S
         return Err("There is no Frigate address.".into());
     }
     let shown = open(files, id)?;
-    if shown.footage.is_some() || shown.video == Some(Video::Making) {
+    if shown.video == Some(Video::Making) {
         return Ok(shown);
     }
     files.ask_video(AskedVideo {
@@ -802,8 +807,9 @@ mod tests {
         files.take_videos();
 
         store.list_footage(id, &Footage::default()).unwrap();
-        assert!(ask_video(&files, id, true).unwrap().footage.is_some());
-        assert!(files.take_videos().is_empty(), "it has one");
+        let again = ask_video(&files, id, true).unwrap();
+        assert!(again.footage.is_some() && again.video == Some(Video::Making));
+        assert_eq!(files.take_videos().len(), 1, "one can be made again");
         let mut recent = finished();
         recent.id = "900-ab".into();
         store.begin_report(&recent).unwrap();

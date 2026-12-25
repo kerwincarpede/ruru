@@ -105,6 +105,7 @@ struct Job {
     lost: bool,
     asked: bool,
     failing: Option<u64>,
+    first: u32,
 }
 
 #[derive(Default)]
@@ -237,6 +238,7 @@ impl Job {
             gone: Vec::new(),
             refused: BTreeSet::new(),
             rest: BTreeMap::new(),
+            first: footage.number,
             footage,
             lost: false,
             asked: false,
@@ -332,8 +334,23 @@ impl Job {
         if self.footage.number == 0 {
             return Some(if unread { Video::Failed } else { Video::Gone });
         }
-        let missed: f64 = self.gone.iter().map(|(_, from, to)| to - from).sum();
-        (unread || missed > LITTLE).then_some(Video::Partial)
+        if self.footage.number == self.first {
+            return Some(Video::Kept);
+        }
+        (unread || self.missed() > LITTLE).then_some(Video::Partial)
+    }
+
+    fn missed(&self) -> f64 {
+        self.gone.iter().map(|(_, from, to)| to - from).sum()
+    }
+
+    fn is_whole(&self) -> bool {
+        let read = self.wanted().is_empty() && self.refused.is_empty();
+        self.ended.is_some() && read && self.missed() <= LITTLE
+    }
+
+    fn replaces(&self) -> bool {
+        self.is_better() || self.asked && self.is_whole()
     }
 
     fn is_settled(&self, now: u64) -> bool {
@@ -342,7 +359,7 @@ impl Job {
 
     fn is_done(&self, now: u64) -> bool {
         let left = self.takes.iter().any(|take| !take.joined);
-        self.ended.is_some() && (self.lost || self.is_settled(now) && !(left && self.is_better()))
+        self.ended.is_some() && (self.lost || self.is_settled(now) && !(left && self.replaces()))
     }
 
     fn is_better(&self) -> bool {
@@ -376,7 +393,7 @@ impl Job {
             takes.map(|take| take.film.plays()).sum()
         };
         let (old, new) = (seconds(true), seconds(false));
-        if new > 0 && self.is_better() && (new >= old / GROWTH || self.is_settled(now)) {
+        if new > 0 && self.replaces() && (new >= old / GROWTH || self.is_settled(now)) {
             return Some(Work::Join(self.join(now)));
         }
         if self.is_given_up(now) {
@@ -1073,6 +1090,18 @@ pub mod tests {
         });
         assert_eq!(video, Some(Video::Failed));
         assert!((PATIENCE..GIVE_UP / 2).contains(&took), "{took}");
+
+        let had = |length| Footage {
+            number: 3,
+            length,
+            ..Footage::default()
+        };
+        store.list_footage(&old.id, &had(60_000)).unwrap();
+        assert_eq!(answer(&one).0, Some(Video::Kept), "it would lose a part");
+        assert_eq!(answer(&gone).0, Some(Video::Kept));
+        assert_eq!(answer(&take).0, None, "made again");
+        store.list_footage(&old.id, &had(900_000)).unwrap();
+        assert_eq!(answer(&take).0, None, "all there is, though shorter");
 
         let mut reels = Reels::default();
         reels.ask(&old, 0, now, &store);

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { deleteSecurityReport, makeIncidentVideo, type IncidentItem } from "../../app/api";
+import { deleteSecurityReport, editIncidentVideo, makeIncidentVideo, type IncidentItem } from "../../app/api";
 import { SignedOut } from "../../app/bridge";
 import { message } from "../../settings/securityText";
 import Menu from "../../ui/Menu";
@@ -10,7 +10,8 @@ import { HOME } from "../address";
 import { useDetails, useKnownDetail } from "../details";
 import { replacePath, visitNow } from "../history";
 import { reportAddress } from "../incidentData";
-import { usePlaceActions, usePlacePart } from "../incidents/usePlace";
+import { usePlaceActions, usePlacePart, usePlaceStore } from "../incidents/usePlace";
+import { keepCut } from "./kept";
 
 const READ_MS = 6000;
 
@@ -27,13 +28,16 @@ export default function More({ item }: { item: IncidentItem }) {
   const access = useAccess();
   const details = useDetails();
   const known = useKnownDetail(item.id);
-  const { show, awaitVideo } = usePlaceActions();
+  const { show, awaitVideo, watch } = usePlaceActions();
+  const store = usePlaceStore();
   const next = usePlacePart(({ older, newer }) => (older ?? newer)?.id ?? null);
   const [asking, setAsking] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [cutting, setCutting] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const deletable = access === "admin" && item.ended !== null;
-  const makeable = deletable && !item.recent && known !== null && !known.footage && known.video !== "making";
+  const makeable = deletable && !item.recent && known !== null && known.video !== "making";
+  const cuttable = makeable && known.footage !== null && !known.footage.more && !cutting;
   const close = () => {
     setAsking(null);
     setFailure(null);
@@ -45,6 +49,20 @@ export default function More({ item }: { item: IncidentItem }) {
     } catch (problem) {
       if (!(problem instanceof SignedOut)) showMessage(message(problem), undefined, READ_MS);
     }
+  };
+  const letAiCut = async () => {
+    setCutting(true);
+    showMessage("The AI is choosing what to show. This can take 2 minutes.", undefined, READ_MS);
+    try {
+      const detail = await editIncidentVideo(item.id);
+      keepCut(true);
+      details.replace(detail);
+      showMessage("The AI cut is ready");
+      if (store.now().item?.id === item.id) watch();
+    } catch (problem) {
+      if (!(problem instanceof SignedOut)) showMessage(message(problem), undefined, READ_MS);
+    }
+    setCutting(false);
   };
   const remove = async (id: string) => {
     if (busy) return;
@@ -71,7 +89,8 @@ export default function More({ item }: { item: IncidentItem }) {
         label="More"
         kind="flat"
         items={[
-          ...(makeable ? [{ label: "Make video", icon: "film" as const, onSelect: () => void make() }] : []),
+          ...(makeable ? [{ label: known.footage ? "Make video again" : "Make video", icon: "film" as const, onSelect: () => void make() }] : []),
+          ...(cuttable ? [{ label: known.edit ? "Make AI cut again" : "Make AI cut", icon: "sparkles" as const, onSelect: () => void letAiCut() }] : []),
           { label: "Export", icon: "download", onSelect: () => download(item.id) },
           ...(deletable ? [{ label: "Delete", icon: "trash" as const, danger: true, onSelect: () => setAsking(item.id) }] : []),
         ]}

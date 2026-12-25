@@ -44,7 +44,7 @@ impl Live {
         let (video, since) = *self.videos.get(id)?;
         let fresh = match video {
             Video::Making => now < since + STUCK,
-            Video::Gone | Video::Failed => now < since + STALE,
+            Video::Gone | Video::Failed | Video::Kept => now < since + STALE,
             Video::Partial => true,
         };
         fresh.then_some(video)
