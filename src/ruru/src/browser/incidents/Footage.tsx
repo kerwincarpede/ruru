@@ -112,10 +112,12 @@ export default function Footage({ id, footage, edit, video: making, alarms, star
     );
   };
   const visit = (spot: Spot) => {
-    if (spot.at === second && active.some((piece) => piece.camera === spot.camera)) {
+    const visible = active.some((piece) => piece.camera === spot.camera);
+    if (spot.camera && spot.at === second && (visible || !cut)) {
       setLarge(spot.camera);
-      if (!wall) setHeld(spot);
-      return go(now, true);
+      if (!wall || !visible) setHeld(spot);
+      if (!visible) setChosen(spot.at);
+      return;
     }
     const leaves = cut !== null && short !== null && !shows(short, spot);
     if (leaves) setCuts(false);

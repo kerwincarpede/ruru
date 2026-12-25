@@ -1008,6 +1008,19 @@ describe("the footage", () => {
     expect(shown()).toEqual(["Gate"]);
   });
 
+  it("keeps the footage paused when choosing a camera at the same moment", async () => {
+    incidents = [{ ...filmed, footage: footage([["gate", start, start + 60], ["yard", start, start + 60]]) }, cat];
+    await watch();
+    await goTo(10);
+    press("Pause the footage");
+    const cameras = within(screen.getByRole("group", { name: "Camera" }));
+    fireEvent.click(cameras.getByRole("button", { name: "Yard" }));
+    await pass(1000);
+    expect(screen.getByRole("button", { name: "Yard larger" })).toHaveAttribute("aria-pressed", "true");
+    expect(isPlaying()).toBe(false);
+    expect(time()).toBe(10);
+  });
+
   it("shows only cameras where something was tracked, and a quiet one when it is chosen", async () => {
     const both = footage([["gate", start, start + 60], ["yard", start, start + 60]]);
     const [first, second] = both.pieces;
@@ -1015,11 +1028,13 @@ describe("the footage", () => {
     await watch();
     await goTo(10);
     expect(shown()).toEqual(["Gate"]);
+    press("Pause the footage");
     fireEvent.click(within(screen.getByRole("group", { name: "Camera" })).getByRole("button", { name: "Yard" }));
     await pass(50);
     expect(shown()).toEqual(["Gate", "Yard"]);
     expect(screen.getByRole("button", { name: "Yard larger" })).toHaveAttribute("aria-pressed", "true");
     expect(time(), "the same moment").toBe(10);
+    expect(isPlaying()).toBe(false);
     await goTo(35);
     expect(shown()).toEqual(["Gate", "Yard"]);
     await goTo(48);
