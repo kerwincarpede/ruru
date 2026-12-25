@@ -129,7 +129,14 @@ describe("Settings, People", () => {
     expect(screen.getByRole("img", { name: "QR code that signs a device in as Sam" })).toBeInTheDocument();
     press("Copy link");
     await act(() => vi.advanceTimersByTimeAsync(0));
-    expect(screen.getByRole("button", { name: "Select the link to copy it" })).toBeInTheDocument();
+    const link = screen.getByLabelText<HTMLInputElement>("Link");
+    expect(link).toHaveFocus();
+    expect(link.selectionStart).toBe(0);
+    expect(link.selectionEnd).toBe(link.value.length);
+    link.setSelectionRange(2, 3);
+    press("Select the link to copy it");
+    expect(link.selectionStart).toBe(0);
+    expect(link.selectionEnd).toBe(link.value.length);
     found = { ...everyone, people: [owner, { ...sam, devices: [{ ...owner.devices[0], id: "n", name: "Chrome on Android" }] }] };
     await act(() => vi.advanceTimersByTimeAsync(PEOPLE_MS));
     expect(screen.getByText("Chrome on Android is signed in as Sam.")).toBeInTheDocument();
