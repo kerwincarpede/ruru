@@ -49,18 +49,26 @@ export function createDetails(ask = securityIncident) {
       tell(read);
     },
     get: (id: string | null): Read => (id === null ? NOTHING : (read.get(id) ?? NOTHING)),
-    forget: (id: string) => tell(without(id)),
-    replace: (detail: IncidentDetail) => put(detail.id, { detail, at: Date.now() / 1000, error: null }),
+    forget: (id: string) => {
+      asked.delete(id);
+      tell(without(id));
+    },
+    replace: (detail: IncidentDetail) => {
+      asked.delete(detail.id);
+      put(detail.id, { detail, at: Date.now() / 1000, error: null });
+    },
     load: (id: string): Promise<IncidentDetail> => {
       const already = asked.get(id);
       if (already) return already;
       const question = ask(id).then(
         (detail) => {
+          if (asked.get(id) !== question) return detail;
           asked.delete(id);
           put(id, { detail, at: Date.now() / 1000, error: null });
           return detail;
         },
         (failure: unknown) => {
+          if (asked.get(id) !== question) throw failure;
           asked.delete(id);
           if (!(failure instanceof SignedOut)) put(id, { ...(read.get(id) ?? NOTHING), error: message(failure) });
           throw failure;
