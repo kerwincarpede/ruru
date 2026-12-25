@@ -228,6 +228,19 @@ describe("the larger picture", () => {
     expect(where()).toHaveTextContent(`driveway ${exactClock(started + 120)}`);
   });
 
+  it("pauses a report walk-through while inspecting a larger picture", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await read({ report: drawn });
+    press("Walk through it");
+    expect(now()).toHaveTextContent("Waits outside");
+    fireEvent.click(within(steps()[0]).getByRole("button", { name: /^Picture 1,/ }));
+    await act(() => vi.advanceTimersByTimeAsync(STEP_MS * 3));
+    expect(now()).toHaveTextContent("Waits outside");
+    press("See it in the incident");
+    await waitFor(() => expect(window.location.pathname).toBe("/incidents/1000-ab"));
+    expect(where()).toHaveTextContent(`front_gate ${exactClock(started)}`);
+  });
+
   it("zooms with a button, the keyboard and the wheel", async () => {
     await open();
     press("Zoom in on the picture");

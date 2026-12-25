@@ -88,10 +88,10 @@ function Trust({ report }: { report: IncidentReport }) {
   );
 }
 
-function Written({ report, stage, onClose, ...looking }: Looking & { report: IncidentReport; stage: Stage; onClose: () => void }) {
+function Written({ report, stage, paused, onClose, ...looking }: Looking & { report: IncidentReport; stage: Stage; paused: boolean; onClose: () => void }) {
   const { detail } = looking;
   const { jump } = usePlaceActions();
-  const walk = useWalk(detail);
+  const walk = useWalk(detail, paused);
   const { summary, observations, conclusions, uncertainties, diagram, finished } = report;
   const tip = stage === "writing" ? writtenIn(report) : null;
   const steps = diagram?.steps ?? [];
@@ -204,7 +204,7 @@ function Story({ detail, onClose }: { detail: IncidentDetail; onClose: (kept?: {
         </p>
         {told.stage !== "writing" && <Doing detail={detail} />}
         {written ? (
-          <Written {...looking} report={written} stage={told.stage} onClose={leaveAt} />
+          <Written {...looking} report={written} stage={told.stage} paused={larger !== null} onClose={leaveAt} />
         ) : (
           <>
             <div className="story-lead">
@@ -242,6 +242,8 @@ function Story({ detail, onClose }: { detail: IncidentDetail; onClose: (kept?: {
           onTurn={see}
           onClose={() => setLarger(null)}
           onGo={() => {
+            const picture = detail.pictures.find((item) => item.token === larger);
+            if (picture) jump(picture.at, picture.camera);
             setLarger(null);
             leaveAt();
           }}

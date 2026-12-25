@@ -7,7 +7,7 @@ import { stepNow } from "./now";
 
 export const STEP_MS = 2600;
 
-export function useWalk(detail: IncidentDetail) {
+export function useWalk(detail: IncidentDetail, paused = false) {
   const steps = detail.report?.diagram?.steps ?? [];
   const { jump } = usePlaceActions();
   const [chosen, setChosen] = useState<number | null>(null);
@@ -39,10 +39,10 @@ export function useWalk(detail: IncidentDetail) {
     };
   });
   useEffect(() => {
-    if (!going) return;
+    if (!going || paused) return;
     const timer = setTimeout(() => onward.current(), STEP_MS);
     return () => clearTimeout(timer);
-  }, [going, current]);
+  }, [going, paused, current]);
 
   return {
     current,
