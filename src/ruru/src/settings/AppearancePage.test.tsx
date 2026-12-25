@@ -143,4 +143,33 @@ describe("AppearancePage Dynamic wall", () => {
     expect(screen.getByText(/Connect to Frigate to choose hero slots/)).toBeInTheDocument();
     expect(screen.queryByLabelText("First hero slot")).not.toBeInTheDocument();
   });
+
+  it("still lets you save turning Dynamic wall off after picking only one hero slot, and shows SaveBar for an incomplete slot choice", async () => {
+    const calls = mockCommands({ save_dynamic_wall: () => settings });
+    const { onClose } = page({ dynamicWall: true, dynamic: { heroSlots: [], priorityCameras: [], ignoredObjects: [] } });
+    fireEvent.change(screen.getByLabelText("First hero slot"), { target: { value: "yard" } });
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("switch", { name: "Dynamic wall" }));
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(calls[0].payload).toMatchObject({ options: { dynamicWall: false }, dynamic: { heroSlots: [] } });
+  });
+
+  it("clears a save error as soon as a setting changes", async () => {
+    mockCommands({
+      save_wall_options: () => {
+        throw "The settings could not be saved: disk full";
+      },
+    });
+    page();
+    const streamInfo = screen.getByRole("switch", { name: "Show stream info" });
+    fireEvent.click(streamInfo);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("disk full");
+    fireEvent.click(streamInfo);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+  });
 });

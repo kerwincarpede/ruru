@@ -39,13 +39,19 @@ export default function AppearancePage({ wall, mqttEnabled, server, dynamic, cam
   const [ignored, setIgnored] = useState(dynamic.ignoredObjects);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const slotsValid = slots[0] === slots[1] ? slots[0] === "" : slots[0] !== "" && slots[1] !== "";
-  const heroSlots = slots[0] && slots[1] ? [...slots] : [];
-  const dynamicChanged = dynamicWall !== wall.dynamicWall || (server !== null && (heroSlots.join("\n") !== dynamic.heroSlots.join("\n") || !sameCameras(priority, dynamic.priorityCameras) || !sameCameras(ignored, dynamic.ignoredObjects)));
-  const changed = activity !== wall.activity || activityStyle !== wall.activityStyle || streamInfo !== wall.streamInfo || mainWhenEnlarged !== wall.mainWhenEnlarged || dynamicChanged;
   const offerChoices = server !== null && cameras.length > 0;
+  const slotsShown = offerChoices && dynamicWall;
+  const slotsValid = !slotsShown || (slots[0] === slots[1] ? slots[0] === "" : slots[0] !== "" && slots[1] !== "");
+  const heroSlots = slotsShown ? (slots[0] && slots[1] ? [...slots] : []) : dynamic.heroSlots;
+  const slotsChanged = slotsShown && (slots[0] !== (dynamic.heroSlots[0] ?? "") || slots[1] !== (dynamic.heroSlots[1] ?? ""));
+  const dynamicChanged = dynamicWall !== wall.dynamicWall || (server !== null && (slotsChanged || !sameCameras(priority, dynamic.priorityCameras) || !sameCameras(ignored, dynamic.ignoredObjects)));
+  const changed = activity !== wall.activity || activityStyle !== wall.activityStyle || streamInfo !== wall.streamInfo || mainWhenEnlarged !== wall.mainWhenEnlarged || dynamicChanged;
   const slotChoices = [...cameras, ...slots.filter((slot) => slot && !cameras.includes(slot))];
   const objectChoices = [...objects, ...ignored.filter((label) => !objects.includes(label))];
+  const edit = <T,>(apply: (next: T) => void) => (next: T) => {
+    setError(null);
+    apply(next);
+  };
 
   const save = async () => {
     setSaving(true);
@@ -79,7 +85,7 @@ export default function AppearancePage({ wall, mqttEnabled, server, dynamic, cam
             </>
           }
           checked={activity}
-          onChange={setActivity}
+          onChange={edit(setActivity)}
         />
         <SelectRow
           id="activity-style"
@@ -88,12 +94,12 @@ export default function AppearancePage({ wall, mqttEnabled, server, dynamic, cam
           value={activityStyle}
           options={ACTIVITY_STYLES.map(({ value, title }) => ({ value, label: title }))}
           disabled={!activity}
-          onChange={setActivityStyle}
+          onChange={edit(setActivityStyle)}
         />
       </Group>
       <Group title="Tile details">
-        <SwitchRow id="main-when-enlarged" label="Use main stream for enlarged cameras" hint="A sharper picture while a camera is shown large." checked={mainWhenEnlarged} onChange={setMainWhenEnlarged} />
-        <SwitchRow id="show-stream-info" label="Show stream info" hint="Show the stream, playback method and resolution on each tile." checked={streamInfo} onChange={setStreamInfo} />
+        <SwitchRow id="main-when-enlarged" label="Use main stream for enlarged cameras" hint="A sharper picture while a camera is shown large." checked={mainWhenEnlarged} onChange={edit(setMainWhenEnlarged)} />
+        <SwitchRow id="show-stream-info" label="Show stream info" hint="Show the stream, playback method and resolution on each tile." checked={streamInfo} onChange={edit(setStreamInfo)} />
       </Group>
       <Group title="Dynamic wall" about={dynamicWall && !offerChoices && "Connect to Frigate to choose hero slots and priority cameras for its wall."}>
         <SwitchRow
@@ -106,7 +112,7 @@ export default function AppearancePage({ wall, mqttEnabled, server, dynamic, cam
             </>
           }
           checked={dynamicWall}
-          onChange={(next) => setDynamicWallPick(next === wall.dynamicWall ? null : next)}
+          onChange={edit((next: boolean) => setDynamicWallPick(next === wall.dynamicWall ? null : next))}
         />
         {offerChoices && dynamicWall && (
           <>
@@ -119,7 +125,7 @@ export default function AppearancePage({ wall, mqttEnabled, server, dynamic, cam
               hint="Automatic puts active cameras in a row above the others. Or pick two tiles of your layout for them to swap places with."
               value={slots[0]}
               options={slotOptions}
-              onChange={(slot) => setSlots((now) => [slot, now[1]])}
+              onChange={edit((slot: string) => setSlots((now) => [slot, now[1]]))}
             />
             <SelectRow
               id="hero-slot-1"
@@ -127,7 +133,7 @@ export default function AppearancePage({ wall, mqttEnabled, server, dynamic, cam
               value={slots[1]}
               options={slotOptions}
               wrong={slotsValid ? null : "Pick two different cameras, or leave both on Automatic."}
-              onChange={(slot) => setSlots((now) => [now[0], slot])}
+              onChange={edit((slot: string) => setSlots((now) => [now[0], slot]))}
             />
             {objectChoices.length > 0 && (
               <Ticks
@@ -135,7 +141,10 @@ export default function AppearancePage({ wall, mqttEnabled, server, dynamic, cam
                 hint="What makes a camera large. Untick a dog, say, to leave its cameras where they are."
                 ticks={objectChoices.map((label) => ({ value: label, label: cameraLabel(label) }))}
                 chosen={objectChoices.filter((label) => !ignored.includes(label))}
-                onToggle={(label, on) => setIgnored((now) => toggled(now, label, !on))}
+                onToggle={(label, on) => {
+                  setError(null);
+                  setIgnored((now) => toggled(now, label, !on));
+                }}
               />
             )}
             <Ticks
@@ -143,7 +152,10 @@ export default function AppearancePage({ wall, mqttEnabled, server, dynamic, cam
               hint="With a person in view, one of these fills the wall until they leave. Esc goes back."
               ticks={cameras.map((camera) => ({ value: camera, label: cameraLabel(camera) }))}
               chosen={priority}
-              onToggle={(camera, on) => setPriority((now) => toggled(now, camera, on))}
+              onToggle={(camera, on) => {
+                setError(null);
+                setPriority((now) => toggled(now, camera, on));
+              }}
             />
           </>
         )}
