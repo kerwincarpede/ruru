@@ -1006,6 +1006,23 @@ describe("the footage", () => {
     expect(at(player())).toBeCloseTo(11, 0);
   });
 
+  it("seeks back to the start when replaying a short finished segment at four times the speed", async () => {
+    incidents = [{ ...filmed, footage: footage([["gate", start, start + 5]]) }, cat];
+    await watch();
+    press("Speed 1×");
+    press("Speed 2×");
+    await pass(50);
+    key("End");
+    await pass(50);
+    expect(isPlaying()).toBe(false);
+    expect(at(player())).toBeCloseTo(5, 0);
+    key(" ");
+    await pass(50);
+    expect(isPlaying()).toBe(true);
+    expect(at(player())).toBeLessThan(1);
+    expect(player().paused).toBe(false);
+  });
+
   it("follows the track of the incident", async () => {
     await watch();
     width(track());

@@ -132,7 +132,10 @@ export function useWallClock({ reel, speed, first = () => ({ time: 0, playing: t
   };
   const toggle = () => {
     const now = clock.current;
-    if (!now.playing && now.time >= reel.length) now.time = 0;
+    if (!now.playing && now.time >= reel.length) {
+      now.time = 0;
+      moved.current = true;
+    }
     go(now.time, !now.playing);
     if (clock.current.playing) for (const { key } of partsAt(reel, reel.pieces, now.time)) void videos.current.get(key)?.play()?.catch(() => {});
   };
