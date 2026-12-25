@@ -6,6 +6,7 @@ import { useDrag } from "../ui/useDrag";
 import { useAccess } from "./access";
 import { HOME, INCIDENTS, SETTINGS, WALL, type Page } from "./address";
 import { openPath } from "./history";
+import { useLayout } from "./layout";
 import PageLink from "./PageLink";
 
 const MOST = 9;
@@ -49,11 +50,13 @@ interface RailProps {
 
 export default function Rail({ agent, name, page, incidents = INCIDENTS, activity, unchecked, alarm, onPull, onSignOut }: RailProps) {
   const admin = useAccess() === "admin";
+  const { rail } = useLayout();
+  const pullable = agent && rail === "bottom";
   const onIncidents = page === "incidents" || page === "grid";
   const drag = useDrag({ way: "up", onDrag: onPull, onDone: () => openPath(activity) });
   const account = useMemo(() => [{ label: "Sign out", icon: "user" as const, onSelect: onSignOut }], [onSignOut]);
   return (
-    <nav className={["rail", agent && "can-pull", alarm && "is-alarmed"].filter(Boolean).join(" ")} aria-label="Ruru" {...(agent ? drag : undefined)}>
+    <nav className={["rail", pullable && "can-pull", alarm && "is-alarmed"].filter(Boolean).join(" ")} aria-label="Ruru" {...(pullable ? drag : undefined)}>
       <PageLink extra to={admin ? HOME : INCIDENTS} className="rail-owl">
         <Owl mood="scanning" />
       </PageLink>
