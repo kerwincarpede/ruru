@@ -70,7 +70,7 @@ pub async fn again(files: Files, id: &str, ai: Ai, texts: Texts) -> Result<Asses
         }
         None => (
             assess::evidence(&incident, incident.ended.unwrap_or(incident.started)),
-            assess::choose(&incident),
+            assess::choose(&incident, |_| true),
         ),
     };
     let turn = assess::take_turn(&files, now()).map_err(assess::Refused::explain)?;

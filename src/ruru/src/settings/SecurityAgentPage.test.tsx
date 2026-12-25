@@ -14,6 +14,7 @@ const off: SecurityAgent = {
   cameras: [],
   alerts: true,
   detections: false,
+  before: 5,
   linkAddress: "",
   aiProvider: "none",
   aiModel: "",
@@ -134,6 +135,11 @@ describe("SecurityAgentPage", () => {
     click("checkbox", "Garage");
     click("checkbox", "Garage");
     type("Link address", "http://wall.local:8790");
+    type("Seconds before the trigger", "61");
+    click("button", "Save");
+    expect(await screen.findByText("Start from 0 to 60 seconds before the trigger.")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Seconds before the trigger" })).toHaveFocus();
+    type("Seconds before the trigger", "12");
     click("button", "Save");
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
     expect(last(calls)).toEqual({
@@ -145,6 +151,7 @@ describe("SecurityAgentPage", () => {
           cameras: ["front_door"],
           alerts: true,
           detections: true,
+          before: 12,
           linkAddress: "http://wall.local:8790",
           ai: { provider: "none", model: "", url: "", key: null },
           instructions: "Ruru's instructions",
@@ -221,7 +228,7 @@ describe("SecurityAgentPage", () => {
     type("Model", "company/eyes");
     type("API key", "secret");
     expect(screen.getByRole("button", { name: "Test the AI" })).toBeEnabled();
-    expect(screen.getByText(/Up to 6 pictures.*to OpenRouter and a company it picks/)).toBeInTheDocument();
+    expect(screen.getByText(/Up to 18 pictures.*to OpenRouter and a company it picks/)).toBeInTheDocument();
     part("What the AI is told");
     click("button", "Restore default: Live assessment instructions");
     expect(screen.getByLabelText("Live assessment instructions")).toHaveValue("Ruru's instructions");
@@ -438,7 +445,7 @@ describe("SecurityAgentPage", () => {
     type("Report model", "claude-haiku-5-5");
     type("Report instructions", "Be brief.");
     type("Days to keep", "7");
-    expect(screen.getByText(/Up to 25 pictures a report.*to Anthropic/)).toBeInTheDocument();
+    expect(screen.getByText(/Up to 28 pictures a report.*to Anthropic/)).toBeInTheDocument();
     click("button", "Save");
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
     expect(last(calls).payload).toMatchObject({

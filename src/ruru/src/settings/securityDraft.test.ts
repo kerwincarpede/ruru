@@ -36,6 +36,7 @@ const draft: SecurityDraft = {
   chosen: [],
   alerts: true,
   detections: false,
+  before: "5",
   linkAddress: "",
   ai: { provider: "none", model: "", url: "", key: "", instructions: "Judge", normal: "" },
   report: savedReportDraft(settings),
@@ -71,6 +72,8 @@ describe("what stops a save", () => {
   it("is found before asking Ruru", () => {
     expect(problemWith(draft)).toBeNull();
     expect(problemWith({ ...draft, alerts: false })).toMatchObject({ part: "watch", field: "security-alerts" });
+    for (const before of ["", "-1", "61", "2.5"]) expect(problemWith({ ...draft, before })).toMatchObject({ part: "before", field: "security-before" });
+    expect(problemWith({ ...draft, before: "0" })).toBeNull();
     expect(problemWith({ ...draft, report: { ...draft.report, keepDays: "0" } })).toMatchObject({ part: "keep", field: "report-keep" });
   });
 
@@ -84,6 +87,7 @@ describe("what stops a save", () => {
       ["Enter the Home Assistant token.", "home", "home-token"],
       ["Report instructions can have up to 4000 characters.", "told", undefined],
       ["What is normal at home can have up to 4000 characters.", "normal", "security-normal"],
+      ["Start from 0 to 60 seconds before the trigger.", "before", "security-before"],
       ["Keep reports from 1 to 365 days.", "keep", "report-keep"],
       ["Enter an Ollama URL starting with http:// or https://.", "ai", undefined],
       ["Save your Frigate URL before turning on the security agent.", null, undefined],

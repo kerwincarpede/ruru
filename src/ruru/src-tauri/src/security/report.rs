@@ -17,7 +17,7 @@ use super::{
     diagram::Diagram,
     frigate::{PastReview, Severity, Track},
     home::{self, Change},
-    incident::{Incident, Response, Shot, Still},
+    incident::{Incident, Response, Shot, Still, nearest_first},
     now, partial,
     post::{Post, Send},
     review, shrink,
@@ -31,6 +31,8 @@ const STILLS_A_CAMERA: usize = 4;
 const MOMENTS: usize = 9;
 const SAME_MOMENT: u64 = 2;
 const ELSEWHERE: usize = 3;
+const AT_THE_TRIGGER: u64 = 10;
+const LATEST_TRIGGERS: usize = 2;
 const HEIGHT: u32 = 360;
 const EVENTS: usize = 40;
 pub const OBSERVATIONS: usize = 20;
@@ -183,6 +185,37 @@ pub struct Report {
     pub activity: Vec<Change>,
     #[serde(default)]
     pub missed: bool,
+    #[serde(default)]
+    pub triggers: Vec<u64>,
+    #[serde(default)]
+    pub at_the_trigger: Vec<String>,
+}
+
+fn at_the_trigger(incident: &Incident) -> Vec<Still> {
+    let asked = &incident.requests;
+    let latest = asked.len().saturating_sub(LATEST_TRIGGERS).max(1);
+    let shown = asked.iter().take(1).chain(asked.iter().skip(latest));
+    let mut ranked: Vec<((bool, bool, usize), &Still)> = Vec::new();
+    for (turn, asked) in shown.enumerate() {
+        for camera in nearest_first(&incident.cameras, &asked.near) {
+            let stills = || incident.stills.iter().filter(|s| s.camera == *camera);
+            let then = stills()
+                .filter(|still| (asked.at..=asked.at + AT_THE_TRIGGER).contains(&still.shows))
+                .min_by_key(|still| still.shows);
+            let before = stills().find(|still| Some(still.shows) == asked.lead_up);
+            let far = !asked.near.contains(camera);
+            ranked.extend(then.map(|still| ((far, false, turn), still)));
+            ranked.extend(before.map(|still| ((far, true, turn), still)));
+        }
+    }
+    ranked.sort_by_key(|(rank, _)| *rank);
+    let mut chosen: Vec<Still> = Vec::new();
+    for (_, still) in ranked {
+        if chosen.len() < PICTURES && !chosen.contains(still) {
+            chosen.push(still.clone());
+        }
+    }
+    chosen
 }
 
 pub fn spread(stills: &[Still], count: usize) -> Vec<Still> {
@@ -243,6 +276,8 @@ impl Report {
             tracks: Vec::new(),
             activity: Vec::new(),
             missed: false,
+            triggers: Vec::new(),
+            at_the_trigger: Vec::new(),
         }
     }
 
@@ -257,6 +292,13 @@ impl Report {
             .map(|assessed| assessed.result.clone())
             .collect();
         assessments.drain(..assessments.len().saturating_sub(ASSESSMENTS));
+        let mut stills = at_the_trigger(incident);
+        let at_the_trigger = stills.iter().map(|still| still.token.clone()).collect();
+        let mut others = incident.stills.clone();
+        others.retain(|still| !stills.contains(still));
+        let room = PICTURES.saturating_sub(stills.len()).max(ELSEWHERE);
+        stills.extend(spread(&others, room));
+        stills.sort_by_key(|still| still.shows);
         Self {
             from: asked.fold(incident.started, u64::min),
             to: incident.ended.unwrap_or(now),
@@ -272,7 +314,9 @@ impl Report {
                     what: asked.what(),
                 })
                 .collect(),
-            stills: spread(&incident.stills, PICTURES),
+            stills,
+            at_the_trigger,
+            triggers: incident.requests.iter().map(|asked| asked.at).collect(),
             assessments,
             responses: incident.responses.clone(),
             activity: incident.activity.clone(),
@@ -384,18 +428,19 @@ impl Report {
 
     pub fn moments(&self) -> Vec<Shot> {
         let alerts = self.tracks.iter().any(|track| track.alert);
-        let mut wanted: Vec<(usize, u64, &str)> = self
+        let away = |at: u64| self.triggers.iter().map(|t| t.abs_diff(at)).min();
+        let mut wanted: Vec<_> = self
             .tracks
             .iter()
-            .filter(|track| track.alert || !alerts)
+            .filter(|track| track.alert || !alerts || track.is_near(&self.triggers))
             .flat_map(|track| {
                 let ranked = track.moments().into_iter().enumerate();
-                ranked.map(|(rank, at)| (rank, at, track.camera.as_str()))
+                ranked.map(|(rank, at)| (rank, away(at), at, track.camera.as_str()))
             })
             .collect();
         wanted.sort_unstable();
         let mut chosen: Vec<Shot> = Vec::new();
-        for (_, at, camera) in wanted {
+        for (.., at, camera) in wanted {
             let shot = Shot::recorded(camera, at);
             if chosen.len() < MOMENTS && !chosen.iter().any(|other| same_moment(other, camera, at))
             {
@@ -437,6 +482,8 @@ impl Report {
                 .iter()
                 .any(|shot| same_moment(shot, &still.camera, still.shows))
         };
+        let at_the_trigger = self.at_the_trigger.clone();
+        let stays = |still: &Still| shown(still) || at_the_trigger.contains(&still.token);
         let followed: BTreeSet<String> = self
             .stills
             .iter()
@@ -448,8 +495,8 @@ impl Report {
         }
         let (mut kept, others): (Vec<Still>, Vec<Still>) = std::mem::take(&mut self.stills)
             .into_iter()
-            .filter(|still| shown(still) || !followed.contains(&still.camera))
-            .partition(shown);
+            .filter(|still| stays(still) || !followed.contains(&still.camera))
+            .partition(stays);
         let room = PICTURES.saturating_sub(kept.len()).max(ELSEWHERE);
         kept.extend(spread(&others, room));
         kept.sort_by_key(|still| still.shows);
@@ -970,6 +1017,7 @@ pub mod tests {
         spent,
         store::TestDir,
         testing::{request, server},
+        wire::Request,
     };
 
     pub const ANSWER: &str = r#"{
@@ -1213,6 +1261,7 @@ pub mod tests {
         let mut report = followed();
         let mut dog = track("dog", "yard", 1000, 1015);
         dog.alert = false;
+        dog.object = "dog".into();
         report.tracks.push(dog);
         let moments = report.moments();
         let times = |camera: &str| -> Vec<u64> {
@@ -1246,6 +1295,53 @@ pub mod tests {
         worried.keep_moments(&moments);
         assert_eq!(worried.stills.len(), 16, "all, after a live warning");
         assert!(worried.evidence().contains("They climb."));
+    }
+
+    #[test]
+    fn the_pictures_at_the_alarm_always_stay() {
+        let trigger = 10_000;
+        let far = ["back", "bins", "braai", "drive", "front", "door", "garage"];
+        let cameras: Vec<String> = far.iter().chain(&["gate"]).map(|c| (*c).into()).collect();
+        let mut engine = Engine::default();
+        engine.before = 5;
+        let asked = Request {
+            near: vec!["gate".into()],
+            minutes: 10,
+            ..request("Gate beam")
+        };
+        engine.request(&cameras, &asked, trigger, || "10000-ab".into());
+        let mut incident = engine.take_changed().remove(0);
+        for (place, camera) in cameras.iter().enumerate() {
+            for at in [9400, 9600, 9800, 9995, 10_001, 10_013, 10_060] {
+                let token = format!("{place}{at:030x}");
+                let still = Still {
+                    token,
+                    ..still(camera, at)
+                };
+                incident.stills.push(still);
+            }
+        }
+        let mut report = Report::of_incident(&incident, 10_200);
+        let at_the_gate = |report: &Report| -> Vec<u64> {
+            let gate = report.stills.iter().filter(|still| still.camera == "gate");
+            gate.map(|still| still.shows).collect()
+        };
+        assert!(at_the_gate(&report).starts_with(&[9995, 10_001]));
+        assert_eq!(report.stills.len(), PICTURES + ELSEWHERE);
+        let here = |track: Track, alert| Track { alert, ..track };
+        report.tracks = vec![
+            here(track("early", "gate", 9780, 9800), true),
+            here(track("beam", "gate", 9982, 9990), false),
+        ];
+        let moments = report.moments();
+        assert_eq!(moments[0], Shot::recorded("gate", 9990), "nearest first");
+        report.stills.push(still("gate", 9990));
+        report.keep_moments(&moments);
+        let kept = at_the_gate(&report);
+        assert!([9990, 9995, 10_001].iter().all(|at| kept.contains(at)));
+
+        let saved: Report = serde_json::from_str(&json!(report).to_string()).unwrap();
+        assert_eq!(saved.at_the_trigger, report.at_the_trigger);
     }
 
     #[test]

@@ -254,6 +254,7 @@ pub fn request(reason: &str) -> Request {
     Request {
         cameras: Vec::new(),
         group: None,
+        near: Vec::new(),
         minutes: 1,
         reason: reason.into(),
     }

@@ -777,7 +777,7 @@ impl Agent {
         self.engine.ai = self.config.ai.chosen();
         self.engine.alarm(&cameras, alarm, || Store::new_id(now));
         self.checks.follow(self.engine.open());
-        self.checks.scan(&cameras, true);
+        self.checks.scan(&cameras, &[], true);
     }
 
     fn stop_writing(&mut self) {
@@ -1131,11 +1131,17 @@ impl Agent {
         match request.resolve(self.layout.as_ref()) {
             Ok(cameras) => {
                 let now = now();
+                let (near, unknown) = request.nearest(&cameras);
                 self.engine
                     .request(&cameras, request, now, || Store::new_id(now));
                 self.checks.follow(self.engine.open());
-                self.checks.scan(&cameras, false);
-                self.fault("request", None);
+                self.checks.scan(&cameras, &near, false);
+                self.fault(
+                    "request",
+                    unknown.map(|name| {
+                        format!("A request says {name} is near, but does not ask about it.")
+                    }),
+                );
             }
             Err(err) => self.fault("request", Some(err)),
         }
@@ -1232,7 +1238,8 @@ impl Agent {
         let jpeg = match result {
             Ok(jpeg) => jpeg,
             Err(err) => {
-                self.engine.shot_failed(&incident, &shot, err.unreachable);
+                self.engine
+                    .shot_failed(&incident, &shot, err.unreachable, now());
                 if shot.at.is_none() || err.unreachable {
                     self.fault("still", Some(err.message));
                 }
@@ -1263,7 +1270,7 @@ impl Agent {
                 self.fault("storage", None);
             }
             Err(err) => {
-                self.engine.shot_failed(&incident, &shot, false);
+                self.engine.shot_failed(&incident, &shot, false, now());
                 self.fault(
                     "storage",
                     Some(format!("A still could not be saved: {err}")),
@@ -1288,6 +1295,7 @@ impl Agent {
             self.engine.holding = !self.people_known;
             self.reporter.holding = !self.people_known;
             self.engine.ai = self.config.ai.chosen();
+            self.engine.before = self.config.before.into();
             self.checks.follow(self.engine.open());
             if let Some(started) = self.engine.open().map(|open| open.started) {
                 let from = started.saturating_sub(home::BEFORE);
@@ -1348,7 +1356,7 @@ impl Agent {
             doing.insert(id.to_string(), (what, 0));
         }
         if self.config.frigate_url.is_some()
-            && let Some((id, _)) = self.engine.next_shot()
+            && let Some((id, _)) = self.engine.next_shot(now())
             && self
                 .engine
                 .open()
@@ -1409,6 +1417,7 @@ impl Agent {
             self.gathering = true;
             let (id, cameras) = (report.id.clone(), report.cameras.clone());
             let (from, to) = (report.from, report.to);
+            let triggers = report.triggers.clone();
             let (http, events) = (self.http.clone(), self.events.clone());
             let base = self.config.frigate_url.clone();
             async_runtime::spawn(async move {
@@ -1421,7 +1430,7 @@ impl Agent {
                     .await
                     .map_err(|err| err.to_string());
                 let tracks = match &found {
-                    Ok(_) => frigate::tracks(&http, &base, &cameras, from, to).await,
+                    Ok(_) => frigate::tracks(&http, &base, &cameras, from, to, &triggers).await,
                     Err(_) => Ok(Vec::new()),
                 };
                 let tracks = tracks.unwrap_or_else(|err| {
@@ -1623,7 +1632,7 @@ impl Agent {
         let Some(base) = self.config.frigate_url.clone() else {
             return;
         };
-        let next = self.engine.next_shot();
+        let next = self.engine.next_shot(now());
         let Some((incident, shot)) = next.or_else(|| self.reporter.next_shot()) else {
             return;
         };
@@ -1761,6 +1770,7 @@ impl Agent {
             base: self.config.frigate_url.clone(),
             files: self.files.clone(),
             since: armed_since,
+            before: self.config.before.into(),
         };
         let (events, ai, texts) = (
             self.events.clone(),
@@ -1773,8 +1783,7 @@ impl Agent {
         let (seen, earlier) = match &check.subject {
             Subject::Camera(camera) => (seen_on(&incident, camera), Vec::new()),
             Subject::Scan { cameras, .. } => {
-                let mut earlier = assess::choose(&incident);
-                earlier.retain(|still| {
+                let earlier = assess::choose(&incident, |still| {
                     cameras.contains(&still.camera)
                         && armed_since.is_none_or(|at| still.shows >= at)
                 });
@@ -2559,6 +2568,71 @@ mod tests {
     }
 
     #[test]
+    fn a_request_looks_first_at_the_nearest_camera_and_again_with_its_lead_up() {
+        async_runtime::block_on(async {
+            let mut stand = stand(None).await;
+            let cameras = [
+                "back", "bins", "braai", "drive", "front", "door", "garage", "gate",
+            ];
+            let layout: serde_json::Map<_, _> = cameras
+                .iter()
+                .map(|camera| ((*camera).into(), json!({})))
+                .collect();
+            let layout = json!({ "cameras": layout }).to_string();
+            let early = std::cell::Cell::new(true);
+            let (frigate, _) = server(move |line| {
+                if line.contains("/api/config") {
+                    return layout.clone().into_bytes();
+                }
+                if line.contains("/gate/recordings/") && early.replace(false) {
+                    return b"not recorded yet".to_vec();
+                }
+                JPEG.into()
+            })
+            .await;
+            let reply = json!({ "choices": [{ "message": { "content":
+                crate::security::testing::answer("no", "none").to_string() } }] })
+            .to_string();
+            let (ai, mut asked) = server(move |_| reply.clone().into_bytes()).await;
+            let mut config = stand.files.config().unwrap();
+            config.frigate_url = Some(frigate);
+            config.ai = home_config().ai;
+            config.ai.url = ai;
+            stand.files.save_config(&config).unwrap();
+            let agent = tokio::spawn(serve(stand.files.clone()));
+            stand.hear("cameras/attributes", "\"near\"").await;
+            stand.hear("availability", "online").await;
+            let request = json!({
+                "cameras": cameras, "near": ["gate"], "minutes": 10, "reason": "Gate beam",
+            });
+            let topic = "ruru/0123456789ab/security/request";
+            stand
+                .publish
+                .send((topic.into(), request.to_string()))
+                .unwrap();
+            let mut pictures = Vec::new();
+            for turn in ["the first look", "the second", "the third", "the lead-up"] {
+                let question = within(turn, asked.recv()).await;
+                let shown: Vec<String> = question
+                    .split("Picture ")
+                    .skip(1)
+                    .filter_map(|rest| Some(rest.split_once(": ")?.1.split(" at ").next()?.into()))
+                    .collect();
+                pictures.push(shown);
+            }
+            assert!(pictures[0].len() > 2);
+            for near in [&pictures[0], &pictures[3]] {
+                assert!(near.iter().all(|camera| camera == "Gate"), "{near:?}");
+            }
+            for far in &pictures[1..3] {
+                assert!(!far.is_empty() && !far.contains(&"Gate".into()), "{far:?}");
+            }
+            assert!(pictures[3].len() > pictures[0].len());
+            agent.abort();
+        });
+    }
+
+    #[test]
     fn a_response_after_the_report_is_kept_with_the_incident() {
         for state in [Delivery::Sent, Delivery::Waiting] {
             let dir = TestDir::new();
@@ -2669,7 +2743,7 @@ mod tests {
             agent
                 .engine
                 .request(&["yard".into()], &request, start, || id.clone());
-            while let Some((_, shot)) = agent.engine.next_shot() {
+            while let Some((_, shot)) = agent.engine.next_shot(now()) {
                 let still = Still {
                     token: agent.store.save_still(&id, JPEG).unwrap(),
                     camera: "yard".into(),
@@ -2773,7 +2847,7 @@ mod tests {
                 .request(&cameras, &request, start, || id.clone());
             agent.tell(start);
             assert_eq!(what(&id), Some((What::Pictures, 0)));
-            let (_, shot) = agent.engine.next_shot().unwrap();
+            let (_, shot) = agent.engine.next_shot(now()).unwrap();
             let still = Still {
                 token: agent.store.save_still(&id, JPEG).unwrap(),
                 camera: "yard".into(),
@@ -3437,8 +3511,8 @@ mod tests {
             let check = next_check(&mut agent, now());
             agent.checked(&check, answered(person), now());
             agent.engine.drop_reviews(now(), |_| false);
-            while let Some((id, shot)) = agent.engine.next_shot() {
-                agent.engine.shot_failed(&id, &shot, false);
+            while let Some((id, shot)) = agent.engine.next_shot(now()) {
+                agent.engine.shot_failed(&id, &shot, false, now());
             }
             agent.engine.tick(now() + 3600, &[]);
             assert!(agent.engine.open().is_none());

@@ -12,6 +12,7 @@ export interface SecurityDraft {
   chosen: string[];
   alerts: boolean;
   detections: boolean;
+  before: string;
   linkAddress: string;
   ai: AiDraft;
   report: ReportDraft;
@@ -22,6 +23,7 @@ export const SHOWN_PARTS = [
   { part: "ai", title: "Looks while it happens" },
   { part: "reports", title: "Reports" },
   { part: "normal", title: "What is normal at home" },
+  { part: "before", title: "Seconds before the trigger" },
   { part: "keep", title: "Days to keep" },
 ] as const;
 
@@ -48,6 +50,7 @@ export function draftOf(saved: SecurityAgent): SecurityDraft {
     chosen: saved.cameras,
     alerts: saved.alerts,
     detections: saved.detections,
+    before: String(saved.before),
     linkAddress: saved.linkAddress,
     ai: savedDraft(saved),
     report: savedReportDraft(saved.report),
@@ -55,9 +58,11 @@ export function draftOf(saved: SecurityAgent): SecurityDraft {
   };
 }
 
-export function inputOf({ everyCamera, chosen, ai, report, home, ...rest }: SecurityDraft): SecurityInput {
-  return { ...rest, cameras: everyCamera ? [] : chosen, ai: aiInput(ai), instructions: ai.instructions, normal: ai.normal, report: reportInput(report), home: homeInput(home) };
+export function inputOf({ everyCamera, chosen, before, ai, report, home, ...rest }: SecurityDraft): SecurityInput {
+  return { ...rest, cameras: everyCamera ? [] : chosen, before: beforeOf(before) ?? 0, ai: aiInput(ai), instructions: ai.instructions, normal: ai.normal, report: reportInput(report), home: homeInput(home) };
 }
+
+const beforeOf = (text: string) => wholeNumber(text, 0, 60);
 
 export const reportProvider = ({ ai, report }: SecurityDraft) => (report.ai ?? ai).provider;
 
@@ -80,6 +85,7 @@ function pieces(draft: SecurityDraft): Record<"switch" | Exclude<Part, "sent" | 
     normal: ai.normal,
     told: [ai.instructions, instructions],
     delivery: [draft.linkAddress, gotify, homeAssistant, email, mail],
+    before: beforeOf(draft.before) ?? draft.before,
     keep: keepDays,
   };
 }
@@ -95,7 +101,7 @@ export interface Problem {
   message: string;
 }
 
-export function problemWith({ everyCamera, chosen, alerts, detections, ai, report, home }: SecurityDraft): Problem | null {
+export function problemWith({ everyCamera, chosen, alerts, detections, before, ai, report, home }: SecurityDraft): Problem | null {
   if (!alerts && !detections) return { part: "watch", field: "security-alerts", message: "Choose Alerts, Detections or both." };
   if (!everyCamera && chosen.length === 0) return { part: "watch", field: "security-every-camera", message: "Choose at least one camera, or All cameras." };
   if (home.url.trim() && home.alarm && !home.everyCamera && home.chosen.length === 0) {
@@ -108,6 +114,7 @@ export function problemWith({ everyCamera, chosen, alerts, detections, ai, repor
   ].find(({ model, used }) => used && model.trim() && modelProblem(model, ""));
   if (spaced) return { part: spaced.part, field: spaced.field, message: "A model’s name has no spaces." };
   if (report.review && !report.reviewer.trim()) return { part: "reports", field: "reviewer-model", message: "Enter the reviewer model, or turn off the second AI." };
+  if (beforeOf(before) === null) return { part: "before", field: "security-before", message: "Start from 0 to 60 seconds before the trigger." };
   if (wholeNumber(report.keepDays, 1, 365) === null) return { part: "keep", field: "report-keep", message: "Keep reports from 1 to 365 days." };
   return null;
 }
@@ -130,6 +137,7 @@ const SIGNS: [RegExp, Part, string?][] = [
   [/instructions/i, "told"],
   [/reviewer/i, "reports", "reviewer-model"],
   [/AI for reports/i, "reports", "report-ai"],
+  [/before the trigger/i, "before", "security-before"],
   [/\bdays\b/i, "keep", "report-keep"],
 ];
 

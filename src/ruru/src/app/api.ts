@@ -572,6 +572,7 @@ export interface SecurityAgent {
   cameras: string[];
   alerts: boolean;
   detections: boolean;
+  before: number;
   linkAddress: string;
   aiProvider: AiProvider;
   aiModel: string;
@@ -593,6 +594,7 @@ export interface SecurityInput {
   cameras: string[];
   alerts: boolean;
   detections: boolean;
+  before: number;
   linkAddress: string;
   ai: AiInput;
   instructions: string;

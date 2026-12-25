@@ -280,11 +280,12 @@ pub(super) fn local(at: u64, format: &str) -> String {
         .unwrap_or_default()
 }
 
-pub fn choose(incident: &Incident) -> Vec<Still> {
-    let mut newest: Vec<&Still> = incident.stills.iter().collect();
-    newest.sort_by_key(|still| std::cmp::Reverse(still.shows));
+pub fn choose(incident: &Incident, wanted: impl Fn(&Still) -> bool) -> Vec<Still> {
+    let asked = incident.requests.last().map_or(u64::MAX, |asked| asked.at);
+    let mut nearest: Vec<&Still> = incident.stills.iter().filter(|s| wanted(s)).collect();
+    nearest.sort_by_key(|still| still.shows.abs_diff(asked));
     let mut ranked: Vec<(usize, &Still)> = Vec::new();
-    for still in newest {
+    for still in nearest {
         let round = ranked
             .iter()
             .filter(|(_, other)| other.camera == still.camera)
@@ -719,7 +720,7 @@ mod tests {
             .map(|step| still("yard", 1000 + step))
             .chain([still("gate", 900), still("door", 950)])
             .collect();
-        let chosen: Vec<_> = choose(&incident(stills))
+        let chosen: Vec<_> = choose(&incident(stills), |_| true)
             .into_iter()
             .map(|still| still.token)
             .collect();
@@ -728,12 +729,26 @@ mod tests {
             [
                 "gate-900",
                 "door-950",
-                "yard-1004",
-                "yard-1005",
-                "yard-1006",
-                "yard-1007"
-            ]
+                "yard-1000",
+                "yard-1001",
+                "yard-1002",
+                "yard-1003"
+            ],
+            "the nearest to the request"
         );
+    }
+
+    #[test]
+    fn other_cameras_never_crowd_out_the_pictures_of_the_group() {
+        let far = ["back", "bins", "braai", "drive", "front", "garage"];
+        let stills = far
+            .iter()
+            .flat_map(|camera| [still(camera, 1000), still(camera, 995)])
+            .chain([800, 600, 400, 995, 1001].map(|at| still("gate", at)))
+            .collect();
+        let chosen = choose(&incident(stills), |still| still.camera == "gate");
+        let shown: Vec<_> = chosen.iter().map(|still| still.shows).collect();
+        assert_eq!(shown, [400, 600, 800, 995, 1001]);
     }
 
     #[test]

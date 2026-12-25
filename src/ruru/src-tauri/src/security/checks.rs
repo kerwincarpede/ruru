@@ -49,6 +49,15 @@ struct Watch {
     failing: Option<(u64, u32)>,
     package: Option<Arc<Package>>,
     again: bool,
+    order: usize,
+    near: Near,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Near {
+    No,
+    Yes,
+    LookedTwice,
 }
 
 #[derive(Debug, Default)]
@@ -71,20 +80,31 @@ impl Checks {
             && incident.assessments.is_empty()
         {
             let alarm = incident.requests.iter().any(|asked| asked.minutes == 0);
-            self.scan(&incident.cameras, alarm);
+            self.scan(&incident.cameras, incident.near(), alarm);
         }
     }
 
-    pub fn scan(&mut self, cameras: &[String], alarm: bool) {
-        for cameras in cameras.chunks(SCANNED) {
+    pub fn scan(&mut self, cameras: &[String], near: &[String], alarm: bool) {
+        let rest: Vec<String> = cameras
+            .iter()
+            .filter(|camera| !near.contains(camera))
+            .cloned()
+            .collect();
+        let groups = near.chunks(SCANNED).chain(rest.chunks(SCANNED));
+        for (order, cameras) in groups.enumerate() {
             let subject = Subject::Scan {
                 cameras: cameras.to_vec(),
                 alarm,
             };
+            let near = if near.contains(&cameras[0]) {
+                Near::Yes
+            } else {
+                Near::No
+            };
             match self.watches.get_mut(&subject) {
                 Some(watch) if watch.stage == Stage::Asking => watch.again |= alarm,
                 _ => {
-                    self.watches.insert(subject, Watch::new());
+                    self.watches.insert(subject, Watch::scan(order, near));
                 }
             }
         }
@@ -96,11 +116,13 @@ impl Checks {
         }
         let mut due = Vec::new();
         for (subject, watch) in &self.watches {
-            if let Subject::Scan { alarm, .. } = subject
+            if let Subject::Scan { alarm, cameras } = subject
                 && (*alarm || incident.pictures_are_in(now))
-                && watch.is_due(now, false, *alarm)
+                && (watch.is_due(now, false, *alarm)
+                    || (watch.may_look_twice() && incident.has_new_lead_up(cameras)))
             {
-                due.push((*alarm, watch.begun, self.check(subject, *alarm)));
+                let check = self.check(subject, *alarm);
+                due.push((*alarm, watch.begun, watch.order, check));
             }
         }
         let mut cameras: BTreeMap<&str, (bool, bool, u64)> = BTreeMap::new();
@@ -120,11 +142,11 @@ impl Checks {
             };
             if is_due {
                 let begun = watch.map_or(0, |watch| watch.begun);
-                due.push((alarm, begun, self.check(&subject, alarm)));
+                due.push((alarm, begun, usize::MAX, self.check(&subject, alarm)));
             }
         }
-        due.sort_by_key(|(alarm, begun, _)| (!alarm, *begun));
-        due.into_iter().map(|(_, _, check)| check).collect()
+        due.sort_by_key(|(alarm, begun, order, _)| (!alarm, *begun, *order));
+        due.into_iter().map(|(.., check)| check).collect()
     }
 
     fn check(&self, subject: &Subject, alarm: bool) -> Check {
@@ -144,6 +166,9 @@ impl Checks {
             .watches
             .entry(check.subject.clone())
             .or_insert_with(Watch::new);
+        if watch.may_look_twice() {
+            watch.near = Near::LookedTwice;
+        }
         watch.stage = Stage::Asking;
         watch.asked = now;
         if check.package.is_none() {
@@ -228,13 +253,34 @@ impl Watch {
             failing: None,
             package: None,
             again: false,
+            order: 0,
+            near: Near::No,
+        }
+    }
+
+    fn scan(order: usize, near: Near) -> Self {
+        Self {
+            order,
+            near,
+            ..Self::new()
         }
     }
 
     fn look_again(&mut self) {
         if self.again {
-            *self = Self::new();
+            *self = Self::scan(self.order, self.near);
         }
+    }
+
+    fn may_look_twice(&self) -> bool {
+        let found_nothing = matches!(
+            self.stage,
+            Stage::Answered {
+                confirmed: None,
+                ..
+            }
+        );
+        self.near == Near::Yes && found_nothing
     }
 
     fn is_due(&self, now: u64, wanted: bool, alarm: bool) -> bool {
@@ -295,8 +341,9 @@ mod tests {
     use super::*;
     use crate::security::{
         frigate::{ReviewEvent, Severity, Stage as Heard},
-        incident::Engine,
+        incident::{Engine, Still},
         testing::request,
+        wire::Request,
     };
 
     fn event(id: &str, camera: &str, stage: Heard, object: &str) -> ReviewEvent {
@@ -400,11 +447,11 @@ mod tests {
                 due.retain(|check| matches!(check.subject, Subject::Scan { .. }));
                 due
             };
-            checks.scan(&cameras, true);
+            checks.scan(&cameras, &[], true);
             let first = scans(&checks, 1000).remove(0);
             checks.begun(&first, 1000);
             for at in 1001..1004 {
-                checks.scan(&cameras, true);
+                checks.scan(&cameras, &[], true);
                 assert!(scans(&checks, at).is_empty(), "one at a time");
             }
             let package = Some(Arc::new(Package {
@@ -425,7 +472,7 @@ mod tests {
             assert!(scans(&checks, 2000).is_empty(), "three alarms, two looks");
         }
         let mut checks = following(&seen);
-        checks.scan(&cameras, false);
+        checks.scan(&cameras, &[], false);
         let asked = checks.check(
             &Subject::Scan {
                 cameras: cameras.to_vec(),
@@ -434,7 +481,7 @@ mod tests {
             false,
         );
         checks.begun(&asked, 1000);
-        checks.scan(&cameras, false);
+        checks.scan(&cameras, &[], false);
         checks.answered(&asked, false, 1010);
         assert_eq!(checks.due(&seen, 1010, |_| true).len(), 1, "only an alarm");
     }
@@ -493,6 +540,66 @@ mod tests {
     }
 
     #[test]
+    fn the_nearest_camera_is_asked_first_and_once_more_with_its_lead_up() {
+        let cameras: Vec<String> = [
+            "back", "bins", "braai", "drive", "front", "door", "garage", "gate",
+        ]
+        .map(String::from)
+        .into();
+        let asked = Request {
+            near: vec!["gate".into()],
+            ..request("Gate beam")
+        };
+        let still = |shows: u64| Still {
+            token: shows.to_string(),
+            camera: "gate".into(),
+            shows,
+            saved: 1000,
+            close: false,
+        };
+        let subjects = |due: &[Check]| -> Vec<Vec<String>> {
+            due.iter()
+                .map(|check| match &check.subject {
+                    Subject::Scan { cameras, .. } => cameras.clone(),
+                    Subject::Camera(camera) => vec![camera.clone()],
+                })
+                .collect()
+        };
+        for confirmed in [false, true] {
+            let mut engine = Engine::default();
+            engine.before = 5;
+            engine.request(&cameras, &asked, 1000, || "a".into());
+            let mut seen = engine.open().unwrap().clone();
+            let mut checks = following(&seen);
+            let due = checks.due(&seen, 1003, |_| false);
+            assert_eq!(
+                subjects(&due),
+                [&cameras[7..], &cameras[..6], &cameras[6..7]]
+            );
+            for check in &due {
+                checks.begun(check, 1003);
+                checks.answered(check, confirmed, 1010);
+            }
+            assert!(checks.due(&seen, 1012, |_| false).is_empty());
+            while let Some((id, shot)) = engine.next_shot(1015) {
+                let shows = shot.at.unwrap_or(1001);
+                engine.shot_saved(&id, &shot, still(shows));
+            }
+            seen = engine.open().unwrap().clone();
+            let again = checks.due(&seen, 1016, |_| false);
+            if confirmed {
+                assert!(again.is_empty(), "it is known already");
+                continue;
+            }
+            assert_eq!(subjects(&again), [&cameras[7..]]);
+            checks.begun(&again[0], 1016);
+            assert!(checks.due(&seen, 1017, |_| false).is_empty());
+            checks.answered(&again[0], false, 1020);
+            assert!(checks.due(&seen, 2000, |_| false).is_empty(), "only once");
+        }
+    }
+
+    #[test]
     fn a_scan_covers_every_camera_once_and_is_picked_up_after_a_restart() {
         let cameras: Vec<String> = (0..8).map(|n| format!("camera_{n}")).collect();
         let mut engine = Engine::default();
@@ -511,7 +618,7 @@ mod tests {
             checks.answered(check, false, 1010);
         }
         assert!(checks.due(&asked, 2000, |_| false).is_empty());
-        checks.scan(&cameras[..1], true);
+        checks.scan(&cameras[..1], &[], true);
         assert!(checks.due(&asked, 2000, |_| false)[0].alarm);
         checks.follow(None);
         assert!(!checks.busy(2000));

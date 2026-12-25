@@ -2,7 +2,10 @@ use std::{collections::BTreeMap, time::Duration};
 
 use serde::{Deserialize, Serialize};
 
-use super::incident::{Shot, Still};
+use super::{
+    checks::{is_person, is_vehicle},
+    incident::{Shot, Still},
+};
 use crate::{
     frigate::{FrigateError, get},
     settings::valid_camera_name,
@@ -17,6 +20,7 @@ const FRAME_HEIGHT: &str = "1080";
 const LESSER: usize = 2;
 const POINTS: usize = 6;
 const TRACK_REACH: u64 = 60;
+const AT_THE_TRIGGER: u64 = 15;
 const LIVE_TIMEOUT: Duration = Duration::from_secs(4);
 const RECORDED_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -293,6 +297,24 @@ pub struct Track {
 }
 
 impl Track {
+    pub fn is_near(&self, triggers: &[u64]) -> bool {
+        let matters = self.alert || is_person(&self.object) || is_vehicle(&self.object);
+        matters && self.away(triggers) <= AT_THE_TRIGGER
+    }
+
+    fn away(&self, triggers: &[u64]) -> u64 {
+        let ended = self.ended.unwrap_or(u64::MAX);
+        triggers
+            .iter()
+            .map(|at| {
+                self.started
+                    .saturating_sub(*at)
+                    .max(at.saturating_sub(ended))
+            })
+            .min()
+            .unwrap_or(u64::MAX)
+    }
+
     pub fn points(&self) -> Vec<Point> {
         let last = self.path.len().saturating_sub(1);
         let count = self.path.len().min(POINTS);
@@ -350,6 +372,7 @@ fn parse_tracks(
     cameras: &[String],
     from: u64,
     to: u64,
+    triggers: &[u64],
 ) -> Result<Vec<Track>, FrigateError> {
     let items: Vec<serde_json::Value> =
         serde_json::from_str(text).map_err(|err| FrigateError::Parse(err.to_string()))?;
@@ -391,10 +414,23 @@ fn parse_tracks(
         })
         .filter(|track| track.started <= to && track.ended.is_none_or(|end| end >= from))
         .collect();
-    tracks.sort_by_key(|track| (!track.alert, track.started));
-    let alerts = tracks.iter().filter(|track| track.alert).count();
-    let room = if alerts == 0 { TRACKS } else { alerts + LESSER };
-    tracks.truncate(room.min(TRACKS));
+    tracks.sort_by_key(|track| {
+        (
+            !track.is_near(triggers),
+            !track.alert,
+            !is_person(&track.object),
+            track.away(triggers),
+            track.started,
+        )
+    });
+    if tracks.iter().any(|track| track.alert) {
+        let mut lesser = 0;
+        tracks.retain(|track| {
+            lesser += usize::from(!track.alert && !track.is_near(triggers));
+            track.alert || track.is_near(triggers) || lesser <= LESSER
+        });
+    }
+    tracks.truncate(TRACKS);
     tracks.sort_by_key(|track| track.started);
     Ok(tracks)
 }
@@ -405,6 +441,7 @@ pub async fn tracks(
     cameras: &[String],
     from: u64,
     to: u64,
+    triggers: &[u64],
 ) -> Result<Vec<Track>, FrigateError> {
     let query = url::form_urlencoded::Serializer::new(String::new())
         .append_pair("cameras", &cameras.join(","))
@@ -414,7 +451,8 @@ pub async fn tracks(
         .append_pair("limit", "60")
         .finish();
     let path = format!("/api/events?{query}");
-    parse_tracks(&get(client, base, &path).await?, cameras, from, to)
+    let found = get(client, base, &path).await?;
+    parse_tracks(&found, cameras, from, to, triggers)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -725,14 +763,52 @@ mod tests {
         ];
         items.extend((0..4).map(|at| item(&format!("1.{at}"), "yard", 1000.0, None)));
         let text = serde_json::Value::from(items).to_string();
-        let tracks = parse_tracks(&text, &["yard".into()], 1000, 1100).unwrap();
+        let tracks = parse_tracks(&text, &["yard".into()], 1000, 1100, &[]).unwrap();
         assert_eq!(tracks.len(), 3, "one alert and two others");
         let alert = &tracks[2];
         assert_eq!((alert.id.as_str(), alert.best), ("9.a", 1015));
         let at = |at, x, y| Point { at, x, y };
         assert_eq!(alert.points(), [at(1010, 12, 100), at(1022, 50, 50)]);
         assert_eq!(alert.moments(), [1015, 1010, 1022]);
-        assert!(parse_tracks("{}", &[], 0, 1).is_err());
+        assert!(parse_tracks("{}", &[], 0, 1, &[]).is_err());
+    }
+
+    #[test]
+    fn who_was_there_at_the_trigger_is_kept_over_who_came_first() {
+        let trigger = 10_000;
+        let item = |id: &str, camera: &str, label: &str, start: u64, end: u64, alert: bool| {
+            serde_json::json!({
+                "id": id, "camera": camera, "label": label, "start_time": start,
+                "end_time": end,
+                "data": { "max_severity": alert.then_some("alert") },
+            })
+        };
+        let mut items: Vec<_> = (0..8)
+            .map(|n| {
+                let start = trigger - 600 + n * 50;
+                item(
+                    &format!("{n}.a"),
+                    "yard",
+                    "person",
+                    start,
+                    start + 100,
+                    true,
+                )
+            })
+            .collect();
+        items.push(item("gate.a", "gate", "person", 9982, 10_006, false));
+        items.push(item("dog.a", "gate", "dog", 9990, 10_004, false));
+        let text = serde_json::Value::from(items).to_string();
+        let cameras = ["yard".into(), "gate".into()];
+        let ids = |triggers: &[u64]| -> Vec<String> {
+            let found = parse_tracks(&text, &cameras, 9400, 10_100, triggers).unwrap();
+            found.into_iter().map(|track| track.id).collect()
+        };
+        assert_eq!(
+            ids(&[trigger]),
+            ["3.a", "4.a", "5.a", "6.a", "7.a", "gate.a"]
+        );
+        assert_eq!(ids(&[]), ["0.a", "1.a", "2.a", "3.a", "4.a", "5.a"]);
     }
 
     #[test]
