@@ -1,6 +1,6 @@
 import type { IncidentItem } from "../../app/api";
 import { cameraLabel } from "../../app/frigate";
-import { dateValue } from "../../app/times";
+import { dateValue, midnight } from "../../app/times";
 import { causeOf } from "../cause";
 import { ofKind, type Kind } from "../checks";
 import { cameraNames, levelLabel, THREATS, type ThreatFilter } from "../incidentData";
@@ -34,7 +34,14 @@ export function cameraOptions(items: IncidentItem[], chosen: string): Option[] {
 }
 
 export function dayOptions(items: IncidentItem[], chosen: string, now: number): Option[] {
-  const days = new Map(items.map(({ started }) => [dateValue(started), dayWords(started, now)]));
+  const days = new Map<string, string>();
+  for (const { started, ended } of items) {
+    const last = ended ?? now;
+    for (let day = midnight(started); day <= last; day = midnight(day, 1)) {
+      const value = dateValue(day);
+      if (!days.has(value)) days.set(value, dayWords(day, now));
+    }
+  }
   const options = [...days].map(([value, label]) => ({ value, label }));
   return [{ value: ANYTHING, label: "Any day" }, ...missing(options, chosen, (day) => dayWords(new Date(`${day}T12:00`).getTime() / 1000, now)).sort((a, b) => b.value.localeCompare(a.value))];
 }
