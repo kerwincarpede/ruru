@@ -30,6 +30,10 @@ interface Hands {
 export function useHands({ area, token, first, last, onTurn }: Hands) {
   const [seen, setSeen] = useState<{ token: string; view: View }>({ token, view: WHOLE });
   const now = useRef(seen);
+  if (seen.token !== token) setSeen({ token, view: WHOLE });
+  useEffect(() => {
+    if (now.current.token !== token) now.current = { token, view: WHOLE };
+  }, [token]);
   const [swiped, setSwiped] = useState(0);
   const [held, setHeld] = useState(false);
   const hand = useRef<Hand>({ points: new Map(), from: { x: 0, y: 0, at: 0 }, moved: false, pinched: false, tapped: null });
@@ -65,6 +69,7 @@ export function useHands({ area, token, first, last, onTurn }: Hands) {
     latest.current = {
       onWheel: (event) => {
         event.preventDefault();
+        if (event.deltaY === 0) return;
         zoomBy(event.deltaY < 0 ? 1.2 : 1 / 1.2, middleOf({ x: event.clientX, y: event.clientY }));
       },
       onKey: (event) => {

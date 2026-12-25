@@ -267,10 +267,22 @@ describe("the larger picture", () => {
     expect(shown().style.transform).toContain("scale(1)");
     fireEvent.wheel(area(), { deltaY: -100 });
     expect(shown().style.transform).toContain("scale(1.2)");
+    fireEvent.wheel(area(), { deltaX: 80, deltaY: 0 });
+    expect(shown().style.transform).toContain("scale(1.2)");
     key("-");
     key("x");
     press("Close");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("resets zoom when navigating away and back to a picture", async () => {
+    await open();
+    press("Zoom in on the picture");
+    expect(shown().style.transform).toContain("scale(2.5)");
+    press("Next picture");
+    expect(shown().style.transform).toContain("scale(1)");
+    press("Previous picture");
+    expect(shown().style.transform).toContain("scale(1)");
   });
 
   it("turns with a swipe, and zooms with a double tap or two fingers", async () => {
