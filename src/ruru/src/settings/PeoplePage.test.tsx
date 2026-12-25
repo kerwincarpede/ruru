@@ -47,6 +47,17 @@ describe("Settings, People", () => {
     expect(calls).toContainEqual({ cmd: "sign_out_device", payload: { id: "a" } });
   });
 
+  it("ignores a late connection result for a previous Gotify token", async () => {
+    let finish = () => {};
+    await open(everyone, { test_person_gotify: () => new Promise((resolve) => (finish = () => resolve(null))) });
+    press("Sam");
+    press("Edit Sam");
+    press("Test");
+    type("Application token", "changed");
+    await act(async () => finish());
+    expect(screen.queryByText("Sent. Check their phone.")).not.toBeInTheDocument();
+  });
+
   it("changes someone, and sends the saved token only to its own server", async () => {
     const { calls } = await open(everyone, {
       test_person_gotify: () => null,

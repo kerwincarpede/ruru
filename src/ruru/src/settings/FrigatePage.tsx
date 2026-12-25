@@ -4,6 +4,7 @@ import type { FrigateStatus } from "../app/frigate";
 import { CheckRow, FieldRow, Group } from "./rows";
 import { message } from "./securityText";
 import SettingsForm from "./SettingsForm";
+import { useConnectionTest } from "./useConnectionTest";
 
 interface FrigatePageProps {
   url: string | null;
@@ -15,24 +16,13 @@ interface FrigatePageProps {
   remote?: boolean;
 }
 
-type Test = { kind: "idle" } | { kind: "testing" } | { kind: "ok"; status: FrigateStatus } | { kind: "failed"; message: string };
-
 const cameras = (count: number) => (count === 1 ? "1 camera" : `${count} cameras`);
 
 export default function FrigatePage({ url: saved, draft, onDraft, onSaved, onClose, onDiscard, remote = false }: FrigatePageProps) {
   const [url, setUrl] = useState(draft ?? saved ?? "");
-  const [test, setTest] = useState<Test>({ kind: "idle" });
+  const { test, run, reset } = useConnectionTest<FrigateStatus>();
   const [saving, setSaving] = useState(false);
   const [wrong, setWrong] = useState<string | null>(null);
-
-  const runTest = async () => {
-    setTest({ kind: "testing" });
-    try {
-      setTest({ kind: "ok", status: await testFrigate(url) });
-    } catch (error) {
-      setTest({ kind: "failed", message: message(error) });
-    }
-  };
 
   const save = async () => {
     setSaving(true);
@@ -62,7 +52,7 @@ export default function FrigatePage({ url: saved, draft, onDraft, onSaved, onClo
           onChange={(next) => {
             setUrl(next);
             onDraft?.(next);
-            setTest({ kind: "idle" });
+            reset();
             setWrong(null);
           }}
         />
@@ -71,9 +61,9 @@ export default function FrigatePage({ url: saved, draft, onDraft, onSaved, onClo
           button="Test connection"
           busy={test.kind === "testing" && "Testing…"}
           disabled={!url.trim()}
-          well={test.kind === "ok" && `Connected to Frigate ${test.status.version}, with ${cameras(test.status.cameraCount)}.`}
+          well={test.kind === "ok" && `Connected to Frigate ${test.value.version}, with ${cameras(test.value.cameraCount)}.`}
           failed={test.kind === "failed" ? test.message : null}
-          onRun={() => void runTest()}
+          onRun={() => void run(() => testFrigate(url))}
         />
       </Group>
     </SettingsForm>

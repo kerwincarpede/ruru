@@ -5,7 +5,7 @@ import { homeInput, isAlarm, offered, tokenKept, type HomeDraft } from "./homeDr
 import { CheckRow, FieldRow, Note, Row, SelectRow, Ticks } from "./rows";
 import toggled from "./toggled";
 import type { Problem } from "./securityDraft";
-import { message, type Test } from "./securityText";
+import { useConnectionTest } from "./useConnectionTest";
 
 interface SecurityHomeProps {
   agent: SecurityAgent;
@@ -18,8 +18,8 @@ interface SecurityHomeProps {
 }
 
 export default function SecurityHome({ agent, saved, home, noAi, cameras, onHome, problem }: SecurityHomeProps) {
-  const [test, setTest] = useState<Test>({ kind: "idle" });
-  const [listed, setListed] = useState<HomeEntity[]>([]);
+  const { test, run, reset } = useConnectionTest<HomeEntity[]>();
+  const listed = test.kind === "ok" ? test.value : [];
   const [find, setFind] = useState("");
   const kept = tokenKept(home, saved);
   const ready = home.url.trim() !== "" && (home.token.trim() !== "" || kept);
@@ -29,17 +29,8 @@ export default function SecurityHome({ agent, saved, home, noAi, cameras, onHome
 
   const signIn = (part: Partial<HomeDraft>) => {
     onHome(part);
-    setTest({ kind: "idle" });
-    if (part.url !== undefined) setListed([]);
-  };
-  const runTest = async () => {
-    setTest({ kind: "testing" });
-    try {
-      setListed(await testSecurityHome(homeInput(home)));
-      setTest({ kind: "ok" });
-    } catch (error) {
-      setTest({ kind: "failed", message: message(error) });
-    }
+    reset();
+    setFind("");
   };
   const wrong = (field: string) => (problem?.field === field ? problem.message : null);
 
@@ -65,7 +56,7 @@ export default function SecurityHome({ agent, saved, home, noAi, cameras, onHome
         disabled={!ready}
         well={test.kind === "ok" && `Connected. Found ${listed.length} ${listed.length === 1 ? "entity" : "entities"}.`}
         failed={test.kind === "failed" ? test.message : null}
-        onRun={() => void runTest()}
+        onRun={() => void run(() => testSecurityHome(homeInput(home)))}
       />
       {home.url.trim() !== "" && (
         <>

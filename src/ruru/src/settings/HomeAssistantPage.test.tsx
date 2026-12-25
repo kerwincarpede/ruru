@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import SettingsDialog from "./SettingsDialog";
 import { DEFAULT_MQTT_SETTINGS, DEFAULT_WALL_OPTIONS, type MqttSettings, type Settings } from "../app/api";
@@ -41,6 +41,17 @@ describe("SettingsDialog Home Assistant page", () => {
     expect(screen.getByLabelText("Frigate prefix")).toHaveValue("frigate");
     expect(screen.getByRole("button", { name: "Test connection" })).toBeDisabled();
     expect(screen.getByText("Ruru keeps the password in this computer’s keychain if it has one, or else in Ruru’s settings file.")).toBeInTheDocument();
+  });
+
+  it("ignores a late connection result when the broker changes", async () => {
+    let fail = () => {};
+    mockCommands({ test_mqtt: () => new Promise((_, reject) => (fail = () => reject(new Error("Old broker failed.")))) });
+    openHomeAssistant();
+    type("Broker", "old.local");
+    fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+    type("Broker", "new.local");
+    await act(async () => fail());
+    expect(screen.queryByText("Old broker failed.")).not.toBeInTheDocument();
   });
 
   it("tests the broker with what was typed and says it connected", async () => {

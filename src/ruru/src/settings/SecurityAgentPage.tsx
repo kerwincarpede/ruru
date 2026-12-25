@@ -12,7 +12,8 @@ import SecurityDelivery from "./SecurityDelivery";
 import { changed, deliveryNow, draftOf, FOLDS, inputOf, PARTS, problemFrom, problemWith, reportProvider, savedNow, sentNow, toldNow, unsavedParts, watchNow, type FoldPart, type Part, type Problem, type SecurityDraft } from "./securityDraft";
 import SecurityHome from "./SecurityHome";
 import SecurityReports from "./SecurityReports";
-import { message, type Test } from "./securityText";
+import { message } from "./securityText";
+import { useConnectionTest } from "./useConnectionTest";
 import SecurityTexts, { Editor } from "./SecurityTexts";
 import SettingsForm from "./SettingsForm";
 
@@ -121,9 +122,9 @@ function useOpenPart(remote: boolean) {
 
 function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = false }: SecurityAgentPageProps & { agent: SecurityAgent; saved: SecurityAgent }) {
   const [draft, setDraft] = useState(() => draftOf(saved));
-  const [mailTest, setMailTest] = useState<Test>({ kind: "idle" });
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
+  const mailTest = useConnectionTest(() => setProblem(null));
   const [discards, setDiscards] = useState(0);
   const [reports, setReports] = useState<ReportItem[] | null>(null);
   const { open, show, place } = useOpenPart(remote);
@@ -142,10 +143,6 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
   const unsaved = unsavedParts(draft, saved);
   const writer = reportProvider(draft);
 
-  const testMail = (next: Test) => {
-    setMailTest(next);
-    if (next.kind === "testing") setProblem(null);
-  };
   const point = (found: Problem) => {
     setProblem(found);
     if (isFold(found.part)) show(found.part);
@@ -156,7 +153,7 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
   }, [problem]);
 
   const save = async () => {
-    if (mailTest.kind === "failed") setMailTest({ kind: "idle" });
+    if (mailTest.test.kind === "failed") mailTest.reset();
     const found = problemWith(draft);
     if (found) return point(found);
     setSaving(true);
@@ -200,7 +197,7 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
           ? () => {
               setDraft(draftOf(saved));
               setProblem(null);
-              setMailTest({ kind: "idle" });
+              mailTest.reset();
               setDiscards((now) => now + 1);
             }
           : undefined
@@ -308,7 +305,6 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
             report={report}
             onReport={changeReport}
             mailTest={mailTest}
-            onMailTest={testMail}
             problem={problem}
             remote={remote}
           />

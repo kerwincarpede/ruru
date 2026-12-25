@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import SettingsDialog from "./SettingsDialog";
 import { DEFAULT_MQTT_SETTINGS, DEFAULT_WALL_OPTIONS, type Settings } from "../app/api";
@@ -55,6 +55,26 @@ describe("SettingsDialog", () => {
     const { field } = open({ ...empty, frigateUrl: "http://f" });
     fireEvent.submit((field as HTMLInputElement).form as HTMLFormElement);
     expect(calls).toEqual([]);
+  });
+
+  it("ignores a late connection result when another Frigate has already replied", async () => {
+    let finish = () => {};
+    let first = true;
+    mockCommands({
+      test_frigate: () => {
+        if (!first) return { version: "0.18.0", cameraCount: 3 };
+        first = false;
+        return new Promise((resolve) => (finish = () => resolve({ version: "0.17.0", cameraCount: 1 })));
+      },
+    });
+    const { field } = open({ ...empty, frigateUrl: "http://old" });
+    fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+    fireEvent.change(field, { target: { value: "http://new" } });
+    fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+    const result = "Connected to Frigate 0.18.0, with 3 cameras.";
+    expect(await screen.findByText(result)).toBeInTheDocument();
+    await act(async () => finish());
+    expect(screen.getByText(result)).toBeInTheDocument();
   });
 
   it("tests the connection and shows Frigate's version and camera count", async () => {

@@ -423,6 +423,20 @@ describe("SecurityAgentPage", () => {
     expect(screen.getByRole("button", { name: "Analyse recent events" })).toBeDisabled();
   });
 
+  it("ignores a late connection result after editing the mail recipient", async () => {
+    let finish = () => {};
+    await open(on, { test_security_mail: () => new Promise((resolve) => (finish = () => resolve(null))) });
+    part("Alerts and reports");
+    click("switch", "Email");
+    fireEvent.change(screen.getByRole("textbox", { name: "Mail server" }), { target: { value: "smtp.home.local" } });
+    type("From", "ruru@home.local");
+    type("To", "first@home.local");
+    click("button", "Test the mail server");
+    type("To", "second@home.local");
+    await act(async () => finish());
+    expect(screen.queryByText("Sent. Check your inbox.")).not.toBeInTheDocument();
+  });
+
   it("saves where reports go, the mail server, their own AI and the days to keep", async () => {
     const { calls, onClose } = await open(on, { save_security_agent: () => on, test_security_mail: () => null });
     part("Alerts and reports");
@@ -668,6 +682,19 @@ describe("SecurityAgentPage", () => {
     { id: "binary_sensor.gate", name: "Side gate" },
     { id: "lock.shed", name: "Shed lock" },
   ];
+
+  it("ignores a late connection result from a different Home Assistant", async () => {
+    let finish = () => {};
+    await open(withAi, { test_security_home: () => new Promise((resolve) => (finish = () => resolve(entities))) });
+    part("Home Assistant and the alarm");
+    type("Home Assistant address", "http://old:8123");
+    type("Home Assistant token", "secret");
+    click("button", "Test Home Assistant");
+    type("Home Assistant address", "http://new:8123");
+    await act(async () => finish());
+    expect(screen.queryByRole("checkbox", { name: "Side gate" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Connected. Found/)).not.toBeInTheDocument();
+  });
 
   it("connects to Home Assistant and picks the sensors, the alarm and its cameras", async () => {
     const { calls, onClose } = await open(withAi, { test_security_home: () => entities, save_security_agent: () => withAi });
