@@ -998,10 +998,12 @@ describe("the footage", () => {
     const cameras = within(screen.getByRole("group", { name: "Camera" }));
     const before = time();
     expect(before).toBeGreaterThanOrEqual(11);
+    const position = at(first);
     fireEvent.click(cameras.getByRole("button", { name: "Gate" }));
+    expect(time(), "the same moment").toBe(before);
     await pass(50);
     expect(screen.getByRole("button", { name: "Gate larger" })).toHaveAttribute("aria-pressed", "true");
-    expect(time(), "the same moment").toBe(before);
+    expect(at(player()) - position).toBeCloseTo(0.05, 2);
     await pass(20_000);
     expect(shown()).toEqual(["Gate"]);
   });
