@@ -398,6 +398,34 @@ describe("hands on the picture", () => {
     await screen.findByRole("heading", { level: 1, name: /Alarm without pictures|Car outside/ });
   });
 
+  it("does not count the end of a pan, pinch or swipe as the first tap of a double tap", () => {
+    const tap = (x: number) => {
+      touch("Down", 1, x);
+      touch("Up", 1, x);
+    };
+    touch("Down", 1, 500);
+    touch("Move", 1, 435);
+    touch("Up", 1, 435);
+    tap(435);
+    expect(scaled()).toBe("");
+
+    touch("Down", 1, 400);
+    touch("Down", 2, 500);
+    touch("Move", 2, 600);
+    touch("Up", 2, 600);
+    touch("Up", 1, 400);
+    tap(400);
+    expect(scaled()).toContain("scale(2)");
+
+    touch("Down", 1, 500);
+    touch("Move", 1, 350);
+    touch("Up", 1, 350);
+    tap(350);
+    expect(scaled()).toContain("scale(2)");
+    tap(350);
+    expect(scaled()).toBe("");
+  });
+
   it("zooms with a double tap or two fingers, and moves the zoomed picture", () => {
     for (const x of [500, 502]) {
       touch("Down", 1, x);
