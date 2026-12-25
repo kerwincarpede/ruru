@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState, useSyncExterna
 import { respondToIncident, type IncidentItem, type Verdict } from "../app/api";
 import { signOut, SignedOut } from "../app/bridge";
 import { clearUndo } from "../ui/message";
+import { modalDepth } from "../ui/useModal";
 import { announce } from "./announce";
 import { VERDICTS, waits } from "./incidentData";
 
@@ -269,8 +270,10 @@ export function useAnswering(items: IncidentItem[] | null, listed: boolean, path
       if (key === KEPT || key === null) answers.follow();
     };
     const undo = (event: KeyboardEvent) => {
-      const typing = event.target instanceof Element && event.target.closest("input, select, textarea, [role=dialog]");
-      if (typing || event.key !== "z" || event.shiftKey || !(event.ctrlKey || event.metaKey)) return;
+      if (event.defaultPrevented || event.key !== "z" || event.shiftKey || event.altKey || !(event.ctrlKey || event.metaKey)) return;
+      if (event.target instanceof Element && event.target.closest("input, select, textarea, [contenteditable], [inert]")) return;
+      const activity = document.querySelector('.activity-sheet[aria-modal="true"]');
+      if (modalDepth() !== (activity ? 1 : 0) || document.querySelector('[role="menu"]')) return;
       if (answers.undoLast()) event.preventDefault();
     };
     document.addEventListener("visibilitychange", leave);

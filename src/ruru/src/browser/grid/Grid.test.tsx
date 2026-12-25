@@ -332,6 +332,11 @@ describe("answering from the list", () => {
     expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
     fireEvent.keyDown(screen.getByLabelText("Search incidents"), { key: "z", ctrlKey: true });
     expect(fine()).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(row("Person climbed the gate").getByRole("button", { name: "All fine" }));
+    expect(screen.getByRole("dialog", { name: "Mark a high threat as fine?" })).toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+    expect(fine()).toHaveAttribute("aria-pressed", "true");
+    press("Cancel");
     fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
     expect(fine()).toHaveAttribute("aria-pressed", "false");
     expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();

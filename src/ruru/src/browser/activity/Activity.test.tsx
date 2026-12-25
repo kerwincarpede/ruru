@@ -240,6 +240,17 @@ describe("one incident", () => {
     await waitFor(() => expect(path()).toBe("/activity/a1"));
   });
 
+  it("undoes an answer with Ctrl+Z while focus is in Activity", async () => {
+    const sheet = await open("/activity/b2", "Cat on the wall");
+    fireEvent.click(sheet.getByRole("button", { name: /All fine/ }));
+    await pass(300);
+    const pause = sheet.getByRole("button", { name: "Pause" });
+    pause.focus();
+    expect(fireEvent.keyDown(pause, { key: "z", ctrlKey: true })).toBe(false);
+    expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+    expect(sheet.getByRole("button", { name: /Real concern/ })).toBeInTheDocument();
+  });
+
   it("takes an answer, and plays it", async () => {
     const sheet = await open("/activity/b2", "Cat on the wall");
     fireEvent.click(sheet.getByRole("button", { name: /All fine/ }));
