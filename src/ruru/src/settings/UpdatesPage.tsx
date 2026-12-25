@@ -78,7 +78,10 @@ export default function UpdatesPage({ info, channel, autoUpdate, onChannelSaved,
       onUpdate?.(null);
       setCheck({ kind: "idle" });
     } catch (error) {
-      setCheck({ kind: "failed", message: message(error), update });
+      const text = message(error);
+      const gone = /check for updates again/i.test(text);
+      if (gone) onUpdate?.(null);
+      setCheck({ kind: "failed", message: text, update: gone ? undefined : update });
     }
   };
 

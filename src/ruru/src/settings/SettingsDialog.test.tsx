@@ -353,6 +353,22 @@ describe("SettingsDialog Updates page", () => {
     expect(screen.getByRole("button", { name: "Install and restart" })).toBeEnabled();
   });
 
+  it("offers Check for updates again when the pending update is no longer available", async () => {
+    mockCommands({
+      fake_update: () => null,
+      check_update: () => "0.4.0",
+      install_update: () => {
+        throw "There is no update to install. Check for updates again.";
+      },
+    });
+    const { onUpdate } = openUpdates();
+    fireEvent.click(screen.getByRole("button", { name: "Check for updates" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Install and restart" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Check for updates again.");
+    expect(screen.getByRole("button", { name: "Check for updates" })).toBeEnabled();
+    expect(onUpdate).toHaveBeenLastCalledWith(null);
+  });
+
   it("moving back to Stable says the version is kept until Stable passes it", async () => {
     mockCommands({
       set_update_channel: ({ channel }) => ({ ...empty, updateChannel: channel }),
