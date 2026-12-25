@@ -15,6 +15,16 @@
   text-decoration: none;
 }
 
+.live-bar > .icon {
+  animation: live-breathe 2.4s ease-in-out infinite;
+}
+
+@keyframes live-breathe {
+  50% {
+    opacity: 0.5;
+  }
+}
+
 .live-bar.is-calm {
   background: var(--pale);
   color: var(--on-pale);

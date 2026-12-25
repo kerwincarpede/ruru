@@ -73,6 +73,8 @@ When something is wrong, such as a camera that doesn't play or Frigate that can'
 
 **While something is happening**, Home shows only that: **Happening now** or **The alarm went off**, what set it off, the newest picture, and what the AI makes of it so far. **Open** shows the whole incident. It stays until the incident is over, also after you answered. On the other pages, a bar at the top says it and opens it.
 
+Wherever incidents are listed, a dot pulses beside **Happening now**. A light moves along the edge of an incident while Ruru works on it, such as when the AI looks at pictures or writes the report, also after the incident is over. If your device is set to reduce motion, they stay still.
+
 ### Arrange the wall
 
 **Wall** shows your cameras as boxes, where they are on the wall, each with a picture from its last saved incident. Drag a box onto another and the two change places and sizes, while the rest stay put. An empty place, or **Move to the bottom**, takes the box there. An outline shows where it will go, and `Esc` puts it back. Drag a box's corner to resize it. The wall only follows when you choose **Save to wall**.

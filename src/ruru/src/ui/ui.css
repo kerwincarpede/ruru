@@ -215,6 +215,77 @@
   color: var(--on-red);
 }
 
+.live-tag-dot {
+  display: inline-block;
+  position: relative;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: 0.12em;
+}
+
+.live-tag-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: inherit;
+  animation: live-ring 2.4s ease-out infinite;
+}
+
+@keyframes live-ring {
+  from {
+    opacity: 0.55;
+  }
+  70%,
+  to {
+    opacity: 0;
+    transform: scale(2.8);
+  }
+}
+
+.working {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  overflow: hidden;
+  background: var(--wash);
+  pointer-events: none;
+  animation: fade 0.4s;
+}
+
+.working::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  animation: working-glide 2.4s ease-in-out infinite;
+}
+
+@keyframes working-glide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+.working-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: 0.1em;
+  animation: blink 1.6s ease-in-out infinite;
+}
+
 .cause {
   display: flex;
   align-items: center;

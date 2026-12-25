@@ -8,10 +8,13 @@ import { showMessage } from "../../ui/message";
 import Name from "../../ui/Name";
 import Segments from "../../ui/Segments";
 import type { HandleProps } from "../../ui/useDrag";
+import { LiveTag } from "../../ui/ThreatChip";
+import Working from "../../ui/Working";
 import { GRID } from "../address";
 import { causeOf, laterAlarms, rang, sensorWords } from "../cause";
 import { canWait, KINDS, live, toCheck, type Kind } from "../checks";
 import { useDetails } from "../details";
+import { DOING } from "../following";
 import { openPath } from "../history";
 import Day from "./Day";
 import Grip from "./Grip";
@@ -44,9 +47,10 @@ const Card = memo(function Card({ item, picture, top, now, onChoose }: CardProps
         <span className={rang(item) ? "timeline-badge is-alarm" : "timeline-badge"}>
           <Icon name={rang(item) ? "siren" : iconFor(item.title)} />
         </span>
+        {item.doing && <Working label={DOING[item.doing.what]} />}
       </span>
       <span className="timeline-words">
-        {live(item) && <span className={rang(item) ? "live-tag is-alarm" : "live-tag"}>Now</span>}
+        {live(item) && <LiveTag alarm={rang(item)} short />}
         <b>{item.title}</b>
         <small className={alarm ? "is-alarm" : undefined}><Name>{words}</Name></small>
         {later && (

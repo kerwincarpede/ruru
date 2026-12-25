@@ -33,18 +33,6 @@
   font-weight: 550;
 }
 
-.story-state.is-busy::before {
-  content: "";
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-right: 8px;
-  border-radius: 50%;
-  background: var(--accent);
-  vertical-align: 0.1em;
-  animation: blink 1.6s infinite;
-}
-
 .story-body {
   flex: 1;
   min-height: 0;

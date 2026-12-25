@@ -8,6 +8,7 @@ import Button, { IconButton } from "../../ui/Button";
 import Icon from "../../ui/Icon";
 import Name from "../../ui/Name";
 import Switch from "../../ui/Switch";
+import { WorkingDot } from "../../ui/Working";
 import { keepCut, keepSkip, keptCut, keptSkip } from "../details/kept";
 import { useVisit } from "../history";
 import { useKeys } from "../keys";
@@ -217,7 +218,12 @@ export default function Footage({ id, footage, edit, video: making, alarms, star
         )}
         <div className="clip-what is-footage">
           <Name>{wall && !big ? `${active.length} cameras` : name}</Name>
-          {making === "making" && <small>Still being made</small>}
+          {making === "making" && (
+            <small>
+              <WorkingDot />
+              Still being made
+            </small>
+          )}
           {making === "partial" && <small title="Frigate did not have all the recordings">Parts missing</small>}
           {film.cut && <small title="Ruru keeps at most 20 minutes">Cut short</small>}
           {original && (

@@ -11,6 +11,7 @@ import Picture from "../../ui/Picture";
 import State, { Loading } from "../../ui/State";
 import ThreatChip from "../../ui/ThreatChip";
 import { modalOpen } from "../../ui/useModal";
+import { WorkingDot } from "../../ui/Working";
 import { unfinished } from "../following";
 import { useVisit } from "../history";
 import { pictureAddress } from "../incidentData";
@@ -319,7 +320,12 @@ export default function Report({ detail, onClose }: ReportProps) {
         <section className="story" aria-label="Report" style={{ "--story-left": `${left}px` } as CSSProperties}>
           <header>
             <h2>Report</h2>
-            {stage && <span className={stage === STAGES.waiting ? "story-state" : "story-state is-busy"}>{stage}</span>}
+            {stage && (
+              <span className="story-state">
+                {stage !== STAGES.waiting && <WorkingDot />}
+                {stage}
+              </span>
+            )}
             <IconButton icon="close" label="Close the report" kind="flat" onClick={onClose} />
           </header>
           <div ref={body} className="story-body" tabIndex={-1}>

@@ -470,12 +470,14 @@
 
 .glance {
   display: flex;
+  position: relative;
   flex: none;
   align-items: center;
   gap: 14px;
   width: 100%;
   min-height: 62px;
   padding: 8px 16px 8px 14px;
+  overflow: hidden;
   border-radius: var(--radius);
   background: var(--panel);
 }

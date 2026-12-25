@@ -212,18 +212,6 @@
   margin-top: 8px;
 }
 
-.details-doing.is-busy::before {
-  content: "";
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-right: 7px;
-  border-radius: 50%;
-  background: var(--accent);
-  vertical-align: 0.1em;
-  animation: blink 1.6s infinite;
-}
-
 .details-problem {
   margin-top: 10px;
   padding: 10px 12px;

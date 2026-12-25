@@ -4,6 +4,7 @@ import { buttonClass } from "../../ui/buttonClass";
 import CauseLines from "../../ui/CauseLines";
 import Picture from "../../ui/Picture";
 import ThreatChip from "../../ui/ThreatChip";
+import Working, { WorkingDot } from "../../ui/Working";
 import { incidentAddress } from "../address";
 import { DOING } from "../following";
 import { pictureAddress } from "../incidentData";
@@ -25,13 +26,18 @@ export default function Focus({ item, asks, now, onAnswered }: FocusProps) {
   return (
     <section className="home-focus" aria-labelledby="focus" data-incident={item.id}>
       <PageLink extra to={to} className="home-focus-picture">
-        <Picture eager src={item.picture && pictureAddress(item.id, item.picture)} />
+        <Picture eager src={item.picture && pictureAddress(item.id, item.picture)}>{doing && <Working />}</Picture>
       </PageLink>
       <div className="home-focus-text">
         <div className="home-focus-words">
           <p className="home-focus-tags">
             <ThreatChip threat={item.threat} />
-            {doing && <span>{DOING[doing.what]}</span>}
+            {doing && (
+              <span>
+                <WorkingDot />
+                {DOING[doing.what]}
+              </span>
+            )}
           </p>
           <h2 id="focus" tabIndex={-1}>
             {item.title}

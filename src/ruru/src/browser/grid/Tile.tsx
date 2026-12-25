@@ -6,8 +6,10 @@ import Icon from "../../ui/Icon";
 import Name from "../../ui/Name";
 import Picture from "../../ui/Picture";
 import ThreatChip, { LiveTag } from "../../ui/ThreatChip";
+import Working from "../../ui/Working";
 import { incidentAddress } from "../address";
 import { live, toCheck } from "../checks";
+import { DOING } from "../following";
 import { when } from "../home/front";
 import { marked, pictureAddress, waits } from "../incidentData";
 import PageLink from "../PageLink";
@@ -59,6 +61,7 @@ export default function Tile({ item, now, bare = false, sought = "" }: TileProps
             <span className="visually-hidden"> pictures</span>
           </span>
         )}
+        {item.doing && <Working label={DOING[item.doing.what]} />}
       </Picture>
       <b className="incident-tile-title">
         <Sought text={item.title} sought={sought} />

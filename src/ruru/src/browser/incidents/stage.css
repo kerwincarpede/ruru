@@ -142,6 +142,10 @@
   line-height: 1.35;
 }
 
+.stage-pill.is-video:has(.working) {
+  overflow: hidden;
+}
+
 .stage-pill.is-video .button {
   width: 36px;
   height: 36px;
