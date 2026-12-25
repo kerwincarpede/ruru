@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { deleteSecurityReport, editIncidentVideo, makeIncidentVideo, type IncidentItem } from "../../app/api";
 import { SignedOut } from "../../app/bridge";
 import { message } from "../../settings/securityText";
@@ -33,7 +33,7 @@ export default function More({ item }: { item: IncidentItem }) {
   const next = usePlacePart(({ older, newer }) => (older ?? newer)?.id ?? null);
   const [asking, setAsking] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [cutting, setCutting] = useState(false);
+  const cutting = useSyncExternalStore(details.subscribe, () => details.cutting(item.id));
   const [failure, setFailure] = useState<string | null>(null);
   const deletable = access === "admin" && item.ended !== null;
   const makeable = deletable && !item.recent && known !== null && known.video !== "making";
@@ -51,7 +51,8 @@ export default function More({ item }: { item: IncidentItem }) {
     }
   };
   const letAiCut = async () => {
-    setCutting(true);
+    if (details.cutting(item.id)) return;
+    details.setCutting(item.id, true);
     showMessage("The AI is choosing what to show. This can take 2 minutes.", undefined, READ_MS);
     try {
       const detail = await editIncidentVideo(item.id);
@@ -61,8 +62,9 @@ export default function More({ item }: { item: IncidentItem }) {
       if (store.now().item?.id === item.id) watch();
     } catch (problem) {
       if (!(problem instanceof SignedOut)) showMessage(message(problem), undefined, READ_MS);
+    } finally {
+      details.setCutting(item.id, false);
     }
-    setCutting(false);
   };
   const remove = async (id: string) => {
     if (busy) return;

@@ -19,6 +19,7 @@ const NOTHING: Read = { detail: null, at: 0, error: null };
 export function createDetails(ask = securityIncident) {
   let read: ReadonlyMap<string, Read> = new Map();
   const asked = new Map<string, Promise<IncidentDetail>>();
+  const cutting = new Set<string>();
   const listeners = new Set<() => void>();
 
   const tell = (next: ReadonlyMap<string, Read>) => {
@@ -41,6 +42,12 @@ export function createDetails(ask = securityIncident) {
       return () => void listeners.delete(listener);
     },
     all: () => read,
+    cutting: (id: string) => cutting.has(id),
+    setCutting: (id: string, busy: boolean) => {
+      if (busy) cutting.add(id);
+      else cutting.delete(id);
+      tell(read);
+    },
     get: (id: string | null): Read => (id === null ? NOTHING : (read.get(id) ?? NOTHING)),
     forget: (id: string) => tell(without(id)),
     replace: (detail: IncidentDetail) => put(detail.id, { detail, at: Date.now() / 1000, error: null }),

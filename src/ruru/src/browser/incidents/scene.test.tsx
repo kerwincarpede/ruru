@@ -38,7 +38,7 @@ let clip: () => Response;
 let pictures: () => Response;
 let access: string;
 let made: () => Response;
-let editing: () => Response;
+let editing: () => Response | Promise<Response>;
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -1321,6 +1321,27 @@ describe("the footage", () => {
       expect(screen.getAllByText(/^Choose an AI/)).not.toHaveLength(0);
       more();
       expect(screen.getByRole("menuitem", { name: "Make AI cut" })).toBeInTheDocument();
+    });
+
+    it("keeps Make AI cut hidden for that incident across incident switches while running", async () => {
+      let finish: (response: Response) => void = () => {};
+      editing = () => new Promise<Response>((resolve) => (finish = resolve));
+      await watch();
+      more();
+      pick("Make AI cut");
+      await pass(50);
+      fireEvent.click(screen.getByRole("button", { name: "Older incident" }));
+      await pass(400);
+      fireEvent.click(screen.getByRole("button", { name: "Newer incident" }));
+      await pass(400);
+      more();
+      expect(screen.queryByRole("menuitem", { name: /^Make AI cut/ })).not.toBeInTheDocument();
+      more();
+      incidents = [{ ...filmed, edit }, cat];
+      await act(async () => finish(new Response(JSON.stringify(incidents[0]))));
+      await pass(50);
+      more();
+      expect(screen.getByRole("menuitem", { name: "Make AI cut again" })).toBeInTheDocument();
     });
   });
 
