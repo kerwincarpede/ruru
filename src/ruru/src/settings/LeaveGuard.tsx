@@ -10,7 +10,13 @@ export default function LeaveGuard({ unsaved, children }: { unsaved: boolean; ch
   );
   if (!leaving) return null;
   return (
-    <LeaveDialog onStay={() => setLeaving(null)} onLeave={leaving.go}>
+    <LeaveDialog
+      onStay={() => setLeaving(null)}
+      onLeave={() => {
+        setLeaving(null);
+        leaving.go();
+      }}
+    >
       {children}
     </LeaveDialog>
   );

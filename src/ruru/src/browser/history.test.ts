@@ -217,6 +217,36 @@ describe("unsaved changes", () => {
     guard.unmount();
   });
 
+  it("keeps the first guard active when a second blocking guard is cancelled", () => {
+    start("/wall");
+    let leaveFirst: (() => void) | null = null;
+    let leaveSecond: (() => void) | null = null;
+    const askFirst = vi.fn((go: () => void) => void (leaveFirst = go));
+    const askSecond = vi.fn((go: () => void) => void (leaveSecond = go));
+    const first = renderHook(() => useGuard(true, askFirst));
+    act(() => openPath("/settings/people"));
+    const second = renderHook(() => useGuard(true, askSecond));
+
+    act(() => openPath("/incidents/all"));
+    expect(askFirst).toHaveBeenCalledTimes(1);
+    expect(askSecond).not.toHaveBeenCalled();
+
+    act(() => leaveFirst?.());
+    expect(askSecond).toHaveBeenCalledTimes(1);
+    expect(at()).toBe("/settings/people");
+
+    act(() => openPath("/incidents/all"));
+    expect(askFirst).toHaveBeenCalledTimes(2);
+
+    act(() => leaveFirst?.());
+    expect(askSecond).toHaveBeenCalledTimes(2);
+    act(() => leaveSecond?.());
+    expect(at()).toBe("/incidents/all");
+
+    second.unmount();
+    first.unmount();
+  });
+
   it("stop the browser from closing the page only while there are any", () => {
     start("/wall");
     const { rerender, unmount } = renderHook(({ unsaved }) => useGuard(unsaved, () => {}), { initialProps: { unsaved: true } });
