@@ -1,7 +1,8 @@
 import "./scene.css";
 import "./stage.css";
 import "./timeline.css";
-import { useEffect, useMemo } from "react";
+import "./drawers.css";
+import { useEffect, useMemo, useState, type PointerEvent as ReactPointerEvent } from "react";
 import type { IncidentItem } from "../../app/api";
 import { useAccess } from "../access";
 import { GRID, incidentAddress, reportAddress } from "../address";
@@ -13,6 +14,7 @@ import { useKeys } from "../keys";
 import { useLayout } from "../layout";
 import { useSaved } from "../saved";
 import { useTitle } from "../title";
+import { useDrag } from "../../ui/useDrag";
 import State, { Loading } from "../../ui/State";
 import Cameras from "./Cameras";
 import Clips from "./Clips";
@@ -25,6 +27,8 @@ import Timeline from "./Timeline";
 import Title, { Words } from "./Title";
 import { useAhead } from "./useAhead";
 import { usePlacePart, usePlaceActions, usePlaceStore, useReadPlace } from "./usePlace";
+
+const PULLED = 24;
 
 export interface IncidentsProps {
   supported: boolean;
@@ -45,16 +49,40 @@ function useSceneKeys(on: boolean): void {
 function Scene({ item, error }: { item: IncidentItem; error: string | null }) {
   const linked = useAccess() === "incident";
   const { report } = useVisit();
-  const { layout } = useLayout();
+  const { layout, drawers: fits } = useLayout();
+  const drawers = fits && !linked;
+  const { showPanel } = usePlaceActions();
   const detail = usePlacePart((place) => place.detail);
   const cameras = usePlacePart((place) => place.cameras.length);
   const panel = usePlacePart((place) => place.panel);
+  const film = usePlacePart((place) => place.footage !== null);
+  const swipe = useDrag({ way: "left", onDrag: (by) => by !== null && by > PULLED && showPanel(true), onDone: () => showPanel(true) });
+  const [listed, setListed] = useState(false);
+  if (listed && (panel || !drawers)) setListed(false);
+  const list = (open: boolean) => {
+    if (open) showPanel(false);
+    setListed(open);
+  };
   const { scene, inline, spread } = useRoom({
+    drawers,
     key: `${item.id} ${item.title.length} ${causeOf(item).later.length}`,
     cameras,
     linked,
     glance: (now, rail) => !linked && (now !== "side" || rail !== "left"),
   });
+  const back = useDrag({ way: "right", onDrag: (by) => by !== null && by > PULLED && !panel && setListed(true), onDone: () => (panel ? showPanel(false) : setListed(true)) });
+  const pull = (by: number | null) => {
+    scene.current?.toggleAttribute("data-pulled", by !== null);
+    scene.current?.style.setProperty("--timeline-moved", `${-(by ?? 0)}px`);
+  };
+  const away = useDrag({ way: "left", onDrag: pull, onDone: () => setListed(false) });
+  useKeys({ Escape: () => setListed(false) }, { on: listed });
+  const both = {
+    onPointerDown: (event: ReactPointerEvent) => {
+      swipe.onPointerDown(event);
+      back.onPointerDown(event);
+    },
+  };
   useAhead();
   useSceneKeys(!report);
   const open = panel || linked;
@@ -70,10 +98,11 @@ function Scene({ item, error }: { item: IncidentItem; error: string | null }) {
     [inline, item],
   );
   return (
-    <div ref={scene} className={["scene", open && "has-details", linked && "is-linked"].filter(Boolean).join(" ")}>
-      {!linked && <Timeline />}
+    <div ref={scene} className={["scene", open && "has-details", linked && "is-linked", drawers && "has-drawers", drawers && listed && "has-timeline", drawers && film && "has-footage", drawers && cameras < 2 && "is-alone"].filter(Boolean).join(" ")}>
+      {!linked && <Timeline drawer={drawers} closed={drawers && !listed} swipe={drawers ? away : undefined} onChosen={drawers ? () => setListed(false) : undefined} />}
+      {drawers && <div className={listed || panel ? "scene-outside is-on" : "scene-outside"} onClick={() => (panel ? showPanel(false) : setListed(false))} />}
       <div className="scene-stage">
-        <Title item={item}>{!inline && <Words item={item} />}</Title>
+        <Title item={item} timeline={drawers ? { open: listed, onToggle: () => list(!listed) } : undefined}>{!inline && <Words item={item} open={drawers ? { ...both, onClick: () => showPanel(!panel) } : undefined} />}</Title>
         <Stage />
         <Controls />
         {!inline && <Cameras />}
@@ -85,7 +114,7 @@ function Scene({ item, error }: { item: IncidentItem; error: string | null }) {
         ) : (
           <Clips />
         )}
-        {!linked && <Glance />}
+        {!linked && <Glance swipe={drawers ? both : undefined} />}
         {report && <Report detail={detail} onClose={() => goBackTo(incidentAddress(item.id))} />}
       </div>
       <Details item={item} detail={detail} error={error} head={head} spread={spread} onReport={() => openPath(reportAddress(item.id))} />

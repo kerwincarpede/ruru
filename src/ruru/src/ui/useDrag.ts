@@ -5,7 +5,7 @@ const FAR = 120;
 const FAST = 0.5;
 
 interface Drag {
-  way: "up" | "down";
+  way: "up" | "down" | "left" | "right";
   onDrag: (by: number | null) => void;
   onDone: () => void;
 }
@@ -28,7 +28,8 @@ export function useDrag({ way, onDrag, onDone }: Drag): HandleProps {
       stop.current();
       const listening = new AbortController();
       const { signal } = listening;
-      const from = down.clientY;
+      const along = ({ clientX, clientY }: { clientX: number; clientY: number }) => (way === "left" || way === "right" ? clientX : clientY);
+      const from = along(down);
       const since = down.timeStamp;
       let by = 0;
       let on = false;
@@ -56,7 +57,7 @@ export function useDrag({ way, onDrag, onDone }: Drag): HandleProps {
         "pointermove",
         (event) => {
           if (!mine(event)) return;
-          by = Math.max(0, (event.clientY - from) * (way === "down" ? 1 : -1));
+          by = Math.max(0, (along(event) - from) * (way === "down" || way === "right" ? 1 : -1));
           on ||= by > STARTS;
           if (on) latest.current.onDrag(by);
         },

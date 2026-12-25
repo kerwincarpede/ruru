@@ -464,6 +464,10 @@
   box-shadow: 0 0 0 2px var(--accent);
 }
 
+.scene-glance {
+  display: contents;
+}
+
 .glance {
   display: flex;
   flex: none;
@@ -1203,7 +1207,7 @@
   width: 46px;
 }
 
-:root[data-layout="phone"] :is(.cameras, .glance, .scene:not(.is-linked) .title-activity) {
+:root[data-layout="phone"] :is(.cameras, .glance) {
   display: none;
 }
 
@@ -1282,9 +1286,6 @@
     height: 46px;
   }
 
-  :root[data-layout="phone"] .scene:not(.is-linked) .title-activity {
-    display: inline-flex;
-  }
 }
 
 @media (min-width: 500px) and (max-aspect-ratio: 3 / 5) {

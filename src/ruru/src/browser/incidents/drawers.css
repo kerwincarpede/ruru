@@ -1,0 +1,535 @@
+:root:root:root:root .scene.has-drawers {
+  --timeline-width: clamp(min(312px, 100% - 44px), var(--timeline-share, 70%), 100% - 44px);
+  --details-width: clamp(min(312px, 100% - 44px), var(--details-share, 70%), 100% - 44px);
+  --under: 14.5rem;
+  --stage-height: min(56.25vw, calc(var(--page-height) - var(--nav-space) - var(--bar-height) - var(--under)));
+  grid-template-areas:
+    "pic pic"
+    "txt cam"
+    "mid mid"
+    "ctl ctl"
+    "clp clp"
+    "act act";
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto auto;
+  grid-template-columns: minmax(0, 11fr) minmax(0, 9fr);
+}
+
+:root:root:root:root .scene.has-drawers:not(.has-footage) {
+  --under: 17.5rem;
+}
+
+:root:root:root:root .has-drawers .stage {
+  width: 100%;
+  height: var(--stage-height);
+  aspect-ratio: auto;
+}
+
+:root:root:root:root .has-drawers .title-words {
+  min-height: 0;
+  margin: 0;
+  padding: 10px 14px 0 16px;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+:root:root:root:root .has-drawers.is-alone.has-footage .title-words {
+  grid-column: 1 / -1;
+}
+
+:root:root:root:root .has-drawers .title-words h1,
+:root:root:root:root .has-drawers .title-words h1.is-long {
+  font-size: 0.9375rem;
+  line-height: 1.2;
+  -webkit-line-clamp: 3;
+}
+
+:root:root:root:root .has-drawers .title-facts {
+  margin-top: 3px;
+}
+
+:root:root:root:root .has-drawers .title-cameras {
+  display: none;
+}
+
+:root:root:root:root .has-drawers .cameras {
+  display: flex;
+  grid-area: cam;
+  align-self: start;
+  gap: 7px;
+  height: auto;
+  padding: 12px 16px 0 3px;
+}
+
+:root:root:root:root .has-drawers .cameras button {
+  flex: 0 1 118px;
+  gap: 4px;
+  min-width: 76px;
+}
+
+:root:root:root:root .has-drawers .cameras-picture {
+  height: 62px;
+}
+
+:root:root:root:root .has-drawers.is-alone .cameras {
+  display: none;
+}
+
+:root:root:root:root .has-drawers .scene-glance {
+  display: grid;
+  grid-area: mid;
+  align-items: start;
+  padding: 8px 16px 0;
+  container-type: size;
+}
+
+:root:root:root:root .has-drawers.is-alone:not(.has-footage) .scene-glance {
+  grid-area: cam;
+  padding: 10px 16px 0 3px;
+}
+
+:root:root:root:root .has-drawers .scene-glance > .glance {
+  display: flex;
+  gap: 10px;
+  max-height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 7px 8px 7px 12px;
+  touch-action: pan-y;
+}
+
+:root:root:root:root .has-drawers .glance p {
+  line-height: 1.35;
+  -webkit-line-clamp: 2;
+}
+
+:root:root:root:root .has-drawers.is-alone:not(.has-footage) .glance p {
+  -webkit-line-clamp: 3;
+}
+
+@container (max-height: 50px) {
+  :root:root:root:root .has-drawers .glance p {
+    -webkit-line-clamp: 1;
+  }
+}
+
+@container (max-height: 37px) {
+  :root:root:root:root .has-drawers .scene-glance > .glance {
+    display: none;
+  }
+}
+
+@container (min-height: 92px) {
+  :root:root:root:root .has-drawers:not(.is-alone:not(.has-footage)) .glance p {
+    -webkit-line-clamp: 4;
+  }
+}
+
+@container (min-height: 132px) {
+  :root:root:root:root .has-drawers:not(.is-alone:not(.has-footage)) .glance p {
+    -webkit-line-clamp: 6;
+  }
+}
+
+:root:root:root:root .has-drawers.is-alone:not(.has-footage) .glance .owl {
+  display: none;
+}
+
+:root:root:root:root .has-drawers .controls {
+  height: 48px;
+}
+
+:root:root:root:root .has-drawers .controls-skip,
+:root:root:root:root .has-drawers.has-footage .track {
+  display: none;
+}
+
+:root:root:root:root .has-drawers.has-footage .controls {
+  z-index: 1;
+  grid-area: clp;
+  align-self: center;
+  justify-self: end;
+  height: auto;
+  padding: 0 12px 0 0;
+}
+
+:root:root:root:root .has-drawers .clips {
+  height: 62px;
+  padding: 6px 16px;
+}
+
+:root:root:root:root .has-drawers.has-footage .clips {
+  padding-right: 8.25rem;
+}
+
+:root:root:root:root .has-drawers .clips-list {
+  grid-template-columns: none;
+  grid-auto-columns: minmax(62px, 100px);
+  grid-auto-rows: auto;
+  grid-auto-flow: column;
+}
+
+:root:root:root:root .has-drawers .title-actions {
+  z-index: 1;
+  padding: 4px 16px 8px;
+}
+
+:root:root:root:root .has-drawers > .details {
+  position: absolute;
+  z-index: 5;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: auto;
+  grid-row: 1 / -2;
+  grid-column: 1 / -1;
+  width: var(--details-width);
+  border-right: 0;
+  border-left: 1px solid var(--line);
+  border-bottom-left-radius: var(--radius);
+  box-shadow: -20px 0 50px rgb(0 0 0 / 45%);
+  transform: translateX(110%);
+  touch-action: pan-y;
+}
+
+:root:root:root:root .has-drawers > .details.is-open {
+  transform: translateX(var(--details-moved, 0px));
+}
+
+:root:root:root:root .has-drawers > .details :is(.details-head, .details-scroll) {
+  touch-action: pan-y;
+}
+
+:root:root:root:root .has-drawers .timeline {
+  position: absolute;
+  z-index: 5;
+  inset: 0 auto 0 0;
+  grid-row: 1 / -2;
+  grid-column: 1 / -1;
+  width: var(--timeline-width);
+  border-bottom-right-radius: var(--radius);
+  box-shadow: 20px 0 50px rgb(0 0 0 / 45%);
+  transform: translateX(var(--timeline-moved, 0px));
+  transition: transform 0.3s var(--ease);
+}
+
+:root:root:root:root .has-drawers:not(.has-timeline) .timeline {
+  visibility: hidden;
+  box-shadow: none;
+  transform: translateX(-102%);
+  transition:
+    transform 0.3s var(--ease),
+    visibility 0s 0.3s;
+}
+
+:root:root:root:root .has-drawers[data-pulled] .timeline {
+  transition: none;
+}
+
+.grip {
+  position: absolute;
+  z-index: 6;
+  top: 0;
+  bottom: 0;
+  width: 34px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.grip.is-timeline {
+  right: -26px;
+}
+
+.grip.is-details {
+  left: -26px;
+}
+
+.grip::before {
+  content: "";
+  position: absolute;
+  top: calc(50% - 32px);
+  width: 16px;
+  height: 64px;
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.grip.is-timeline::before {
+  left: 8px;
+  border-radius: 0 10px 10px 0;
+}
+
+.grip.is-details::before {
+  right: 8px;
+  border-radius: 10px 0 0 10px;
+}
+
+.grip::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 14px);
+  width: 4px;
+  height: 28px;
+  border-radius: 2px;
+  background: var(--soft);
+}
+
+.grip.is-timeline::after {
+  left: 14px;
+}
+
+.grip.is-details::after {
+  right: 14px;
+}
+
+.grip:focus {
+  outline: none;
+}
+
+.grip:focus-visible::after,
+.scene[data-resizing] .grip::after {
+  background: var(--accent);
+}
+
+.scene-outside {
+  position: absolute;
+  z-index: 4;
+  inset: 0;
+  grid-row: 1 / -2;
+  grid-column: 1 / -1;
+  visibility: hidden;
+  background: rgb(8 8 9 / 30%);
+  backdrop-filter: blur(6px);
+  opacity: 0;
+  transition:
+    opacity 0.3s var(--ease),
+    visibility 0s 0.3s;
+}
+
+.scene-outside.is-on {
+  visibility: visible;
+  opacity: 1;
+  transition: opacity 0.3s var(--ease);
+}
+
+:root:root:root:root .has-drawers .timeline-scroll {
+  touch-action: pan-y;
+}
+
+:root:root:root:root .has-drawers .timeline-top .segments button {
+  padding: 0 8px;
+}
+
+:root:root:root:root .has-drawers .timeline-picture {
+  width: 84px;
+}
+
+:root:root:root:root .has-drawers .timeline-words b {
+  font-size: var(--size-sm);
+  -webkit-line-clamp: 2;
+}
+
+:root:root:root:root .has-drawers .timeline-view {
+  border-bottom-right-radius: var(--radius);
+  container-type: inline-size;
+}
+
+@container (min-width: 460px) {
+  :root:root:root:root .has-drawers .timeline-picture {
+    width: 120px;
+  }
+
+  :root:root:root:root .has-drawers .timeline-words b {
+    font-size: var(--size-md);
+  }
+}
+
+:root:root:root:root .has-drawers .title-moves {
+  display: flex;
+  gap: 8px;
+}
+
+:root:root:root:root .has-drawers .title-moves .button:not(.is-square) {
+  gap: 4px;
+  padding: 0 12px;
+}
+
+:root:root:root:root .has-drawers .title-about .cause {
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 5px;
+  padding: 5px 11px 5px 9px;
+  border-radius: var(--radius-small);
+  background: var(--raised);
+  color: var(--text);
+}
+
+:root:root:root:root .has-drawers .title-about .cause.is-alarm {
+  background: var(--red-wash);
+  box-shadow: inset 0 0 0 1px var(--red-edge);
+}
+
+:root:root:root:root .has-drawers .details .details-columns {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+:root:root:root:root .has-drawers .details-head::before {
+  display: none;
+}
+
+:root:root:root:root[data-layout="phone"] .scene.has-drawers {
+  --details-width: 100%;
+  --under: 19.75rem;
+  display: grid;
+  grid-template-areas: "pic" "ctl" "txt" "cam" "mid" "clp" "act";
+  grid-template-rows: auto auto auto auto minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+:root:root:root:root[data-layout="phone"] .scene.has-drawers:not(.has-footage) {
+  --under: 23rem;
+}
+
+:root:root:root:root[data-layout="phone"] .has-drawers :is(.scene-stage, .title) {
+  display: contents;
+}
+
+:root:root:root:root[data-layout="phone"] .has-drawers .stage {
+  grid-area: pic;
+}
+
+:root:root:root:root[data-layout="phone"] .has-drawers .title-words {
+  grid-area: txt;
+  padding: 14px 16px 0;
+}
+
+:root:root:root:root[data-layout="phone"] .has-drawers .title-words h1 {
+  font-size: 1.125rem;
+}
+
+:root:root:root:root[data-layout="phone"] .has-drawers .title-words h1.is-long {
+  font-size: 1rem;
+}
+
+:root:root:root:root[data-layout="phone"] .has-drawers .title-about {
+  display: block;
+  margin-top: 0;
+}
+
+:root:root:root:root[data-layout="phone"] .has-drawers .title-about .cause {
+  margin-top: 8px;
+}
+
+:root:root:root:root[data-layout="phone"] .has-drawers .title-facts {
+  display: flex;
+  margin-top: 8px;
+}
+
+:root:root:root:root[data-layout="phone"] .has-drawers .title-when {
+  display: flex;
+}
+
+:root:root:root:root[data-layout="phone"] .has-drawers .cameras,
+:root:root:root:root[data-layout="phone"] .has-drawers .glance :is(.chip, .owl),
+:root:root:root:root[data-layout="phone"] .has-drawers .grip {
+  display: none;
+}
+
+:root:root:root:root[data-layout="phone"] .has-drawers:is(.has-footage, .is-alone, *) .scene-glance {
+  grid-area: mid;
+  padding: 12px 16px 0;
+}
+
+:root:root:root:root[data-layout="phone"] .has-drawers .scene-glance > .glance {
+  padding: 10px 8px 10px 14px;
+}
+
+:root:root:root:root[data-layout="phone"] .has-drawers .glance-more {
+  font-size: 0;
+}
+
+:root:root:root:root[data-layout="phone"] .has-drawers .controls {
+  grid-area: ctl;
+}
+
+:root:root:root:root[data-layout="phone"] .has-drawers.has-footage .controls {
+  grid-area: clp;
+  border: 0;
+  background: none;
+}
+
+:root:root:root:root[data-layout="phone"] .has-drawers .controls-view span {
+  display: none;
+}
+
+:root:root:root:root[data-layout="phone"] .has-drawers .controls-view {
+  justify-content: center;
+  width: 48px;
+  padding: 0;
+}
+
+:root:root:root:root[data-layout="phone"] .has-drawers .clips {
+  grid-area: clp;
+  height: 72px;
+  padding: 10px 16px 8px;
+}
+
+:root:root:root:root[data-layout="phone"] .has-drawers.has-footage .clips {
+  padding-right: 72px;
+}
+
+:root:root:root:root[data-layout="phone"] .has-drawers .title-actions {
+  display: flex;
+  flex-wrap: wrap;
+  grid-area: act;
+  gap: 8px;
+  margin: 0;
+  padding: 4px 16px 10px;
+}
+
+:root:root:root:root[data-layout="phone"] .has-drawers .title-actions .answers {
+  display: flex;
+  flex: 1 0 100%;
+}
+
+:root:root:root:root[data-layout="phone"] .has-drawers .title-actions .button {
+  height: 46px;
+}
+
+:root:root:root:root[data-layout="phone"] .has-drawers .title-moves {
+  flex: 1;
+  order: 1;
+}
+
+:root:root:root:root[data-layout="phone"] .has-drawers .title-moves .button:not(.is-square) {
+  flex: 1;
+}
+
+:root:root:root:root[data-layout="phone"] .has-drawers .title-details {
+  order: 2;
+}
+
+:root:root:root:root[data-layout="phone"] .has-drawers > .details {
+  height: auto;
+  border-left: 0;
+  border-radius: 0;
+}
+
+@media (min-height: 800px) {
+  :root:root:root:root[data-layout="phone"] .has-drawers:not(.is-alone) .cameras {
+    display: flex;
+    grid-area: cam;
+    padding: 14px 16px 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scene-outside,
+  .scene-outside.is-on,
+  :root:root:root:root .has-drawers .timeline,
+  :root:root:root:root .has-drawers:not(.has-timeline) .timeline,
+  :root:root:root:root .has-drawers > .details {
+    transition: none;
+  }
+}

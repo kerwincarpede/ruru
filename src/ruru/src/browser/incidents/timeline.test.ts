@@ -23,6 +23,26 @@ describe("the day at the top", () => {
   });
 });
 
+describe("the timeline in a drawer", () => {
+  const day = 24 * 3600;
+  const evening = new Date(2026, 11, 20, 20).getTime() / 1000;
+  const rows = [row("a", evening - 100, 30), row("b", evening - 900), row("c", evening - 6 * 3600), row("d", evening - 2 * day)];
+  const packed = layOut(rows, rows.map(() => 46), VIEW, evening, true);
+
+  it("gives every incident one height, however many pictures it has", () => {
+    expect(packed.boxes.map(({ height }) => height)).toEqual([46, 46, 46, 46]);
+    expect(packed.boxes.flatMap(({ ticks }) => ticks)).toEqual([]);
+    expect(packed.boxes[0].label).toBe(packed.boxes[0].y + 14);
+    expect(packed.points.filter(({ row: index }) => index === 0)).toHaveLength(30);
+  });
+
+  it("keeps quiet time short, and says it where it was long", () => {
+    expect(packed.gaps.map(({ height }) => height)).toEqual([6, 22, 30]);
+    expect(packed.gaps.map(({ text, day: newDay }) => [text, newDay])).toEqual([[null, false], [expect.stringContaining("h quiet"), false], [expect.any(String), true]]);
+    expect(packed.height).toBeLessThan(layOut(rows, rows.map(() => 46), VIEW, evening).height);
+  });
+});
+
 describe("the length of a clip", () => {
   it("is in minutes and seconds", () => {
     expect([0.2, 9, 66, 3599.6, -3].map(playLength)).toEqual(["0:00", "0:09", "1:06", "60:00", "0:00"]);

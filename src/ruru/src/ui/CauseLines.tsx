@@ -12,14 +12,15 @@ interface CauseLinesProps {
 }
 
 export default function CauseLines({ item, named = false, alarmsOnly = false, oneLine = false }: CauseLinesProps) {
-  const { alarm, words, later } = causeOf(item);
-  const told = named && alarm && words.names[0] !== "Alarm" ? { ...words, before: "Alarm: " } : words;
+  const { alarm, icon, saw, words, later } = causeOf(item);
+  const lead = item.startedBy.kind === "alarm" && words.names[0] !== "Alarm" ? { ...words, before: "Alarm: " } : words;
+  const told = saw ? { ...words, before: "Started by ", after: `: ${saw}` } : lead;
   return (
     <>
       {(alarm || !alarmsOnly) && (
         <span className={alarm ? "cause is-alarm" : "cause"}>
-          <Icon name={alarm ? "siren" : "camera"} />
-          <Name oneLine={oneLine}>{told}</Name>
+          <Icon name={icon} />
+          <Name oneLine={oneLine}>{named ? told : words}</Name>
         </span>
       )}
       {later.map((one, index) => (

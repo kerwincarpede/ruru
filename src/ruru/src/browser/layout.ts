@@ -14,12 +14,14 @@ export interface Space {
 export interface Arrangement {
   layout: Layout;
   rail: Rail;
+  drawers: boolean;
 }
 
 const NAV = 62;
 const UNDER_THE_PICTURE = 246;
 const WIDE = 1000;
 const TABLET = 1400;
+const SQUARE = 1.2;
 
 function layoutFor({ width, height, coarse, folded }: Space): Layout {
   if (height < 480 && width > 560) return "low";
@@ -32,7 +34,8 @@ function layoutFor({ width, height, coarse, folded }: Space): Layout {
 export function arrange(space: Space): Arrangement {
   const layout = layoutFor(space);
   const left = layout === "desk" || layout === "low" || (layout === "side" && space.width > WIDE);
-  return { layout, rail: left ? "left" : "bottom" };
+  const square = space.coarse && space.width <= WIDE && space.height < space.width * SQUARE;
+  return { layout, rail: left ? "left" : "bottom", drawers: layout === "phone" || (square && (layout === "top" || layout === "side")) };
 }
 
 const COARSE = "(pointer: coarse)";
@@ -44,7 +47,7 @@ function measure(): Arrangement {
   return arrange({ width: window.innerWidth, height: window.innerHeight, coarse: matches(COARSE), folded: matches(FOLDED) });
 }
 
-let now: Arrangement = { layout: "desk", rail: "left" };
+let now: Arrangement = { layout: "desk", rail: "left", drawers: false };
 
 const listeners = new Set<() => void>();
 
@@ -53,7 +56,7 @@ function refit(): void {
   const { dataset } = document.documentElement;
   dataset.layout = next.layout;
   dataset.rail = next.rail;
-  if (next.layout === now.layout && next.rail === now.rail) return;
+  if (next.layout === now.layout && next.rail === now.rail && next.drawers === now.drawers) return;
   now = next;
   for (const listener of listeners) listener();
 }

@@ -12,6 +12,7 @@ import { toCheck } from "../checks";
 import { news, unfinished } from "../following";
 import { useVisit } from "../history";
 import { VERDICTS } from "../incidentData";
+import Grip from "../incidents/Grip";
 import { usePlaceActions } from "../incidents/usePlace";
 import { useSaved } from "../saved";
 import { useAnswered } from "../useAnswer";
@@ -171,7 +172,7 @@ export default function Details({ item, detail, error, onReport, head, spread = 
   const { report } = useVisit();
   const inline = Boolean(head);
   const settled = linked || inline;
-  const { open, shows, sheet, phone, columns, foot, panel, close, reveal, className, style, handle } = usePanel({ linked, inline, spread, quiet: report });
+  const { open, shows, sheet, drawer, columns, foot, panel, close, reveal, className, style, handle, swipe } = usePanel({ linked, inline, spread, quiet: report });
   const act = useRef({ onReport, reveal });
   useEffect(() => {
     act.current = { onReport, reveal };
@@ -180,24 +181,22 @@ export default function Details({ item, detail, error, onReport, head, spread = 
   useNews(detail);
   const own = detail?.id === item.id ? detail : null;
   return (
-    <>
-      <aside ref={panel} className={className} style={style} aria-label="Details" role={phone && sheet ? "dialog" : undefined} aria-modal={phone && sheet && open ? true : undefined} inert={!open || report} tabIndex={-1}>
-        {shows && (
-          <>
-            {!settled && !sheet && <Edge />}
-            {!settled && (
-              <header className="details-head" {...handle}>
-                <h2>Details</h2>
-                {sheet && <More key={item.id} item={item} />}
-                <IconButton icon="close" label="Close details" kind="flat" onClick={close} />
-              </header>
-            )}
-            <Body key={`${item.id} body`} item={item} detail={own} error={error} head={head} menu={settled} columns={columns} {...stable} />
-            {foot && <Foot key={`${item.id} foot`} item={item} />}
-          </>
-        )}
-      </aside>
-      {sheet && phone && open && <div className="details-scrim" onPointerDown={close} />}
-    </>
+    <aside {...swipe} ref={panel} className={className} style={style} aria-label="Details" inert={!open || report} tabIndex={-1}>
+      {shows && (
+        <>
+          {!settled && !sheet && <Edge />}
+          {drawer && <Grip drawer="details" />}
+          {!settled && (
+            <header className="details-head" {...handle}>
+              <h2>Details</h2>
+              {sheet && <More key={item.id} item={item} />}
+              <IconButton icon="close" label="Close details" kind="flat" onClick={close} />
+            </header>
+          )}
+          <Body key={`${item.id} body`} item={item} detail={own} error={error} head={head} menu={settled} columns={columns} {...stable} />
+          {foot && <Foot key={`${item.id} foot`} item={item} />}
+        </>
+      )}
+    </aside>
   );
 }

@@ -24,6 +24,15 @@ export const keptOpen = () => read(OPEN) === "open";
 
 export const keepOpen = (open: boolean) => write(OPEN, open ? "open" : null);
 
+export type Drawer = "timeline" | "details";
+
+export function keptShare(drawer: Drawer): number | null {
+  const share = Number(read(`ruru.${drawer}.share`) ?? NaN);
+  return share > 0 && share < 1 ? share : null;
+}
+
+export const keepShare = (drawer: Drawer, share: number | null) => write(`ruru.${drawer}.share`, share === null ? null : share.toFixed(4));
+
 export const keptSkip = () => read(SKIP) === "on";
 
 export const keepSkip = (on: boolean) => write(SKIP, on ? "on" : null);

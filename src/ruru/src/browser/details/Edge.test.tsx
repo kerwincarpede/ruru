@@ -112,7 +112,7 @@ describe("the edge of the details", () => {
     window.localStorage.setItem("ruru.details.width", "600");
     await showScene();
     expect(open()).toBe(true);
-    expect(screen.queryByRole("separator")).toBeNull();
+    expect(document.querySelector(".details-edge")).toBeNull();
     expect(width()).toBe("");
   });
 });

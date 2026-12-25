@@ -233,6 +233,19 @@
   touch-action: none;
 }
 
+.clip :is(.clip-top, .playbar) {
+  transition: opacity 0.25s;
+}
+
+.clip.is-calm :is(.clip-top, .playbar):not(:has(:focus-visible)) {
+  opacity: 0;
+}
+
+.clip.is-calm :is(.clip-top, .playbar):not(:has(:focus-visible)),
+.clip.is-calm :is(.clip-top, .playbar):not(:has(:focus-visible)) * {
+  pointer-events: none;
+}
+
 .clip-state {
   display: grid;
   position: absolute;

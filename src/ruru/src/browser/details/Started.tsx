@@ -15,10 +15,10 @@ export default function Started({ item }: { item: IncidentItem }) {
           <Fold
             most={MOST}
             more={`Show all ${causes.length} sensors`}
-            rows={causes.map(({ name, line, alarm }) => (
+            rows={causes.map(({ name, line, icon, alarm }) => (
               <div key={name} className={alarm ? "details-cause" : "details-cause is-calm"}>
                 <span className="details-cause-icon">
-                  <Icon name={alarm ? "siren" : "camera"} />
+                  <Icon name={icon} />
                 </span>
                 <p>
                   <b>{name}</b> <span className="number">{line}</span>
