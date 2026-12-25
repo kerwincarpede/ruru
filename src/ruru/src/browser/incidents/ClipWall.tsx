@@ -96,7 +96,7 @@ export default function ClipWall({ detail, start, speed, onSpeed, onShown, onClo
   useKeys({ f: enlarge, Escape: larger ? enlarge : onClose });
 
   const active = partsAt(reel, reel.pieces, time);
-  const wanted = chosen === null || active.some(({ camera }) => camera === chosen) ? chosen : leadOf(active);
+  const wanted = chosen === null || active.some(({ camera }) => camera === chosen) ? chosen : leadOf(active, "starts");
   const large = active.length > 1 ? (wanted ?? null) : null;
   const tiles = tilesAt(reel, time, SOON * speed).filter(({ piece, on }) => on || found[piece.clip] === "ready");
   return (

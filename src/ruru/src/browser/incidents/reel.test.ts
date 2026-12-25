@@ -69,12 +69,17 @@ describe("the pace of one video", () => {
 });
 
 describe("the large one", () => {
-  const lead = (one: ReturnType<typeof reel>, time: number) => leadOf(partsAt(one, one.pieces, time));
+  const lead = (one: ReturnType<typeof reel>, time: number) => leadOf(partsAt(one, one.pieces, time), "starts");
 
   it("is where something began last, once there are three", () => {
     const one = reel(event("gate", 1000, 1040), event("yard", 1010, 1040), event("street", 1020, 1030));
     expect(lead(one, 15)).toBeNull();
     expect(lead(one, 25)).toBe("street");
     expect(lead(one, 42)).toBeNull();
+  });
+
+  it("stays when an earlier clip of another camera goes on in the next", () => {
+    const one = reel(event("gate", 1000, 1040), event("street", 1005, 1090), event("gate", 1010, 1090), event("yard", 1030, 1090));
+    expect([lead(one, 40), lead(one, 60)]).toEqual(["yard", "yard"]);
   });
 });

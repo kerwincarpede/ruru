@@ -973,6 +973,19 @@ describe("the footage", () => {
     expect(shown()).toEqual(["Gate"]);
   });
 
+  it("does not take along the camera it showed when the track is dragged", async () => {
+    const both = footage([["gate", start, start + 60], ["yard", start, start + 60]]);
+    const [first, second] = both.pieces;
+    incidents = [{ ...filmed, footage: { ...both, pieces: [{ ...first, tracked: [[start * 1000, (start + 10) * 1000]] }, { ...second, tracked: [[(start + 40) * 1000, (start + 60) * 1000]] }] } }, cat];
+    await watch();
+    expect(shown()).toEqual(["Gate"]);
+    width(track());
+    fireEvent.pointerDown(track(), { button: 0, clientX: 700, pointerId: 1 });
+    await pass(50);
+    expect(time()).toBeGreaterThan(40);
+    expect(shown()).toEqual(["Yard"]);
+  });
+
   it("makes the camera where something began last large when three play, until they are to be the same size", async () => {
     incidents = [{ ...filmed, footage: footage([["gate", start, start + 60], ["yard", start + 10, start + 60], ["street", start + 20, start + 60]]) }, cat];
     await watch();

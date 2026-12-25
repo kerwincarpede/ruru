@@ -87,6 +87,7 @@ export default function Footage({ id, footage, edit, video: making, alarms, star
   const { calm, wake, woke } = useCalm(useLayout().layout === "phone" && playing && !waiting && failure === null);
 
   const active = camerasAt(reel, now);
+  const wall = active.length > 1;
   const at = realAt(reel, now);
   const second = Math.floor(at);
 
@@ -113,11 +114,12 @@ export default function Footage({ id, footage, edit, video: making, alarms, star
   const visit = (spot: Spot) => {
     if (spot.at === second && active.some((piece) => piece.camera === spot.camera)) {
       setLarge(spot.camera);
+      if (!wall) setHeld(spot);
       return go(now, true);
     }
     const leaves = cut !== null && short !== null && !shows(short, spot);
     if (leaves) setCuts(false);
-    setLarge(spot.camera || undefined);
+    if (spot.camera) setLarge(spot.camera);
     setHeld(spot);
     setChosen(spot.at);
     aim((to) => timeOf(to, spot), leaves || newer);
@@ -149,7 +151,6 @@ export default function Footage({ id, footage, edit, video: making, alarms, star
   }, [covered]);
 
   const lead = leadOf(active);
-  const wall = active.length > 1;
   const wanted = large === undefined || (large !== null && !active.some(({ camera }) => camera === large)) ? lead : large;
   const big = wall ? wanted : null;
   const camera = big ?? active[0]?.camera ?? "";

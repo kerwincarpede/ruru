@@ -101,10 +101,10 @@ export function partsAt<T extends Part>(reel: Reel, parts: T[], time: number): T
   return parts.filter(({ from, to }) => from <= real && real < to);
 }
 
-export function leadOf(active: Piece[]): string | null {
+export function leadOf(active: Piece[], began: "from" | "starts" = "from"): string | null {
   const chosen = active.find(({ lead }) => lead);
   if (chosen || active.length < CROWD) return chosen?.camera ?? null;
-  return active.reduce((newest, piece) => (piece.from > newest.from ? piece : newest)).camera;
+  return active.reduce((newest, piece) => (piece[began] > newest[began] ? piece : newest)).camera;
 }
 
 export function tilesAt(reel: Reel, time: number, soon: number): Tile[] {
