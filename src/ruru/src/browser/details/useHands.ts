@@ -128,7 +128,7 @@ export function useHands({ area, token, first, last, onTurn }: Hands) {
     if (!points.delete(event.pointerId) || points.size > 0) return;
     setHeld(false);
     setSwiped(0);
-    if (event.type === "pointercancel") return;
+    if (event.type === "pointercancel" || event.type === "lostpointercapture") return;
     const at = { x: event.clientX, y: event.clientY };
     if (!moved && !pinched) {
       const again = tapped && event.timeStamp - tapped.at < TWICE_MS && Math.hypot(at.x - tapped.x, at.y - tapped.y) < NEAR;
@@ -140,5 +140,5 @@ export function useHands({ area, token, first, last, onTurn }: Hands) {
     const by = turned(at.x - from.x, event.timeStamp - from.at, area.current?.clientWidth ?? 0);
     if (by !== 0) onTurn(by);
   };
-  return { view, swiped, held, close, toggle: () => toggle(), handlers: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp } };
+  return { view, swiped, held, close, toggle: () => toggle(), handlers: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp, onLostPointerCapture: onPointerUp } };
 }

@@ -9,7 +9,7 @@ interface Held {
   from: number;
   width: number;
   room: number;
-  moved: boolean;
+  current: number | null;
 }
 
 function measure(edge: HTMLElement): { width: number; room: number } {
@@ -24,8 +24,8 @@ export default function Edge() {
   const edge = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(keptWidth);
   const [shown, setShown] = useState({ width: LEAST, room: MOST });
-  const [held, setHeld] = useState<Held | null>(null);
-  const dragging = held !== null;
+  const held = useRef<Held | null>(null);
+  const [dragging, setDragging] = useState(false);
 
   useLayoutEffect(() => {
     const scene = edge.current?.closest<HTMLElement>(".scene");
@@ -50,24 +50,35 @@ export default function Edge() {
     keepWidth(next);
   };
 
+  const reset = () => {
+    edge.current?.closest<HTMLElement>(".scene")?.style.removeProperty("--details-width");
+    settle(null);
+    look();
+  };
+
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0 || held) return;
+    if (event.button !== 0 || held.current) return;
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    setHeld({ pointer: event.pointerId, from: event.clientX, moved: false, ...measure(event.currentTarget) });
+    held.current = { pointer: event.pointerId, from: event.clientX, current: null, ...measure(event.currentTarget) };
+    setDragging(true);
   };
 
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
-    if (held?.pointer !== event.pointerId) return;
-    const by = held.from - event.clientX;
-    if (by === 0 && !held.moved) return;
-    if (!held.moved) setHeld({ ...held, moved: true });
-    setWidth(fitWidth(held.width + by, held.room));
+    const active = held.current;
+    if (active?.pointer !== event.pointerId) return;
+    const by = active.from - event.clientX;
+    if (by === 0 && active.current === null) return;
+    const next = fitWidth(active.width + by, active.room);
+    active.current = next;
+    setWidth(next);
   };
 
   const onEnd = (event: PointerEvent<HTMLDivElement>) => {
-    if (held?.pointer !== event.pointerId) return;
-    setHeld(null);
-    if (held.moved) keepWidth(width);
+    const active = held.current;
+    if (active?.pointer !== event.pointerId) return;
+    held.current = null;
+    setDragging(false);
+    if (active.current !== null) keepWidth(active.current);
     look();
   };
 
@@ -98,7 +109,8 @@ export default function Edge() {
       onPointerMove={onPointerMove}
       onPointerUp={onEnd}
       onPointerCancel={onEnd}
-      onDoubleClick={() => settle(null)}
+      onLostPointerCapture={onEnd}
+      onDoubleClick={reset}
       onKeyDown={onKeyDown}
     />
   );
