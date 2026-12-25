@@ -123,7 +123,8 @@ function Scene({ item, error }: { item: IncidentItem; error: string | null }) {
 }
 
 export default function Incidents({ supported }: IncidentsProps) {
-  const { turn } = useVisit();
+  const linked = useAccess() === "incident";
+  const { turn, report } = useVisit();
   const { items, error: unlisted } = useSaved();
   const item = usePlacePart((place) => place.item);
   const { begin } = usePlaceActions();
@@ -133,7 +134,7 @@ export default function Incidents({ supported }: IncidentsProps) {
     if (known) begin();
   }, [begin, known, turn]);
   useTitle(item?.title ?? "Incidents");
-  useKeys({ g: () => openPath(GRID) });
+  useKeys({ g: () => openPath(GRID) }, { on: supported && !linked && !report });
   if (item) return <Scene item={item} error={error} />;
   const lost = error ?? unlisted;
   if (lost) return <State mood="puzzled" title={lost} alert />;

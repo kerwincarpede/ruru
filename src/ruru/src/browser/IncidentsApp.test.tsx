@@ -181,4 +181,14 @@ describe("an alert link", () => {
     await waitFor(() => expect(window.location.hash).toBe(""));
     expect(calls.filter(({ path }) => path === "session").at(-1)?.body).toEqual({ incident: "1000-ab", code: "abc" });
   });
+
+  it("ignores the grid shortcut so pressing g does not kick the visitor out", async () => {
+    answers.session = (body: { incident: string | null }) => (body.incident === "1000-ab" ? { name: "Sam", access: "incident" } : new Failure(401, "Sign in first."));
+    render(<BrowserApp />);
+    expect(await screen.findByRole("heading", { level: 1, name: "Person at the gate" })).toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: "g" });
+    expect(window.location.pathname).toBe("/incidents/1000-ab");
+    expect(screen.getByRole("heading", { level: 1, name: "Person at the gate" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { level: 1, name: "This link has expired" })).not.toBeInTheDocument();
+  });
 });
