@@ -1,26 +1,32 @@
 {
-  "version": "0.35.1",
-  "notes": "- Keep the spoken incident message short and leave out clock times",
-  "pub_date": "2026-12-25T08:23:11Z",
+  "version": "0.35.2",
+  "notes": "- Look first where the alarm went off, and keep the pictures from that moment",
+  "pub_date": "2026-12-25T09:20:39Z",
   "platforms": {
     "linux-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK29DV0cwMkIrajJORU55Q2tseUx3RUd5WHJNZHVsNGdKQURhREI0ZERTemFiaHdHMkhUUXRDeWhBREtzYnVXYndhbHd2eVZsTTNDbTFPNnQvd052bWc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTg2OTU3CWZpbGU6UnVydV8wLjM1LjFfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjM1LjEKTVh4d2FYcy9LbFhMakp1aDFJakpBNlhIMW41azd2TkhMSGVTdktKbHI4Z2ViRGFodmZyZk9seG84VDRmWVhLVlF0b0dQWnpqa1BYQU82TVFnQkJNQlE9PQo=",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.35.1/Ruru_0.35.1_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3E4cFE3cEl1T3U1WEJpME92MVJGbmJzN0xqZms1emtmVXBoUHdOZnFVWW9hcnhJOTR6MmRFc3NsSW55b2xBbnN5L1MxSnhKR3VmN0xMbmJuL1RNV2dnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTkwMzg0CWZpbGU6UnVydV8wLjM1LjJfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjM1LjIKdnhlblhWUFdLdVZqazR0WXk1di9PK1BrcE9CS2dvbkw1MGQ5MG1YeGd1eUhDbzBTT0MxU3poVFNoN1cwbllCZnRzYjFJckFwNENoQkkybVIvcHRPQ3c9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.35.2/Ruru_0.35.2_amd64.AppImage"
     },
     "linux-x86_64-appimage": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK29DV0cwMkIrajJORU55Q2tseUx3RUd5WHJNZHVsNGdKQURhREI0ZERTemFiaHdHMkhUUXRDeWhBREtzYnVXYndhbHd2eVZsTTNDbTFPNnQvd052bWc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTg2OTU3CWZpbGU6UnVydV8wLjM1LjFfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjM1LjEKTVh4d2FYcy9LbFhMakp1aDFJakpBNlhIMW41azd2TkhMSGVTdktKbHI4Z2ViRGFodmZyZk9seG84VDRmWVhLVlF0b0dQWnpqa1BYQU82TVFnQkJNQlE9PQo=",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.35.1/Ruru_0.35.1_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3E4cFE3cEl1T3U1WEJpME92MVJGbmJzN0xqZms1emtmVXBoUHdOZnFVWW9hcnhJOTR6MmRFc3NsSW55b2xBbnN5L1MxSnhKR3VmN0xMbmJuL1RNV2dnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTkwMzg0CWZpbGU6UnVydV8wLjM1LjJfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjM1LjIKdnhlblhWUFdLdVZqazR0WXk1di9PK1BrcE9CS2dvbkw1MGQ5MG1YeGd1eUhDbzBTT0MxU3poVFNoN1cwbllCZnRzYjFJckFwNENoQkkybVIvcHRPQ3c9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.35.2/Ruru_0.35.2_amd64.AppImage"
     },
     "linux-x86_64-deb": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3VmTkxlbU9ERHI2T2R2anhYc05oS1VSNy9KNElGLzBlMExCcGdwQWk0N1M2QkNMMUl5SWY4R0J2cFZnZWluNW1UYmxVMWN1eG1BTEhydUdWK09LcHdFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTg2OTU3CWZpbGU6UnVydV8wLjM1LjFfYW1kNjQuZGViCXZlcnNpb246MC4zNS4xCmErNk5wVGhHZzhzUnZPdFZPakZwNUIxcDRXaVhHS1lHN0dmb2xzM1BadzcwYXBaM0xoUjkrQTJFc0JNWENlay84UTlkNnJldTZEM0RLVWJ3blF6b0J3PT0K",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.35.1/Ruru_0.35.1_amd64.deb"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3JEZWVIelNrUUhTR0N6R0o4YVJlL2dyakJ1UkN1M0I1Rk0rYitzdXg5REJueURwWnpja3ZBeVE4bHFpYlIwd3lBa0hJWm5RUWE4aSs0eTJzcHQ3UEE0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTkwMzg0CWZpbGU6UnVydV8wLjM1LjJfYW1kNjQuZGViCXZlcnNpb246MC4zNS4yCjJvT0FWNmZKR0pqZSsvOTFJWVVXNld2amhlOHFQclN4Rms3NkUrVzNubE1FakFFcng3SVBYZUNMZFdnWTNYLzV4cEdjNjlUN2lmKzdITEZEMnlQREFBPT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.35.2/Ruru_0.35.2_amd64.deb"
     },
     "linux-x86_64-rpm": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3QxQlM2Z0VQQ3FUNmpxOUR6T0gzYVlDaWh6dWtJME1jZzB5THlyQlFYc1QwbFI0VUFsWXd6R09BVng4eGZnKzM3SnZYUmNRdEJLVkljVlpHWkFnUEFvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTg2OTU3CWZpbGU6UnVydS0wLjM1LjEtMS54ODZfNjQucnBtCXZlcnNpb246MC4zNS4xCkU2YzJpL3NsbVBWOTJpTy9GSFE2QVZZcmNxbHB5RDFDdHRwMzhSZFNIaWN5ditCTDNZVEtPaGYvNCtZNXcwM3R4cVI4eC9iQ2QxRTJSVXRDSmlxV0JRPT0K",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.35.1/Ruru-0.35.1-1.x86_64.rpm"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK29FS242ZmJCdUYvVXc3aDZjVEhFNWZPUUNOUnNkUVVpOUxqNTJISWg1KzN5Z2ZmemdNQ3QrZHdZQWkvV283aG9vTlNIcUpCd3A4ZElKckxUdmc1WGdBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTkwMzg0CWZpbGU6UnVydS0wLjM1LjItMS54ODZfNjQucnBtCXZlcnNpb246MC4zNS4yCkU2Y05GdEVFVmY5UTV2YUNGT21qYXoxcTJFdmhBVExsdUFkRVFEUHlpS2cvRUxnc01pOTFnOGhQNm95VytyUFViUHFBZjF1OUNmTWRkVlFHQXF1aUFnPT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.35.2/Ruru-0.35.2-1.x86_64.rpm"
     }
   },
   "changes": [
+    {
+      "version": "0.35.2",
+      "items": [
+        "Look first where the alarm went off, and keep the pictures from that moment"
+      ]
+    },
     {
       "version": "0.35.1",
       "items": [
@@ -325,12 +331,6 @@
       "version": "0.6.0",
       "items": [
         "Stop and start every stream from Home Assistant"
-      ]
-    },
-    {
-      "version": "0.5.0",
-      "items": [
-        "Install updates and restart automatically"
       ]
     }
   ]
