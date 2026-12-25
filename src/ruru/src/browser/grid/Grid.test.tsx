@@ -312,10 +312,12 @@ describe("answering from the list", () => {
     await open();
     const fine = () => row("Cat on the wall").getByRole("button", { name: "All fine" });
     fireEvent.click(fine());
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
     fireEvent.keyDown(screen.getByLabelText("Search incidents"), { key: "z", ctrlKey: true });
     expect(fine()).toHaveAttribute("aria-pressed", "true");
     fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
     expect(fine()).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
   });
 
   it("says when an answer was not saved, and saves it when asked again", async () => {

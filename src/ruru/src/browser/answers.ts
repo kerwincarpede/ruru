@@ -143,6 +143,7 @@ export function createAnswers() {
     const held = ids.filter((id) => given.get(id)?.state === "held");
     if (held.length === 0) return;
     drop(held);
+    clearUndo();
     announce(held.length === 1 ? "Undone. No answer yet." : `Undone. ${held.length} incidents have no answer yet.`);
   };
 
