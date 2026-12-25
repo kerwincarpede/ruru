@@ -29,6 +29,16 @@ describe("a list that stays put", () => {
     rerender({ items: of("a") });
     expect(result.current.steady).toEqual(of("a"));
   });
+
+  it("moves on to waiting newcomers once every held item is gone", () => {
+    const { result, rerender } = renderHook(({ items }) => useSteady(items, true), { initialProps: { items: of("a") } });
+    rerender({ items: of("b", "a") });
+    expect(result.current.steady).toEqual(of("a"));
+    expect(result.current.news).toEqual(of("b"));
+    rerender({ items: of("b") });
+    expect(result.current.steady).toEqual(of("b"));
+    expect(result.current.news).toEqual([]);
+  });
 });
 
 describe("a hand near the page", () => {

@@ -44,8 +44,9 @@ interface Item {
 export function useSteady<T extends Item>(items: T[], hold: boolean): { steady: T[]; news: T[]; settle: () => void } {
   const [order, setOrder] = useState(() => items.map(({ id }) => id));
   const ids = items.map(({ id }) => id);
-  if ((!hold || order.length === 0) && ids.join(" ") !== order.join(" ")) setOrder(ids);
   const place = new Map(order.map((id, index) => [id, index]));
-  const steady = items.filter(({ id }) => place.has(id)).sort((a, b) => (place.get(a.id) ?? 0) - (place.get(b.id) ?? 0));
-  return { steady: hold ? steady : items, news: hold ? items.filter(({ id }) => !place.has(id)) : [], settle: () => setOrder(ids) };
+  const kept = items.filter(({ id }) => place.has(id)).sort((a, b) => (place.get(a.id) ?? 0) - (place.get(b.id) ?? 0));
+  const held = hold && kept.length > 0;
+  if (!held && ids.join(" ") !== order.join(" ")) setOrder(ids);
+  return { steady: held ? kept : items, news: held ? items.filter(({ id }) => !place.has(id)) : [], settle: () => setOrder(ids) };
 }
