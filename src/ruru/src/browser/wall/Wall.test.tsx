@@ -217,6 +217,29 @@ describe("arranging the wall", () => {
     expect(unsaved()).toBe(false);
   });
 
+  it("keeps the original finger in charge when another touches the wall", async () => {
+    await open();
+    const front = box("Front");
+    const other = box("Garage");
+    const primary = { ...finger, pointerId: 1 };
+    const second = { ...finger, isPrimary: false, pointerId: 2, ...at(18, 5) };
+    vi.useFakeTimers();
+    try {
+      fireEvent.pointerDown(front, { ...primary, ...at(6, 6) });
+      act(() => void vi.advanceTimersByTime(HOLD_MS));
+      fireEvent.pointerDown(other, second);
+      fireEvent.pointerMove(other, second);
+      fireEvent.pointerUp(other, second);
+      fireEvent.lostPointerCapture(other, second);
+      expect(places()[0]).toBe("Front 0,0 12x12");
+      fireEvent.pointerMove(front, { ...primary, ...at(18, 5) });
+      fireEvent.pointerUp(front, { ...primary, ...at(18, 5) });
+      expect(places()[0]).toBe("Front 12,0 12x12");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("picks a camera up with a long press, and leaves a quick swipe to the page", async () => {
     vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(pointer: coarse)", addEventListener: () => {}, removeEventListener: () => {} }));
     await open();

@@ -27,6 +27,7 @@ interface Held {
 }
 
 interface Press {
+  pointer: number;
   camera: string;
   how: How;
   touch: boolean;
@@ -97,23 +98,27 @@ export default function Board({ items, picked, lock, busy, hint, touch, fill, pi
     letGo();
     const start = { x: event.clientX, y: event.clientY };
     const finger = event.pointerType === "touch";
-    const now: Press = { camera, how, touch: finger, start, last: start, lifted: false };
+    const now: Press = { pointer: event.pointerId, camera, how, touch: finger, start, last: start, lifted: false };
     press.current = now;
     event.currentTarget.setPointerCapture?.(event.pointerId);
     if (finger && how === "move") now.timer = window.setTimeout(() => lift(now), HOLD_MS);
   };
   const onPointerMove = (event: PointerEvent) => {
     const now = press.current;
-    if (!now) return;
+    if (now?.pointer !== event.pointerId) return;
     now.last = { x: event.clientX, y: event.clientY };
     if (now.lifted) return follow();
     if (Math.hypot(now.last.x - now.start.x, now.last.y - now.start.y) < SLOP[now.touch ? "touch" : "mouse"]) return;
     if (now.touch && now.how === "move") letGo();
     else lift(now);
   };
+  const cancel = (event: PointerEvent) => {
+    if (press.current?.pointer === event.pointerId) letGo();
+  };
   const onPointerUp = (event: PointerEvent) => {
     const now = press.current;
-    if (now?.lifted && held) {
+    if (now?.pointer !== event.pointerId) return;
+    if (now.lifted && held) {
       const last = planOf({ ...held, at: inside({ x: event.clientX, y: event.clientY }) }, items, width, taller, lock);
       if (last) onPlace(now.camera, last);
     }
@@ -204,8 +209,8 @@ export default function Board({ items, picked, lock, busy, hint, touch, fill, pi
                 onPointerDown={(event) => onPointerDown(event, camera, "move")}
                 onPointerMove={onPointerMove}
                 onPointerUp={onPointerUp}
-                onPointerCancel={letGo}
-                onLostPointerCapture={letGo}
+                onPointerCancel={cancel}
+                onLostPointerCapture={cancel}
                 onContextMenu={(event) => event.preventDefault()}
               >
                 {picture ? (
@@ -234,8 +239,8 @@ export default function Board({ items, picked, lock, busy, hint, touch, fill, pi
                 onPointerDown={(event) => onPointerDown(event, camera, "resize")}
                 onPointerMove={onPointerMove}
                 onPointerUp={onPointerUp}
-                onPointerCancel={letGo}
-                onLostPointerCapture={letGo}
+                onPointerCancel={cancel}
+                onLostPointerCapture={cancel}
               />
             </div>
           );
