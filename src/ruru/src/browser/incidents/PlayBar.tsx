@@ -2,6 +2,7 @@ import { useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from "
 import { lasting } from "../../app/times";
 import { IconButton } from "../../ui/Button";
 import type { Mark } from "./footage";
+import { quietAt, type Stretch } from "./quiet";
 import { between } from "./timeline";
 
 const SPEEDS = [1, 2, 4];
@@ -17,10 +18,11 @@ interface PlayBarProps {
   onSeek: (to: number) => void;
   onSpeed: (speed: number) => void;
   marks?: Mark[];
+  skipped?: Stretch[];
   children?: ReactNode;
 }
 
-export default function PlayBar({ what, playing, now, length, at, speed, onToggle, onSeek, onSpeed, marks = [], children }: PlayBarProps) {
+export default function PlayBar({ what, playing, now, length, at, speed, onToggle, onSeek, onSpeed, marks = [], skipped = [], children }: PlayBarProps) {
   const track = useRef<HTMLDivElement>(null);
   const seekTo = ({ clientX }: { clientX: number }) => {
     const box = track.current?.getBoundingClientRect();
@@ -31,7 +33,9 @@ export default function PlayBar({ what, playing, now, length, at, speed, onToggl
     down.currentTarget.setPointerCapture?.(down.pointerId);
     seekTo(down);
   };
-  const part = length ? between(now / length, 0, 1) : 0;
+  const place = (time: number) => (length ? between(time / length, 0, 1) : 0);
+  const part = place(now);
+  const said = `${at}, ${lasting(now)} of ${lasting(length)}`;
   return (
     <div className="playbar">
       <IconButton icon={playing ? "pause" : "play"} label={`${playing ? "Pause" : "Resume"} the ${what}`} kind="flat" className="playbar-play" onClick={onToggle} />
@@ -44,13 +48,16 @@ export default function PlayBar({ what, playing, now, length, at, speed, onToggl
         aria-valuemin={0}
         aria-valuemax={Math.round(length)}
         aria-valuenow={Math.round(now)}
-        aria-valuetext={`${at}, ${lasting(now)} of ${lasting(length)}`}
+        aria-valuetext={quietAt(skipped, now) ? `${said}, a quiet part` : said}
         onPointerDown={grab}
         onPointerMove={(move) => move.currentTarget.hasPointerCapture?.(move.pointerId) && seekTo(move)}
       >
         <i style={{ transform: `scaleX(${part})` }} />
-        {marks.map(({ at: place, kind }) => (
-          <b key={`${kind} ${place}`} className={`is-${kind}`} style={{ left: `${place * 100}%` }} />
+        {skipped.map(({ from, to }) => (
+          <s key={from} style={{ left: `${place(from) * 100}%`, width: `${(place(to) - place(from)) * 100}%` }} />
+        ))}
+        {marks.map(({ at: spot, kind }) => (
+          <b key={`${kind} ${spot}`} className={`is-${kind}`} style={{ left: `${spot * 100}%` }} />
         ))}
         <u style={{ left: `${part * 100}%` }} />
       </div>

@@ -5,7 +5,7 @@ use std::{
 };
 
 use super::{
-    Footage, FootagePiece,
+    Footage, FootagePiece, Video,
     film::{self, Film, SCALE},
     frigate::{self, Presence, Recorded},
     incident::Incident,
@@ -29,6 +29,8 @@ const GROWTH: u64 = 4;
 const AGAIN: u64 = 5;
 const AGAIN_FAILED: u64 = 15;
 const GIVE_UP: u64 = 15 * 60;
+const PATIENCE: u64 = 60;
+const LITTLE: f64 = 5.0;
 const SAME: u64 = 1000;
 const DRIFT: u64 = 500;
 
@@ -101,6 +103,8 @@ struct Job {
     rest: BTreeMap<String, u64>,
     footage: Footage,
     lost: bool,
+    asked: bool,
+    failing: Option<u64>,
 }
 
 #[derive(Default)]
@@ -235,6 +239,8 @@ impl Job {
             rest: BTreeMap::new(),
             footage,
             lost: false,
+            asked: false,
+            failing: None,
         }
     }
 
@@ -313,8 +319,21 @@ impl Job {
     }
 
     fn is_given_up(&self, now: u64) -> bool {
-        self.ended
-            .is_some_and(|ended| now > ended.max(self.began) + GIVE_UP)
+        let unanswered = self.failing.filter(|_| self.asked);
+        unanswered.is_some_and(|since| now >= since + PATIENCE)
+            || self
+                .ended
+                .is_some_and(|ended| now > ended.max(self.began) + GIVE_UP)
+    }
+
+    fn end(&self) -> Option<Video> {
+        let lacking = !self.is_full() && !self.lacking().is_empty();
+        let unread = self.lost || lacking || !self.refused.is_empty();
+        if self.footage.number == 0 {
+            return Some(if unread { Video::Failed } else { Video::Gone });
+        }
+        let missed: f64 = self.gone.iter().map(|(_, from, to)| to - from).sum();
+        (unread || missed > LITTLE).then_some(Video::Partial)
     }
 
     fn is_settled(&self, now: u64) -> bool {
@@ -416,6 +435,9 @@ impl Job {
     }
 
     fn done(&mut self, ask: Option<&Ask>, done: Done, now: u64) -> Option<String> {
+        if ask.is_some() {
+            self.failing = matches!(done, Done::Failed(_)).then(|| self.failing.unwrap_or(now));
+        }
         match (ask, done) {
             (Some(ask), Done::Taken { from, to, film }) => self.takes.push(Take {
                 camera: ask.camera.clone(),
@@ -463,10 +485,30 @@ impl Reels {
         let at = known.unwrap_or_else(|| {
             store.clear_takes(&incident.id);
             let footage = store.footage(&incident.id).unwrap_or_default();
-            self.jobs.push(Job::new(&incident.id, footage, now));
-            self.jobs.len() - 1
+            let at = self.jobs.partition_point(|job| !job.asked);
+            self.jobs.insert(at, Job::new(&incident.id, footage, now));
+            at
         });
         self.jobs[at].see(incident, before, now);
+    }
+
+    pub fn ask(&mut self, incident: &Incident, before: u64, now: u64, store: &Store) {
+        self.follow(incident, before, now, store);
+        if let Some(job) = self.jobs.iter_mut().find(|job| job.id == incident.id) {
+            job.asked = true;
+        }
+        self.jobs.sort_by_key(|job| job.asked);
+    }
+
+    pub fn ended(&self) -> impl Iterator<Item = &str> {
+        let ended = self.jobs.iter().filter(|job| job.ended.is_some());
+        ended.map(|job| job.id.as_str())
+    }
+
+    pub fn answers(&self, now: u64) -> Vec<(String, Option<Video>)> {
+        let over = |job: &&Job| job.asked && job.is_done(now);
+        let over = self.jobs.iter().filter(over);
+        over.map(|job| (job.id.clone(), job.end())).collect()
     }
 
     pub fn is_making(&self, id: &str) -> bool {
@@ -973,6 +1015,69 @@ pub mod tests {
             };
             assert_eq!(reels.done(&id, ask.as_ref(), done, now()), None);
         }
+    }
+
+    #[test]
+    fn a_video_that_was_asked_for_says_how_it_went() {
+        let dir = TestDir::new();
+        let store = Store::open(dir.0.clone()).unwrap();
+        let mut old = incident(|engine| {
+            engine.request(&["gate".into(), "yard".into()], &request("Beam"), AT, id);
+        });
+        old.ended = Some(AT + 60);
+        let mut newer = old.clone();
+        newer.id = format!("{}-ab", AT + 5000);
+        for one in [&old, &newer] {
+            store.save(one).unwrap();
+        }
+        let now = AT + 90_000;
+        let answer = |act: &dyn Fn(&mut Reels, &Ask, u64)| {
+            let mut reels = Reels::default();
+            reels.ask(&old, 0, now, &store);
+            assert_eq!(reels.ended().collect::<Vec<_>>(), [old.id.as_str()]);
+            let mut time = now;
+            while !reels.jobs[0].is_done(time) {
+                time += 1;
+                match reels.next(time) {
+                    Some((_, Work::Look(ask))) => act(&mut reels, &ask, time),
+                    Some((_, Work::Join(join))) => {
+                        let films = join.films.into_iter().map(|(.., film)| film).collect();
+                        reels.done(&old.id, None, Done::Joined(films, join.footage), time);
+                    }
+                    None => {}
+                }
+            }
+            let (_, video) = reels.answers(time).remove(0);
+            (video, time - now)
+        };
+        let gone = |reels: &mut Reels, ask: &Ask, time| {
+            reels.done(&old.id, Some(ask), Done::Gone(ask.to), time);
+        };
+        let take = |reels: &mut Reels, ask: &Ask, time| {
+            let seconds = (ask.to - ask.from) as u32;
+            reels.done(&old.id, Some(ask), taken(&dir, ask, seconds), time);
+        };
+        assert_eq!(answer(&gone).0, Some(Video::Gone));
+        assert_eq!(answer(&take).0, None, "all of it");
+        let one = |reels: &mut Reels, ask: &Ask, time| match ask.camera.as_str() {
+            "gate" => take(reels, ask, time),
+            _ => gone(reels, ask, time),
+        };
+        assert_eq!(answer(&one).0, Some(Video::Partial));
+        let refused = |reels: &mut Reels, ask: &Ask, time| {
+            reels.done(&old.id, Some(ask), Done::Refused("H.265".into()), time);
+        };
+        assert_eq!(answer(&refused).0, Some(Video::Failed));
+        let (video, took) = answer(&|reels, ask, time| {
+            reels.done(&old.id, Some(ask), Done::Failed("No answer".into()), time);
+        });
+        assert_eq!(video, Some(Video::Failed));
+        assert!((PATIENCE..GIVE_UP / 2).contains(&took), "{took}");
+
+        let mut reels = Reels::default();
+        reels.ask(&old, 0, now, &store);
+        reels.follow(&newer, 0, now, &store);
+        assert_eq!(reels.next(now).unwrap().0, newer.id, "it does not wait");
     }
 
     #[tokio::test]

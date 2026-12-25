@@ -1,17 +1,18 @@
 import { useState } from "react";
-import { deleteSecurityReport, type IncidentItem } from "../../app/api";
+import { deleteSecurityReport, makeIncidentVideo, type IncidentItem } from "../../app/api";
 import { SignedOut } from "../../app/bridge";
 import { message } from "../../settings/securityText";
-import Button from "../../ui/Button";
 import Menu from "../../ui/Menu";
 import { showMessage } from "../../ui/message";
 import Question from "../../ui/Question";
 import { useAccess } from "../access";
 import { HOME } from "../address";
-import { useDetails } from "../details";
+import { useDetails, useKnownDetail } from "../details";
 import { replacePath, visitNow } from "../history";
 import { reportAddress } from "../incidentData";
 import { usePlaceActions, usePlacePart } from "../incidents/usePlace";
+
+const READ_MS = 6000;
 
 function download(id: string): void {
   const link = document.createElement("a");
@@ -22,18 +23,28 @@ function download(id: string): void {
   link.remove();
 }
 
-export default function More({ item, last = false }: { item: IncidentItem; last?: boolean }) {
+export default function More({ item }: { item: IncidentItem }) {
   const access = useAccess();
   const details = useDetails();
-  const { show } = usePlaceActions();
+  const known = useKnownDetail(item.id);
+  const { show, awaitVideo } = usePlaceActions();
   const next = usePlacePart(({ older, newer }) => (older ?? newer)?.id ?? null);
   const [asking, setAsking] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const deletable = access === "admin" && item.ended !== null;
+  const makeable = deletable && !item.recent && known !== null && !known.footage && known.video !== "making";
   const close = () => {
     setAsking(null);
     setFailure(null);
+  };
+  const make = async () => {
+    awaitVideo(item.id);
+    try {
+      details.replace(await makeIncidentVideo(item.id));
+    } catch (problem) {
+      if (!(problem instanceof SignedOut)) showMessage(message(problem), undefined, READ_MS);
+    }
   };
   const remove = async (id: string) => {
     if (busy) return;
@@ -54,19 +65,13 @@ export default function More({ item, last = false }: { item: IncidentItem; last?
     }
     setBusy(false);
   };
-  if (last && !deletable) {
-    return (
-      <Button icon="download" kind="flat" onClick={() => download(item.id)}>
-        Export
-      </Button>
-    );
-  }
   return (
     <>
       <Menu
         label="More"
         kind="flat"
         items={[
+          ...(makeable ? [{ label: "Make video", icon: "film" as const, onSelect: () => void make() }] : []),
           { label: "Export", icon: "download", onSelect: () => download(item.id) },
           ...(deletable ? [{ label: "Delete", icon: "trash" as const, danger: true, onSelect: () => setAsking(item.id) }] : []),
         ]}

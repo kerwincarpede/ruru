@@ -37,6 +37,7 @@ let calls: string[];
 let clip: () => Response;
 let pictures: () => Response;
 let access: string;
+let made: () => Response;
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -61,6 +62,9 @@ beforeEach(() => {
     const { id } = JSON.parse((init.body as string) || "{}") as { id?: string };
     if (path === "session") return new Response(JSON.stringify({ name: "Sam", access }));
     if (path.endsWith("security_incidents")) return new Response(JSON.stringify(incidents));
+    if (path.endsWith("make_incident_video")) return made();
+    if (path.endsWith("get_settings")) return new Response(JSON.stringify({ frigateUrl: null }));
+    if (path.endsWith("app_info")) return new Response(JSON.stringify({ name: "Ruru", version: "1.2.3", securityAgent: true }));
     const found = incidents.find((one) => one.id === id);
     return found ? new Response(JSON.stringify(found)) : new Response("This incident is no longer there.", { status: 422 });
   });
@@ -939,6 +943,138 @@ describe("the footage", () => {
     expect(screen.getByRole("group", { name: "Footage" })).toHaveClass("is-over");
     key("Escape");
     expect(screen.getByRole("group", { name: "Footage" })).not.toHaveClass("is-over");
+  });
+
+  describe("without its quiet parts", () => {
+    const quiet: IncidentDetail = { ...filmed, footage: { ...film, triggers: [], pieces: [film.pieces[0], { ...film.pieces[1], tracked: [[(start + 50) * 1000, (start + 55) * 1000]] }] } };
+    const skip = () => screen.getByRole("switch", { name: "Skip quiet parts" });
+    const time = () => player().currentTime;
+    beforeEach(() => {
+      incidents = [quiet, cat];
+    });
+
+    it("plays everything until they are skipped, shows what is skipped, and remembers the choice", async () => {
+      await watch();
+      expect(skip()).not.toBeChecked();
+      expect(document.querySelectorAll(".playbar-track s")).toHaveLength(0);
+      expect(time()).toBe(0);
+      fireEvent.click(skip());
+      await pass(50);
+      expect(time(), "3 seconds before something was tracked").toBe(37);
+      expect(document.querySelectorAll(".playbar-track s")).toHaveLength(2);
+      fireEvent.click(skip());
+      expect(document.querySelectorAll(".playbar-track s")).toHaveLength(0);
+      fireEvent.click(skip());
+      fireEvent.click(screen.getByRole("button", { name: "Older incident" }));
+      await pass(400);
+      fireEvent.click(screen.getByRole("button", { name: "Newer incident" }));
+      await pass(400);
+      await load();
+      expect(skip()).toBeChecked();
+      expect(time()).toBe(37);
+    });
+
+    it("plays a quiet part someone goes into, and starts over without it", async () => {
+      await watch();
+      fireEvent.click(skip());
+      await pass(50);
+      width(bar(), 500);
+      fireEvent.pointerDown(bar(), { button: 0, clientX: 100 });
+      await runTo(15);
+      expect(time()).toBe(15);
+      expect(bar()).toHaveAttribute("aria-valuetext", expect.stringContaining("a quiet part"));
+      await runTo(48.2);
+      expect(time(), "to the end").toBe(50);
+      expect(player().dataset.runs).toBe("no");
+      expect(bar()).toHaveAttribute("aria-valuenow", "50");
+      vi.spyOn(HTMLMediaElement.prototype, "ended", "get").mockReturnValue(true);
+      fireEvent.click(player());
+      await pass(50);
+      expect(time()).toBe(37);
+      key("ArrowLeft");
+      expect(time(), "before the quiet part").toBe(0);
+    });
+
+    it("keeps the moment of the alarm, and has no switch when nothing was tracked", async () => {
+      incidents = [{ ...quiet, alarms: [{ at: start + 10, mode: "away", sensors: [] }] }, cat];
+      await watch();
+      fireEvent.click(skip());
+      await pass(50);
+      expect(time()).toBe(7);
+      await grow({ ...filmed, footage: { ...film, number: 2 } });
+      fireEvent.click(player());
+      await load();
+      expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("made when it is asked for", () => {
+    const old = { ...gate, footage: null };
+    const make = async () => {
+      fireEvent.click(screen.getAllByRole("button", { name: "More" })[0]);
+      fireEvent.click(screen.getByRole("menuitem", { name: "Make video" }));
+      await pass(50);
+    };
+    beforeEach(() => {
+      access = "admin";
+      incidents = [old, cat];
+      made = () => {
+        incidents = [{ ...old, video: "making" }, cat];
+        return new Response(JSON.stringify(incidents[0]));
+      };
+    });
+
+    it("says that it is working, then plays the video, and says when parts are missing", async () => {
+      await open();
+      await make();
+      expect(screen.getByText("Making the video…")).toBeInTheDocument();
+      fireEvent.click(screen.getAllByRole("button", { name: "More" })[0]);
+      expect(screen.queryByRole("menuitem", { name: "Make video" })).not.toBeInTheDocument();
+      press("Earlier picture");
+      await grow({ ...filmed, video: "making" });
+      expect(player()).toBeInTheDocument();
+      expect(screen.getByText("Still being made")).toBeInTheDocument();
+      await grow({ ...filmed, video: "partial" });
+      expect(screen.getByText("Parts missing")).toBeInTheDocument();
+      expect(screen.getAllByText(/Frigate no longer had all the recordings/)).not.toHaveLength(0);
+      fireEvent.click(screen.getAllByRole("button", { name: "More" })[0]);
+      expect(screen.queryByRole("menuitem", { name: "Make video" })).not.toBeInTheDocument();
+    });
+
+    it("says when Frigate no longer has the recordings, and can be asked again", async () => {
+      await open();
+      await make();
+      await grow({ ...old, video: "gone" });
+      expect(screen.getByText("No video: Frigate no longer has the recordings.")).toBeInTheDocument();
+      press("Close this note");
+      expect(screen.queryByText(/^No video/)).not.toBeInTheDocument();
+      await make();
+      expect(screen.getByText("Making the video…")).toBeInTheDocument();
+      await grow({ ...old, video: "failed" });
+      expect(screen.getByText(/^The video could not be made/)).toBeInTheDocument();
+    });
+
+    it("says why it cannot be asked for", async () => {
+      made = () => new Response("Turn on the security agent first.", { status: 422 });
+      await open();
+      await make();
+      expect(screen.getAllByText("Turn on the security agent first.")).not.toHaveLength(0);
+      expect(screen.queryByText("Making the video…")).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ["someone who is no admin", {}, "incidents"],
+      ["an incident that goes on", { ended: null }, "admin"],
+      ["a report that was asked for", { recent: true }, "admin"],
+      ["an incident that has one", { footage: film }, "admin"],
+    ])("is not offered for %s", async (_, more, who) => {
+      access = who;
+      incidents = [{ ...old, ...more }, cat];
+      await open();
+      fireEvent.click(screen.getAllByRole("button", { name: "More" })[0]);
+      expect(screen.getByRole("menuitem", { name: "Export" })).toBeInTheDocument();
+      expect(screen.queryByRole("menuitem", { name: "Make video" })).not.toBeInTheDocument();
+    });
   });
 
   it("waits for the video to say how long it is", async () => {

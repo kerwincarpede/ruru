@@ -16,6 +16,7 @@ import { pictureKey, pictures } from "./pictures";
 import { createScreen, type Screen } from "./screen";
 import { useHands } from "./useHands";
 import { usePlace, usePlaceActions, usePlaceStore } from "./usePlace";
+import VideoNote from "./VideoNote";
 import { CLOSER, type Size } from "./zoom";
 
 const WIDEST: Size = { width: 16, height: 9 };
@@ -34,6 +35,7 @@ function Clips() {
   const { showClip, goThrough, showWall, tellWall, tellWatched } = usePlaceActions();
   const [speed, setSpeed] = useState(1);
   const clips = useMemo(() => (detail ? clipsOf(detail) : []), [detail]);
+  const alarms = useMemo(() => (detail ? detail.alarms.map(({ at }) => at) : []), [detail]);
   const ahead = useMemo(() => (detail && through && clip !== null ? clipsAhead(detail, clip) : []), [detail, through, clip]);
   const place = clip === null ? -1 : clips.indexOf(clip);
   const next = place < 0 ? undefined : clips[place + 1];
@@ -41,7 +43,7 @@ function Clips() {
   const goOn = useMemo(() => (next === undefined ? null : () => showClip(next)), [next, showClip]);
   const closeWall = useCallback(() => showWall(null), [showWall]);
   if (detail && wall) return <ClipWall key={detail.id} detail={detail} start={wall.start} speed={speed} onSpeed={setSpeed} onShown={tellWall} onClose={closeWall} />;
-  if (detail?.footage && footage) return <Footage key={detail.id} id={detail.id} footage={detail.footage} start={footage.start} speed={speed} onSpeed={setSpeed} onShown={tellWatched} />;
+  if (detail?.footage && footage) return <Footage key={detail.id} id={detail.id} footage={detail.footage} video={detail.ended === null ? null : detail.video} alarms={alarms} start={footage.start} speed={speed} onSpeed={setSpeed} onShown={tellWatched} />;
   const event = clip === null ? undefined : detail?.events[clip];
   if (!detail || !event || place < 0) return null;
   return (
@@ -151,6 +153,7 @@ export default function Stage() {
           Go to now
         </button>
       )}
+      {detail && <VideoNote detail={detail} />}
       <Clips />
     </div>
   );

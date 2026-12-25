@@ -26,6 +26,7 @@ const SETTINGS: &str = "agent.json";
 const CONTROLS: &str = "controls.json";
 const RECENT: &str = "recent.json";
 const RESPONSES: &str = "responses.json";
+const VIDEOS: &str = "videos.json";
 const LIVE: &str = "live.json";
 const MEMORY: &str = "alarm.json";
 const ACTIVE: &str = "active";
@@ -34,6 +35,7 @@ pub const ALL_CAMERAS: &str = "All cameras";
 pub const GROUP: &str = "Group: ";
 pub const MAX_MINUTES: u8 = 60;
 pub const MAX_BEFORE: u8 = 60;
+const ASKED_LIFE: u64 = 60;
 
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -137,6 +139,18 @@ pub struct Recent {
 pub struct Given {
     pub incident: String,
     pub response: Response,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AskedVideo {
+    pub incident: String,
+    pub at: u64,
+}
+
+impl AskedVideo {
+    pub fn is_fresh(&self, now: u64) -> bool {
+        now < self.at + ASKED_LIFE
+    }
 }
 
 impl Default for Config {
@@ -361,14 +375,33 @@ impl Files {
     }
 
     pub fn take_responses(&self) -> Vec<Given> {
-        let path = self.0.join(RESPONSES);
+        self.take(RESPONSES)
+    }
+
+    pub fn ask_video(&self, asked: AskedVideo) -> Result<(), String> {
+        let _lock = self.lock()?;
+        let mut waiting = self.videos();
+        waiting.push(asked);
+        self.write(VIDEOS, &waiting)
+    }
+
+    pub fn videos(&self) -> Vec<AskedVideo> {
+        read(&self.0.join(VIDEOS)).unwrap_or_default()
+    }
+
+    pub fn take_videos(&self) -> Vec<AskedVideo> {
+        self.take(VIDEOS)
+    }
+
+    fn take<T: DeserializeOwned>(&self, name: &str) -> Vec<T> {
+        let path = self.0.join(name);
         if !path.exists() {
             return Vec::new();
         }
         let Ok(_lock) = self.lock() else {
             return Vec::new();
         };
-        let waiting = self.responses();
+        let waiting = read(&path).unwrap_or_default();
         match fs::remove_file(&path) {
             Ok(()) => waiting,
             Err(_) => Vec::new(),

@@ -25,6 +25,7 @@ const incident: IncidentDetail = {
   responses: [{ response: "confirmed", at: 300, by: null }],
   report: null,
   footage: null,
+  video: null,
 };
 
 describe("the length of a clip", () => {

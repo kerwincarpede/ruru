@@ -13,7 +13,7 @@ use tokio::{
 };
 
 use super::{
-    Assessment, What, assess,
+    Assessment, Video, What, assess,
     brief::{self, Brief},
     checks::{CONFIRMED_FOR, Check, Checks, Package, Subject, matters},
     config::{Config, Connection, Controls, Files},
@@ -49,6 +49,7 @@ const RECENT_LIFE: u64 = 60;
 const STOP_WAIT: Duration = Duration::from_secs(11);
 const RESTART: i32 = 75;
 const FILM_AGAIN: u64 = 60 * 60;
+const KEPT: u64 = 24 * 60 * 60;
 const MOST_FOOTAGE: u64 = 20 * 1024 * 1024 * 1024;
 
 const ALARM_CHECKS: usize = 3;
@@ -190,6 +191,7 @@ struct Agent {
     reels: Reels,
     filming: Option<Filming>,
     unfilmed: Option<String>,
+    videos: BTreeMap<String, (Option<Video>, u64)>,
 }
 
 type Status = (bool, Option<String>, BTreeMap<String, String>);
@@ -324,7 +326,7 @@ impl Agent {
                 for incident in &saved {
                     let recent = incident.ended.is_some_and(|at| started < at + FILM_AGAIN);
                     let footage = store.footage(&incident.id);
-                    if recent && footage.map_or(true, |footage| footage.more) {
+                    if footage.map_or(recent, |footage| footage.more && incident.ended.is_some()) {
                         reels.follow(incident, config.before.into(), started, &store);
                     }
                 }
@@ -384,6 +386,7 @@ impl Agent {
                     reels,
                     filming: None,
                     unfilmed: None,
+                    videos: BTreeMap::new(),
                 })
             })
     }
@@ -1387,6 +1390,9 @@ impl Agent {
         if self.filming.is_some() {
             return;
         }
+        let answers = self.reels.answers(now).into_iter();
+        self.videos
+            .extend(answers.map(|(id, video)| (id, (video, now))));
         for (id, footage) in self.reels.finished(now) {
             self.saved = true;
             if let Err(err) = self.store.list_footage(&id, &footage) {
@@ -1418,6 +1424,18 @@ impl Agent {
             ask,
             task,
         });
+    }
+
+    fn make_video(&mut self, id: &str, now: u64) {
+        let able = self.config.enabled && !self.config.remote_address.is_empty();
+        let Ok(incident) = self.store.load(id) else {
+            return;
+        };
+        if able && incident.ended.is_some() {
+            let before = self.config.before.into();
+            self.videos.remove(id);
+            self.reels.ask(&incident, before, now, &self.store);
+        }
     }
 
     fn send_message(&mut self, person: &str, gotify: &Gotify, now: u64) {
@@ -1470,6 +1488,13 @@ impl Agent {
     }
 
     fn tell(&mut self, now: u64) {
+        let making = self.reels.ended().map(|id| (id.into(), Video::Making));
+        let answers = self.videos.iter();
+        let videos = answers
+            .filter_map(|(id, (video, _))| Some((id.clone(), (*video)?)))
+            .chain(making)
+            .collect();
+        self.saved |= self.live.show_videos(now, videos);
         let doing = self.doing();
         let home = &self.config.home;
         let house = self.config.enabled.then(|| self.activity.house(home));
@@ -1668,6 +1693,7 @@ impl Agent {
         }
         let store = &self.store;
         self.reels.forget(|id| store.has(id));
+        self.videos.retain(|id, _| store.has(id));
         if self
             .filming
             .as_ref()
@@ -2081,6 +2107,11 @@ impl Agent {
         for given in self.files.take_responses() {
             self.respond(&given.incident, given.response);
         }
+        for asked in self.files.take_videos() {
+            if asked.is_fresh(time) {
+                self.make_video(&asked.incident, time);
+            }
+        }
         if !self.layout_busy
             && self.config.enabled
             && Instant::now() >= self.layout_due
@@ -2120,10 +2151,14 @@ impl Agent {
             {
                 eprintln!("Ruru security agent: old incidents were not deleted: {err}");
             }
-            let reels = &self.reels;
+            let (reels, videos) = (&self.reels, &self.videos);
+            let asked = |id: &str| {
+                let made = videos.get(id);
+                made.is_some_and(|(_, at)| time < at + KEPT)
+            };
             if let Err(err) = self
                 .store
-                .trim_footage(MOST_FOOTAGE, |id| reels.is_making(id))
+                .trim_footage(MOST_FOOTAGE, |id| reels.is_making(id) || asked(id))
             {
                 eprintln!("Ruru security agent: old footage was not deleted: {err}");
             }
@@ -2265,6 +2300,7 @@ mod tests {
     use super::*;
     use crate::people::{Access, OWNER, Person};
     use crate::security::{
+        Footage,
         frigate::{ReviewEvent, Stage},
         incident::Verdict,
         store::TestDir,
@@ -2826,6 +2862,67 @@ mod tests {
         }
         let (agent, _events) = still_agent(&dir);
         assert!(!agent.reels.is_making(&id), "it is finished");
+    }
+
+    #[tokio::test]
+    async fn an_old_incident_gets_its_video_when_someone_asks() {
+        let dir = TestDir::new();
+        let files = Files::at(&dir.0);
+        let at = now() - 90_000;
+        let (base, _asked) = footage::tests::frigate(at).await;
+        let store = Store::open(files.incidents()).unwrap();
+        let old = |after: u64| {
+            let mut engine = Engine::default();
+            let id = Store::new_id(at + after);
+            let beam = request("Beam");
+            engine.request(&["gate".into()], &beam, at + after, || id.clone());
+            let mut incident = engine.take_changed().remove(0);
+            incident.ended = Some(at + after + 60);
+            store.save(&incident).unwrap();
+            id
+        };
+        let (kept, gone) = (old(6), old(5000));
+        let config = Config {
+            enabled: true,
+            remote_address: "https://ruru.example.net".into(),
+            frigate_url: Some(base),
+            ..Config::default()
+        };
+        files.save_config(&config).unwrap();
+        let (mut agent, mut events) = still_agent(&dir);
+        agent.film(now());
+        assert!(agent.filming.is_none(), "not unless someone asks");
+        let shown = |id: &str| files.live_now().video(id, now());
+        for id in [&kept, &gone] {
+            agent.make_video(id, now());
+        }
+        agent.tell(now());
+        assert_eq!(shown(&kept), Some(Video::Making));
+        let over = |agent: &Agent| agent.videos.len() == 2;
+        while !over(&agent) {
+            agent.film(now());
+            if agent.filming.is_some() {
+                let event = within("the footage", events.recv()).await;
+                agent.handle(event);
+            }
+        }
+        agent.tell(now());
+        assert_eq!(shown(&kept), Some(Video::Partial), "a part was blank");
+        assert_eq!(shown(&gone), Some(Video::Gone));
+        let made = store.footage(&kept).unwrap();
+        assert!(!made.more && made.length > 0);
+        assert!(store.footage(&gone).is_err());
+        let cut_off = Footage { more: true, ..made };
+        store.list_footage(&kept, &cut_off).unwrap();
+        let (again, _events) = still_agent(&dir);
+        assert!(again.reels.is_making(&kept), "a restart goes on with it");
+        store.delete(&kept).unwrap();
+        agent.follow_deletions();
+        assert!(!agent.videos.contains_key(&kept));
+        agent.make_video(&kept, now());
+        agent.config.remote_address.clear();
+        agent.make_video(&gone, now());
+        assert_eq!(agent.reels.ended().count(), 0);
     }
 
     #[tokio::test]

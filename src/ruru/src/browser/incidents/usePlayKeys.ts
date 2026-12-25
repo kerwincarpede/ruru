@@ -7,14 +7,15 @@ interface Played {
   length: number;
   onToggle: () => void;
   onSeek: (to: number) => void;
+  onStep?: (by: number) => void;
   on?: boolean;
 }
 
-export function usePlayKeys({ now, length, onToggle, onSeek, on = true }: Played): void {
+export function usePlayKeys({ now, length, onToggle, onSeek, onStep = (by) => onSeek(now + by), on = true }: Played): void {
   const keys = {
     " ": onToggle,
-    ArrowLeft: () => onSeek(now - SKIP),
-    ArrowRight: () => onSeek(now + SKIP),
+    ArrowLeft: () => onStep(-SKIP),
+    ArrowRight: () => onStep(SKIP),
     Home: () => onSeek(0),
     End: () => onSeek(length),
   };

@@ -113,7 +113,7 @@ const Body = memo(function Body({ item, detail, error, head, menu, columns, onRe
         <Given detail={detail} />
         {admin && <Written detail={detail} />}
       </div>
-      {menu && <More item={item} last />}
+      {menu && <More item={item} />}
     </div>
   );
   return (

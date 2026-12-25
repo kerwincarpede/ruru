@@ -83,6 +83,7 @@ export interface PlaceActions {
   showWall: (from: number | null) => void;
   tellWall: (on: number[]) => void;
   watch: (start?: Spot) => void;
+  awaitVideo: (id: string) => void;
   tellWatched: (now: Spot) => void;
   showPictures: () => void;
   visit: (at: number, camera?: string) => void;
@@ -159,6 +160,7 @@ interface State extends Choice {
   returning: boolean;
   start: Spot | null;
   watched: Spot | null;
+  awaited: string | null;
   panel: boolean;
 }
 
@@ -171,7 +173,7 @@ interface Outside {
 export function createPlace({ detailOf, moved, panel = false }: Outside) {
   let items: IncidentItem[] = [];
   let passed = new Set<string>();
-  let state: State = { id: null, at: null, camera: null, kind: "all", playing: false, clip: null, through: false, wall: null, watching: true, returning: false, start: null, watched: null, panel };
+  let state: State = { id: null, at: null, camera: null, kind: "all", playing: false, clip: null, through: false, wall: null, watching: true, returning: false, start: null, watched: null, awaited: null, panel };
   let timer: ReturnType<typeof setInterval> | undefined;
   const listeners = new Set<() => void>();
 
@@ -222,8 +224,11 @@ export function createPlace({ detailOf, moved, panel = false }: Outside) {
       state = { ...state, at: before.moment.at };
       shown = look();
     }
-    const came = shown.footage && !before.footage && before.detail && before.item?.id === shown.item?.id;
-    if (came && !before.detail?.footage && before.moments.length > 0) {
+    const came = shown.detail?.footage && before.detail && !before.detail.footage && before.item?.id === shown.item?.id;
+    if (came && state.awaited === state.id) {
+      state = { ...state, watching: true, start: null, watched: null, playing: false, awaited: null };
+      shown = look();
+    } else if (came && shown.footage && before.moments.length > 0) {
       state = { ...state, watching: false };
       shown = look();
     }
@@ -309,6 +314,7 @@ export function createPlace({ detailOf, moved, panel = false }: Outside) {
       if (state.wall) change({ wall: { ...state.wall, on } });
     },
     watch: (start) => change({ clip: null, wall: null, watching: true, returning: false, start: start ?? null, watched: null, ...still }),
+    awaitVideo: (awaited) => change({ awaited }),
     tellWatched: (watched) => {
       if (shown.footage) change({ watched });
     },

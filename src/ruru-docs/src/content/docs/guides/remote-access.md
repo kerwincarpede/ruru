@@ -101,11 +101,32 @@ An incident opens with its [one video](/ruru/guides/security-agent/#one-video-of
 
 - **Move through all of it** with the bar on the video. White marks show where it cuts to another time or camera, and a red one where the trigger was. The time beside the bar is the time of day.
 - **Go to a moment** with the line under the video, or by choosing an event in **Details**. Choose a camera to see what it saw.
+- **Skip quiet parts** jumps over the parts where Frigate tracked nothing. See [below](#skip-the-quiet-parts).
 - **Larger** fills the screen, and the button before it changes the speed.
 - **Original** opens Frigate's own recording of the part you see, for as long as Frigate keeps it.
 - **Pictures** shows the pictures instead, from the same moment, and **Footage** goes back.
 
 While an incident goes on, a longer version comes in when you pause, move, or reach the end. If the video is first ready while you look at the pictures, you stay with them until you choose **Footage**. **Cut short** means that the incident was longer than Ruru keeps. An incident without a video opens with its pictures.
+
+#### Skip the quiet parts
+
+Turn on **Skip quiet parts**, at the top of the video, to watch only the parts where Frigate was tracking something, such as a person or a car, on the camera you see. It keeps 3 seconds before and after each of them, and always the moment of the alarm.
+
+- **The bar shows what is skipped** as dotted stretches. Choose a place in one to watch it anyway: it plays to its end, and the next one is skipped again.
+- **Nothing is deleted.** The video stays whole, and all of it plays when you turn the switch off.
+- **It is off to begin with**, and your browser remembers your choice.
+
+The switch is not there when Frigate tracked nothing in the whole video, could not say what it tracked, or was tracking something all the time. Everything plays then.
+
+#### Make a video of an older incident
+
+An incident from before Ruru kept videos, or from while remote access was off, has only pictures. Admins can choose **More**, the three dots, then **Make video**. Ruru gets the recordings from Frigate and joins them, as it does for a new incident. The picture says **Making the video…** meanwhile, and the video opens when its first part is ready. It says **Still being made** until all of it is there.
+
+It works only while Frigate still has the recordings:
+
+- **No video: Frigate no longer has the recordings** means there is nothing left to make it from.
+- **Parts missing** means Frigate had only some of them, or a camera's recording could not be joined.
+- **The video could not be made** means Frigate did not answer for a minute, or its recordings could not be used, such as ones in H.265.
 
 #### Look at the pictures
 
@@ -155,6 +176,7 @@ On a computer, drag the left edge of **Details** to make it wider or narrower, o
 
 **More**, the three dots, has:
 
+- **Make video**, for admins, when an incident that is over [has no video](#make-a-video-of-an-older-incident).
 - **Export**, which downloads one HTML file with the report and its pictures.
 - **Delete**, for admins and once the incident is over. It asks first, then removes the incident with its pictures and report from Ruru's computer. It does not take back messages already sent, and Frigate keeps its own recordings.
 
@@ -192,7 +214,7 @@ The security agent's Gotify messages [become short](/ruru/guides/security-agent/
 
 **Settings → People** lists who may open Ruru. You are there as the owner, who is always an admin and can't be removed. Choose **Add a person** for anyone else, up to 16 people in all, and pick their access:
 
-- **Incidents only:** they see all incidents, answer them, play them back in **Activity**, and export reports. They can't delete an incident or see what the AI cost, and have no other page.
+- **Incidents only:** they see all incidents, answer them, play them back in **Activity**, and export reports. They can't delete an incident, make its video or see what the AI cost, and have no other page.
 - **Admin:** they can do everything you can in a browser.
 
 To sign in their phone or computer:
@@ -209,7 +231,7 @@ With the security agent, each person can also have [their own Gotify](/ruru/guid
 
 ### Open an alert without a password
 
-Tapping a Gotify message from the security agent opens its incident, even on a phone that isn't signed in. There you can look at that incident, answer it, and export its report, but not delete it or open anything else. On a device that is signed in, the link opens Ruru with that device's own access.
+Tapping a Gotify message from the security agent opens its incident, even on a phone that isn't signed in. There you can look at that incident, answer it, and export its report, but not delete it, make its video or open anything else. On a device that is signed in, the link opens Ruru with that device's own access.
 
 A link works until 24 hours after its incident ends, or until the remote access password changes, or the person or incident is removed. After that, the page says **This link has expired** and asks for the password. Whoever has the link can open the incident, so don't forward the message.
 
