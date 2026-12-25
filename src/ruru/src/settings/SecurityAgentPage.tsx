@@ -166,7 +166,7 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
       onSaved?.(next);
       onClose?.();
     } catch (error) {
-      point(problemFrom(message(error), draft));
+      point(problemFrom(message(error), draft, saved));
     }
     setSaving(false);
   };
