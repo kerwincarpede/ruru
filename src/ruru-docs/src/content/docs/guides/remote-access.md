@@ -180,7 +180,7 @@ Was it all fine, or a real concern? **All fine** and **Real concern** are with a
 - **Undo** is there for 10 seconds, and `Ctrl+Z` does the same. Ruru saves the answer after that, or at once when you leave Ruru. If it can't be saved, a line at the top says so and offers **Try again**.
 - **To change an answer**, choose the other one.
 - **For a high threat**, Ruru asks **Mark a high threat as fine?** first. Choose **Yes, all fine** or **Cancel**.
-- **Several at once:** **Home**, and **To check** in the list, say how many **can wait**. These are over, and the AI judged them no threat or low. Choose **Clear**, leave out any you want to look at, then mark the rest all fine. It never includes one that is medium, high, not assessed or still going on.
+- **Several at once:** **Home**, and **To check** in the list, say how many **can wait**. These are over, and the AI judged them no threat or low. In the list, your search and filters also apply to **Clear**. Choose **Clear**, leave out any you want to look at, then mark the rest all fine. It never includes one that is medium, high, not assessed or still going on.
 
 An answer is saved with the incident, like a [response](/ruru/guides/security-agent/#responses) from Home Assistant: **All fine** dismisses it, **Real concern** confirms it. The incident then shows who answered. An answer from Home Assistant has no name.
 

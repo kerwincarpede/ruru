@@ -269,6 +269,23 @@ describe("answering from the list", () => {
     expect(listed()).toEqual([]);
   });
 
+  it("only clears incidents that match the current search and filters", async () => {
+    await open();
+    press("To check");
+    search("Cat");
+    press("Clear");
+    const question = within(screen.getByRole("dialog", { name: "One can wait" }));
+    expect(question.getByText("Cat on the wall")).toBeInTheDocument();
+    expect(question.queryByText("Van turning round")).not.toBeInTheDocument();
+    fireEvent.click(question.getByRole("button", { name: "Mark 1 fine" }));
+    await pass(UNDO_MS + 100);
+    expect(given).toEqual([{ id: "900-ab", response: "dismissed" }]);
+    expect(screen.queryByRole("button", { name: "Clear" })).not.toBeInTheDocument();
+    search("");
+    fireEvent.change(screen.getByLabelText("Threat"), { target: { value: "high" } });
+    expect(screen.queryByRole("button", { name: "Clear" })).not.toBeInTheDocument();
+  });
+
   it("clears the harmless ones together after showing them, and never the serious one", async () => {
     await open();
     press("To check");

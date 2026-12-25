@@ -125,7 +125,7 @@ export default function Grid({ supported }: GridProps) {
     );
   }
   if (saved.length === 0) return <Nothing supported={supported} />;
-  const wait = wanted.kind === "check" ? steady.filter(clearable) : NONE;
+  const wait = wanted.kind === "check" ? found(steady.filter(clearable), { ...wanted, kind: "all" }, now) : NONE;
   const plain = chosenIn(wanted) === 0 && wanted.text.trim() === "";
   return (
     <div className="grid">
