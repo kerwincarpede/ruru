@@ -2912,6 +2912,18 @@ mod tests {
         let made = store.footage(&kept).unwrap();
         assert!(!made.more && made.length > 0);
         assert!(store.footage(&gone).is_err());
+        agent.make_video(&kept, now());
+        assert_eq!(store.footage(&kept).unwrap(), made, "it plays on");
+        agent.videos.remove(&kept);
+        while !over(&agent) {
+            agent.film(now());
+            if agent.filming.is_some() {
+                let event = within("the footage", events.recv()).await;
+                agent.handle(event);
+            }
+        }
+        let again = store.footage(&kept).unwrap();
+        assert!(again.number > made.number && again.length == made.length);
         let cut_off = Footage { more: true, ..made };
         store.list_footage(&kept, &cut_off).unwrap();
         let (again, _events) = still_agent(&dir);

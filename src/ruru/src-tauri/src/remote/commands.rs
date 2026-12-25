@@ -100,6 +100,9 @@ pub enum Request {
     MakeIncidentVideo {
         id: String,
     },
+    EditIncidentVideo {
+        id: String,
+    },
     SecurityAgent,
     SaveSecurityAgent {
         input: Box<SecurityInput>,
@@ -352,6 +355,7 @@ async fn answer(app: &AppHandle, request: Request, visitor: &Visitor) -> Result<
             json(security::respond_to_incident(id, response, by).await?)
         }
         Request::MakeIncidentVideo { id } => json(security::make_incident_video(id).await?),
+        Request::EditIncidentVideo { id } => json(security::edit_incident_video(id).await?),
         Request::SecurityAgent => json(security::security_agent().await?),
         Request::SaveSecurityAgent { input } => {
             let remote = app.state::<RemoteState>();
@@ -563,6 +567,7 @@ mod tests {
                 json!({ "id": "1000-ab", "response": "confirmed" }),
             ),
             ("make_incident_video", json!({ "id": "1000-ab" })),
+            ("edit_incident_video", json!({ "id": "1000-ab" })),
             ("security_agent", json!({})),
             ("save_security_agent", json!({ "input": agent })),
             ("test_security_ai", json!({ "ai": ai, "reports": false })),

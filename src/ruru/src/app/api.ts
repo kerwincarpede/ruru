@@ -795,9 +795,23 @@ export interface IncidentDetail extends IncidentItem {
   report: IncidentReport | null;
   footage: Footage | null;
   video: Video | null;
+  edit: AiCut | null;
 }
 
-export type Video = "making" | "partial" | "gone" | "failed";
+export interface Scene {
+  cameras: string[];
+  from: number;
+  to: number;
+  why: string;
+}
+
+export interface AiCut {
+  at: number;
+  model: string;
+  scenes: Scene[];
+}
+
+export type Video = "making" | "partial" | "gone" | "failed" | "kept";
 
 export function securityIncidents(): Promise<IncidentItem[]> {
   return invoke<IncidentItem[]>("security_incidents");
@@ -809,6 +823,10 @@ export function securityIncident(id: string): Promise<IncidentDetail> {
 
 export function makeIncidentVideo(id: string): Promise<IncidentDetail> {
   return invoke<IncidentDetail>("make_incident_video", { id });
+}
+
+export function editIncidentVideo(id: string): Promise<IncidentDetail> {
+  return invoke<IncidentDetail>("edit_incident_video", { id });
 }
 
 export interface IncidentCost {

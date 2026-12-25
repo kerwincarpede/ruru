@@ -41,6 +41,7 @@ export function incidentDetail(more: Partial<IncidentDetail> = {}): IncidentDeta
     report: null,
     footage: null,
     video: null,
+    edit: null,
     ...more,
   };
 }

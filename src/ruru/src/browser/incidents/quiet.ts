@@ -1,5 +1,5 @@
-import type { Footage, FootagePiece } from "../../app/api";
-import { lengthOf } from "./footage";
+import type { Footage } from "../../app/api";
+import { timeAt, type Piece, type Reel } from "./reel";
 
 const PADDING = 3;
 const SHORTEST = 2;
@@ -20,22 +20,24 @@ function joined(stretches: Stretch[]): Stretch[] {
   return all;
 }
 
-function around({ from, to, at }: FootagePiece, starts: number, ends: number): Stretch[] {
-  const first = Math.max(from, starts - PADDING * 1000);
-  const last = Math.min(to, ends + PADDING * 1000);
-  return first < last ? [{ from: (at + first - from) / 1000, to: (at + last - from) / 1000 }] : [];
+function around(reel: Reel, { from, to }: Piece, starts: number, ends: number): Stretch[] {
+  const first = Math.max(from, starts - PADDING);
+  const last = Math.min(to, ends + PADDING);
+  if (first >= last) return [];
+  const begins = timeAt(reel, first);
+  return [{ from: begins, to: begins + last - first }];
 }
 
-export function quietOf(footage: Footage, alarms: number[] = []): Stretch[] {
+export function quietOf(reel: Reel, footage: Footage, alarms: number[] = []): Stretch[] {
   const { pieces, triggers } = footage;
   if (!pieces.some(({ tracked }) => tracked && tracked.length > 0)) return [];
-  const moments = [...triggers, ...alarms].map((at) => at * 1000);
-  const kept = pieces.flatMap((piece) => {
-    const tracked = piece.tracked ?? [[piece.from, piece.to]];
-    return [...tracked, ...moments.map((at) => [at, at])].flatMap(([from, to]) => around(piece, from, to));
+  const moments = [...triggers, ...alarms];
+  const kept = reel.pieces.flatMap((piece) => {
+    const tracked = pieces[piece.clip].tracked?.map(([from, to]) => [from / 1000, to / 1000]) ?? [[piece.from, piece.to]];
+    return [...tracked, ...moments.map((at) => [at, at])].flatMap(([from, to]) => around(reel, piece, from, to));
   });
   const busy = joined(kept);
-  return [0, ...busy.map(({ to }) => to)].map((from, index) => ({ from, to: busy[index]?.from ?? lengthOf(footage) })).filter(({ from, to }) => to - from >= SHORTEST);
+  return [0, ...busy.map(({ to }) => to)].map((from, index) => ({ from, to: busy[index]?.from ?? reel.length })).filter(({ from, to }) => to - from >= SHORTEST);
 }
 
 export function quietAt(quiet: Stretch[], time: number): Stretch | null {

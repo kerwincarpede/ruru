@@ -43,7 +43,7 @@ function Clips() {
   const goOn = useMemo(() => (next === undefined ? null : () => showClip(next)), [next, showClip]);
   const closeWall = useCallback(() => showWall(null), [showWall]);
   if (detail && wall) return <ClipWall key={detail.id} detail={detail} start={wall.start} speed={speed} onSpeed={setSpeed} onShown={tellWall} onClose={closeWall} />;
-  if (detail?.footage && footage) return <Footage key={detail.id} id={detail.id} footage={detail.footage} video={detail.ended === null ? null : detail.video} alarms={alarms} start={footage.start} speed={speed} onSpeed={setSpeed} onShown={tellWatched} />;
+  if (detail?.footage && footage) return <Footage key={detail.id} id={detail.id} footage={detail.footage} edit={detail.edit} video={detail.ended === null ? null : detail.video} alarms={alarms} start={footage.start} speed={speed} onSpeed={setSpeed} onShown={tellWatched} />;
   const event = clip === null ? undefined : detail?.events[clip];
   if (!detail || !event || place < 0) return null;
   return (

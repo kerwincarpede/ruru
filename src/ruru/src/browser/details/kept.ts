@@ -1,6 +1,7 @@
 const OPEN = "ruru.details";
 const WIDTH = "ruru.details.width";
 const SKIP = "ruru.skip-quiet";
+const CUT = "ruru.ai-cut";
 
 export const LEAST = 320;
 export const MOST = 1200;
@@ -36,6 +37,10 @@ export const keepShare = (drawer: Drawer, share: number | null) => write(`ruru.$
 export const keptSkip = () => read(SKIP) === "on";
 
 export const keepSkip = (on: boolean) => write(SKIP, on ? "on" : null);
+
+export const keptCut = () => read(CUT) === "on";
+
+export const keepCut = (on: boolean) => write(CUT, on ? "on" : null);
 
 export function keptWidth(): number | null {
   const width = Number(read(WIDTH) ?? NaN);

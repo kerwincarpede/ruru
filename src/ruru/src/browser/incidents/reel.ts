@@ -17,9 +17,16 @@ interface Part {
 }
 
 export interface Piece extends Part {
+  key: string;
   camera: string;
   starts: number;
   address: string;
+  lead?: boolean;
+}
+
+export interface Tile {
+  piece: Piece;
+  on: boolean;
 }
 
 interface Run {
@@ -35,13 +42,29 @@ export interface Reel {
   length: number;
 }
 
+function joinRuns(parts: { from: number; to: number }[]): { runs: Run[]; length: number } {
+  const runs: Run[] = [];
+  let length = 0;
+  for (const { from, to } of parts) {
+    const run = runs.at(-1);
+    const more = to - Math.max(from, run?.to ?? from);
+    if (run && from <= run.to) run.to = Math.max(run.to, to);
+    else runs.push({ from, to, at: length });
+    length += Math.max(0, more);
+  }
+  return { runs, length };
+}
+
+export function reelFrom(pieces: Piece[]): Reel {
+  const sorted = [...pieces].sort((a, b) => a.from - b.from);
+  return { pieces, spans: sorted, ...joinRuns(sorted) };
+}
+
 export function reelOf(detail: IncidentDetail): Reel {
   const cameras: string[] = [];
   const covered = new Map<string, number>();
   const pieces: Piece[] = [];
   const spans: Part[] = [];
-  const runs: Run[] = [];
-  let length = 0;
   for (const clip of clipsOf(detail)) {
     const event = detail.events[clip];
     const { camera } = event;
@@ -53,15 +76,11 @@ export function reelOf(detail: IncidentDetail): Reel {
     const from = Math.max(starts, covered.get(camera) ?? starts);
     if (to <= from) continue;
     covered.set(camera, to);
-    pieces.push({ clip, camera, starts, from, to, address: clipAddress(detail.id, event, over) });
-    const run = runs.at(-1);
-    const more = to - Math.max(from, run?.to ?? from);
-    if (run && from <= run.to) run.to = Math.max(run.to, to);
-    else runs.push({ from, to, at: length });
-    length += Math.max(0, more);
+    pieces.push({ clip, key: String(clip), camera, starts, from, to, address: clipAddress(detail.id, event, over) });
   }
+  const joined = joinRuns(pieces);
   pieces.sort((a, b) => cameras.indexOf(a.camera) - cameras.indexOf(b.camera) || a.from - b.from);
-  return { pieces, spans, runs, length };
+  return { pieces, spans, ...joined };
 }
 
 const runAt = ({ runs }: Reel, time: number) => runs.findLast(({ at }) => at <= time) ?? runs[0];
@@ -79,6 +98,19 @@ export function timeAt({ runs }: Reel, real: number): number {
 export function partsAt<T extends Part>(reel: Reel, parts: T[], time: number): T[] {
   const real = Math.min(realAt(reel, time), runAt(reel, time).to - LAST);
   return parts.filter(({ from, to }) => from <= real && real < to);
+}
+
+export function tilesAt(reel: Reel, time: number, soon: number): Tile[] {
+  const active = partsAt(reel, reel.pieces, time);
+  const tiles = new Map(reel.pieces.map(({ key }) => [key, null as Tile | null]));
+  for (const piece of active) tiles.set(piece.key, { piece, on: true });
+  for (const piece of reel.pieces) {
+    const wait = timeAt(reel, piece.from) - time;
+    const now = tiles.get(piece.key);
+    if (now?.on || wait < 0 || wait > soon) continue;
+    if (!now || piece.from < now.piece.from) tiles.set(piece.key, { piece, on: false });
+  }
+  return [...tiles.values()].filter((tile) => tile !== null);
 }
 
 export function nextGood(reel: Reel, time: number, bad: (clip: number) => boolean): number {
