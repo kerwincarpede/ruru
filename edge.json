@@ -1,26 +1,32 @@
 {
-  "version": "0.36.0",
-  "notes": "- Look first where the alarm went off, and keep the pictures from that moment\n- Watch an incident as one video, kept on Ruru's computer",
-  "pub_date": "2026-12-25T09:26:20Z",
+  "version": "0.37.0",
+  "notes": "- Make a video of an older incident, and skip its quiet parts",
+  "pub_date": "2026-12-25T09:43:18Z",
   "platforms": {
     "linux-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2l6d3dmcGd3WXVNZ280SnUrZlNjMm0xZmJiaU1vYkptVk5ZZFUyM3ROMkp0T3JOYU9Rck9aS0ZNTkNFL09TenQvWjNNTkROaG9qWWpLUkR3THZzZ0FjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTkwNzMwCWZpbGU6UnVydV8wLjM2LjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjM2LjAKajNWeUIxVHdVN3NwWTRyMnM3MzVSLzZRakpYYm5HWEFaa2VrMENIbyt1a1BjcHBKODBOMlZHaDVUWXRFcVNENlF2cmN3RCtLRHN2SE5DSXo4cWNMRFE9PQo=",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.36.0/Ruru_0.36.0_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2ovOHlCYzgrc3MzVkVFaDNSV3FBa1A4Zk5BVlFZSDF3VFRSQkxTSVBwOVdRY2N2NHRqZ20rNEJyTFRqdWRtMDlkakVBOVRsM2ZrbCs5MUIvVFI2bUFJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTkxNzczCWZpbGU6UnVydV8wLjM3LjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjM3LjAKOXQ2MVhlTk9DVnNRL0l4bm44bkEvM2NFZDYva2RjM0NRSjd5QnMyTTZ3Z3pnUEpMSWhsUjNRcXo2VGNsNUVyYXNuLzM4aW1Udjc1UElLTmJKbHNmREE9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.37.0/Ruru_0.37.0_amd64.AppImage"
     },
     "linux-x86_64-appimage": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2l6d3dmcGd3WXVNZ280SnUrZlNjMm0xZmJiaU1vYkptVk5ZZFUyM3ROMkp0T3JOYU9Rck9aS0ZNTkNFL09TenQvWjNNTkROaG9qWWpLUkR3THZzZ0FjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTkwNzMwCWZpbGU6UnVydV8wLjM2LjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjM2LjAKajNWeUIxVHdVN3NwWTRyMnM3MzVSLzZRakpYYm5HWEFaa2VrMENIbyt1a1BjcHBKODBOMlZHaDVUWXRFcVNENlF2cmN3RCtLRHN2SE5DSXo4cWNMRFE9PQo=",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.36.0/Ruru_0.36.0_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2ovOHlCYzgrc3MzVkVFaDNSV3FBa1A4Zk5BVlFZSDF3VFRSQkxTSVBwOVdRY2N2NHRqZ20rNEJyTFRqdWRtMDlkakVBOVRsM2ZrbCs5MUIvVFI2bUFJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTkxNzczCWZpbGU6UnVydV8wLjM3LjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjM3LjAKOXQ2MVhlTk9DVnNRL0l4bm44bkEvM2NFZDYva2RjM0NRSjd5QnMyTTZ3Z3pnUEpMSWhsUjNRcXo2VGNsNUVyYXNuLzM4aW1Udjc1UElLTmJKbHNmREE9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.37.0/Ruru_0.37.0_amd64.AppImage"
     },
     "linux-x86_64-deb": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3FDOUZaU2dsVlUzNktNZUcxNjBYd05RR01TSWpSSGZMYnJXMHFoUnBNNURkOEhZcUtFdHM0WCtqMXlHcUJKaXhGbFlwdENwUkE5VUtoWEVDRHY4YUFVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTkwNzMwCWZpbGU6UnVydV8wLjM2LjBfYW1kNjQuZGViCXZlcnNpb246MC4zNi4wCkpXSG4rQmJJc3FUT1NDYk5EU1lxOHkrN29mT0ttUHV0U2ljY2NMREhzRmJVRTE0YWxwcjVHOXROK0UyU0x6a085R2xURWV4eGlLWVpiclVLQmhMMUNBPT0K",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.36.0/Ruru_0.36.0_amd64.deb"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3NnZndpb2hwTnJ6KzBiRVNnbmFDbUxWVVdFMVQybFJqd2Q0aVZxWlhKRVg2NHdVYVlKL3B2Rjc1UEVJYTYrZHdOUDVjRWszUGxEN09Pak1UYTJTbWdBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTkxNzczCWZpbGU6UnVydV8wLjM3LjBfYW1kNjQuZGViCXZlcnNpb246MC4zNy4wCmVQOFBadHk0d1d2bkNTK2QxOWFVTDJ5N1ZlaWRGVk1Ccm9XZ0NQZ0ovYlpNbTlxa1dKQ0FhUGRrRHI0TnJPVlZHRlFSUmNMTXhndWJYVDVFcmwzbERRPT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.37.0/Ruru_0.37.0_amd64.deb"
     },
     "linux-x86_64-rpm": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK250NjBEemovdmgzOWduYnR1SWw2WnFXd0U3c2xGUklhQWZRTGxSZWl6Y29NZ2Rtck9JdUcySW8vSjYzTHM1cTc1U1UrUThzUWw2Nk5MSFppNjJqeFFFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTkwNzMwCWZpbGU6UnVydS0wLjM2LjAtMS54ODZfNjQucnBtCXZlcnNpb246MC4zNi4wClcvK3J0dzZkejFkV1hFWWpHRVZRYS9vSWM4SFBSWkhCVFVXKzBBKzNLaFdMaFBUMTArblN0UU16Zm16Sk9jVmxzTVdwaTd5TW9MOHpua3lRNUREeUNRPT0K",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.36.0/Ruru-0.36.0-1.x86_64.rpm"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3NCZFhFNldMWXg0bk4rb3Y4QUZzY1BmYm0yTVBhWG5nY29iS0VzUWV0aXhSajJHTzBHQTJGVmpOTkk2YVdKM2RGTWV6OG5UOUVkR2w0MFB0a2QzcXd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTkxNzczCWZpbGU6UnVydS0wLjM3LjAtMS54ODZfNjQucnBtCXZlcnNpb246MC4zNy4wCndkSTkzYUYyMHRYOTZDQ0J3dXN0WWhDTEsvRTVHcEFjZ0FjblBqc0xJR3dEbCtEU2VDWjhOZjR3Wkw2SGI4QUY2U0Q4MFBCTzZySjBVdTNpbTdkcUNRPT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.37.0/Ruru-0.37.0-1.x86_64.rpm"
     }
   },
   "changes": [
+    {
+      "version": "0.37.0",
+      "items": [
+        "Make a video of an older incident, and skip its quiet parts"
+      ]
+    },
     {
       "version": "0.36.0",
       "items": [
@@ -325,13 +331,6 @@
       "version": "0.7.1",
       "items": [
         "Drop the Reconnect buttons from Home Assistant and report the right version"
-      ]
-    },
-    {
-      "version": "0.7.0",
-      "items": [
-        "Stop and start every stream from Home Assistant",
-        "Choose how tiles show motion and alerts, without covering the picture"
       ]
     }
   ]
