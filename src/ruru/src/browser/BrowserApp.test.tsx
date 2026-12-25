@@ -451,10 +451,17 @@ describe("host controls", () => {
     type("Administrator password", "admin");
     answers["confirmed/approve_host_reboot"] = () => new Failure(403, "The password is not right.");
     fireEvent.click(approve);
+    const password = screen.getByLabelText("Remote access password");
+    const administrator = screen.getByLabelText("Administrator password");
+    expect(password).toHaveAttribute("readonly");
+    expect(administrator).toHaveAttribute("readonly");
     expect(await dialog().findByRole("alert")).toHaveTextContent("The password is not right.");
-    expect(screen.getByLabelText("Administrator password")).toHaveValue("");
+    expect(administrator).toHaveValue("");
+    expect(password).not.toHaveAttribute("readonly");
+    expect(administrator).not.toHaveAttribute("readonly");
 
     type("Remote access password", "right");
+    expect(dialog().queryByRole("alert")).not.toBeInTheDocument();
     type("Administrator password", "admin");
     answers["confirmed/approve_host_reboot"] = () => ({ ...host, rebootAvailable: true, rebootCanAuthorise: false, rebootMessage: null });
     answers["command/host_controls_status"] = answers["confirmed/approve_host_reboot"];
