@@ -693,7 +693,7 @@
   height: 44px;
 }
 
-:root[data-layout="phone"] .controls-view:not(.is-on) span {
+:root[data-layout="phone"] .controls:has(.controls-view) .controls-count {
   display: none;
 }
 
