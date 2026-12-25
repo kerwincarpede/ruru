@@ -529,6 +529,18 @@ describe("the timeline", () => {
     expect(scrollBy).not.toHaveBeenCalled();
   });
 
+  it("ignores stage zoom and full screen shortcuts while reading a report", async () => {
+    await open("/incidents/a1/report");
+    const full = vi.fn(async () => {});
+    const box = document.querySelector<HTMLElement>(".stage")!;
+    box.requestFullscreen = full;
+    key("f");
+    key("+");
+    key("=");
+    expect(full).not.toHaveBeenCalled();
+    expect(document.querySelector<HTMLElement>(".stage-picture")!.style.transform).toBe("");
+  });
+
   it("shows only alarms, and says when there is nothing to check", async () => {
     incidents = [{ ...gate, threat: "none" }, cat, empty];
     await open();
