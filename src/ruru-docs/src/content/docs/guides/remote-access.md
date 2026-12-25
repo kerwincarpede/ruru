@@ -101,11 +101,13 @@ The title says what happened, what set it off, and how serious the AI thinks it 
 
 #### Watch the footage
 
-An incident opens with its [one video](/ruru/guides/security-agent/#one-video-of-each-incident), without sound, from a few seconds before the trigger. It plays in the order things happened. Cameras that saw the same moment play side by side, on one clock, and each comes and goes with its recording. The parts Frigate has no recording of are cut out.
+An incident opens with its [one video](/ruru/guides/security-agent/#one-video-of-each-incident), without sound, from a few seconds before the trigger. It plays in the order things happened. Cameras that saw something at the same moment play side by side, on one clock. The parts Frigate has no recording of are cut out.
+
+A camera is there only while Frigate tracks something on it, such as a person or a car, and a few seconds before and after. While nothing is tracked, you see one camera: the last one that saw something. When Frigate tracked nothing on any of them, or could not say, they are all there.
 
 - **Move through all of it** with the bar on the video. White marks show where it jumps to a later time, and a red one where the trigger was. The time beside the bar is the time of day.
-- **Go to a moment** by choosing an event in **Details**, or, on a larger screen, with the line under the video. Choose a camera to see what it saw.
-- **Make a camera larger** by choosing it while several play. The others play on beside it. Choose it again for the same size.
+- **Go to a moment** by choosing an event in **Details**, or, on a larger screen, with the line under the video. Choose a camera to see what it saw, also while nothing was tracked on it.
+- **Make a camera larger** by choosing it while several play. The others play on beside or below it. Choose it again for the same size. With three or more, the camera where something began last is large until you choose.
 - **Skip quiet parts** jumps over the parts where Frigate tracked nothing. See [below](#skip-the-quiet-parts).
 - **AI cut** plays only what an AI chose. See [below](#let-an-ai-cut-the-video).
 - **On a phone held upright,** the buttons on the video fade while it plays. Tap it once to bring them back.
@@ -165,7 +167,7 @@ You can open an incident while it is still going on. New pictures, events and as
 
 **Play all** shows the clips as they happened. Cameras that recorded at the same time play side by side, on one clock, and time that no clip covers is skipped. When one camera has clips that overlap, you see that recording only once. So three cameras that saw the same 40 seconds take 40 seconds to watch.
 
-- **Choose a camera** to make it larger while the others play on beside it. Choose it again for the same size.
+- **Choose a camera** to make it larger while the others play on beside or below it. Choose it again for the same size. With three or more, the one whose clip began last is large until you choose.
 - **Larger**, beside the speed, fills the screen with all of them. So does `F`.
 - **Choose a clip** in the row to go to its start. The clips that play now have an orange edge.
 

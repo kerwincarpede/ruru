@@ -59,7 +59,7 @@ While [remote access](/ruru/guides/remote-access/) is on, the agent also keeps t
 
 - **It starts early**, 5 seconds before the trigger, or the **Seconds before the trigger** you set.
 - **It grows** as Frigate saves its recordings, so the first part is there while the incident goes on, and usually all of it by the end.
-- **It has each camera** that Frigate saw something on, and those a request names as [near](#requests). Cameras that saw the same moment play side by side. An alarm or a request without any events has 30 seconds of the cameras it asked about.
+- **It has each camera** that Frigate saw something on, and those a request names as [near](#requests). Cameras that saw something at the same moment [play side by side](/ruru/guides/remote-access/#watch-the-footage). An alarm or a request without any events has 30 seconds of the cameras it asked about.
 - **Missing parts are cut out**, so nothing in it is blank.
 - **It has limits:** 5 minutes at a time from one camera, 20 minutes in all, and 1 GB. All the videos together take at most 20 GB, and the oldest go first. Their pictures and reports stay.
 

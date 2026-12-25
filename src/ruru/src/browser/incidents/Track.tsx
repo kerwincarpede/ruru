@@ -53,7 +53,7 @@ export default function Track() {
     setHeld(part);
     const now = store.now();
     const time = track.at(part);
-    if (now.footage) return watch({ at: time, camera: now.footage.now?.camera ?? "" });
+    if (now.footage) return watch({ at: time, camera: "" });
     if (now.moments.length > 0 && nearest(now.moments, time) !== now.index) jump(time);
   };
   const grab = (down: ReactPointerEvent<HTMLDivElement>) => {
