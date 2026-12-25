@@ -283,6 +283,7 @@ describe("answering from the list", () => {
     for (const box of question.getAllByRole("checkbox")) fireEvent.click(box);
     fireEvent.click(question.getByRole("button", { name: "Mark all 2 fine" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(listed()).toEqual(["Person climbed the gate"]);
     expect(said("Marked 2 all fine")).toBeInTheDocument();
     press("Undo");
     await pass(1000);

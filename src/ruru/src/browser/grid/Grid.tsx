@@ -9,7 +9,7 @@ import State, { Loading } from "../../ui/State";
 import { Search } from "../../ui/TextField";
 import { INCIDENTS } from "../address";
 import { useAnswers } from "../answers";
-import { KINDS } from "../checks";
+import { KINDS, toCheck } from "../checks";
 import { openPath, useKept } from "../history";
 import Clear from "../home/Clear";
 import { useMinute } from "../home/useMinute";
@@ -105,7 +105,7 @@ export default function Grid({ supported }: GridProps) {
   const now = useMinute();
   useKeys({ g: () => openPath(INCIDENTS) });
 
-  const shown = useMemo(() => found(steady, wanted, now, (item) => given.has(item.id)), [steady, wanted, now, given]);
+  const shown = useMemo(() => found(steady, wanted, now, (item) => given.has(item.id) && toCheck({ ...item, response: null })), [steady, wanted, now, given]);
   const top = () => {
     box.current?.scrollTo?.({ top: 0 });
   };
