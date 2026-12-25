@@ -33,14 +33,16 @@ function Marks({ item, detail, moments, track }: Pick<Place, "detail" | "moments
 }
 
 export default function Track() {
-  const { item, detail, moments, index, shot, playing } = usePlace();
-  const { jump, pause } = usePlaceActions();
+  const { item, detail, moments, index, shot, playing, footage } = usePlace();
+  const { jump, pause, watch } = usePlaceActions();
   const store = usePlaceStore();
   const box = useRef<HTMLDivElement>(null);
   const [held, setHeld] = useState<number | null>(null);
   const track = useMemo(() => item && trackOf(item, detail), [item, detail]);
   const marks = useMemo(() => item && track && <Marks item={item} detail={detail} moments={moments} track={track} />, [item, detail, moments, track]);
-  const at = moments[index]?.at;
+  const film = footage && (footage.now ?? footage.start);
+  const at = footage ? film?.at : moments[index]?.at;
+  const from = footage ? film?.camera : shot?.camera;
   if (!item || !track) return null;
 
   const follow = ({ clientX }: { clientX: number }) => {
@@ -50,6 +52,7 @@ export default function Track() {
     setHeld(part);
     const now = store.now();
     const time = track.at(part);
+    if (now.footage) return watch({ at: time, camera: now.footage.now?.camera ?? "" });
     if (now.moments.length > 0 && nearest(now.moments, time) !== now.index) jump(time);
   };
   const grab = (down: ReactPointerEvent<HTMLDivElement>) => {
@@ -70,7 +73,7 @@ export default function Track() {
       aria-valuemin={1}
       aria-valuemax={Math.max(1, moments.length)}
       aria-valuenow={index + 1}
-      aria-valuetext={at === undefined ? "No pictures" : [exactClock(at), shot && cameraLabel(shot.camera)].filter(Boolean).join(", ")}
+      aria-valuetext={at === undefined ? (footage ? "Start" : "No pictures") : [exactClock(at), from && cameraLabel(from)].filter(Boolean).join(", ")}
       onPointerDown={grab}
       onPointerMove={(move) => held !== null && follow(move)}
       onPointerUp={letGo}

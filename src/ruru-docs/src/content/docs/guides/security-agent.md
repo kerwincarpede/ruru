@@ -53,7 +53,19 @@ Gotify cannot store pictures, so its messages link to them on this computer. The
 
 A message that cannot be sent is tried again for a day. If your Gotify server stalls and later recovers, the same alert can arrive more than once. After a restart or an update the agent carries on with the open incident, and does not send a message again. If the computer loses power just as a message is going out, that message counts as sent.
 
-Incidents, their pictures, the assessments, the messages sent and the reports are kept for 30 days, or the **Days to keep** you set, in the `security-agent/incidents` folder of [Ruru's config folder](/ruru/reference/settings/#where-settings-are-kept), in files only your desktop account can read.
+### One video of each incident
+
+While [remote access](/ruru/guides/remote-access/) is on, the agent also keeps the footage of each incident as one video on this computer, so you can [watch it in a browser](/ruru/guides/remote-access/#watch-the-footage) without waiting for Frigate, and after Frigate has deleted its recordings.
+
+- **It starts early**, 5 seconds before the trigger, or the **Seconds before the trigger** you set.
+- **It grows** as Frigate saves its recordings, so the first part is there while the incident goes on, and usually all of it by the end.
+- **It has each camera** that Frigate saw something on, and those a request names as [near](#requests). When two cameras saw the same moment, one plays after the other. An alarm or a request without any events has 30 seconds of the cameras it asked about.
+- **Missing parts are cut out**, so nothing in it is blank.
+- **It has limits:** 5 minutes at a time from one camera, 20 minutes in all, and 1 GB. All the videos together take at most 20 GB, and the oldest go first. Their pictures and reports stay.
+
+The video is Frigate's own recording, not made smaller, so your cameras must record in H.264. A camera that records in H.265 is left out, and you can still play its clips from Frigate.
+
+Incidents, their pictures and videos, the assessments, the messages sent and the reports are kept for 30 days, or the **Days to keep** you set, in the `security-agent/incidents` folder of [Ruru's config folder](/ruru/reference/settings/#where-settings-are-kept), in files only your desktop account can read.
 
 ## Let an AI assess it
 

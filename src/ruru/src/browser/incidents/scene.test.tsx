@@ -3,8 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { IncidentDetail } from "../../app/api";
 import { resetBridge } from "../../app/bridge";
 import { exactClock } from "../../app/times";
-import { incidentDetail } from "../../test/incidents";
+import { footage, incidentDetail } from "../../test/incidents";
 import BrowserApp from "../BrowserApp";
+import { SETTLED_MS } from "../details";
 import { startLayout } from "../layout";
 import { LIVE_MS } from "../useLive";
 import { PLAY_MS } from "./place";
@@ -55,7 +56,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     const path = url.replace("/api/", "");
     calls.push(path);
-    if (path.includes("clip-")) return clip();
+    if (path.includes("clip-") || path.includes("footage-")) return clip();
     if (path.startsWith("/files/")) return pictures();
     const { id } = JSON.parse((init.body as string) || "{}") as { id?: string };
     if (path === "session") return new Response(JSON.stringify({ name: "Sam", access }));
@@ -758,5 +759,195 @@ describe("a clip", () => {
     await video("Gate");
     press("Later picture");
     expect(screen.queryByLabelText("Clip from Gate")).not.toBeInTheDocument();
+  });
+});
+
+describe("the footage", () => {
+  const start = now - 605;
+  const film = footage([["gate", start, start + 30], ["yard", start + 40, start + 60]], { triggers: [now - 600] });
+  const filmed = { ...gate, footage: film };
+  const player = () => screen.getByLabelText<HTMLVideoElement>("Footage of the incident");
+  const bar = () => screen.getByRole("slider", { name: "Time in the footage" });
+  let times: Map<HTMLMediaElement, number>;
+  let ready: number;
+
+  beforeEach(() => {
+    times = new Map();
+    ready = 1;
+    vi.spyOn(HTMLMediaElement.prototype, "readyState", "get").mockImplementation(() => ready);
+    vi.spyOn(HTMLMediaElement.prototype, "paused", "get").mockImplementation(function (this: HTMLMediaElement) {
+      return this.dataset.runs !== "yes";
+    });
+    vi.spyOn(HTMLMediaElement.prototype, "currentTime", "get").mockImplementation(function (this: HTMLMediaElement) {
+      return times.get(this) ?? 0;
+    });
+    vi.spyOn(HTMLMediaElement.prototype, "currentTime", "set").mockImplementation(function (this: HTMLMediaElement, to: number) {
+      times.set(this, to);
+    });
+    vi.mocked(HTMLMediaElement.prototype.play).mockImplementation(async function (this: HTMLMediaElement) {
+      this.dataset.runs = "yes";
+      fireEvent.play(this);
+    });
+    vi.mocked(HTMLMediaElement.prototype.pause).mockImplementation(function (this: HTMLMediaElement) {
+      this.dataset.runs = "no";
+      fireEvent.pause(this);
+    });
+    incidents = [filmed, cat];
+  });
+
+  const load = async () => {
+    fireEvent.loadedMetadata(player());
+    fireEvent.loadedData(player());
+    await pass(50);
+  };
+  const runTo = async (time: number) => {
+    times.set(player(), time);
+    await pass(50);
+  };
+  const watch = async () => {
+    await open();
+    await load();
+  };
+  const grow = async (next: IncidentDetail) => {
+    incidents = [next, cat];
+    await pass(SETTLED_MS + 500);
+  };
+
+  it("plays first, as one video with one timeline", async () => {
+    await watch();
+    expect(player()).toHaveAttribute("src", "/files/a1/footage-1.mp4");
+    expect(player().dataset.runs).toBe("yes");
+    expect(bar()).toHaveAttribute("aria-valuemax", "50");
+    expect(screen.queryByRole("button", { name: "Later picture" })).not.toBeInTheDocument();
+    await runTo(35);
+    expect(bar()).toHaveAttribute("aria-valuetext", expect.stringContaining(exactClock(start + 45)));
+    const original = screen.getByRole("link", { name: "Original clip from Yard" });
+    expect(original).toHaveAttribute("href", `/files/a1/clip-${start + 40}-${start + 60}-yard.mp4`);
+    expect(track()).toHaveAttribute("aria-valuetext", `${exactClock(start + 45)}, Yard`);
+    expect(document.querySelectorAll(".playbar-track b")).toHaveLength(2);
+  });
+
+  it("can be moved through, paused and sped up", async () => {
+    await watch();
+    width(bar(), 500);
+    fireEvent.pointerDown(bar(), { button: 0, clientX: 200, pointerId: 1 });
+    expect(player().currentTime).toBe(20);
+    key("ArrowRight");
+    expect(player().currentTime).toBe(25);
+    key(" ");
+    expect(player().dataset.runs).toBe("no");
+    press("Resume the footage");
+    expect(player().dataset.runs).toBe("yes");
+    press("Speed 1×");
+    expect(player().playbackRate).toBe(2);
+    key("End");
+    fireEvent.ended(player());
+    player().dataset.runs = "no";
+    vi.spyOn(HTMLMediaElement.prototype, "ended", "get").mockReturnValue(true);
+    fireEvent.click(player());
+    expect(player().currentTime).toBe(0);
+  });
+
+  it("follows the track of the incident", async () => {
+    await watch();
+    width(track());
+    fireEvent.pointerDown(track(), { button: 0, clientX: 1000, pointerId: 1 });
+    await pass(50);
+    expect(player().currentTime).toBeGreaterThan(40);
+    expect(screen.queryByRole("button", { name: "Later picture" })).not.toBeInTheDocument();
+  });
+
+  it("makes room for the pictures and comes back", async () => {
+    await watch();
+    await runTo(35);
+    press("Show the pictures");
+    expect(screen.queryByLabelText("Footage of the incident")).not.toBeInTheDocument();
+    expect(canvas()).toHaveAccessibleName(`Yard at ${exactClock(now - 560)}`);
+    press("Play the footage");
+    await load();
+    expect(player().currentTime, "the moment of the picture").toBe(35);
+    const cameras = within(screen.getByRole("group", { name: "Camera" }));
+    expect(cameras.getByRole("button", { name: "Yard" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(cameras.getByRole("button", { name: "Gate" }));
+    await pass(50);
+    expect(player().currentTime, "the start of what it saw").toBe(0);
+    expect(cameras.getByRole("button", { name: "Gate" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Older incident" }));
+    await pass(400);
+    expect(screen.queryByLabelText("Footage of the incident")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Newer incident" }));
+    await pass(400);
+    expect(player()).toBeInTheDocument();
+  });
+
+  it("goes on in a longer version when the old one is gone", async () => {
+    await watch();
+    await runTo(35);
+    const longer = footage([["gate", start, start + 35], ["yard", start + 40, start + 90]], { number: 2 });
+    await grow({ ...filmed, ended: null, footage: longer });
+    expect(player()).toHaveAttribute("src", "/files/a1/footage-1.mp4");
+    fireEvent.error(player());
+    expect(player()).toHaveAttribute("src", "/files/a1/footage-2.mp4");
+    expect(bar()).toHaveAttribute("aria-valuemax", "85");
+    await load();
+    expect(player().currentTime, "the same moment").toBe(40);
+  });
+
+  it("changes to a longer version when it is paused or over", async () => {
+    await watch();
+    await runTo(10);
+    fireEvent.click(player());
+    await grow({ ...filmed, footage: { ...film, number: 2 } });
+    expect(player()).toHaveAttribute("src", "/files/a1/footage-2.mp4");
+    await load();
+    expect(player().currentTime).toBe(10);
+    expect(player().dataset.runs).toBe("no");
+    fireEvent.click(player());
+    await runTo(50);
+    fireEvent.ended(player());
+    await grow({ ...filmed, footage: footage([["gate", start, start + 30], ["yard", start + 40, start + 90]], { number: 3 }) });
+    await load();
+    expect(player()).toHaveAttribute("src", "/files/a1/footage-3.mp4");
+    expect(player().currentTime).toBe(50);
+    expect(player().dataset.runs).toBe("yes");
+  });
+
+  it("says why it does not play, and tries again", async () => {
+    await watch();
+    fireEvent.error(player());
+    expect(await screen.findByRole("alert")).toHaveTextContent("This browser can’t play the footage.");
+    press("Try again");
+    expect(player()).toBeInTheDocument();
+    clip = () => new Response("Ruru could not read it.", { status: 422 });
+    fireEvent.error(player());
+    expect(await screen.findByRole("alert")).toHaveTextContent("Ruru could not read it.");
+  });
+
+  it("stops under an open report", async () => {
+    await watch();
+    act(() => window.history.pushState(null, "", "/incidents/a1/report"));
+    act(() => void window.dispatchEvent(new PopStateEvent("popstate")));
+    await pass(100);
+    expect(document.querySelector<HTMLElement>("video")!.dataset.runs).toBe("no");
+  });
+
+  it("fills the window where the browser cannot make it full screen, and says when it was cut short", async () => {
+    incidents = [{ ...filmed, footage: { ...film, cut: true } }];
+    await watch();
+    expect(screen.getByText("Cut short")).toBeInTheDocument();
+    key("f");
+    expect(screen.getByRole("group", { name: "Footage" })).toHaveClass("is-over");
+    key("Escape");
+    expect(screen.getByRole("group", { name: "Footage" })).not.toHaveClass("is-over");
+  });
+
+  it("waits for the video to say how long it is", async () => {
+    ready = 0;
+    await open();
+    key("ArrowRight");
+    expect(player().currentTime).toBe(0);
+    ready = 1;
+    await load();
+    expect(player().currentTime).toBe(5);
   });
 });

@@ -13,6 +13,13 @@ describe("the event shown", () => {
     expect(eventNow(gate, place({ time: started + 200, shot: on("driveway") }))).toBe(-1);
   });
 
+  it("is the one the footage is at", () => {
+    const at = (time: number, camera: string) => place({ time: started, shot: on("driveway"), footage: { start: null, now: { at: time, camera } } });
+    expect(eventNow(gate, at(started + 60, "front_gate"))).toBe(2);
+    expect(eventNow(gate, place({ time: started + 60, shot: on("front_gate"), footage: { start: null, now: null } }))).toBe(-1);
+    expect(stepNow({ ...gate, report: drawn }, at(started + 60, "front_gate"))).toBe(2);
+  });
+
   it("is the clip that plays", () => expect(eventNow(gate, place({ time: started, clip: 1 }))).toBe(1));
 
   it("is none for another incident, or without a time", () => {

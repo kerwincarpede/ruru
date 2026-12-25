@@ -7,12 +7,12 @@ export default function PlayAll({ detail, className, onShown }: { detail: Incide
   const clips = clipsOf(detail);
   const single = clips.length === 1;
   const playing = usePlacePart(({ item, clip, wall }) => item?.id === detail.id && (single ? clip !== null : wall !== null));
-  const { jump, showClip, showWall } = usePlaceActions();
+  const { visit, showClip, showWall } = usePlaceActions();
   const toggle = () => {
     const show = single ? showClip : showWall;
     if (playing) return show(null);
     const { at, camera } = detail.events[clips[0]];
-    jump(at, camera);
+    visit(at, camera);
     show(clips[0]);
     onShown?.();
   };

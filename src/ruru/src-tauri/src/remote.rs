@@ -21,14 +21,17 @@ use tauri::{AppHandle, Manager, State, async_runtime::JoinHandle};
 
 pub(crate) use auth::random_id;
 pub(crate) use cert::replace_private;
+#[cfg(target_os = "linux")]
+pub(crate) use clips::{Clip, address as clip_address, fetch as fetch_clip};
 
 use crate::{
     people::{self as home, People, SharedPeople},
     security,
     settings::{self, RemoteSettings, SharedSettings},
 };
-use clips::{Clips, Missing};
-use files::{File, Wanted};
+use clips::Clips;
+pub(crate) use clips::Missing;
+use files::{File, Video, Wanted};
 use server::{Access, Backend, Refused, SharedSessions, Visitor};
 
 #[derive(Default)]
@@ -190,6 +193,16 @@ impl Backend for Ruru {
                 .await
                 .map(File::Picture)
                 .map_err(|_| Refused::Unknown),
+            Wanted::Footage { incident, number } => {
+                let path = security::incident_footage(incident, number)
+                    .await
+                    .map_err(|_| Refused::Unknown)?;
+                let size = tokio::fs::metadata(&path)
+                    .await
+                    .map_err(|_| Refused::Unknown)?
+                    .len();
+                Ok(File::Video(Video::Kept { path, size }))
+            }
             Wanted::Report { incident } => security::incident_export(incident)
                 .await
                 .map(|(name, html)| File::Report { name, html })
@@ -211,13 +224,15 @@ impl Backend for Ruru {
                     .ok_or_else(|| Refused::Failed("There is no Frigate address.".into()))?;
                 let url = clips::address(&base, &recording.camera, recording.from, recording.to)
                     .map_err(Refused::Failed)?;
-                self.clips.get(&played, url).await.map(File::Clip).map_err(
-                    |missing| match missing {
+                self.clips
+                    .get(&played, url)
+                    .await
+                    .map(|clip| File::Video(Video::Clip(clip)))
+                    .map_err(|missing| match missing {
                         Missing::Gone if recording.fresh => Refused::NotYet,
                         Missing::Gone => Refused::Gone,
                         Missing::Failed(why) => Refused::Failed(why),
-                    },
-                )
+                    })
             }
         }
     }

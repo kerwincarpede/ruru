@@ -135,7 +135,13 @@ export default function Timeline() {
 
   useEffect(() => {
     if (!scroller.current || !list.current || !playhead.current || !time.current) return;
-    const made = createEngine({ scroller: scroller.current, list: list.current, playhead: playhead.current, clock: time.current }, { scrub: actions.scrub, onRest: catchUp });
+    const made = createEngine({ scroller: scroller.current, list: list.current, playhead: playhead.current, clock: time.current }, {
+      scrub: actions.scrub,
+      onRest: () => {
+        catchUp();
+        actions.settle();
+      },
+    });
     engine.current = made;
     const stop = store.subscribe(() => made.follow(store.now()));
     return () => {

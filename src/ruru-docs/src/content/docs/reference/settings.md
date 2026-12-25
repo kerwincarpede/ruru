@@ -35,8 +35,8 @@ Only in Ubuntu's `.deb`. See [Security agent](/ruru/guides/security-agent/). **S
 | Setting | What it does |
 | --- | --- |
 | **What is normal at home** | What should not worry the AI. **Restore default** brings Ruru's own text back. |
-| **Seconds before the trigger** | How long before an alert, an alarm or a request the agent also takes a picture, from Frigate's recording, from 0 to 60 seconds. 5 by default. 0 takes none. |
-| **Days to keep** | How long incidents and reports stay on this computer, from 1 to 365 days. 30 by default. |
+| **Seconds before the trigger** | How long before an alert, an alarm or a request the agent also takes a picture, from Frigate's recording, and where the incident's video starts, from 0 to 60 seconds. 5 by default. With 0 it takes no such picture, and the video starts at the trigger. |
+| **Days to keep** | How long incidents, with their pictures and videos, and reports stay on this computer, from 1 to 365 days. 30 by default. |
 
 ### More
 

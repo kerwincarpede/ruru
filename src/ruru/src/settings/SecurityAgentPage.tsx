@@ -239,7 +239,7 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
           <FieldRow
             id="security-before"
             label="Seconds before the trigger"
-            hint="From 0 to 60. A picture from this long before is looked at and kept too. 0 takes none."
+            hint="From 0 to 60. A picture from this long before is looked at and kept too, and an incident’s video starts there."
             size="short"
             inputMode="numeric"
             value={draft.before}
@@ -251,7 +251,7 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
           <FieldRow
             id="report-keep"
             label="Days to keep"
-            hint="From 1 to 365. Older incidents are deleted with their reports and pictures."
+            hint="From 1 to 365. Older incidents are deleted with their reports, pictures and video."
             size="short"
             inputMode="numeric"
             value={report.keepDays}

@@ -1,6 +1,7 @@
 use std::{
     fs,
     io::{self, Read, Seek, SeekFrom},
+    path::{Path, PathBuf},
     pin::Pin,
     sync::Arc,
     task::{Context, Poll},
@@ -26,6 +27,10 @@ pub enum Wanted {
         at: u64,
         play: u64,
     },
+    Footage {
+        incident: String,
+        number: u32,
+    },
     Report {
         incident: String,
     },
@@ -36,6 +41,7 @@ impl Wanted {
         match self {
             Self::Picture { incident, .. }
             | Self::Clip { incident, .. }
+            | Self::Footage { incident, .. }
             | Self::Report { incident } => incident,
         }
     }
@@ -54,10 +60,15 @@ impl Wanted {
             let token = token.to_string();
             return known.then_some(Self::Picture { incident, token });
         }
-        let clip = file.strip_prefix("clip-")?.strip_suffix(".mp4")?;
+        let digits = |text: &str| text.bytes().all(|b| b.is_ascii_digit());
+        let video = file.strip_suffix(".mp4")?;
+        if let Some(number) = video.strip_prefix("footage-") {
+            let number = digits(number).then(|| number.parse().ok()).flatten()?;
+            return Some(Self::Footage { incident, number });
+        }
+        let clip = video.strip_prefix("clip-")?;
         let mut parts = clip.splitn(3, '-');
         let (at, play, camera) = (parts.next()?, parts.next()?, parts.next()?);
-        let digits = |text: &str| text.bytes().all(|b| b.is_ascii_digit());
         let named = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_');
         if !digits(at) || !digits(play) || camera.is_empty() || !camera.bytes().all(named) {
             return None;
@@ -79,9 +90,31 @@ pub fn is_incident(id: &str) -> bool {
 }
 
 #[derive(Debug)]
+pub enum Video {
+    Clip(Arc<Clip>),
+    Kept { path: PathBuf, size: u64 },
+}
+
+impl Video {
+    pub fn size(&self) -> u64 {
+        match self {
+            Self::Clip(clip) => clip.size,
+            Self::Kept { size, .. } => *size,
+        }
+    }
+
+    fn path(&self) -> &Path {
+        match self {
+            Self::Clip(clip) => &clip.path,
+            Self::Kept { path, .. } => path,
+        }
+    }
+}
+
+#[derive(Debug)]
 pub enum File {
     Picture(Vec<u8>),
-    Clip(Arc<Clip>),
+    Video(Video),
     Report { name: String, html: String },
 }
 
@@ -129,12 +162,12 @@ pub enum Contents {
 }
 
 impl Contents {
-    pub fn part(clip: Arc<Clip>, first: u64, last: u64) -> Self {
+    pub fn part(video: Video, first: u64, last: u64) -> Self {
         let left = last + 1 - first;
         let (send, blocks) = mpsc::channel(2);
         tokio::task::spawn_blocking(move || {
             let read = || -> io::Result<()> {
-                let mut file = fs::File::open(&clip.path)?;
+                let mut file = fs::File::open(video.path())?;
                 file.seek(SeekFrom::Start(first))?;
                 let mut left = left;
                 while left > 0 {
@@ -225,6 +258,13 @@ mod tests {
             })
         );
         assert_eq!(
+            Wanted::parse("1000-ab/footage-3.mp4"),
+            Some(Wanted::Footage {
+                incident: incident.clone(),
+                number: 3,
+            })
+        );
+        assert_eq!(
             Wanted::parse("1000-ab/report.html"),
             Some(Wanted::Report { incident })
         );
@@ -236,6 +276,10 @@ mod tests {
             "1000-ab/incident.json",
             "1000-ab/x.jpg",
             "1000-ab/clip-1.mp4",
+            "1000-ab/footage-.mp4",
+            "1000-ab/footage-+1.mp4",
+            "1000-ab/footage-1.json",
+            "1000-ab/taking-1.mp4",
             "1000-ab/clip-1-2.mp4",
             "1000-ab/clip-1-2-.mp4",
             "1000-ab/clip--2-yard.mp4",

@@ -17,6 +17,7 @@ use super::{
     brief::{self, Brief},
     checks::{CONFIRMED_FOR, Check, Checks, Package, Subject, matters},
     config::{Config, Connection, Controls, Files},
+    footage::{self, Ask, Reels, Work},
     frigate::{self, Layout, MAX_STILL, PastReview, Severity, StillError, Track},
     gotify,
     home::{self, Activity, Heard, Memory, Panel},
@@ -47,6 +48,8 @@ const OVERLAPPING: usize = 20;
 const RECENT_LIFE: u64 = 60;
 const STOP_WAIT: Duration = Duration::from_secs(11);
 const RESTART: i32 = 75;
+const FILM_AGAIN: u64 = 60 * 60;
+const MOST_FOOTAGE: u64 = 20 * 1024 * 1024 * 1024;
 
 const ALARM_CHECKS: usize = 3;
 
@@ -67,6 +70,7 @@ pub enum Event {
     Written(u64, Box<Written>),
     Reported(String, Result<(), String>),
     Mailed(Result<(), String>),
+    Filmed(u64, footage::Done),
 }
 
 #[derive(Debug)]
@@ -130,6 +134,13 @@ struct Asking {
     task: JoinHandle<()>,
 }
 
+struct Filming {
+    sequence: u64,
+    incident: String,
+    ask: Option<Ask>,
+    task: JoinHandle<()>,
+}
+
 struct Agent {
     files: Files,
     config: Config,
@@ -176,6 +187,9 @@ struct Agent {
     status: Option<Status>,
     live: Live,
     saved: bool,
+    reels: Reels,
+    filming: Option<Filming>,
+    unfilmed: Option<String>,
 }
 
 type Status = (bool, Option<String>, BTreeMap<String, String>);
@@ -306,11 +320,19 @@ impl Agent {
                         .iter()
                         .any(|incident| incident.id == report.id && incident.is_open())
                 });
+                let mut reels = Reels::default();
+                for incident in &saved {
+                    let recent = incident.ended.is_some_and(|at| started < at + FILM_AGAIN);
+                    let footage = store.footage(&incident.id);
+                    if recent && footage.map_or(true, |footage| footage.more) {
+                        reels.follow(incident, config.before.into(), started, &store);
+                    }
+                }
                 let engine = Engine::resume(saved, started);
-                (engine, Reporter::resume(reports), index)
+                (engine, Reporter::resume(reports), index, reels)
             })
             .map_err(|err| format!("Could not read the saved incidents: {err}"))
-            .and_then(|(engine, reporter, index)| {
+            .and_then(|(engine, reporter, index, reels)| {
                 Ok(Self {
                     memory: files.memory(),
                     checks: Checks::default(),
@@ -359,6 +381,9 @@ impl Agent {
                     status: None,
                     live: Live::begin(started),
                     saved: false,
+                    reels,
+                    filming: None,
+                    unfilmed: None,
                 })
             })
     }
@@ -465,6 +490,8 @@ impl Agent {
             self.stop_fetch();
             self.stop_asking();
             self.stop_writing();
+            self.stop_filming();
+            self.reels = Reels::default();
             self.home = None;
             self.threatened = None;
             self.reporter.abandon();
@@ -602,6 +629,12 @@ impl Agent {
     fn stop_fetch(&mut self) {
         if let Some(fetch) = self.fetch.take() {
             fetch.task.abort();
+        }
+    }
+
+    fn stop_filming(&mut self) {
+        if let Some(filming) = self.filming.take() {
+            filming.task.abort();
         }
     }
 
@@ -950,6 +983,24 @@ impl Agent {
                 if let Some(id) = self.reporting.remove(&person) {
                     self.reporter.sent(&person, &id, result.is_ok(), now());
                     self.gotify_fault(&person, result.err());
+                }
+            }
+            Event::Filmed(sequence, done) => {
+                if self
+                    .filming
+                    .as_ref()
+                    .is_some_and(|f| f.sequence == sequence)
+                    && let Some(filming) = self.filming.take()
+                {
+                    let Filming { incident, ask, .. } = filming;
+                    self.saved |= matches!(done, footage::Done::Joined(..));
+                    let why = self.reels.done(&incident, ask.as_ref(), done, now());
+                    if let Some(why) = &why
+                        && self.unfilmed != Some(why.clone())
+                    {
+                        eprintln!("Ruru security agent: {why}");
+                    }
+                    self.unfilmed = why;
                 }
             }
             Event::Mailed(result) => {
@@ -1316,9 +1367,57 @@ impl Agent {
             self.drive_reports(now, &receivers, &ids);
         }
         self.save();
+        self.film(now);
         self.tell(now);
         self.publish_states();
         self.report();
+    }
+
+    fn film(&mut self, now: u64) {
+        let Some(base) = self.config.frigate_url.clone() else {
+            return;
+        };
+        if !self.config.enabled || self.config.remote_address.is_empty() {
+            return;
+        }
+        if let Some(incident) = self.engine.open() {
+            let before = self.config.before.into();
+            self.reels.follow(incident, before, now, &self.store);
+        }
+        if self.filming.is_some() {
+            return;
+        }
+        for (id, footage) in self.reels.finished(now) {
+            self.saved = true;
+            if let Err(err) = self.store.list_footage(&id, &footage) {
+                eprintln!("Ruru security agent: footage could not be finished: {err}");
+            }
+        }
+        let Some((incident, work)) = self.reels.next(now) else {
+            return;
+        };
+        self.generation += 1;
+        let sequence = self.generation;
+        let (http, events) = (self.http.clone(), self.events.clone());
+        let ask = match &work {
+            Work::Look(ask) => Some(ask.clone()),
+            Work::Join(_) => None,
+        };
+        let path = self.store.take_path(&incident, sequence);
+        let root = self.files.incidents();
+        let task = async_runtime::spawn(async move {
+            let done = match work {
+                Work::Look(ask) => footage::look(&http, &base, &ask, path).await,
+                Work::Join(join) => footage::join(&http, &base, join, root).await,
+            };
+            let _ = events.send(Event::Filmed(sequence, done));
+        });
+        self.filming = Some(Filming {
+            sequence,
+            incident,
+            ask,
+            task,
+        });
     }
 
     fn send_message(&mut self, person: &str, gotify: &Gotify, now: u64) {
@@ -1567,6 +1666,15 @@ impl Agent {
                 self.forget_report(&id);
             }
         }
+        let store = &self.store;
+        self.reels.forget(|id| store.has(id));
+        if self
+            .filming
+            .as_ref()
+            .is_some_and(|filming| !self.reels.is_making(&filming.incident))
+        {
+            self.stop_filming();
+        }
     }
 
     fn forget_report(&mut self, id: &str) {
@@ -1588,6 +1696,10 @@ impl Agent {
         for incident in self.engine.take_ended() {
             if !self.config.enabled || !self.store.has(&incident.id) {
                 continue;
+            }
+            let before = self.config.before.into();
+            if !self.config.remote_address.is_empty() {
+                self.reels.follow(&incident, before, now(), &self.store);
             }
             if !incident.is_told() {
                 continue;
@@ -2008,6 +2120,13 @@ impl Agent {
             {
                 eprintln!("Ruru security agent: old incidents were not deleted: {err}");
             }
+            let reels = &self.reels;
+            if let Err(err) = self
+                .store
+                .trim_footage(MOST_FOOTAGE, |id| reels.is_making(id))
+            {
+                eprintln!("Ruru security agent: old footage was not deleted: {err}");
+            }
         }
         self.drive();
         true
@@ -2051,6 +2170,7 @@ impl Agent {
 
     async fn stop(mut self, events: &mut UnboundedReceiver<Event>) {
         self.stop_fetch();
+        self.stop_filming();
         self.stop_asking();
         self.stop_writing();
         self.fall_silent();
@@ -2145,9 +2265,10 @@ mod tests {
     use super::*;
     use crate::people::{Access, OWNER, Person};
     use crate::security::{
+        frigate::{ReviewEvent, Stage},
         incident::Verdict,
         store::TestDir,
-        testing::{broker, server},
+        testing::{broker, request, server},
         wire::Answer,
     };
 
@@ -2632,6 +2753,105 @@ mod tests {
         });
     }
 
+    async fn film_until(
+        agent: &mut Agent,
+        events: &mut UnboundedReceiver<Event>,
+        done: impl Fn(&Agent) -> bool,
+    ) {
+        while !done(agent) {
+            agent.film(now());
+            let event = within("the footage", events.recv()).await;
+            agent.handle(event);
+        }
+    }
+
+    #[tokio::test]
+    async fn an_open_incident_gets_its_video_and_a_restart_finishes_it() {
+        let dir = TestDir::new();
+        let files = Files::at(&dir.0);
+        let at = now() - 70;
+        let (base, mut asked) = footage::tests::frigate(at).await;
+        let mut config = Config {
+            enabled: true,
+            frigate_url: Some(base),
+            ..Config::default()
+        };
+        files.save_config(&config).unwrap();
+        let (mut agent, mut events) = still_agent(&dir);
+        agent
+            .engine
+            .request(&["gate".into()], &request("Beam"), at + 6, || {
+                format!("{at}-ab")
+            });
+        let event = |stage| ReviewEvent {
+            id: format!("{}.5-a", at + 6),
+            camera: "gate".into(),
+            severity: Severity::Alert,
+            stage,
+            objects: vec!["person".into()],
+            detections: Vec::new(),
+        };
+        let id = String::new;
+        agent.engine.review(event(Stage::New), at + 6, id);
+        agent.save();
+        agent.film(now());
+        assert!(agent.filming.is_none(), "nobody could watch it");
+        config.remote_address = "https://ruru.example.net".into();
+        files.save_config(&config).unwrap();
+        agent.config = config;
+        let id = format!("{at}-ab");
+        let store = Store::open(files.incidents()).unwrap();
+        let made = |_: &Agent| store.footage(&id).is_ok();
+        film_until(&mut agent, &mut events, made).await;
+        let first = store.footage(&id).unwrap();
+        assert!(first.more && agent.saved);
+        assert_eq!(first.pieces[0].from, (at + 1) * 1000);
+        drop(agent);
+
+        let mut incident = store.load(&id).unwrap();
+        incident.ended = Some(now() - 1);
+        store.save(&incident).unwrap();
+        let (mut agent, mut events) = still_agent(&dir);
+        assert!(agent.reels.is_making(&id));
+        let done = |agent: &Agent| !agent.reels.is_making(&id);
+        film_until(&mut agent, &mut events, |agent| {
+            done(agent) || store.footage(&id).is_ok_and(|footage| !footage.more)
+        })
+        .await;
+        let whole = store.footage(&id).unwrap();
+        assert!(whole.number > first.number && whole.length >= first.length);
+        while let Ok(line) = asked.try_recv() {
+            let line = line.lines().next().unwrap().to_string();
+            assert!(!line.contains("latest"), "{line}");
+        }
+        let (agent, _events) = still_agent(&dir);
+        assert!(!agent.reels.is_making(&id), "it is finished");
+    }
+
+    #[tokio::test]
+    async fn deleting_an_incident_stops_the_work_on_its_video() {
+        let dir = TestDir::new();
+        let files = Files::at(&dir.0);
+        let mut incident = crate::security::report::tests::incident();
+        incident.id = format!("{}-ab", now() - 50);
+        incident.ended = Some(now() - 10);
+        let store = Store::open(files.incidents()).unwrap();
+        store.save(&incident).unwrap();
+        let config = Config {
+            enabled: true,
+            remote_address: "https://ruru.example.net".into(),
+            frigate_url: Some("http://127.0.0.1:9".into()),
+            ..Config::default()
+        };
+        files.save_config(&config).unwrap();
+        let (mut agent, _events) = still_agent(&dir);
+        agent.film(now());
+        assert!(agent.filming.is_some());
+        store.delete(&incident.id).unwrap();
+        agent.follow_deletions();
+        assert!(agent.filming.is_none() && !agent.reels.is_making(&incident.id));
+    }
+
     #[test]
     fn a_response_after_the_report_is_kept_with_the_incident() {
         for state in [Delivery::Sent, Delivery::Waiting] {
@@ -2739,7 +2959,7 @@ mod tests {
             let mut agent = Agent::open(files, sender).unwrap();
             let start = now();
             let id = Store::new_id(start);
-            let request = crate::security::testing::request("Gate beam");
+            let request = request("Gate beam");
             agent
                 .engine
                 .request(&["yard".into()], &request, start, || id.clone());
@@ -2840,7 +3060,7 @@ mod tests {
                 let doing = files.live_now().doing(id, now());
                 doing.map(|doing| (doing.what, doing.pictures))
             };
-            let request = crate::security::testing::request("Gate beam");
+            let request = request("Gate beam");
             let cameras = ["yard".to_string()];
             agent
                 .engine
@@ -2924,7 +3144,7 @@ mod tests {
             config.link_key = "key".into();
             stand.files.save_config(&config).unwrap();
             let mut engine = Engine::default();
-            let request = crate::security::testing::request("Gate beam");
+            let request = request("Gate beam");
             let id = Store::new_id(now() - 300);
             engine.request(&["yard".into()], &request, now() - 300, || id.clone());
             let store = Store::open(stand.files.incidents()).unwrap();
@@ -3060,7 +3280,7 @@ mod tests {
         let both = [person("kim", "Kim", dead), person("sam", "Sam", dead)];
         save_people(&dir, &both);
         let (mut agent, _events) = still_agent(&dir);
-        let request = crate::security::testing::request("Gate beam");
+        let request = request("Gate beam");
         agent
             .engine
             .request(&["yard".into()], &request, 1000, || "1000-ab".into());
@@ -3110,7 +3330,7 @@ mod tests {
         let sam = [person("sam", "Sam", "http://127.0.0.1:1")];
         let start = now();
         let mut engine = Engine::default();
-        let request = crate::security::testing::request("Gate beam");
+        let request = request("Gate beam");
         engine.request(&["yard".into()], &request, start - 10, || {
             Store::new_id(start - 10)
         });
@@ -3146,7 +3366,7 @@ mod tests {
         async_runtime::block_on(async {
             let mut stand = stand(None).await;
             let mut engine = Engine::default();
-            let request = crate::security::testing::request("Gate beam");
+            let request = request("Gate beam");
             engine.request(&["yard".into()], &request, now() - 300, || {
                 Store::new_id(now() - 300)
             });
@@ -3231,7 +3451,7 @@ mod tests {
             })
             .await;
             let mut engine = Engine::default();
-            let request = crate::security::testing::request("Gate beam");
+            let request = request("Gate beam");
             let id = Store::new_id(begun);
             engine.request(&["yard".into()], &request, begun, || id.clone());
             let mut incident = engine.take_changed().remove(0);
@@ -3905,7 +4125,7 @@ mod tests {
             let saved = agent.files.incidents();
             fs::remove_dir_all(&saved).unwrap();
             fs::write(&saved, "in the way").unwrap();
-            let request = crate::security::testing::request("Gate beam");
+            let request = request("Gate beam");
             let yard = ["yard".to_string()];
             agent
                 .engine

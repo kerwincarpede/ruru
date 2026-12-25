@@ -769,12 +769,30 @@ export interface IncidentReport {
   corrected: string;
 }
 
+export interface FootagePiece {
+  camera: string;
+  from: number;
+  to: number;
+  at: number;
+  tracked: [number, number][] | null;
+}
+
+export interface Footage {
+  number: number;
+  length: number;
+  pieces: FootagePiece[];
+  triggers: number[];
+  more: boolean;
+  cut: boolean;
+}
+
 export interface IncidentDetail extends IncidentItem {
   pictures: IncidentPicture[];
   events: IncidentEvent[];
   assessments: IncidentAssessment[];
   responses: IncidentResponse[];
   report: IncidentReport | null;
+  footage: Footage | null;
 }
 
 export function securityIncidents(): Promise<IncidentItem[]> {

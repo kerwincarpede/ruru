@@ -25,7 +25,7 @@ interface RowProps {
 function Clip({ detail, index, onShown }: Omit<RowProps, "on">) {
   const event = detail.events[index];
   const shown = usePlacePart(({ item, clip }) => item?.id === detail.id && clip === index);
-  const { jump, showClip } = usePlaceActions();
+  const { visit, showClip } = usePlaceActions();
   const [state, setState] = useState<"ready" | "asking" | "waiting" | "gone">("ready");
   const [why, setWhy] = useState("");
   const asked = useRef<AbortController>(null);
@@ -40,7 +40,7 @@ function Clip({ detail, index, onShown }: Omit<RowProps, "on">) {
     fileReady(clipAddress(detail.id, event, playOf(event, detail.ended)), signal).then(
       () => {
         setState("ready");
-        jump(event.at, event.camera);
+        visit(event.at, event.camera);
         showClip(index);
         onShown();
       },
@@ -73,7 +73,7 @@ function Clip({ detail, index, onShown }: Omit<RowProps, "on">) {
 
 function Row({ detail, index, on, onShown }: RowProps) {
   const { at, until, camera, what } = detail.events[index];
-  const { jump } = usePlaceActions();
+  const { visit } = usePlaceActions();
   const end = until ?? detail.ended;
   const long = end === null ? "still there" : end - at >= 1 ? lasting(end - at) : "";
   return (
@@ -83,7 +83,7 @@ function Row({ detail, index, on, onShown }: RowProps) {
         className="details-row"
         aria-current={on || undefined}
         onClick={() => {
-          jump(at, camera || undefined);
+          visit(at, camera || undefined);
           onShown();
         }}
       >

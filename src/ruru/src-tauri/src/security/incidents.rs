@@ -7,9 +7,9 @@ use std::{
 };
 
 use super::{
-    Cite, DiagramStep, Doing, IncidentAlarm, IncidentAssessment, IncidentDetail, IncidentDiagram,
-    IncidentEvent, IncidentItem, IncidentMoment, IncidentPicture, IncidentReport, IncidentResponse,
-    Recording, StartedBy, StartedKind, Statement, Verdict, brief,
+    Cite, DiagramStep, Doing, Footage, IncidentAlarm, IncidentAssessment, IncidentDetail,
+    IncidentDiagram, IncidentEvent, IncidentItem, IncidentMoment, IncidentPicture, IncidentReport,
+    IncidentResponse, Recording, StartedBy, StartedKind, Statement, Verdict, brief,
     config::{Files, Given},
     incident::{Incident, Response, Still},
     now, render,
@@ -32,6 +32,7 @@ struct Saved {
     waiting: Vec<Response>,
     doing: Option<Doing>,
     draft: Option<Draft>,
+    footage: Option<Footage>,
 }
 
 fn mode(state: &str) -> Option<&'static str> {
@@ -125,6 +126,7 @@ fn load(files: &Files, store: &Store, id: &str, waiting: &[Given]) -> Result<Sav
             .collect(),
         doing: None,
         draft: None,
+        footage: store.footage(id).ok(),
     })
 }
 
@@ -397,6 +399,7 @@ impl Saved {
             assessments,
             responses: self.responses(),
             report: self.report_view(),
+            footage: self.footage.clone(),
         }
     }
 }
@@ -513,6 +516,13 @@ pub fn picture(files: &Files, id: &str, token: &str) -> Result<Vec<u8>, String> 
         .ok_or_else(|| "That picture is no longer here.".into())
 }
 
+pub fn footage(files: &Files, id: &str, number: u32) -> Result<PathBuf, String> {
+    let path = store(files)?.footage_path(id, number);
+    (valid_id(id) && path.is_file())
+        .then_some(path)
+        .ok_or_else(|| "That footage is no longer here.".into())
+}
+
 pub fn export(files: &Files, id: &str) -> Result<(String, String), String> {
     let store = store(files)?;
     let saved = load(files, &store, id, &files.responses())?;
@@ -530,6 +540,16 @@ pub fn export(files: &Files, id: &str) -> Result<(String, String), String> {
 
 pub fn recording(files: &Files, id: &str, camera: &str, at: u64) -> Result<Recording, String> {
     let saved = load(files, &store(files)?, id, &[])?;
+    let pieces = saved.footage.iter().flat_map(|footage| &footage.pieces);
+    let mut pieces = pieces.filter(|piece| piece.camera == camera);
+    if let Some(piece) = pieces.find(|piece| piece.from / 1000 == at) {
+        return Ok(Recording {
+            camera: camera.into(),
+            from: at,
+            to: piece.to.div_ceil(1000),
+            fresh: false,
+        });
+    }
     let event = saved
         .events()
         .into_iter()
@@ -855,6 +875,27 @@ mod tests {
                 .unwrap()
                 .fresh
         );
+        assert!(footage(&files, &incident.id, 1).is_err());
+        let made = Footage {
+            number: 1,
+            pieces: vec![crate::security::FootagePiece {
+                camera: "gate".into(),
+                from: (at - 40) * 1000 + 300,
+                to: (at - 20) * 1000 + 300,
+                at: 0,
+                tracked: None,
+            }],
+            ..Footage::default()
+        };
+        store
+            .save_footage(&incident.id, &made, |_, _| Ok(()))
+            .unwrap();
+        assert_eq!(open(&files, &incident.id).unwrap().footage, Some(made));
+        assert!(footage(&files, &incident.id, 1).unwrap().is_file());
+        assert!(footage(&files, &incident.id, 2).is_err());
+        let original = recording(&files, &incident.id, "gate", at - 40).unwrap();
+        assert_eq!((original.from, original.to), (at - 40, at - 19));
+        assert!(recording(&files, &incident.id, "yard", at - 40).is_err());
         std::fs::remove_file(files.incidents().join(&incident.id).join("report.json")).unwrap();
         let (_, html) = export(&files, &incident.id).unwrap();
         assert!(html.contains("still being written"));

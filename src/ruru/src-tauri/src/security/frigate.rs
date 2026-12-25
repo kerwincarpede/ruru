@@ -20,6 +20,7 @@ const FRAME_HEIGHT: &str = "1080";
 const LESSER: usize = 2;
 const POINTS: usize = 6;
 const TRACK_REACH: u64 = 60;
+const PRESENCE_REACH: u64 = 10 * 60;
 const AT_THE_TRIGGER: u64 = 15;
 const LIVE_TIMEOUT: Duration = Duration::from_secs(4);
 const RECORDED_TIMEOUT: Duration = Duration::from_secs(15);
@@ -453,6 +454,81 @@ pub async fn tracks(
     let path = format!("/api/events?{query}");
     let found = get(client, base, &path).await?;
     parse_tracks(&found, cameras, from, to, triggers)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Recorded {
+    pub from: f64,
+    pub to: f64,
+}
+
+#[derive(Deserialize)]
+struct ApiSegment {
+    start_time: f64,
+    end_time: f64,
+}
+
+pub async fn segments(
+    client: &reqwest::Client,
+    base: &str,
+    camera: &str,
+    from: f64,
+    to: f64,
+) -> Result<Vec<Recorded>, FrigateError> {
+    let query = format!("after={from}&before={to}");
+    let camera: String = url::form_urlencoded::byte_serialize(camera.as_bytes()).collect();
+    let path = format!("/api/{camera}/recordings?{query}");
+    let found: Vec<ApiSegment> = serde_json::from_str(&get(client, base, &path).await?)
+        .map_err(|err| FrigateError::Parse(err.to_string()))?;
+    let mut segments: Vec<Recorded> = found
+        .into_iter()
+        .filter(|one| one.start_time < one.end_time)
+        .map(|one| Recorded {
+            from: one.start_time,
+            to: one.end_time,
+        })
+        .collect();
+    segments.sort_by(|a, b| a.from.total_cmp(&b.from));
+    Ok(segments)
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Presence {
+    pub camera: String,
+    pub from: f64,
+    pub to: Option<f64>,
+}
+
+#[derive(Deserialize)]
+struct ApiPresence {
+    camera: String,
+    start_time: f64,
+    end_time: Option<f64>,
+}
+
+pub async fn presences(
+    client: &reqwest::Client,
+    base: &str,
+    cameras: &[String],
+    from: u64,
+    to: u64,
+) -> Result<Vec<Presence>, FrigateError> {
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("cameras", &cameras.join(","))
+        .append_pair("after", &from.saturating_sub(PRESENCE_REACH).to_string())
+        .append_pair("before", &(to + 1).to_string())
+        .append_pair("include_thumbnails", "0")
+        .append_pair("limit", "500")
+        .finish();
+    let path = format!("/api/events?{query}");
+    let found: Vec<ApiPresence> = serde_json::from_str(&get(client, base, &path).await?)
+        .map_err(|err| FrigateError::Parse(err.to_string()))?;
+    let found = found.into_iter().map(|one| Presence {
+        camera: one.camera,
+        from: one.start_time,
+        to: one.end_time,
+    });
+    Ok(found.collect())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
