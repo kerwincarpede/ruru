@@ -96,7 +96,7 @@ export default function More({ item }: { item: IncidentItem }) {
         ]}
       />
       {asking && (
-        <Question title="Delete this incident?" about="Its pictures and report are deleted from Ruru’s computer. This can’t be undone. Frigate keeps its own recordings." yes="Delete" icon="trash" danger disabled={busy} onYes={() => void remove(asking)} onNo={close}>
+        <Question title="Delete this incident?" about="Its pictures and report are deleted from Ruru’s computer. This can’t be undone. Frigate keeps its own recordings." yes="Delete" icon="trash" danger busy={busy} onYes={() => void remove(asking)} onNo={close}>
           {failure && <p role="alert">{failure}</p>}
         </Question>
       )}

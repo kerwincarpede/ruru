@@ -415,6 +415,20 @@ describe("the end of the panel", () => {
     expect(screen.getByTestId("title")).toHaveTextContent("Person climbed the gate");
   });
 
+  it("locks the delete dialog while deleting so Escape and Cancel cannot dismiss a failure", async () => {
+    let fail: (error: Error) => void = () => {};
+    remove = () => new Promise((_, reject) => (fail = reject));
+    await showScene();
+    const question = ask();
+    fireEvent.click(question.getByRole("button", { name: "Delete" }));
+    expect(question.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    expect(question.getByRole("button", { name: "Delete" })).toBeDisabled();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    expect(screen.getByRole("dialog", { name: "Delete this incident?" })).toBeInTheDocument();
+    await act(async () => fail(new Error("Could not delete.")));
+    expect(await question.findByRole("alert")).toHaveTextContent("Could not delete.");
+  });
+
   it("goes home after the last one, but leaves a page opened meanwhile alone", async () => {
     const first = await showScene({ read: () => [gate] });
     fireEvent.click(ask().getByRole("button", { name: "Delete" }));
