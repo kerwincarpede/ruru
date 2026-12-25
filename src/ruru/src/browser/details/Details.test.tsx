@@ -102,6 +102,19 @@ describe("the panel", () => {
     expect(panel()).not.toHaveClass("is-open");
   });
 
+  it("keeps following the finger when a sheet drag reverses from up to down", async () => {
+    layout("top");
+    await showScene();
+    const head = document.querySelector(".details-head")!;
+    fireEvent.pointerDown(head, { button: 0, pointerId: 1, clientY: 500 });
+    fireEvent.pointerMove(window, { pointerId: 1, clientY: 480 });
+    expect(panel().style.getPropertyValue("--details-moved")).toBe("-20px");
+    fireEvent.pointerMove(window, { pointerId: 1, clientY: 650 });
+    expect(panel().style.getPropertyValue("--details-moved")).toBe("150px");
+    fireEvent.pointerUp(window, { pointerId: 1, clientY: 650 });
+    expect(panel()).not.toHaveClass("is-open");
+  });
+
   it("is always there on the page itself and for an alert link, with only what a link may do", async () => {
     const first = await showScene({ inline: true });
     expect(panel()).toHaveClass("is-inline");
