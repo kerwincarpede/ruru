@@ -84,6 +84,12 @@ describe("a question", () => {
     expect(screen.getByRole("button", { name: "Delete" })).toHaveFocus();
     key("Tab");
     expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+    screen.getByRole("button", { name: "Cancel" }).blur();
+    key("Tab");
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+    screen.getByRole("button", { name: "Cancel" }).blur();
+    key("Tab", { shiftKey: true });
+    expect(screen.getByRole("button", { name: "Delete" })).toHaveFocus();
     key("Escape");
     fireEvent.pointerDown(document.querySelector(".scrim") as Element);
     expect(no).toHaveBeenCalledTimes(2);
@@ -256,5 +262,17 @@ describe("keys", () => {
     rerender(<Page asking />);
     fireEvent.keyDown(document.body, { key: "a" });
     expect(run).toHaveBeenCalledOnce();
+  });
+
+  it("do not fire while a menu is open", () => {
+    const run = vi.fn();
+    function Page() {
+      useKeys({ a: run });
+      return <Menu label="More" items={[{ label: "Export", icon: "download", onSelect: () => {} }]} />;
+    }
+    render(<Page />);
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "a" });
+    expect(run).not.toHaveBeenCalled();
   });
 });

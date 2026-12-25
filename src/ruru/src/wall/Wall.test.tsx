@@ -244,6 +244,18 @@ describe("Wall", () => {
     expect(b.parentElement).not.toHaveClass("is-covered");
   });
 
+  it("does not restore an enlarged camera on Escape while a menu is open", () => {
+    const onMaximise = vi.fn();
+    render(
+      <>
+        <Wall base="http://f" cameras={["a", "b"].map(camera)} layout={undefined} live={false} editing={false} refresh={0} maximised="b" onMaximise={onMaximise} onLayout={vi.fn()} />
+        <div role="menu" />
+      </>,
+    );
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onMaximise).not.toHaveBeenCalled();
+  });
+
   it("drags and resizes only in Edit layout mode", () => {
     renderWall(false);
     expect(grid.props?.isDraggable).toBe(false);

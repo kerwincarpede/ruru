@@ -14,7 +14,7 @@ export function useKeys(keys: Keys, { over = false, on = true }: { over?: boolea
   useEffect(() => {
     if (!on) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || (over ? modalDepth() !== 1 : modalOpen())) return;
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || document.querySelector('[role="menu"]') !== null || (over ? modalDepth() !== 1 : modalOpen())) return;
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest(TYPING) || (event.key === " " && target?.closest(PRESSED_BY_SPACE)?.matches(":focus-visible"))) return;
       const run = latest.current[event.key.length === 1 ? event.key.toLowerCase() : event.key];
