@@ -1,26 +1,32 @@
 {
-  "version": "0.37.0",
-  "notes": "- Make a video of an older incident, and skip its quiet parts",
-  "pub_date": "2026-12-25T09:43:18Z",
+  "version": "0.38.0",
+  "notes": "- Give the incident the whole phone, and say what triggered it",
+  "pub_date": "2026-12-25T16:23:56Z",
   "platforms": {
     "linux-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2ovOHlCYzgrc3MzVkVFaDNSV3FBa1A4Zk5BVlFZSDF3VFRSQkxTSVBwOVdRY2N2NHRqZ20rNEJyTFRqdWRtMDlkakVBOVRsM2ZrbCs5MUIvVFI2bUFJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTkxNzczCWZpbGU6UnVydV8wLjM3LjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjM3LjAKOXQ2MVhlTk9DVnNRL0l4bm44bkEvM2NFZDYva2RjM0NRSjd5QnMyTTZ3Z3pnUEpMSWhsUjNRcXo2VGNsNUVyYXNuLzM4aW1Udjc1UElLTmJKbHNmREE9PQo=",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.37.0/Ruru_0.37.0_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3ZKRXFDZm8rNkpHcktBbTNwa2VxbU1mL080Wm1wN1NSdm9DVGpFdURzZ01KYnd0ODNVUXpCUkY5alZiRHJUZXI2eEU2VnBLRUcwSjJyQzZzY053Q3c4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjE1Nzk3CWZpbGU6UnVydV8wLjM4LjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjM4LjAKUmFkbzlGdVA2elFRMGdOR1pILzFncnBhVU9uUS93NXp1NHhNcGRhamVUaGt1bm5JYzFqak9OZncxSndnUmc0eW1Va25lTmE2bmJQdjI5RUpiVldZREE9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.38.0/Ruru_0.38.0_amd64.AppImage"
     },
     "linux-x86_64-appimage": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2ovOHlCYzgrc3MzVkVFaDNSV3FBa1A4Zk5BVlFZSDF3VFRSQkxTSVBwOVdRY2N2NHRqZ20rNEJyTFRqdWRtMDlkakVBOVRsM2ZrbCs5MUIvVFI2bUFJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTkxNzczCWZpbGU6UnVydV8wLjM3LjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjM3LjAKOXQ2MVhlTk9DVnNRL0l4bm44bkEvM2NFZDYva2RjM0NRSjd5QnMyTTZ3Z3pnUEpMSWhsUjNRcXo2VGNsNUVyYXNuLzM4aW1Udjc1UElLTmJKbHNmREE9PQo=",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.37.0/Ruru_0.37.0_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3ZKRXFDZm8rNkpHcktBbTNwa2VxbU1mL080Wm1wN1NSdm9DVGpFdURzZ01KYnd0ODNVUXpCUkY5alZiRHJUZXI2eEU2VnBLRUcwSjJyQzZzY053Q3c4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjE1Nzk3CWZpbGU6UnVydV8wLjM4LjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjM4LjAKUmFkbzlGdVA2elFRMGdOR1pILzFncnBhVU9uUS93NXp1NHhNcGRhamVUaGt1bm5JYzFqak9OZncxSndnUmc0eW1Va25lTmE2bmJQdjI5RUpiVldZREE9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.38.0/Ruru_0.38.0_amd64.AppImage"
     },
     "linux-x86_64-deb": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3NnZndpb2hwTnJ6KzBiRVNnbmFDbUxWVVdFMVQybFJqd2Q0aVZxWlhKRVg2NHdVYVlKL3B2Rjc1UEVJYTYrZHdOUDVjRWszUGxEN09Pak1UYTJTbWdBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTkxNzczCWZpbGU6UnVydV8wLjM3LjBfYW1kNjQuZGViCXZlcnNpb246MC4zNy4wCmVQOFBadHk0d1d2bkNTK2QxOWFVTDJ5N1ZlaWRGVk1Ccm9XZ0NQZ0ovYlpNbTlxa1dKQ0FhUGRrRHI0TnJPVlZHRlFSUmNMTXhndWJYVDVFcmwzbERRPT0K",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.37.0/Ruru_0.37.0_amd64.deb"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3JsUkZvQ0JWb0p4d0JrU0Q4Qmo4aEU4Sit1OXQxekVtK3h0aWVONTJ5MVVIVzFubHlleGYxbXpYVnpmTldSbkwvK0ExOUJmSlduMkNZK2grV3FONVFFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjE1Nzk3CWZpbGU6UnVydV8wLjM4LjBfYW1kNjQuZGViCXZlcnNpb246MC4zOC4wCnRsVmtXOGY1OGZkY05lbHJ2SXE4MnRIRGlERjJKQ053VWhUbVB0MWZJMUFQUEhzbGhyQjN4ZlJSQjFKQjE3SDdZYlhldGl1RWowZGhWZGJjUUcxaUNBPT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.38.0/Ruru_0.38.0_amd64.deb"
     },
     "linux-x86_64-rpm": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3NCZFhFNldMWXg0bk4rb3Y4QUZzY1BmYm0yTVBhWG5nY29iS0VzUWV0aXhSajJHTzBHQTJGVmpOTkk2YVdKM2RGTWV6OG5UOUVkR2w0MFB0a2QzcXd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTkxNzczCWZpbGU6UnVydS0wLjM3LjAtMS54ODZfNjQucnBtCXZlcnNpb246MC4zNy4wCndkSTkzYUYyMHRYOTZDQ0J3dXN0WWhDTEsvRTVHcEFjZ0FjblBqc0xJR3dEbCtEU2VDWjhOZjR3Wkw2SGI4QUY2U0Q4MFBCTzZySjBVdTNpbTdkcUNRPT0K",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.37.0/Ruru-0.37.0-1.x86_64.rpm"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2tzZHprMmxhQWVqRzFKVmx1citHUEloNTExeDk5QktGMzEramRMNW5yTzBNMWE5M2drZjNtVTBQcURqeEI1bXByT1AwU1JoOEJsYjBaTW1TMkE2VkFVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjE1Nzk3CWZpbGU6UnVydS0wLjM4LjAtMS54ODZfNjQucnBtCXZlcnNpb246MC4zOC4wCjFWQUdxZENYMDUzdWxhNzc2N3VCUEcrQnd4N3Q3eDJOTkg1OStsWmFjaFJ2OU9YMlBkR3RoajNwYnNudEZwbVlsTE9MVURYTmYybngyS25NSnVtUEFnPT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.38.0/Ruru-0.38.0-1.x86_64.rpm"
     }
   },
   "changes": [
+    {
+      "version": "0.38.0",
+      "items": [
+        "Give the incident the whole phone, and say what triggered it"
+      ]
+    },
     {
       "version": "0.37.0",
       "items": [
@@ -325,12 +331,6 @@
       "version": "0.8.0",
       "items": [
         "Show the Ruru owl when the wall has nothing to show"
-      ]
-    },
-    {
-      "version": "0.7.1",
-      "items": [
-        "Drop the Reconnect buttons from Home Assistant and report the right version"
       ]
     }
   ]
