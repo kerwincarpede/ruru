@@ -141,6 +141,16 @@ describe("arranging the wall", () => {
     expect(unsaved()).toBe(true);
   });
 
+  it("picks the camera when clicking a hovered resize corner and releases on lostpointercapture", async () => {
+    await open();
+    fireEvent.click(corner("Front"));
+    expect(box("Front")).toHaveAttribute("aria-pressed", "true");
+    carry(box("Front"), [6, 6], [18, 5]);
+    expect(screen.getByText("Swap with Garage")).toBeInTheDocument();
+    fireEvent.lostPointerCapture(box("Front"));
+    expect(screen.queryByText("Swap with Garage")).not.toBeInTheDocument();
+  });
+
   it("follows the page as it scrolls under a carried camera", async () => {
     await open();
     const scrolled = vi.fn();

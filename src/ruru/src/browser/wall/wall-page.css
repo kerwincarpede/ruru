@@ -302,6 +302,7 @@
   height: 44px;
   cursor: nwse-resize;
   opacity: 0;
+  pointer-events: none;
   touch-action: none;
 }
 
@@ -314,9 +315,16 @@
   content: "";
 }
 
-.wall-board-tile:hover > .wall-board-corner,
 .is-chosen > .wall-board-corner {
   opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: hover) {
+  .wall-board-tile:hover > .wall-board-corner {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 
 .is-chosen > .wall-board-corner::after {
@@ -325,6 +333,7 @@
 
 .is-carrying .wall-board-tile > .wall-board-corner {
   opacity: 0;
+  pointer-events: none;
 }
 
 .wall-page-bar {

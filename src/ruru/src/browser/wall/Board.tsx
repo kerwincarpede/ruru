@@ -205,6 +205,7 @@ export default function Board({ items, picked, lock, busy, hint, touch, fill, pi
                 onPointerMove={onPointerMove}
                 onPointerUp={onPointerUp}
                 onPointerCancel={letGo}
+                onLostPointerCapture={letGo}
                 onContextMenu={(event) => event.preventDefault()}
               >
                 {picture ? (
@@ -229,10 +230,12 @@ export default function Board({ items, picked, lock, busy, hint, touch, fill, pi
               {mine && held.how === "resize" && <span className="wall-board-size">{spanOf(shown.w)}</span>}
               <span
                 className="wall-board-corner"
+                onClick={() => onPick(camera)}
                 onPointerDown={(event) => onPointerDown(event, camera, "resize")}
                 onPointerMove={onPointerMove}
                 onPointerUp={onPointerUp}
                 onPointerCancel={letGo}
+                onLostPointerCapture={letGo}
               />
             </div>
           );
