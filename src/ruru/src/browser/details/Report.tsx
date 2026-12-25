@@ -32,6 +32,7 @@ const STAGES: Partial<Record<Stage, string>> = { writing: "Being written", check
 
 export interface ReportProps {
   detail: IncidentDetail | null;
+  error?: string | null;
   onClose: (kept?: { at: number | null; camera: string | null }) => void;
 }
 
@@ -270,7 +271,7 @@ function useBeside(mark: { current: HTMLElement | null }): number {
   return left;
 }
 
-export default function Report({ detail, onClose }: ReportProps) {
+export default function Report({ detail, error = null, onClose }: ReportProps) {
   const { incident } = useVisit();
   const own = detail?.id === incident ? detail : null;
   const body = useSteady(own, own !== null && unfinished(own));
@@ -338,8 +339,8 @@ export default function Report({ detail, onClose }: ReportProps) {
           <div ref={body} className="story-body" tabIndex={-1}>
             {own ? (
               <Story key={own.id} detail={own} onClose={onClose} />
-            ) : detail ? (
-              <State mood="puzzled" title="There is no report">
+            ) : error ? (
+              <State mood="puzzled" title={error} alert>
                 <Button onClick={() => onClose()}>Close</Button>
               </State>
             ) : (

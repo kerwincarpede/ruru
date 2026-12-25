@@ -115,7 +115,7 @@ function Scene({ item, error }: { item: IncidentItem; error: string | null }) {
           <Clips />
         )}
         {!linked && <Glance swipe={drawers ? both : undefined} />}
-        {report && <Report detail={detail} onClose={(kept) => goBackTo(incidentAddress(item.id), kept)} />}
+        {report && <Report detail={detail} error={error} onClose={(kept) => goBackTo(incidentAddress(item.id), kept)} />}
       </div>
       <Details item={item} detail={detail} error={error} head={head} spread={spread} onReport={() => openPath(reportAddress(item.id))} />
     </div>

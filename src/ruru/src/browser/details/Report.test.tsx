@@ -109,6 +109,18 @@ describe("the report", () => {
     await read({ report: null });
     expect(inside().getByText("There is no report.")).toBeInTheDocument();
   });
+
+  it("shows an error instead of loading forever when the incident cannot be read", async () => {
+    await showScene({
+      path,
+      open: false,
+      access: "incidents",
+      ask: () => Promise.reject(new Error("Could not read incident.")),
+    });
+    expect(await inside().findByRole("alert")).toHaveTextContent("Could not read incident.");
+    fireEvent.click(inside().getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(window.location.pathname).toBe("/incidents/1000-ab"));
+  });
 });
 
 describe("the map", () => {
