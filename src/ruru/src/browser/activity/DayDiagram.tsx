@@ -210,7 +210,7 @@ export default function DayDiagram({ inside, detailOf, now, player, first, from,
   );
   const column = (which: keyof Scrolled, label: string, { view, rows, nodes: placed }: Column) =>
     placed.length > 0 && (
-      <Scroller player={player} view={view} rows={rows} rowAt={latest[which]} still={still} label={label} onScrolled={(top) => setScrolled((before) => ({ ...before, [which]: top }))}>
+      <Scroller player={player} view={view} rows={rows} rowAt={latest[which]} still={still} label={label} onScrolled={(top) => setScrolled((before) => (before[which] === top ? before : { ...before, [which]: top }))}>
         {nodes(placed)}
       </Scroller>
     );

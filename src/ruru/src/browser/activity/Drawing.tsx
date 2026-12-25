@@ -92,11 +92,25 @@ export function Scroller({ player, view, rows, rowAt, still, label, onScrolled, 
   const scroller = useRef<HTMLDivElement>(null);
   useFollow(scroller, { player, rows, rowAt, still });
   const thumb = useRef<HTMLElement>(null);
+  const scrolled = useRef(onScrolled);
+  useEffect(() => {
+    scrolled.current = onScrolled;
+  });
   const scrolls = rows.seen < rows.count;
   const track = view.h - RAIL * 2;
   const point = (top: number) => {
     if (thumb.current) thumb.current.style.transform = `translateY(${((top / (rows.count * rows.height)) * track).toFixed(1)}px)`;
   };
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (!element) return;
+    if (!scrolls) {
+      if (element.scrollTop !== 0) element.scrollTop = 0;
+      scrolled.current?.(0);
+    } else if (thumb.current) {
+      thumb.current.style.transform = `translateY(${((element.scrollTop / (rows.count * rows.height)) * track).toFixed(1)}px)`;
+    }
+  }, [scrolls, rows.count, rows.height, track]);
   return (
     <>
       <div

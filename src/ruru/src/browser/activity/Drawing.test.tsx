@@ -81,6 +81,26 @@ describe("the cameras that scroll", () => {
     expect(view.querySelector(".activity-snap")).toBeNull();
     expect(document.querySelector(".activity-thumb")).toBeNull();
   });
+
+  it("resets scrollTop and reports 0 when resized so every row fits", () => {
+    const onScrolled = vi.fn();
+    const { rerender } = render(
+      <Scroller player={player} view={{ x: 0, y: 0, w: 300, h: 150 }} rows={{ height: 50, count: 10, seen: 3 }} rowAt={rowAt} still={false} label="Cameras" onScrolled={onScrolled}>
+        {null}
+      </Scroller>,
+    );
+    const view = screen.getByRole("group", { name: "Cameras" });
+    view.scrollTop = 200;
+    fireEvent.scroll(view);
+    expect(onScrolled).toHaveBeenLastCalledWith(200);
+    rerender(
+      <Scroller player={player} view={{ x: 0, y: 0, w: 300, h: 500 }} rows={{ height: 50, count: 10, seen: 10 }} rowAt={rowAt} still={false} label="Cameras" onScrolled={onScrolled}>
+        {null}
+      </Scroller>,
+    );
+    expect(view.scrollTop).toBe(0);
+    expect(onScrolled).toHaveBeenLastCalledWith(0);
+  });
 });
 
 function Turned({ onMove }: { onMove: () => void }) {
