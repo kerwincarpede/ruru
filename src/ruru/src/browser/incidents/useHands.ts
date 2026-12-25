@@ -116,7 +116,7 @@ export function useHands(box: RefObject<HTMLElement | null>, moved: RefObject<HT
     root.addEventListener("pointerup", (event) => lift(event, true), { signal });
     root.addEventListener("pointercancel", (event) => lift(event, false), { signal });
     root.addEventListener("lostpointercapture", (event) => lift(event, false), { signal });
-    root.addEventListener("dblclick", (event) => !byTouch && !(event.target as Element).closest("button, select") && twice(spot(event)), { signal });
+    root.addEventListener("dblclick", (event) => !byTouch && event.target instanceof Element && !event.target.closest("button, select, .clip, .clipwall") && twice(spot(event)), { signal });
     root.addEventListener(
       "wheel",
       (event) => {

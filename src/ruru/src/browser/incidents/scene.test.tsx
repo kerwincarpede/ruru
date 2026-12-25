@@ -727,7 +727,10 @@ describe("a clip", () => {
       await open();
       expect(list().getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent)).toEqual([expect.stringMatching(/^Play all 2\sclips$/), `Person, Gate, ${exactClock(now - 600)}`, `Dog, Yard, ${exactClock(now - 562)}`]);
       fireEvent.click(list().getByRole("button", { name: /^Dog, Yard/ }));
-      expect(await video("Yard")).toBeInTheDocument();
+      const clipVideo = await video("Yard");
+      expect(clipVideo).toBeInTheDocument();
+      fireEvent.doubleClick(clipVideo, { clientX: 500, clientY: 280 });
+      expect(document.querySelector(".stage")).not.toHaveAttribute("data-zoomed");
       expect(list().getByRole("button", { name: /^Dog, Yard/ })).toHaveAttribute("aria-pressed", "true");
       fireEvent.click(list().getByRole("button", { name: /^Dog, Yard/ }));
       expect(screen.queryByLabelText("Clip from Yard")).not.toBeInTheDocument();
