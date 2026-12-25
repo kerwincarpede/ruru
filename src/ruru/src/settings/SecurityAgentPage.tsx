@@ -16,6 +16,7 @@ import { message } from "./securityText";
 import { useConnectionTest } from "./useConnectionTest";
 import SecurityTexts, { Editor } from "./SecurityTexts";
 import SettingsForm from "./SettingsForm";
+import { poll } from "./poll";
 
 interface SecurityAgentPageProps {
   cameras: string[];
@@ -40,27 +41,21 @@ export default function SecurityAgentPage({ cameras, onClose, onSaved, onStatus,
     statusCallback.current = onStatus;
   });
 
-  useEffect(() => {
-    let active = true;
-    const refresh = async () => {
-      try {
-        const next = await securityAgent();
-        if (!active) return;
-        setAgent(next);
-        statusCallback.current?.(next);
-        setSaved((current) => current ?? next);
-        setLoadError(null);
-      } catch (error) {
-        if (active) setLoadError(message(error));
-      }
-    };
-    void refresh();
-    const interval = window.setInterval(() => void refresh(), 3000);
-    return () => {
-      active = false;
-      window.clearInterval(interval);
-    };
-  }, []);
+  useEffect(
+    () =>
+      poll(
+        securityAgent,
+        3000,
+        (next) => {
+          setAgent(next);
+          statusCallback.current?.(next);
+          setSaved((current) => current ?? next);
+          setLoadError(null);
+        },
+        (error) => setLoadError(message(error)),
+      ),
+    [],
+  );
 
   if (!agent || !saved) {
     return (

@@ -13,6 +13,7 @@ import Button from "../ui/Button";
 import PasswordDialog from "./PasswordDialog";
 import { CheckRow, FieldRow, Group, Note, Row, Standing, SwitchRow, Wrong } from "./rows";
 import { message } from "./securityText";
+import { poll } from "./poll";
 
 type Action = "test" | "enable" | "disable" | "toggle-reboot" | "authorise-reboot";
 
@@ -47,23 +48,8 @@ export default function HostControls({ mqttEnabled, remote = false, onStatus }: 
   const [tested, setTested] = useState(false);
 
   useEffect(() => {
-    let active = true;
-    const refresh = async () => {
-      try {
-        const next = await hostControlsStatus();
-        if (active) setStatus(next);
-      } catch (failure) {
-        if (active) setLoadError(message(failure));
-      }
-    };
-    if (busy === undefined) void refresh();
-    const interval = window.setInterval(() => {
-      if (busy === undefined) void refresh();
-    }, 3000);
-    return () => {
-      active = false;
-      window.clearInterval(interval);
-    };
+    if (busy !== undefined) return;
+    return poll(hostControlsStatus, 3000, setStatus, (failure) => setLoadError(message(failure)));
   }, [busy, setStatus]);
 
   if (!status || !(status.supported || status.enabled || status.cleanupPending)) {

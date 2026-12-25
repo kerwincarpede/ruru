@@ -165,6 +165,23 @@ describe("Settings, People", () => {
     expect(screen.queryByLabelText("Gotify URL")).not.toBeInTheDocument();
   });
 
+  it("waits for a slow refresh before asking for people again", async () => {
+    vi.useFakeTimers();
+    let finish = () => {};
+    const calls = mockCommands({ people: () => new Promise((resolve) => (finish = () => resolve(everyone))) });
+    const { unmount } = render(<PeoplePage />);
+    await act(() => vi.advanceTimersByTimeAsync(PEOPLE_MS * 3));
+    expect(calls).toHaveLength(1);
+    await act(async () => finish());
+    expect(screen.getByRole("heading", { name: "Alex" })).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(PEOPLE_MS));
+    expect(calls).toHaveLength(2);
+    unmount();
+    await act(async () => finish());
+    await act(() => vi.advanceTimersByTimeAsync(PEOPLE_MS));
+    expect(calls).toHaveLength(2);
+  });
+
   it("polls on its interval even when the parent passes a new callback each render", async () => {
     vi.useFakeTimers();
     const calls = mockCommands({ people: () => everyone });
