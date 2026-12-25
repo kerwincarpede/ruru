@@ -367,6 +367,16 @@ describe("an incident going on", () => {
 });
 
 describe("which incidents are listed", () => {
+  it("opens the first matching incident on its video when filtering changes incidents", () => {
+    const { store, read } = place("2-a");
+    read({ ...dog, footage: footage([["gate", 800, 820]]) });
+    store.filterBy("alarm");
+    expect(store.now()).toMatchObject({ item: { id: dog.id }, footage: { start: null } });
+    store.showPictures();
+    store.filterBy("all");
+    expect(store.now().footage).toBeNull();
+  });
+
   it("are only the chosen kind, and the viewer goes to the first of them", () => {
     const { store } = place("2-a");
     expect(store.filterBy("alarm")).toBe(true);
