@@ -948,6 +948,7 @@ describe("the footage", () => {
   it("shows cameras that saw the same moment side by side, on one clock", async () => {
     incidents = [{ ...filmed, footage: footage([["gate", start, start + 60], ["yard", start + 10, start + 30]]) }, cat];
     await watch();
+    vi.setTimerTickMode("manual");
     expect(bar()).toHaveAttribute("aria-valuemax", "60");
     expect(shown()).toEqual(["Gate"]);
     for (let half = 0; half < 24; half += 1) await pass(500);
