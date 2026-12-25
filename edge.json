@@ -1,26 +1,32 @@
 {
-  "version": "0.35.0",
-  "notes": "- Play all of an incident's clips together, side by side on one wall",
-  "pub_date": "2026-12-24T15:30:43Z",
+  "version": "0.35.1",
+  "notes": "- Keep the spoken incident message short and leave out clock times",
+  "pub_date": "2026-12-25T08:23:11Z",
   "platforms": {
     "linux-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2thVDdoMlc5RGVuM2hjRkxUc1llclF0Qjh3bW14YXMvcmhPakxtUG5GMWFsMEx5SUxkV016YjZUTTJzWWdpRG16bUV5cktqcXlTUlNyMk1JaU93bHdrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTI2MTkyCWZpbGU6UnVydV8wLjM1LjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjM1LjAKbi9Xc2orN3Y4VUZEdkZzYVBqai9HRXdZRFUyQXVBRW95dkpnOGhUeXcwb2lMTm9hVHp5SlExTjZ5N2tjZ2lWM3FUcFdZa3UwUHQzMGFpN0QvaWxFQXc9PQo=",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.35.0/Ruru_0.35.0_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK29DV0cwMkIrajJORU55Q2tseUx3RUd5WHJNZHVsNGdKQURhREI0ZERTemFiaHdHMkhUUXRDeWhBREtzYnVXYndhbHd2eVZsTTNDbTFPNnQvd052bWc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTg2OTU3CWZpbGU6UnVydV8wLjM1LjFfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjM1LjEKTVh4d2FYcy9LbFhMakp1aDFJakpBNlhIMW41azd2TkhMSGVTdktKbHI4Z2ViRGFodmZyZk9seG84VDRmWVhLVlF0b0dQWnpqa1BYQU82TVFnQkJNQlE9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.35.1/Ruru_0.35.1_amd64.AppImage"
     },
     "linux-x86_64-appimage": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2thVDdoMlc5RGVuM2hjRkxUc1llclF0Qjh3bW14YXMvcmhPakxtUG5GMWFsMEx5SUxkV016YjZUTTJzWWdpRG16bUV5cktqcXlTUlNyMk1JaU93bHdrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTI2MTkyCWZpbGU6UnVydV8wLjM1LjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjM1LjAKbi9Xc2orN3Y4VUZEdkZzYVBqai9HRXdZRFUyQXVBRW95dkpnOGhUeXcwb2lMTm9hVHp5SlExTjZ5N2tjZ2lWM3FUcFdZa3UwUHQzMGFpN0QvaWxFQXc9PQo=",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.35.0/Ruru_0.35.0_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK29DV0cwMkIrajJORU55Q2tseUx3RUd5WHJNZHVsNGdKQURhREI0ZERTemFiaHdHMkhUUXRDeWhBREtzYnVXYndhbHd2eVZsTTNDbTFPNnQvd052bWc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTg2OTU3CWZpbGU6UnVydV8wLjM1LjFfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjM1LjEKTVh4d2FYcy9LbFhMakp1aDFJakpBNlhIMW41azd2TkhMSGVTdktKbHI4Z2ViRGFodmZyZk9seG84VDRmWVhLVlF0b0dQWnpqa1BYQU82TVFnQkJNQlE9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.35.1/Ruru_0.35.1_amd64.AppImage"
     },
     "linux-x86_64-deb": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK25XSmUxcjNMK1pZc1piaWtZVEJtblZWZXhsRUNDc0tGLytrS0xSUDkzM2dma2ZTNElpamdYVHdIUzFvYmR3VlRzNzhnbjVnOGx0QzRpakFnSnREdGdnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTI2MTkyCWZpbGU6UnVydV8wLjM1LjBfYW1kNjQuZGViCXZlcnNpb246MC4zNS4wCklSWVNlTnh3c01XRTB6c1Z1Q2w5c1YweWNvVm5RWFlnYlF1bjk0TEw4WFoyWXo5ejNxOER4VVF3eFN3VkJJRllzTGR6M2Y4SGVQK0FBSm5MT3NTZUR3PT0K",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.35.0/Ruru_0.35.0_amd64.deb"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3VmTkxlbU9ERHI2T2R2anhYc05oS1VSNy9KNElGLzBlMExCcGdwQWk0N1M2QkNMMUl5SWY4R0J2cFZnZWluNW1UYmxVMWN1eG1BTEhydUdWK09LcHdFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTg2OTU3CWZpbGU6UnVydV8wLjM1LjFfYW1kNjQuZGViCXZlcnNpb246MC4zNS4xCmErNk5wVGhHZzhzUnZPdFZPakZwNUIxcDRXaVhHS1lHN0dmb2xzM1BadzcwYXBaM0xoUjkrQTJFc0JNWENlay84UTlkNnJldTZEM0RLVWJ3blF6b0J3PT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.35.1/Ruru_0.35.1_amd64.deb"
     },
     "linux-x86_64-rpm": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2wxVFcxQW5BYVRyZXY0Vm1nNlM0ZGw3SFgrcFJWNEdPZ0RFNjlSS01GSmVBeFAvbEFTRUhRZEZSVGtRd3ZSTVpyVkNiUjNnRFplSi90VTc3R2RYY0FjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTI2MTkyCWZpbGU6UnVydS0wLjM1LjAtMS54ODZfNjQucnBtCXZlcnNpb246MC4zNS4wCkJ5K2VpTndIRjNaZG5EWlJOQ0JDaEx2WndiSmFjWFI1Y3U4bkEvQW9CU0JLNUN6bUpSU0w1ZnpScWFmRGx2S0w3V0U5LzZpZzdOVVNMQkVKSEpXV0RBPT0K",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.35.0/Ruru-0.35.0-1.x86_64.rpm"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3QxQlM2Z0VQQ3FUNmpxOUR6T0gzYVlDaWh6dWtJME1jZzB5THlyQlFYc1QwbFI0VUFsWXd6R09BVng4eGZnKzM3SnZYUmNRdEJLVkljVlpHWkFnUEFvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTg2OTU3CWZpbGU6UnVydS0wLjM1LjEtMS54ODZfNjQucnBtCXZlcnNpb246MC4zNS4xCkU2YzJpL3NsbVBWOTJpTy9GSFE2QVZZcmNxbHB5RDFDdHRwMzhSZFNIaWN5ditCTDNZVEtPaGYvNCtZNXcwM3R4cVI4eC9iQ2QxRTJSVXRDSmlxV0JRPT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.35.1/Ruru-0.35.1-1.x86_64.rpm"
     }
   },
   "changes": [
+    {
+      "version": "0.35.1",
+      "items": [
+        "Keep the spoken incident message short and leave out clock times"
+      ]
+    },
     {
       "version": "0.35.0",
       "items": [
@@ -325,15 +331,6 @@
       "version": "0.5.0",
       "items": [
         "Install updates and restart automatically"
-      ]
-    },
-    {
-      "version": "0.4.6",
-      "items": [
-        "Connect Ruru to Home Assistant over MQTT",
-        "Show Frigate motion and objects on tiles",
-        "Control Ruru from Home Assistant",
-        "Turn the display on and off from Home Assistant"
       ]
     }
   ]
