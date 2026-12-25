@@ -54,6 +54,7 @@ fn started_by(incident: Option<&Incident>) -> StartedBy {
         camera: None,
         mode: None,
         sensors: Some(Vec::new()),
+        what: None,
     };
     let Some(incident) = incident else {
         return by(StartedKind::Recent);
@@ -77,10 +78,27 @@ fn started_by(incident: Option<&Incident>) -> StartedBy {
         }
         StartedKind::Camera => StartedBy {
             camera: incident.cameras.first().cloned(),
+            what: incident
+                .cameras
+                .first()
+                .and_then(|camera| first_seen(incident, camera)),
             ..by(kind)
         },
-        _ => by(kind),
+        StartedKind::Request => StartedBy {
+            what: incident.requests.first().map(|asked| asked.reason.clone()),
+            ..by(kind)
+        },
+        StartedKind::Recent => by(kind),
     }
+}
+
+fn first_seen(incident: &Incident, camera: &str) -> Option<String> {
+    let reviews = incident.reviews.values();
+    let first = reviews
+        .filter(|review| review.camera == camera)
+        .min_by_key(|review| review.started)?;
+    let objects: Vec<_> = first.objects.iter().map(|o| camera_label(o)).collect();
+    (!objects.is_empty()).then(|| objects.join(", "))
 }
 
 fn alarms(incident: &Incident) -> Vec<IncidentAlarm> {
@@ -688,7 +706,11 @@ mod tests {
             .iter()
             .map(|item| &item["startedBy"])
             .collect();
-        let by = |kind: &str, camera: Option<&str>, mode: Option<&str>, sensors| serde_json::json!({ "kind": kind, "camera": camera, "mode": mode, "sensors": sensors });
+        let by = |kind: &str, camera: Option<&str>, mode: Option<&str>, sensors| serde_json::json!({ "kind": kind, "camera": camera, "mode": mode, "sensors": sensors, "what": null });
+        let with = |what: &str, mut by: serde_json::Value| {
+            by["what"] = what.into();
+            by
+        };
         let at = |name: &str, at: u64| serde_json::json!({ "name": name, "at": at });
         let none = Vec::new;
         let wanted = [
@@ -698,12 +720,12 @@ mod tests {
                 Some("away"),
                 vec![at("Main gate beam", 6000)],
             ),
-            by("camera", Some("gate"), None, none()),
+            with("Person", by("camera", Some("gate"), None, none())),
             by("alarm", None, Some("away"), none()),
-            by("camera", Some("gate"), None, none()),
-            by("request", None, None, none()),
+            with("Person", by("camera", Some("gate"), None, none())),
+            with("Beam", by("request", None, None, none())),
             by("alarm", None, None, none()),
-            by("camera", Some("gate"), None, none()),
+            with("Person", by("camera", Some("gate"), None, none())),
             by("alarm", None, None, none()),
             by("recent", None, None, none()),
         ];

@@ -21,7 +21,7 @@ describe("what started an incident", () => {
 
   it("is the alarm, without its sensor when that is not shared", () => {
     const alarm = { kind: "alarm" as const, camera: null, mode: "night" as const };
-    expect(causeOf(incidentItem({ startedBy: { ...alarm, sensors: [sensor("Gate beam")] } }))).toEqual({ alarm: true, words: { names: ["Gate beam"] }, later: [] });
+    expect(causeOf(incidentItem({ startedBy: { ...alarm, sensors: [sensor("Gate beam")] } }))).toEqual({ alarm: true, icon: "siren", words: { names: ["Gate beam"] }, later: [] });
     expect(causeOf(incidentItem({ startedBy: { ...alarm, sensors: null } })).words.names).toEqual(["Alarm"]);
   });
 
@@ -30,6 +30,15 @@ describe("what started an incident", () => {
     expect(causeOf(incidentItem({ startedBy: { kind: "request", camera: null, mode: null, sensors: [] }, cameras: ["front_door"] })).words.names).toEqual(["Front door"]);
     expect(causeOf(incidentItem({ startedBy: { kind: "recent", camera: null, mode: null, sensors: [] } })).words.names).toEqual(["Recent events"]);
     expect(causeOf(incidentItem({ startedBy: { kind: "camera", camera: null, mode: null, sensors: [] }, cameras: [] })).words.names).toEqual(["No camera"]);
+  });
+
+  it("is what Home Assistant asked, and an alarm when it says so", () => {
+    const asked = (what: string) => incidentItem({ startedBy: { kind: "request", camera: null, mode: null, sensors: [], what } });
+    expect(causeOf(asked("Alarm triggered: gate"))).toMatchObject({ alarm: true, icon: "siren", words: { names: ["Alarm triggered: gate"] } });
+    expect(causeOf(asked("Gate left open"))).toMatchObject({ alarm: false, icon: "home", words: { names: ["Gate left open"] } });
+    expect([rang(asked("Alarm triggered: gate")), rang(asked("Gate left open"))]).toEqual([true, false]);
+    const seen = incidentItem({ startedBy: { kind: "camera", camera: "side_path", mode: null, sensors: [], what: "Dog, Person" } });
+    expect(causeOf(seen).saw).toBe("dog and person");
   });
 
   it("says when an alarm came later, and never the opening one twice", () => {

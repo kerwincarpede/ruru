@@ -15,6 +15,9 @@ const LEAST_GAP = 18;
 const MOST_GAP = 54;
 const HOUR = 3600;
 const PER_PICTURE = 12;
+const DENSE_GAP = 6;
+const DENSE_QUIET = 22;
+const DENSE_DAY = 30;
 const LABEL = 14;
 const UNDER_LABEL = 20;
 const REST_AT = 0.36;
@@ -100,7 +103,7 @@ export function tooTall(cards: number[], view: number): boolean {
   return view > 120 && pairOf(cards) + SPARE + marginOf(view) * 2 > view;
 }
 
-export function layOut(rows: Row[], cards: number[], view: number, now: number): Geometry {
+export function layOut(rows: Row[], cards: number[], view: number, now: number, dense = false): Geometry {
   const margin = marginOf(view);
   const room = between(view - pairOf(cards) - margin * 2, SPARE, DAY_GAP);
   const points: Point[] = [];
@@ -114,14 +117,16 @@ export function layOut(rows: Row[], cards: number[], view: number, now: number):
     if (newer) {
       const quiet = Math.max(0, newer.started - row.ended);
       const newDay = dayName(newer.started, now) !== day;
-      const height = Math.round(Math.min(room, newDay ? DAY_GAP : between(10 + 9 * Math.log2(1 + quiet / 600), LEAST_GAP, MOST_GAP)));
+      const spaced = newDay ? DAY_GAP : between(10 + 9 * Math.log2(1 + quiet / 600), LEAST_GAP, MOST_GAP);
+      const packed = newDay ? DENSE_DAY : quiet >= HOUR ? DENSE_QUIET : DENSE_GAP;
+      const height = Math.round(Math.min(room, dense ? packed : spaced));
       const long = !newDay && quiet >= HOUR && height >= 20;
       gaps.push({ y, height, day: newDay, text: newDay ? day : long ? `${roundly(quiet)} quiet` : null });
       y += height;
     }
     const count = row.times.length;
     const card = cards[index] ?? 0;
-    const height = Math.max(card, Math.min(count * PER_PICTURE + PER_PICTURE, view - margin * 2 - room - (cards[index + 1] ?? 0)));
+    const height = dense ? card : Math.max(card, Math.min(count * PER_PICTURE + PER_PICTURE, view - margin * 2 - room - (cards[index + 1] ?? 0)));
     const edge = count > 1 ? 10 : height / 2;
     const step = count > 1 ? (height - 2 * edge) / (count - 1) : 0;
     const ticks: number[] = [];
@@ -132,7 +137,7 @@ export function layOut(rows: Row[], cards: number[], view: number, now: number):
       const before = points[points.length - 1];
       if (before) s += place > 0 ? Math.max(step, PER_PICTURE) : Math.max(PER_PICTURE, at - before.y);
       points.push({ row: index, moment, at: row.times[moment], y: at, s });
-      if (count > 1 && at > last + 4) {
+      if (!dense && count > 1 && at > last + 4) {
         ticks.push(at);
         last = at;
       }

@@ -63,13 +63,13 @@ describe("the panel", () => {
     expect(panel()).toBeEmptyDOMElement();
   });
 
-  it("is a dialog on a phone, and gives the focus back", async () => {
+  it("takes the focus on a phone, and gives it back", async () => {
     layout("phone");
     await showScene({ open: false });
     screen.getByRole("button", { name: "On the stage" }).focus();
     key("d");
-    expect(screen.getByRole("dialog", { name: "Details" })).toHaveFocus();
-    fireEvent.pointerDown(document.querySelector(".details-scrim")!);
+    expect(panel()).toHaveFocus();
+    key("Escape");
     expect(panel()).toHaveAttribute("inert");
     expect(screen.getByRole("button", { name: "On the stage" })).toHaveFocus();
   });

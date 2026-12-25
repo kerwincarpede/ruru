@@ -1,12 +1,16 @@
 import type { IncidentAlarm, IncidentItem } from "../app/api";
 import { cameraLabel } from "../app/frigate";
 import { lasting } from "../app/times";
+import type { IconName } from "../ui/Icon";
 import type { Words } from "../ui/names";
 
+const ALARM = /\balarm\b/i;
 const SENSOR_NOT_KNOWN = "Sensor not known";
 
 export interface Cause {
   alarm: boolean;
+  icon: IconName;
+  saw?: string;
   words: Words;
   later: Words[];
 }
@@ -26,8 +30,16 @@ export function laterAlarms({ started, startedBy, alarms }: IncidentItem): Incid
   return alarms.filter((alarm) => !opening(alarm)).sort((a, b) => a.at - b.at);
 }
 
+export function askedByAlarm({ startedBy: { kind, what } }: IncidentItem): boolean {
+  return kind === "request" && ALARM.test(what ?? "");
+}
+
+export function sawIn({ startedBy: { kind, what } }: IncidentItem): string | null {
+  return kind === "camera" && what ? what.toLowerCase().split(", ").join(" and ") : null;
+}
+
 export function rang(item: IncidentItem): boolean {
-  return item.startedBy.kind === "alarm" || laterAlarms(item).length > 0;
+  return item.startedBy.kind === "alarm" || askedByAlarm(item) || laterAlarms(item).length > 0;
 }
 
 function after(seconds: number): string {
@@ -42,10 +54,11 @@ export function causeOf(item: IncidentItem): Cause {
     const words = sensorWords(sensors);
     return words ? { ...words, before: `${when}: ` } : { names: [when] };
   });
-  if (startedBy.kind === "alarm") return { alarm: true, words: sensorWords(startedBy.sensors) ?? { names: ["Alarm"] }, later };
-  if (startedBy.kind === "recent") return { alarm: false, words: { names: ["Recent events"] }, later };
+  if (startedBy.kind === "alarm") return { alarm: true, icon: "siren", words: sensorWords(startedBy.sensors) ?? { names: ["Alarm"] }, later };
+  if (startedBy.kind === "recent") return { alarm: false, icon: "camera", words: { names: ["Recent events"] }, later };
+  if (startedBy.kind === "request" && startedBy.what) return { alarm: askedByAlarm(item), icon: askedByAlarm(item) ? "siren" : "home", words: { names: [startedBy.what] }, later };
   const camera = startedBy.camera ?? cameras[0];
-  return { alarm: false, words: { names: [camera ? cameraLabel(camera) : "No camera"] }, later };
+  return { alarm: false, icon: "camera", saw: sawIn(item) ?? undefined, words: { names: [camera ? cameraLabel(camera) : "No camera"] }, later };
 }
 
 export function namesIn(items: IncidentItem[]): string[] {

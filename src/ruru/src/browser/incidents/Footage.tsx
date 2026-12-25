@@ -11,10 +11,12 @@ import Switch from "../../ui/Switch";
 import { keepSkip, keptSkip } from "../details/kept";
 import { useVisit } from "../history";
 import { useKeys } from "../keys";
+import { useLayout } from "../layout";
 import { footageAddress, lengthOf, marksOf, originalAddress, pieceAt, spotAt, timeOf, type Spot } from "./footage";
 import PlayBar from "./PlayBar";
 import { jumpFrom, quietOf, stepOver, type Stretch } from "./quiet";
 import { between } from "./timeline";
+import { useCalm } from "./useCalm";
 import { useLarger } from "./useLarger";
 import { usePlayKeys } from "./usePlayKeys";
 
@@ -40,6 +42,7 @@ export default function Footage({ id, footage, video: making, alarms, start, spe
   const [waiting, setWaiting] = useState(true);
   const [playing, setPlaying] = useState(true);
   const [now, setNow] = useState(() => (start ? timeOf(footage, start) : 0));
+  const { calm, wake, woke } = useCalm(useLayout().layout === "phone" && playing && !waiting && failure === null);
   const [skips, setSkips] = useState(keptSkip);
   const chosen = useRef(start ? now : null);
   const video = useRef<HTMLVideoElement>(null);
@@ -154,7 +157,7 @@ export default function Footage({ id, footage, video: making, alarms, start, spe
   const marks = useMemo(() => marksOf(film), [film]);
   const camera = cameraLabel(spot.camera);
   return (
-    <div ref={root} className={["clip", waiting && "is-waiting", over && "is-over"].filter(Boolean).join(" ")} role="group" aria-label="Footage" onPointerDown={(down) => down.stopPropagation()} onDoubleClick={(click) => click.stopPropagation()}>
+    <div ref={root} className={["clip", waiting && "is-waiting", over && "is-over", calm && "is-calm"].filter(Boolean).join(" ")} role="group" aria-label="Footage" onPointerDownCapture={wake} onPointerDown={(down) => down.stopPropagation()} onDoubleClick={(click) => click.stopPropagation()}>
       {failure === null ? (
         <video
           key={attempt}
@@ -164,7 +167,7 @@ export default function Footage({ id, footage, video: making, alarms, start, spe
           preload="auto"
           muted
           playsInline
-          onClick={toggle}
+          onClick={() => woke() || toggle()}
           onLoadedMetadata={loaded}
           onLoadedData={() => setWaiting(false)}
           onPlay={() => setPlaying(true)}

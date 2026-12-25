@@ -678,6 +678,7 @@ export interface StartedBy {
   camera: string | null;
   mode: IncidentAlarm["mode"];
   sensors: IncidentAlarm["sensors"];
+  what?: string | null;
 }
 
 export interface IncidentItem {

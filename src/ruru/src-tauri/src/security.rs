@@ -352,6 +352,7 @@ pub struct StartedBy {
     pub camera: Option<String>,
     pub mode: Option<&'static str>,
     pub sensors: Option<Vec<AlarmSensor>>,
+    pub what: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

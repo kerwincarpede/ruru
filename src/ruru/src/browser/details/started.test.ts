@@ -29,7 +29,9 @@ describe("what set off the alarm", () => {
 
   it("starts with the camera when a camera started it and an alarm followed", () => {
     expect(said({ alarms: [{ at: 1020, mode: "home", sensors: [] }] })).toEqual([[`Front door: Started it at ${at(1000)}`], [`Sensor not known: The alarm went off later, at ${at(1020)}`, "Armed home"]]);
-    expect(causesOf(incidentItem())).toEqual([]);
+    expect(said({})).toEqual([[`Front door: Started it at ${at(1000)}`]]);
+    expect(said({ startedBy: { kind: "camera", camera: "side_path", mode: null, sensors: [], what: "Person" } })).toEqual([[`Side path: Person, started it at ${at(1000)}`]]);
+    expect(said({ startedBy: { kind: "request", camera: null, mode: null, sensors: [], what: "Gate left open" } })).toEqual([[`Gate left open: Home Assistant asked at ${at(1000)}`]]);
     expect(said({ startedBy: { kind: "recent", camera: null, mode: null, sensors: [] }, alarms: [{ at: 1020, mode: null, sensors: null }] })).toEqual([[`Alarm: Went off later, at ${at(1020)}`]]);
   });
 });

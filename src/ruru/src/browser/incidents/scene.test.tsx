@@ -124,6 +124,103 @@ describe("the page on another screen", () => {
     expect(screen.getAllByRole("group", { name: "Camera" })).toHaveLength(1);
   });
 
+  describe("with drawers", () => {
+    const touch = (on: boolean) => vi.stubGlobal("matchMedia", (query: string) => ({ matches: on && query === "(pointer: coarse)", addEventListener: () => {}, removeEventListener: () => {} }));
+    beforeEach(() => touch(true));
+    afterEach(() => touch(false));
+    const details = () => document.querySelector(".details")!;
+    const drag = async (from: Element, x: number, to: number) => {
+      const point = (target: Element | Window, name: string, clientX: number, time: number) => {
+        const event = new MouseEvent(name, { bubbles: true, cancelable: true, button: 0, clientX });
+        Object.defineProperties(event, { pointerId: { value: 1 }, timeStamp: { value: time } });
+        fireEvent(target, event);
+      };
+      point(from, "pointerdown", x, 1);
+      point(window, "pointermove", (x + to) / 2, 400);
+      point(window, "pointermove", to, 800);
+      point(window, "pointerup", to, 1000);
+      await pass(1);
+    };
+
+    it("pulls the details in from the right and pushes them back", async () => {
+      turn(750, 685);
+      await open();
+      const words = document.querySelector(".title-words")!;
+      await drag(words, 400, 390);
+      expect(details()).not.toHaveClass("is-open");
+      await drag(words, 400, 250);
+      expect(details()).toHaveClass("is-open");
+      await drag(details(), 400, 420);
+      expect(details()).toHaveClass("is-open");
+      await drag(details(), 400, 600);
+      expect(details()).not.toHaveClass("is-open");
+    });
+
+    it("opens the details with a tap on the title, and keeps them for the next incident", async () => {
+      turn(750, 685);
+      await open();
+      fireEvent.click(document.querySelector(".title-words")!);
+      expect(details()).toHaveClass("is-open");
+      press("Older incident");
+      await pass(400);
+      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Cat on the wall");
+      expect(details()).toHaveClass("is-open");
+      fireEvent.click(document.querySelector(".scene-outside")!);
+      expect(details()).not.toHaveClass("is-open");
+    });
+
+    it("closes the details to show the clip chosen in them", async () => {
+      turn(750, 685);
+      await open();
+      press("Details");
+      fireEvent.click(within(details() as HTMLElement).getAllByRole("button", { name: /^Play the clip/ })[0]);
+      await pass(400);
+      expect(details()).not.toHaveClass("is-open");
+      expect(document.querySelector(".stage .clip")).toBeInTheDocument();
+    });
+
+    it.each([["an open Fold", 750, 685], ["a phone", 360, 683]])("keeps the timeline in a drawer on %s", async (_, width, height) => {
+      turn(width, height);
+      await open();
+      const timeline = () => document.querySelector(".timeline")!;
+      expect(timeline()).toHaveAttribute("inert");
+      await drag(document.querySelector(".title-words")!, 100, 260);
+      expect(timeline()).not.toHaveAttribute("inert");
+      await drag(document.querySelector(".timeline-scroll")!, 260, 100);
+      expect(timeline()).toHaveAttribute("inert");
+      press("Timeline");
+      fireEvent.click(document.querySelector('.timeline-card[data-id="b2"]')!);
+      await pass(400);
+      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Cat on the wall");
+      expect(timeline()).toHaveAttribute("inert");
+      press("Timeline");
+      press("Details");
+      expect(timeline()).toHaveAttribute("inert");
+      expect(details()).toHaveClass("is-open");
+      press("Timeline");
+      expect(details()).not.toHaveClass("is-open");
+    });
+
+    it("remembers how wide each drawer was made", async () => {
+      turn(750, 685);
+      await open();
+      press("Timeline");
+      const scene = document.querySelector<HTMLElement>(".scene")!;
+      vi.spyOn(scene, "clientWidth", "get").mockReturnValue(1000);
+      const share = (drawer: string) => scene.style.getPropertyValue(`--${drawer}-share`);
+      expect(share("timeline")).toBe("70.00%");
+      const grip = screen.getByRole("separator", { name: "Width of the timeline" });
+      fireEvent.keyDown(grip, { key: "ArrowLeft" });
+      expect(share("timeline")).toBe("65.00%");
+      expect(window.localStorage.getItem("ruru.timeline.share")).toBe("0.6500");
+      press("Details");
+      expect(share("details")).toBe("70.00%");
+      fireEvent.doubleClick(grip);
+      expect(share("timeline")).toBe("70.00%");
+      expect(window.localStorage.getItem("ruru.timeline.share")).toBeNull();
+    });
+  });
+
   it("keeps the menu beside the answers only on a computer", async () => {
     await open();
     const title = within(document.querySelector<HTMLElement>(".title")!);

@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { cameraLabel } from "../../app/frigate";
 import { exactClock } from "../../app/times";
-import { laterAlarms } from "../cause";
+import { askedByAlarm, laterAlarms } from "../cause";
 import { live } from "../checks";
 import { trackOf } from "./moments";
 import { nearest, type Place } from "./place";
@@ -12,7 +12,8 @@ const percent = (part: number) => `${part * 100}%`;
 
 function Marks({ item, detail, moments, track }: Pick<Place, "detail" | "moments"> & { item: NonNullable<Place["item"]>; track: ReturnType<typeof trackOf> }) {
   const { startedBy, started } = item;
-  const opening = startedBy.kind === "alarm" ? (startedBy.sensors?.length ? startedBy.sensors : [{ name: "Alarm", at: started }]) : [];
+  const asked = askedByAlarm(item) ? [{ name: startedBy.what ?? "Alarm", at: started }] : [];
+  const opening = startedBy.kind === "alarm" ? (startedBy.sensors?.length ? startedBy.sensors : [{ name: "Alarm", at: started }]) : asked;
   const trips = [...opening, ...laterAlarms(item).map(({ at, sensors }) => ({ name: sensors?.[0]?.name ?? "Alarm", at }))];
   const end = live(item) ? Infinity : null;
   return (

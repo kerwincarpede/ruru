@@ -112,13 +112,14 @@ export function tall(left: number, cameras: number, layout: Layout, rail: Rail):
 const known = new Map<string, Room>();
 
 export interface Fitting {
+  drawers: boolean;
   key: string;
   cameras: number;
   linked: boolean;
   glance: (layout: Layout, rail: Rail) => boolean;
 }
 
-export function useRoom({ key, cameras, linked, glance }: Fitting): { scene: RefObject<HTMLDivElement | null>; inline: boolean; spread: boolean } {
+export function useRoom({ drawers, key, cameras, linked, glance }: Fitting): { scene: RefObject<HTMLDivElement | null>; inline: boolean; spread: boolean } {
   const scene = useRef<HTMLDivElement>(null);
   const { layout, rail } = useLayout();
   const [inline, setInline] = useState(false);
@@ -146,6 +147,10 @@ export function useRoom({ key, cameras, linked, glance }: Fitting): { scene: Ref
   useLayoutEffect(() => {
     const element = scene.current;
     if (!element) return;
+    if (drawers) {
+      for (const name of ["data-spread", "data-own-row", "data-inline", "data-cameras", "data-glance"]) element.removeAttribute(name);
+      return;
+    }
     const stage = element.querySelector<HTMLElement>(".stage");
     const under = element.clientHeight - fullHeight({ width: stage?.offsetWidth ?? 0, height: stage?.offsetHeight ?? 0 }, layout);
     const whole = tall(under / textSize(), cameras, layout, rail);
@@ -180,7 +185,7 @@ export function useRoom({ key, cameras, linked, glance }: Fitting): { scene: Ref
       if (list) list.scrollTop = scrolled;
     }
     apply(element, room);
-  }, [key, cameras, linked, wanted, layout, rail, turn, inline]);
+  }, [drawers, key, cameras, linked, wanted, layout, rail, turn, inline]);
 
-  return { scene, inline, spread };
+  return { scene, inline: inline && !drawers, spread: spread && !drawers };
 }

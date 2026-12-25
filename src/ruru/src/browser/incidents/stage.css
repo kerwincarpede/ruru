@@ -233,6 +233,19 @@
   touch-action: none;
 }
 
+.clip :is(.clip-top, .playbar) {
+  transition: opacity 0.25s;
+}
+
+.clip.is-calm :is(.clip-top, .playbar):not(:focus-within) {
+  opacity: 0;
+}
+
+.clip.is-calm :is(.clip-top, .playbar):not(:focus-within),
+.clip.is-calm :is(.clip-top, .playbar):not(:focus-within) * {
+  pointer-events: none;
+}
+
 .clip-state {
   display: grid;
   position: absolute;

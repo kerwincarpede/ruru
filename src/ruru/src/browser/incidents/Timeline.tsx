@@ -1,19 +1,20 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from "react";
 import { flushSync } from "react-dom";
 import type { IncidentItem } from "../../app/api";
-import { cameraLabel } from "../../app/frigate";
 import { clock, dayName } from "../../app/times";
 import { IconButton } from "../../ui/Button";
 import Icon from "../../ui/Icon";
 import { showMessage } from "../../ui/message";
 import Name from "../../ui/Name";
 import Segments from "../../ui/Segments";
+import type { HandleProps } from "../../ui/useDrag";
 import { GRID } from "../address";
-import { laterAlarms, rang, sensorWords } from "../cause";
+import { causeOf, laterAlarms, rang, sensorWords } from "../cause";
 import { canWait, KINDS, live, toCheck, type Kind } from "../checks";
 import { useDetails } from "../details";
 import { openPath } from "../history";
 import Day from "./Day";
+import Grip from "./Grip";
 import { createEngine, type Engine } from "./engine";
 import { iconFor } from "./moments";
 import { pictureKey } from "./pictures";
@@ -33,12 +34,9 @@ interface CardProps {
 }
 
 const Card = memo(function Card({ item, picture, top, now, onChoose }: CardProps) {
-  const { startedBy, cameras } = item;
-  const alarm = startedBy.kind === "alarm";
+  const { alarm, words } = causeOf(item);
   const [later] = laterAlarms(item);
-  const words = alarm ? (sensorWords(startedBy.sensors) ?? { names: ["Alarm"] }) : null;
   const said = later && sensorWords(later.sensors);
-  const camera = startedBy.camera ?? cameras[0];
   return (
     <button type="button" className={now ? "timeline-card is-now" : "timeline-card"} style={{ top }} data-id={item.id} aria-current={now ? "true" : undefined} tabIndex={now ? 0 : -1} onClick={() => onChoose(item.id)}>
       <span className="timeline-picture">
@@ -50,7 +48,7 @@ const Card = memo(function Card({ item, picture, top, now, onChoose }: CardProps
       <span className="timeline-words">
         {live(item) && <span className={rang(item) ? "live-tag is-alarm" : "live-tag"}>Now</span>}
         <b>{item.title}</b>
-        <small className={alarm ? "is-alarm" : undefined}>{words ? <Name>{words}</Name> : startedBy.kind === "recent" ? "Recent events" : <Name>{camera ? cameraLabel(camera) : "No camera"}</Name>}</small>
+        <small className={alarm ? "is-alarm" : undefined}><Name>{words}</Name></small>
         {later && (
           <small className="is-alarm">
             <Name>{said ? { ...said, before: "Then alarm: " } : "Then an alarm"}</Name>
@@ -105,7 +103,14 @@ interface Drawn extends Laid {
   snug: boolean;
 }
 
-export default function Timeline() {
+interface TimelineProps {
+  drawer?: boolean;
+  closed?: boolean;
+  swipe?: HandleProps;
+  onChosen?: () => void;
+}
+
+export default function Timeline({ drawer = false, closed = false, swipe, onChosen }: TimelineProps) {
   const store = usePlaceStore();
   const details = useDetails();
   const actions = usePlaceActions();
@@ -176,8 +181,8 @@ export default function Timeline() {
     box.classList.toggle("is-snug", snug);
     if (snug) tall = heights();
     const rows = items.map((item) => rowOf(item, details.get(item.id).detail, now));
-    setDrawn({ items, ids: items.map(({ id }) => id), geometry: layOut(rows, tall, height, now), snug });
-  }, [items, size, details]);
+    setDrawn({ items, ids: items.map(({ id }) => id), geometry: layOut(rows, tall, height, now, drawer), snug });
+  }, [items, size, details, drawer]);
 
   useLayoutEffect(() => {
     if (!drawn || !list.current) return;
@@ -191,7 +196,18 @@ export default function Timeline() {
     list.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(chosen)}"]`)?.focus({ preventScroll: true });
   }, [chosen]);
 
-  const choose = useCallback((id: string) => actions.choose(id), [actions]);
+  const filter = (value: Kind) => actions.filterBy(value) || showMessage(NOTHING[value]);
+  const chosenNow = useRef(onChosen);
+  useEffect(() => {
+    chosenNow.current = onChosen;
+  });
+  const choose = useCallback(
+    (id: string) => {
+      actions.choose(id);
+      chosenNow.current?.();
+    },
+    [actions],
+  );
   const wheel = () => {
     actions.pause();
     engine.current?.wheel();
@@ -236,16 +252,18 @@ export default function Timeline() {
   const at = points.findIndex(({ row, moment }) => row === place && moment === index);
   const item = place < 0 ? null : incidents[place];
   return (
-    <section className="timeline" aria-label="Timeline">
+    <section className="timeline" aria-label="Timeline" inert={closed}>
+      {drawer && <Grip drawer="timeline" />}
       <header className="timeline-top">
         <Day>{day ?? ""}</Day>
-        <Segments label="Show" options={KINDS} value={kind} onChange={(value) => actions.filterBy(value) || showMessage(NOTHING[value])} />
+        <Segments label="Show" options={KINDS} value={kind} onChange={filter} />
         <IconButton icon="grid" label="Show as grid" hint="Grid (G)" kind="flat" onClick={() => openPath(GRID)} />
       </header>
       <div ref={view} className="timeline-view">
         <div
           ref={scroller}
           className="timeline-scroll"
+          {...swipe}
           onScroll={() => engine.current?.scroll()}
           onWheel={wheel}
           onTouchStart={() => {
