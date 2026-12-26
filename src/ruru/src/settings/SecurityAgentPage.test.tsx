@@ -359,6 +359,23 @@ describe("SecurityAgentPage", () => {
     expect(calls.filter(({ cmd }) => cmd === "delete_security_report")).toHaveLength(1);
   });
 
+  it("recovers the saved reports after the list fails to load", async () => {
+    let offline = true;
+    await open(on, {
+      security_reports: () => {
+        if (offline) throw new Error("Could not read the reports.");
+        return [report];
+      },
+    });
+    part("Saved reports");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not read the reports.");
+    offline = false;
+    click("button", "Try again");
+    expect(await screen.findByRole("list", { name: "Reports" })).toHaveTextContent("Gate beam");
+    expect(screen.queryByText("Could not read the reports.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
+
   it("lists the reports, and opens, exports and deletes one", async () => {
     let listed = [report, { ...report, id: "1000-ab", title: "Alert at Yard", threat: null }];
     const { calls } = await open(on, {

@@ -42,6 +42,7 @@ interface SecurityReportsProps {
 
 export default function SecurityReports({ agent, onReports, remote = false }: SecurityReportsProps) {
   const [reports, setReports] = useState<ReportItem[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -51,32 +52,41 @@ export default function SecurityReports({ agent, onReports, remote = false }: Se
   const [minutes, setMinutes] = useState(String(agent.report.minutes));
   const [expecting, setExpecting] = useState(false);
   const [all, setAll] = useState(false);
-  const active = useRef(true);
+  const pending = useRef<symbol | null>(null);
 
-  const refresh = useCallback(
-    () =>
-      securityReports()
-        .then((found) => {
-          if (!active.current) return;
+  const refresh = useCallback(() => {
+    const request = Symbol();
+    pending.current = request;
+    return securityReports()
+      .then(
+        (found) => {
+          if (pending.current !== request) return;
+          setLoadError(null);
           setReports(found);
           onReports(found);
-        })
-        .catch((error: unknown) => active.current && setProblem(message(error))),
-    [onReports],
-  );
+        },
+        (error: unknown) => {
+          if (pending.current === request) setLoadError(message(error));
+        },
+      )
+      .finally(() => {
+        if (pending.current === request) pending.current = null;
+      });
+  }, [onReports]);
 
   useEffect(() => {
-    active.current = true;
     void refresh();
     return () => {
-      active.current = false;
+      pending.current = null;
     };
   }, [refresh]);
 
   const writing = expecting || (reports?.some((report) => !report.finished) ?? false);
   useEffect(() => {
     if (!writing) return;
-    const interval = window.setInterval(() => void refresh(), REFRESH_MS);
+    const interval = window.setInterval(() => {
+      if (!pending.current) void refresh();
+    }, REFRESH_MS);
     return () => window.clearInterval(interval);
   }, [writing, refresh]);
   useEffect(() => {
@@ -156,10 +166,16 @@ export default function SecurityReports({ agent, onReports, remote = false }: Se
     );
   };
 
-  const messages = (notice || problem) && (
+  const messages = (notice || problem || loadError) && (
     <Row stacked>
       <div aria-live="polite">{notice && <p>{notice}</p>}</div>
       {problem && <Wrong>{problem}</Wrong>}
+      {loadError && (
+        <>
+          <Wrong>{loadError}</Wrong>
+          <Button disabled={busy} onClick={() => void attempt(refresh)}>Try again</Button>
+        </>
+      )}
     </Row>
   );
   if (opened) {
