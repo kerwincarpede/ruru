@@ -19,7 +19,7 @@ interface SecurityHomeProps {
 
 export default function SecurityHome({ agent, saved, home, noAi, cameras, onHome, problem }: SecurityHomeProps) {
   const { test, run, reset } = useConnectionTest<HomeEntity[]>();
-  const listed = test.kind === "ok" ? test.value : [];
+  const listed = test.kind === "ok" || test.kind === "testing" ? (test.value ?? []) : [];
   const [find, setFind] = useState("");
   const kept = tokenKept(home, saved);
   const ready = home.url.trim() !== "" && (home.token.trim() !== "" || kept);

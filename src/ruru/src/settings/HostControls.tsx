@@ -80,6 +80,7 @@ export default function HostControls({ mqttEnabled, remote = false, onStatus }: 
           setPassword("");
           setSetup(false);
           setConsent(false);
+          setLoadError(undefined);
           setRestarting(true);
           break;
         case "toggle-reboot":
@@ -121,7 +122,7 @@ export default function HostControls({ mqttEnabled, remote = false, onStatus }: 
     setTested(false);
   };
   const working = busy !== undefined;
-  const problem = error ?? loadError ?? status.message;
+  const problem = error ?? (restarting ? undefined : loadError) ?? status.message;
 
   return (
     <div className="settings-pane">

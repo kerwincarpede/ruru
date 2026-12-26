@@ -1,20 +1,25 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { message } from "./securityText";
 
-type Result<T> = { kind: "idle" } | { kind: "testing" } | { kind: "ok"; value: T } | { kind: "failed"; message: string };
+type Result<T> = { kind: "idle" } | { kind: "testing"; value?: T } | { kind: "ok"; value: T } | { kind: "failed"; message: string };
 
 export function useConnectionTest<T = void>(onStart?: () => void) {
   const [test, setTest] = useState<Result<T>>({ kind: "idle" });
-  const reset = () => setTest({ kind: "idle" });
+  const current = useRef<symbol | null>(null);
+  const reset = () => {
+    current.current = null;
+    setTest({ kind: "idle" });
+  };
   const run = async (check: () => Promise<T>) => {
-    const pending = { kind: "testing" } as const;
+    const request = Symbol();
+    current.current = request;
     onStart?.();
-    setTest(pending);
-    const finish = (result: Result<T>) => setTest((current) => (current === pending ? result : current));
+    setTest((before) => ({ kind: "testing", value: before.kind === "ok" || before.kind === "testing" ? before.value : undefined }));
     try {
-      finish({ kind: "ok", value: await check() });
+      const value = await check();
+      if (current.current === request) setTest({ kind: "ok", value });
     } catch (error) {
-      finish({ kind: "failed", message: message(error) });
+      if (current.current === request) setTest({ kind: "failed", message: message(error) });
     }
   };
   return { test, run, reset };

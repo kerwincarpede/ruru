@@ -872,4 +872,28 @@ describe("SecurityAgentPage", () => {
     click("button", "Discard");
     expect(screen.queryByText("Home Assistant refused the token.")).not.toBeInTheDocument();
   });
+
+  it("keeps the Home Assistant entity picker visible while re-testing", async () => {
+    let finish: (value: { id: string; name: string; domain: string }[]) => void = () => {};
+    let attempt = 0;
+    await open(on, {
+      test_security_home: () => {
+        attempt += 1;
+        if (attempt === 1) return [{ id: "binary_sensor.gate", name: "Gate", domain: "binary_sensor" }];
+        return new Promise((resolve) => {
+          finish = resolve;
+        });
+      },
+    });
+    part("Home Assistant and the alarm");
+    type("Home Assistant address", "http://ha:8123");
+    type("Home Assistant token", "secret");
+    click("button", "Test Home Assistant");
+    expect(await screen.findByRole("checkbox", { name: "Gate" })).toBeInTheDocument();
+    click("button", "Test Home Assistant");
+    expect(screen.getByRole("checkbox", { name: "Gate" })).toBeInTheDocument();
+    expect(screen.queryByText("Choose Test to list your entities.")).not.toBeInTheDocument();
+    await act(async () => finish([{ id: "binary_sensor.gate", name: "Gate", domain: "binary_sensor" }]));
+    expect(await screen.findByText("Connected. Found 1 entity.")).toBeInTheDocument();
+  });
 });

@@ -97,6 +97,23 @@ describe("the report", () => {
     expect(above?.style.top).toBe("300px");
   });
 
+  it("repositions a keyboard-focused citation preview when the browser scrolls it into view", async () => {
+    await read();
+    const cite = inside().getAllByRole("button", { name: /^Picture 1,/ })[0];
+    let rect = { left: 100, top: 600, bottom: 624, width: 34, right: 134, height: 24, x: 100, y: 600, toJSON: () => ({}) };
+    vi.spyOn(cite, "getBoundingClientRect").mockImplementation(() => rect);
+    const nativeMatches = cite.matches.bind(cite);
+    vi.spyOn(cite, "matches").mockImplementation((selector) => selector === ":focus-visible" || nativeMatches(selector));
+    fireEvent.focus(cite);
+    expect(document.querySelector<HTMLElement>(".sources-peek")?.style.top).toBe("600px");
+    rect = { left: 100, top: 320, bottom: 344, width: 34, right: 134, height: 24, x: 100, y: 320, toJSON: () => ({}) };
+    fireEvent.scroll(document.querySelector(".story-body")!);
+    expect(document.querySelector<HTMLElement>(".sources-peek")?.style.top).toBe("320px");
+    rect = { left: 100, top: -40, bottom: -16, width: 34, right: 134, height: 24, x: 100, y: -40, toJSON: () => ({}) };
+    fireEvent.scroll(document.querySelector(".story-body")!);
+    expect(document.querySelector(".sources-peek")).toBeNull();
+  });
+
   it("closes when another incident is chosen", async () => {
     await read();
     fireEvent.click(screen.getByTestId("where"));

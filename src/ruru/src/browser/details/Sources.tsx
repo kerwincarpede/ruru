@@ -32,15 +32,30 @@ function closest(pictures: IncidentPicture[], at: number, camera: string): Incid
   return own.sort((a, b) => Math.abs(a.at - at) - Math.abs(b.at - at))[0];
 }
 
+function place(target: Element): { x: number; y: number; below: boolean } {
+  const { left, top, bottom, width } = target.getBoundingClientRect();
+  const half = PEEK / 2 + EDGE;
+  const below = top < ABOVE;
+  return { x: Math.min(Math.max(left + width / 2, half), Math.max(half, window.innerWidth - half)), y: below ? bottom : top, below };
+}
+
 export default function Sources({ detail, cites, onPicture, onEvent }: SourcesProps) {
   const { events, pictures } = detail;
-  const [peek, setPeek] = useState<{ source: Source; x: number; y: number; below: boolean } | null>(null);
+  const [peek, setPeek] = useState<{ source: Source; target: Element; focused: boolean; x: number; y: number; below: boolean } | null>(null);
+  const target = peek?.target ?? null;
+  const focused = peek?.focused ?? false;
   useEffect(() => {
-    if (!peek) return;
-    const hide = () => setPeek(null);
-    window.addEventListener("scroll", hide, true);
-    return () => window.removeEventListener("scroll", hide, true);
-  }, [peek]);
+    if (!target) return;
+    const onScroll = () => {
+      if (!focused) return setPeek(null);
+      const rect = target.getBoundingClientRect();
+      if (rect.bottom <= 0 || rect.top >= window.innerHeight) return setPeek(null);
+      const next = place(target);
+      setPeek((now) => (now && now.target === target ? { ...now, ...next } : now));
+    };
+    window.addEventListener("scroll", onScroll, true);
+    return () => window.removeEventListener("scroll", onScroll, true);
+  }, [target, focused]);
   const numbers = eventNumbers(events);
   const sources = cites.flatMap((cite): Source[] => {
     if ("event" in cite) {
@@ -55,11 +70,8 @@ export default function Sources({ detail, cites, onPicture, onEvent }: SourcesPr
     return [{ key: cite.picture, kind: "picture", number: place + 1, label: `Picture ${place + 1}`, where: `${exactClock(picture.at)}, ${cameraLabel(picture.camera)}`, picture, show: () => onPicture(cite.picture) }];
   });
   if (sources.length === 0) return null;
-  const open = (source: Source, target: Element) => {
-    const { left, top, bottom, width } = target.getBoundingClientRect();
-    const half = PEEK / 2 + EDGE;
-    const below = top < ABOVE;
-    setPeek({ source, x: Math.min(Math.max(left + width / 2, half), Math.max(half, window.innerWidth - half)), y: below ? bottom : top, below });
+  const open = (source: Source, button: Element, byFocus: boolean) => {
+    setPeek({ source, target: button, focused: byFocus, ...place(button) });
   };
   const close = () => setPeek(null);
   return (
@@ -70,9 +82,9 @@ export default function Sources({ detail, cites, onPicture, onEvent }: SourcesPr
           type="button"
           className="sources-one number"
           aria-label={`${source.label}, ${source.where}`}
-          onPointerEnter={(event: PointerEvent) => event.pointerType !== "touch" && open(source, event.currentTarget)}
+          onPointerEnter={(event: PointerEvent) => event.pointerType !== "touch" && open(source, event.currentTarget, false)}
           onPointerLeave={close}
-          onFocus={(event: FocusEvent) => event.currentTarget.matches(":focus-visible") && open(source, event.currentTarget)}
+          onFocus={(event: FocusEvent) => event.currentTarget.matches(":focus-visible") && open(source, event.currentTarget, true)}
           onBlur={close}
           onClick={() => {
             close();

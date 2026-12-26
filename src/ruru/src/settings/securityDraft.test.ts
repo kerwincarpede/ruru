@@ -28,7 +28,31 @@ const settings: ReportSettings = {
   target: "All cameras",
   minutes: 10,
 };
-const saved = { instructions: "Judge", defaultInstructions: "Judge", normal: "", defaultNormal: "", report: settings } as unknown as SecurityAgent;
+const saved: SecurityAgent = {
+  supported: true,
+  enabled: true,
+  running: true,
+  connected: true,
+  message: null,
+  analysis: true,
+  cameras: [],
+  alerts: true,
+  detections: false,
+  before: 5,
+  linkAddress: "",
+  aiProvider: "none",
+  aiModel: "",
+  aiUrl: "",
+  aiKeySaved: false,
+  instructions: "Judge",
+  defaultInstructions: "Judge",
+  normal: "",
+  defaultNormal: "",
+  assessments: 0,
+  assessmentLimit: 60,
+  report: settings,
+  home: { url: "", tokenSaved: false, entities: [], alarm: "", cameras: [], checks: 0, checkLimit: 60 },
+};
 const draft: SecurityDraft = {
   enabled: true,
   analysis: null,
@@ -102,26 +126,16 @@ describe("what stops a save", () => {
     expect(problemFrom(url, { ...draft, report: { ...draft.report, ai: { ...ollama, url: "o" } } })).toMatchObject({ part: "reports", field: "report-ai-url" });
     expect(problemFrom("Enter the AI’s model.", { ...draft, report: { ...draft.report, ai: { ...ollama, model: "" } } })).toMatchObject({ part: "reports", field: "report-ai-model" });
     const openai = { provider: "openai" as const, model: "gpt-4o", url: "", key: "" };
-    const withKeys = { ...saved, aiProvider: "openai", aiKeySaved: true, report: { ...settings, ownAi: true, aiProvider: "openai", aiKeySaved: true } } as unknown as SecurityAgent;
+    const withKeys: SecurityAgent = { ...saved, aiProvider: "openai", aiKeySaved: true, report: { ...settings, ownAi: true, aiProvider: "openai", aiKeySaved: true } };
     expect(problemFrom("Reports: Enter the AI’s API key.", { ...draft, ai: { ...draft.ai, ...openai }, report: { ...draft.report, ai: openai } }, withKeys)).toMatchObject({ part: "reports", field: "report-ai-key" });
     expect(problemFrom("Enter the AI’s API key.", { ...draft, ai: { ...draft.ai, ...openai }, report: { ...draft.report, ai: openai } }, { ...withKeys, aiKeySaved: false })).toMatchObject({ part: "ai", field: "security-ai-key" });
   });
 
   it("treats unticking All cameras under Alarm cameras as unsaved", () => {
-    const withHome = {
+    const withHome: SecurityAgent = {
       ...saved,
-      enabled: true,
-      cameras: [],
-      alerts: true,
-      detections: false,
-      before: 5,
-      linkAddress: "",
-      aiProvider: "none",
-      aiModel: "",
-      aiUrl: "",
-      aiKeySaved: false,
       home: { url: "http://ha:8123", tokenSaved: true, entities: [], alarm: "alarm_control_panel.home", cameras: [], checks: 0, checkLimit: 60 },
-    } as unknown as SecurityAgent;
+    };
     const edited = draftOf(withHome);
     edited.home.everyCamera = false;
     expect(unsavedParts(edited, withHome)).toEqual(["home"]);

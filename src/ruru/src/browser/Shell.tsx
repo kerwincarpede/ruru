@@ -79,7 +79,7 @@ export default function Shell({ agent, name, settings, onSignOut, children }: Sh
   const listing = agent && !linked;
   const listed = page === "home" || page === "grid" || page === "incidents";
   const { value, error } = useLive(listing ? securityIncidents : noIncidents, listed ? LIVE_MS : COUNT_MS, listing);
-  const { answers, shown } = useAnswering(value, listing, page);
+  const { answers, shown } = useAnswering(value, listing, page, over?.kind === "activity");
   const items = linked ? null : shown;
   const [details] = useState(createDetails);
   const place = useMakePlace(items, details, visit);

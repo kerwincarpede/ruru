@@ -175,12 +175,16 @@ describe("Settings, host controls", () => {
     }
   });
 
-  it("closes setup after enabling and clears the restarting notice once connected", async () => {
+  it("closes setup after enabling, hides restart poll errors, and clears the restarting notice once connected", async () => {
     vi.useFakeTimers();
     try {
       let status = available;
+      let offline = false;
       mockCommands({
-        host_controls_status: () => status,
+        host_controls_status: () => {
+          if (offline) throw new Error("Can’t reach Ruru.");
+          return status;
+        },
         enable_host_controls: () => null,
       });
       render(<HostControls mqttEnabled />);
@@ -193,6 +197,12 @@ describe("Settings, host controls", () => {
       expect(screen.getByText("Ruru is restarting. This can take a minute.")).toBeVisible();
       expect(screen.getByRole("button", { name: "Enable host controls" })).toBeDisabled();
 
+      offline = true;
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      expect(screen.getByText("Ruru is restarting. This can take a minute.")).toBeVisible();
+      expect(screen.queryByRole("alert")).toBeNull();
+
+      offline = false;
       status = { ...available, enabled: true, connected: true };
       await act(() => vi.advanceTimersByTimeAsync(3000));
       expect(screen.getByText("Host controls connected")).toBeVisible();
@@ -201,6 +211,10 @@ describe("Settings, host controls", () => {
       await act(() => vi.advanceTimersByTimeAsync(3000));
       expect(screen.getByText("Host controls disconnected")).toBeVisible();
       expect(screen.queryByText("Ruru is restarting. This can take a minute.")).toBeNull();
+
+      offline = true;
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      expect(screen.getByRole("alert")).toHaveTextContent("Can’t reach Ruru.");
     } finally {
       vi.useRealTimers();
     }

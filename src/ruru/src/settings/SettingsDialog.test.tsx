@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, describe, expect, it, vi } from "vitest";
 import SettingsDialog from "./SettingsDialog";
 import { DEFAULT_MQTT_SETTINGS, DEFAULT_WALL_OPTIONS, type Settings } from "../app/api";
+import { CHECK_UPDATES_AGAIN } from "../app/updates";
 import { mockCommands } from "../test/mockCommands";
 
 const empty: Settings = { frigateUrl: null, fullScreen: false, wall: DEFAULT_WALL_OPTIONS, updateChannel: "stable", autoUpdate: false, mqtt: DEFAULT_MQTT_SETTINGS, layouts: {}, dynamicWalls: {} };
@@ -385,13 +386,13 @@ describe("SettingsDialog Updates page", () => {
       fake_update: () => null,
       check_update: () => "0.4.0",
       install_update: () => {
-        throw "There is no update to install. Check for updates again.";
+        throw `There is no update to install. ${CHECK_UPDATES_AGAIN}`;
       },
     });
     const { onUpdate } = openUpdates();
     fireEvent.click(screen.getByRole("button", { name: "Check for updates" }));
     fireEvent.click(await screen.findByRole("button", { name: "Install and restart" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Check for updates again.");
+    expect(await screen.findByRole("alert")).toHaveTextContent(CHECK_UPDATES_AGAIN);
     expect(screen.getByRole("button", { name: "Check for updates" })).toBeEnabled();
     expect(onUpdate).toHaveBeenLastCalledWith(null);
   });

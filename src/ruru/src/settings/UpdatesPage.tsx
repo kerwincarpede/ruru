@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { setAutoUpdate, setUpdateChannel, type AppInfo, type Settings, type UpdateChannel } from "../app/api";
-import { checkForUpdate, UPDATE_CHANNELS, versionLabel, type AvailableUpdate } from "../app/updates";
+import { checkForUpdate, UPDATE_CHANNELS, updateNeedsRecheck, versionLabel, type AvailableUpdate } from "../app/updates";
 import { CheckRow, Group, SelectRow, SwitchRow } from "./rows";
 import { message } from "./securityText";
 
@@ -79,7 +79,7 @@ export default function UpdatesPage({ info, channel, autoUpdate, onChannelSaved,
       setCheck({ kind: "idle" });
     } catch (error) {
       const text = message(error);
-      const gone = /check for updates again/i.test(text);
+      const gone = updateNeedsRecheck(text);
       if (gone) onUpdate?.(null);
       setCheck({ kind: "failed", message: text, update: gone ? undefined : update });
     }

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { respondToIncident, type IncidentItem, type Verdict } from "../app/api";
 import { signOut, SignedOut } from "../app/bridge";
 import { clearUndo } from "../ui/message";
@@ -248,9 +248,13 @@ export function useAnswers(): { answers: Answers; given: All } {
   return { answers, given: useSyncExternalStore(answers.subscribe, answers.given) };
 }
 
-export function useAnswering(items: IncidentItem[] | null, listed: boolean, path: string): { answers: Answers; shown: IncidentItem[] | null } {
+export function useAnswering(items: IncidentItem[] | null, listed: boolean, path: string, overModal = false): { answers: Answers; shown: IncidentItem[] | null } {
   const [answers] = useState(createAnswers);
   const given = useSyncExternalStore(answers.subscribe, answers.given);
+  const allowOver = useRef(overModal);
+  useEffect(() => {
+    allowOver.current = overModal;
+  }, [overModal]);
   useEffect(() => {
     mounted = answers;
     return () => {
@@ -272,8 +276,7 @@ export function useAnswering(items: IncidentItem[] | null, listed: boolean, path
     const undo = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.key !== "z" || event.shiftKey || event.altKey || !(event.ctrlKey || event.metaKey)) return;
       if (event.target instanceof Element && event.target.closest("input, select, textarea, [contenteditable], [inert]")) return;
-      const activity = document.querySelector('.activity-sheet[aria-modal="true"]');
-      if (modalDepth() !== (activity ? 1 : 0) || document.querySelector('[role="menu"]')) return;
+      if (modalDepth() !== (allowOver.current ? 1 : 0) || document.querySelector('[role="menu"]')) return;
       if (answers.undoLast()) event.preventDefault();
     };
     document.addEventListener("visibilitychange", leave);

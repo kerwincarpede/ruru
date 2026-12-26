@@ -7,6 +7,12 @@ export interface AvailableUpdate {
   install: () => Promise<void>;
 }
 
+export const CHECK_UPDATES_AGAIN = "Check for updates again.";
+
+export function updateNeedsRecheck(text: string): boolean {
+  return text.toLowerCase().includes(CHECK_UPDATES_AGAIN.toLowerCase());
+}
+
 export const UPDATE_CHANNELS: { value: UpdateChannel; title: string; hint: string }[] = [
   { value: "stable", title: "Stable", hint: "Get updates after they’ve been tried on Edge." },
   { value: "edge", title: "Edge", hint: "Get every change as soon as it’s built. You may run into bugs." },
