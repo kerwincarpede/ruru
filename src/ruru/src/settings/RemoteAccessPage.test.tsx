@@ -74,11 +74,22 @@ describe("RemoteAccessPage", () => {
     expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
   });
 
-  it("says so when it can't be loaded, and can't be saved", async () => {
-    mockCommands({});
+  it("offers to load remote access again after an error without showing Save", async () => {
+    let failed = true;
+    const calls = mockCommands({
+      remote_access: () => {
+        if (failed) throw new Error("Could not load remote access.");
+        return on;
+      },
+    });
     render(<RemoteAccessPage />);
-    expect(await screen.findByRole("alert")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load remote access.");
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    failed = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByLabelText("Port")).toHaveValue("8791");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(calls.map(({ cmd }) => cmd)).toEqual(["remote_access", "remote_access"]);
   });
 
   it("closes the password dialog and highlights the invalid field in remote mode, while keeping wrong-password errors in the dialog", async () => {

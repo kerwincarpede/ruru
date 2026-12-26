@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { remoteAccess, saveRemoteAccess, type RemoteAccess, type RemoteAccessInput } from "../app/api";
+import Button from "../ui/Button";
 import PasswordDialog from "./PasswordDialog";
 import { FieldRow, Group, Note, Row, Standing, SwitchRow, Wrong } from "./rows";
 import { message } from "./securityText";
@@ -48,6 +49,7 @@ function outcome(before: RemoteAccess, now: RemoteAccess, newPassword: boolean):
 }
 
 export default function RemoteAccessPage({ remote = false }: RemoteAccessPageProps) {
+  const [attempt, setAttempt] = useState(0);
   const [confirming, setConfirming] = useState<RemoteAccessInput | null>(null);
   const [notice, setNotice] = useState<ReactNode>(null);
   const [saved, setSaved] = useState<RemoteAccess | null>(null);
@@ -74,7 +76,7 @@ export default function RemoteAccessPage({ remote = false }: RemoteAccessPagePro
     return () => {
       current = false;
     };
-  }, []);
+  }, [attempt]);
 
   const change = (next: Partial<Draft>) => {
     setDraft((now) => now && { ...now, ...next });
@@ -113,7 +115,7 @@ export default function RemoteAccessPage({ remote = false }: RemoteAccessPagePro
       form={form}
       onSave={() => void save()}
       unsaved={unsaved}
-      error={problem && !problem.field ? problem.message : null}
+      error={draft && problem && !problem.field ? problem.message : null}
       saving={saving}
       disabled={!draft}
       offered={saved !== null && saved.enabled && !saved.running}
@@ -124,6 +126,21 @@ export default function RemoteAccessPage({ remote = false }: RemoteAccessPagePro
       }}
     >
       {!draft && !problem && <Note>Loading…</Note>}
+      {!draft && problem && (
+        <Group>
+          <Row stacked>
+            <Wrong>{problem.message}</Wrong>
+            <Button
+              onClick={() => {
+                setProblem(null);
+                setAttempt((now) => now + 1);
+              }}
+            >
+              Try again
+            </Button>
+          </Row>
+        </Group>
+      )}
       {draft && saved && (
         <>
           <Group>
