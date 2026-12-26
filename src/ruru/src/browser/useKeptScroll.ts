@@ -1,9 +1,9 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useLayoutEffect, useRef, type RefObject } from "react";
 import { keep, keptNow } from "./history";
 
 export function useKeptScroll<T extends HTMLElement>(page: string, name = "scroll"): RefObject<T | null> {
   const box = useRef<T>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = box.current;
     if (!element) return;
     const top = keptNow()[name];
