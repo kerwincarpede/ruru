@@ -9,7 +9,7 @@ import State, { Loading } from "../../ui/State";
 import { Search } from "../../ui/TextField";
 import { INCIDENTS } from "../address";
 import { useAnswers } from "../answers";
-import { KINDS } from "../checks";
+import { KINDS, toCheck } from "../checks";
 import { openPath, useKept } from "../history";
 import Clear from "../home/Clear";
 import { useMinute } from "../home/useMinute";
@@ -101,11 +101,11 @@ export default function Grid({ supported }: GridProps) {
   const [scrolled, setScrolled] = useState(false);
   const near = useNear();
   const { steady, news, settle } = useSteady(saved ?? NONE, saved !== null && (near || scrolled));
-  const box = useKeptScroll<HTMLDivElement>(saved ? "grid" : "");
+  const box = useKeptScroll<HTMLDivElement>(saved?.length ? "grid" : "");
   const now = useMinute();
   useKeys({ g: () => openPath(INCIDENTS) });
 
-  const shown = useMemo(() => found(steady, wanted, now, (item) => given.has(item.id)), [steady, wanted, now, given]);
+  const shown = useMemo(() => found(steady, wanted, now, (item) => given.has(item.id) && toCheck({ ...item, response: null })), [steady, wanted, now, given]);
   const top = () => {
     box.current?.scrollTo?.({ top: 0 });
   };
@@ -125,7 +125,7 @@ export default function Grid({ supported }: GridProps) {
     );
   }
   if (saved.length === 0) return <Nothing supported={supported} />;
-  const wait = wanted.kind === "check" ? steady.filter(clearable) : NONE;
+  const wait = wanted.kind === "check" ? found(steady.filter(clearable), { ...wanted, kind: "all" }, now) : NONE;
   const plain = chosenIn(wanted) === 0 && wanted.text.trim() === "";
   return (
     <div className="grid">

@@ -15,7 +15,7 @@ import { WorkingDot } from "../../ui/Working";
 import { unfinished } from "../following";
 import { useVisit } from "../history";
 import { pictureAddress } from "../incidentData";
-import { usePlaceActions, usePlacePart } from "../incidents/usePlace";
+import { usePlaceActions, usePlacePart, usePlaceStore } from "../incidents/usePlace";
 import { useLayout } from "../layout";
 import { targetOf } from "./diagram";
 import Larger from "./Larger";
@@ -32,7 +32,8 @@ const STAGES: Partial<Record<Stage, string>> = { writing: "Being written", check
 
 export interface ReportProps {
   detail: IncidentDetail | null;
-  onClose: () => void;
+  error?: string | null;
+  onClose: (kept?: { at: number | null; camera: string | null }) => void;
 }
 
 interface Looking {
@@ -88,10 +89,10 @@ function Trust({ report }: { report: IncidentReport }) {
   );
 }
 
-function Written({ report, stage, onClose, ...looking }: Looking & { report: IncidentReport; stage: Stage; onClose: () => void }) {
+function Written({ report, stage, paused, onClose, ...looking }: Looking & { report: IncidentReport; stage: Stage; paused: boolean; onClose: () => void }) {
   const { detail } = looking;
   const { jump } = usePlaceActions();
-  const walk = useWalk(detail);
+  const walk = useWalk(detail, paused);
   const { summary, observations, conclusions, uncertainties, diagram, finished } = report;
   const tip = stage === "writing" ? writtenIn(report) : null;
   const steps = diagram?.steps ?? [];
@@ -163,12 +164,17 @@ function Pictures({ detail, onPicture }: Omit<Looking, "onEvent">) {
   );
 }
 
-function Story({ detail, onClose }: { detail: IncidentDetail; onClose: () => void }) {
+function Story({ detail, onClose }: { detail: IncidentDetail; onClose: (kept?: { at: number | null; camera: string | null }) => void }) {
+  const store = usePlaceStore();
   const { jump } = usePlaceActions();
   const [larger, setLarger] = useState<string | null>(null);
   const told = toldOf(detail, detail);
   const { report } = detail;
   const written = report && told.stage !== "failed" && (report.finished || report.summary.length > 0) ? report : null;
+  const leaveAt = () => {
+    const { time, camera } = store.now();
+    onClose({ at: time, camera });
+  };
   const see = (token: string) => {
     const picture = detail.pictures.find((item) => item.token === token);
     if (picture) jump(picture.at, picture.camera);
@@ -180,7 +186,7 @@ function Story({ detail, onClose }: { detail: IncidentDetail; onClose: () => voi
     onEvent: (index) => {
       const { at, camera } = detail.events[index];
       jump(at, camera || undefined);
-      onClose();
+      leaveAt();
     },
   };
   return (
@@ -199,7 +205,7 @@ function Story({ detail, onClose }: { detail: IncidentDetail; onClose: () => voi
         </p>
         {told.stage !== "writing" && <Doing detail={detail} />}
         {written ? (
-          <Written {...looking} report={written} stage={told.stage} onClose={onClose} />
+          <Written {...looking} report={written} stage={told.stage} paused={larger !== null} onClose={leaveAt} />
         ) : (
           <>
             <div className="story-lead">
@@ -237,8 +243,10 @@ function Story({ detail, onClose }: { detail: IncidentDetail; onClose: () => voi
           onTurn={see}
           onClose={() => setLarger(null)}
           onGo={() => {
+            const picture = detail.pictures.find((item) => item.token === larger);
+            if (picture) jump(picture.at, picture.camera);
             setLarger(null);
-            onClose();
+            leaveAt();
           }}
         />
       )}
@@ -263,7 +271,7 @@ function useBeside(mark: { current: HTMLElement | null }): number {
   return left;
 }
 
-export default function Report({ detail, onClose }: ReportProps) {
+export default function Report({ detail, error = null, onClose }: ReportProps) {
   const { incident } = useVisit();
   const own = detail?.id === incident ? detail : null;
   const body = useSteady(own, own !== null && unfinished(own));
@@ -326,14 +334,14 @@ export default function Report({ detail, onClose }: ReportProps) {
                 {stage}
               </span>
             )}
-            <IconButton icon="close" label="Close the report" kind="flat" onClick={onClose} />
+            <IconButton icon="close" label="Close the report" kind="flat" onClick={() => onClose()} />
           </header>
           <div ref={body} className="story-body" tabIndex={-1}>
             {own ? (
               <Story key={own.id} detail={own} onClose={onClose} />
-            ) : detail ? (
-              <State mood="puzzled" title="There is no report">
-                <Button onClick={onClose}>Close</Button>
+            ) : error ? (
+              <State mood="puzzled" title={error} alert>
+                <Button onClick={() => onClose()}>Close</Button>
               </State>
             ) : (
               <Loading />

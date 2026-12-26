@@ -2,7 +2,8 @@ import { testSecurityMail, type MailSecurity, type SecurityAgent } from "../app/
 import { MAIL_PORTS, mailInput, mailPasswordKept, type MailDraft, type ReportDraft } from "./reportDraft";
 import { CheckRow, FieldRow, SelectRow, SwitchRow } from "./rows";
 import type { Problem } from "./securityDraft";
-import { computer, message, type Test } from "./securityText";
+import { computer } from "./securityText";
+import type { ConnectionTest } from "./useConnectionTest";
 
 interface SecurityDeliveryProps {
   saved: SecurityAgent;
@@ -10,13 +11,12 @@ interface SecurityDeliveryProps {
   onLinkAddress: (linkAddress: string) => void;
   report: ReportDraft;
   onReport: (part: Partial<ReportDraft>) => void;
-  mailTest: Test;
-  onMailTest: (test: Test) => void;
+  mailTest: ConnectionTest;
   problem: Problem | null;
   remote?: boolean;
 }
 
-export default function SecurityDelivery({ saved, linkAddress, onLinkAddress, report, onReport, mailTest, onMailTest, problem, remote = false }: SecurityDeliveryProps) {
+export default function SecurityDelivery({ saved, linkAddress, onLinkAddress, report, onReport, mailTest, problem, remote = false }: SecurityDeliveryProps) {
   return (
     <>
       <p className="settings-fold-about">Alerts go to Home Assistant, and to everyone with a Gotify server in Settings → People.</p>
@@ -45,8 +45,7 @@ export default function SecurityDelivery({ saved, linkAddress, onLinkAddress, re
           passwordSaved={saved.report.mailPasswordSaved}
           passwordKept={mailPasswordKept(report.mail, saved.report)}
           onChange={(mail) => onReport({ mail })}
-          test={mailTest}
-          onTest={onMailTest}
+          mailTest={mailTest}
           problem={problem}
         />
       )}
@@ -65,26 +64,16 @@ interface MailFieldsProps {
   passwordSaved: boolean;
   passwordKept: boolean;
   onChange: (mail: MailDraft) => void;
-  test: Test;
-  onTest: (test: Test) => void;
+  mailTest: ConnectionTest;
   problem: Problem | null;
 }
 
-function MailFields({ mail, passwordSaved, passwordKept, onChange, test, onTest: setTest, problem }: MailFieldsProps) {
+function MailFields({ mail, passwordSaved, passwordKept, onChange, mailTest: { test, run, reset }, problem }: MailFieldsProps) {
   const change = (part: Partial<MailDraft>) => {
     onChange({ ...mail, ...part });
-    setTest({ kind: "idle" });
+    reset();
   };
   const secure = (security: MailSecurity) => change({ security, port: mail.port === MAIL_PORTS[mail.security] ? MAIL_PORTS[security] : mail.port });
-  const runTest = async () => {
-    setTest({ kind: "testing" });
-    try {
-      await testSecurityMail(mailInput(mail));
-      setTest({ kind: "ok" });
-    } catch (error) {
-      setTest({ kind: "failed", message: message(error) });
-    }
-  };
   const field = (name: Exclude<keyof MailDraft, "security">) => ({
     id: `mail-${name}`,
     value: mail[name],
@@ -118,7 +107,7 @@ function MailFields({ mail, passwordSaved, passwordKept, onChange, test, onTest:
         disabled={!mail.host.trim() || !mail.from.trim() || !mail.to.trim()}
         well={test.kind === "ok" && "Sent. Check your inbox."}
         failed={test.kind === "failed" ? test.message : null}
-        onRun={() => void runTest()}
+        onRun={() => void run(() => testSecurityMail(mailInput(mail)))}
       />
     </div>
   );

@@ -51,7 +51,10 @@ function Scene({ item, error }: { item: IncidentItem; error: string | null }) {
   const { report } = useVisit();
   const { layout, drawers: fits } = useLayout();
   const drawers = fits && !linked;
-  const { showPanel } = usePlaceActions();
+  const { showPanel, pause } = usePlaceActions();
+  useEffect(() => {
+    if (report) pause();
+  }, [report, pause]);
   const detail = usePlacePart((place) => place.detail);
   const cameras = usePlacePart((place) => place.cameras.length);
   const panel = usePlacePart((place) => place.panel);
@@ -115,7 +118,7 @@ function Scene({ item, error }: { item: IncidentItem; error: string | null }) {
           <Clips />
         )}
         {!linked && <Glance swipe={drawers ? both : undefined} />}
-        {report && <Report detail={detail} onClose={() => goBackTo(incidentAddress(item.id))} />}
+        {report && <Report detail={detail} error={error} onClose={(kept) => goBackTo(incidentAddress(item.id), kept)} />}
       </div>
       <Details item={item} detail={detail} error={error} head={head} spread={spread} onReport={() => openPath(reportAddress(item.id))} />
     </div>
@@ -123,7 +126,8 @@ function Scene({ item, error }: { item: IncidentItem; error: string | null }) {
 }
 
 export default function Incidents({ supported }: IncidentsProps) {
-  const { turn } = useVisit();
+  const linked = useAccess() === "incident";
+  const { turn, report } = useVisit();
   const { items, error: unlisted } = useSaved();
   const item = usePlacePart((place) => place.item);
   const { begin } = usePlaceActions();
@@ -133,7 +137,7 @@ export default function Incidents({ supported }: IncidentsProps) {
     if (known) begin();
   }, [begin, known, turn]);
   useTitle(item?.title ?? "Incidents");
-  useKeys({ g: () => openPath(GRID) });
+  useKeys({ g: () => openPath(GRID) }, { on: supported && !linked && !report });
   if (item) return <Scene item={item} error={error} />;
   const lost = error ?? unlisted;
   if (lost) return <State mood="puzzled" title={lost} alert />;

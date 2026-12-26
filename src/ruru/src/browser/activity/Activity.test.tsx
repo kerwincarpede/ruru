@@ -85,6 +85,15 @@ describe("one incident", () => {
     expect(time(sheet)).toBe(`Today ${exactClock(START + 9)}`);
   });
 
+  it("does not start playing on its own if the user already picked a moment while opening", async () => {
+    const sheet = await open("/activity/a1", "People at the gate");
+    fireEvent.click(sheet.getByRole("button", { name: /^Camera 2: / }));
+    expect(time(sheet)).toBe(`Today ${exactClock(START + 9)}`);
+    await pass(600);
+    expect(sheet.getByRole("button", { name: "Play" })).toBeInTheDocument();
+    expect(time(sheet)).toBe(`Today ${exactClock(START + 9)}`);
+  });
+
   it("goes by the keys", async () => {
     const sheet = await open("/activity/a1", "People at the gate");
     key(" ");
@@ -182,6 +191,24 @@ describe("one incident", () => {
     expect(screen.getByRole("slider", { name: "Moment" })).toHaveAttribute("aria-valuetext", expect.stringContaining(exactClock(START + 32)));
   });
 
+  it("clears a pinned camera when jumping to another part of the diagram", async () => {
+    window.history.replaceState(null, "", "/incidents/a1");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    render(<BrowserApp />);
+    await screen.findByRole("heading", { level: 1, name: "People at the gate" });
+    await pass(200);
+    key("a");
+    const sheet = within(await screen.findByRole("dialog", { name: "Activity" }));
+    await pass(50);
+    fireEvent.click(sheet.getByRole("button", { name: `Camera 2 ${exactClock(START + 32)}` }));
+    fireEvent.click(sheet.getByRole("button", { name: /Gate beam/ }));
+    key("Escape");
+    await waitFor(() => expect(path()).toBe("/incidents/a1"));
+    await pass(600);
+    expect(screen.getByRole("button", { name: "Camera 2" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("button", { name: "Camera 1" })).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("goes on following an incident that is still happening", async () => {
     incidents = [incidentDetail({ ...night, ended: null })];
     vi.setSystemTime((START + 60) * 1000);
@@ -211,6 +238,17 @@ describe("one incident", () => {
     expect(await sheet.findByRole("heading", { name: "Today" })).toBeInTheDocument();
     fireEvent.click(sheet.getByRole("button", { name: "Incident" }));
     await waitFor(() => expect(path()).toBe("/activity/a1"));
+  });
+
+  it("undoes an answer with Ctrl+Z while focus is in Activity", async () => {
+    const sheet = await open("/activity/b2", "Cat on the wall");
+    fireEvent.click(sheet.getByRole("button", { name: /All fine/ }));
+    await pass(300);
+    const pause = sheet.getByRole("button", { name: "Pause" });
+    pause.focus();
+    expect(fireEvent.keyDown(pause, { key: "z", ctrlKey: true })).toBe(false);
+    expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+    expect(sheet.getByRole("button", { name: /Real concern/ })).toBeInTheDocument();
   });
 
   it("takes an answer, and plays it", async () => {
@@ -272,6 +310,27 @@ describe("one incident", () => {
     window.dispatchEvent(new PopStateEvent("popstate"));
     render(<BrowserApp />);
     expect(await screen.findByText("This incident is not here any more")).toBeInTheDocument();
+  });
+
+  it("ignores Activity shortcuts while a confirmation dialog is open or while the sheet is closing", async () => {
+    incidents = [{ ...night, threat: "high", response: null, responses: [] }, quiet, before];
+    const sheet = await open("/activity/a1", "People at the gate");
+    fireEvent.click(sheet.getByRole("button", { name: "All fine" }));
+    expect(screen.getByRole("dialog", { name: "Mark a high threat as fine?" })).toBeInTheDocument();
+    const beforeTime = time(sheet);
+    key("ArrowDown");
+    key("End");
+    key("a");
+    expect(path()).toBe("/activity/a1");
+    expect(time(sheet)).toBe(beforeTime);
+    expect(screen.getByRole("dialog", { name: "Mark a high threat as fine?" })).toBeInTheDocument();
+    key("Escape");
+    expect(screen.queryByRole("dialog", { name: "Mark a high threat as fine?" })).not.toBeInTheDocument();
+    key("Escape");
+    await waitFor(() => expect(path()).not.toBe("/activity/a1"));
+    const closedAt = path();
+    key("ArrowDown");
+    expect(path()).toBe(closedAt);
   });
 });
 

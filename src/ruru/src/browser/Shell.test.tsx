@@ -5,6 +5,7 @@ import { resetBridge } from "../app/bridge";
 import { incidentDetail } from "../test/incidents";
 import { UNDO_MS } from "./answers";
 import BrowserApp, { RENEW_MS } from "./BrowserApp";
+import { startLayout } from "./layout";
 import { LIVE_MS } from "./useLive";
 
 
@@ -238,5 +239,39 @@ describe("the shell", () => {
     key("a");
     expect(path()).toBe("/incidents/a1");
     expect(asked("command/security_incidents")).toBe(0);
+  });
+
+  it("only enables pull-up Activity gesture when the rail sits at the bottom", async () => {
+    const innerWidth = window.innerWidth;
+    const innerHeight = window.innerHeight;
+    let stop: (() => void) | null = null;
+    try {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: 1280 });
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: 800 });
+      stop = startLayout();
+      render(<BrowserApp />);
+      await title("Person at the gate");
+      await waitFor(() => expect(path()).toBe("/incidents/a1"));
+      const rail = screen.getByRole("navigation", { name: "Ruru" });
+      expect(rail).not.toHaveClass("can-pull");
+      fireEvent.pointerDown(rail, { button: 0, pointerId: 1, clientX: 20, clientY: 200 });
+      fireEvent.pointerMove(window, { pointerId: 1, clientX: 20, clientY: 40 });
+      fireEvent.pointerUp(window, { pointerId: 1, clientX: 20, clientY: 40 });
+      expect(path()).toBe("/incidents/a1");
+
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: 800 });
+      act(() => void window.dispatchEvent(new Event("resize")));
+      expect(rail).toHaveClass("can-pull");
+      fireEvent.pointerDown(rail, { button: 0, pointerId: 2, clientX: 120, clientY: 780 });
+      fireEvent.pointerMove(window, { pointerId: 2, clientX: 120, clientY: 600 });
+      fireEvent.pointerUp(window, { pointerId: 2, clientX: 120, clientY: 600 });
+      await waitFor(() => expect(path()).toBe("/activity/a1"));
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: innerWidth });
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: innerHeight });
+      act(() => void window.dispatchEvent(new Event("resize")));
+      stop?.();
+    }
   });
 });

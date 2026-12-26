@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { People, Person } from "../app/api";
@@ -44,6 +45,17 @@ describe("Settings, People", () => {
     press("Sign out Safari on iPhone");
     expect(await screen.findByText("No devices yet")).toBeInTheDocument();
     expect(calls).toContainEqual({ cmd: "sign_out_device", payload: { id: "a" } });
+  });
+
+  it("ignores a late connection result for a previous Gotify token", async () => {
+    let finish = () => {};
+    await open(everyone, { test_person_gotify: () => new Promise((resolve) => (finish = () => resolve(null))) });
+    press("Sam");
+    press("Edit Sam");
+    press("Test");
+    type("Application token", "changed");
+    await act(async () => finish());
+    expect(screen.queryByText("Sent. Check their phone.")).not.toBeInTheDocument();
   });
 
   it("changes someone, and sends the saved token only to its own server", async () => {
@@ -117,7 +129,14 @@ describe("Settings, People", () => {
     expect(screen.getByRole("img", { name: "QR code that signs a device in as Sam" })).toBeInTheDocument();
     press("Copy link");
     await act(() => vi.advanceTimersByTimeAsync(0));
-    expect(screen.getByRole("button", { name: "Select the link to copy it" })).toBeInTheDocument();
+    const link = screen.getByLabelText<HTMLInputElement>("Link");
+    expect(link).toHaveFocus();
+    expect(link.selectionStart).toBe(0);
+    expect(link.selectionEnd).toBe(link.value.length);
+    link.setSelectionRange(2, 3);
+    press("Select the link to copy it");
+    expect(link.selectionStart).toBe(0);
+    expect(link.selectionEnd).toBe(link.value.length);
     found = { ...everyone, people: [owner, { ...sam, devices: [{ ...owner.devices[0], id: "n", name: "Chrome on Android" }] }] };
     await act(() => vi.advanceTimersByTimeAsync(PEOPLE_MS));
     expect(screen.getByText("Chrome on Android is signed in as Sam.")).toBeInTheDocument();
@@ -144,5 +163,36 @@ describe("Settings, People", () => {
     expect(screen.queryByRole("button", { name: /^Add a device/ })).not.toBeInTheDocument();
     press("Add a person");
     expect(screen.queryByLabelText("Gotify URL")).not.toBeInTheDocument();
+  });
+
+  it("waits for a slow refresh before asking for people again", async () => {
+    vi.useFakeTimers();
+    let finish = () => {};
+    const calls = mockCommands({ people: () => new Promise((resolve) => (finish = () => resolve(everyone))) });
+    const { unmount } = render(<PeoplePage />);
+    await act(() => vi.advanceTimersByTimeAsync(PEOPLE_MS * 3));
+    expect(calls).toHaveLength(1);
+    await act(async () => finish());
+    expect(screen.getByRole("heading", { name: "Alex" })).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(PEOPLE_MS));
+    expect(calls).toHaveLength(2);
+    unmount();
+    await act(async () => finish());
+    await act(() => vi.advanceTimersByTimeAsync(PEOPLE_MS));
+    expect(calls).toHaveLength(2);
+  });
+
+  it("polls on its interval even when the parent passes a new callback each render", async () => {
+    vi.useFakeTimers();
+    const calls = mockCommands({ people: () => everyone });
+    function Wrapper() {
+      const [, setSeen] = useState<People | null>(null);
+      return <PeoplePage onPeople={(next) => setSeen({ ...next })} />;
+    }
+    render(<Wrapper />);
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(calls.filter((call) => call.cmd === "people")).toHaveLength(1);
+    await act(() => vi.advanceTimersByTimeAsync(PEOPLE_MS));
+    expect(calls.filter((call) => call.cmd === "people")).toHaveLength(2);
   });
 });

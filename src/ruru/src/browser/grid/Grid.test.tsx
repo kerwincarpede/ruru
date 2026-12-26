@@ -269,6 +269,23 @@ describe("answering from the list", () => {
     expect(listed()).toEqual([]);
   });
 
+  it("only clears incidents that match the current search and filters", async () => {
+    await open();
+    press("To check");
+    search("Cat");
+    press("Clear");
+    const question = within(screen.getByRole("dialog", { name: "One can wait" }));
+    expect(question.getByText("Cat on the wall")).toBeInTheDocument();
+    expect(question.queryByText("Van turning round")).not.toBeInTheDocument();
+    fireEvent.click(question.getByRole("button", { name: "Mark 1 fine" }));
+    await pass(UNDO_MS + 100);
+    expect(given).toEqual([{ id: "900-ab", response: "dismissed" }]);
+    expect(screen.queryByRole("button", { name: "Clear" })).not.toBeInTheDocument();
+    search("");
+    fireEvent.change(screen.getByLabelText("Threat"), { target: { value: "high" } });
+    expect(screen.queryByRole("button", { name: "Clear" })).not.toBeInTheDocument();
+  });
+
   it("clears the harmless ones together after showing them, and never the serious one", async () => {
     await open();
     press("To check");
@@ -283,6 +300,7 @@ describe("answering from the list", () => {
     for (const box of question.getAllByRole("checkbox")) fireEvent.click(box);
     fireEvent.click(question.getByRole("button", { name: "Mark all 2 fine" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(listed()).toEqual(["Person climbed the gate"]);
     expect(said("Marked 2 all fine")).toBeInTheDocument();
     press("Undo");
     await pass(1000);
@@ -311,10 +329,17 @@ describe("answering from the list", () => {
     await open();
     const fine = () => row("Cat on the wall").getByRole("button", { name: "All fine" });
     fireEvent.click(fine());
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
     fireEvent.keyDown(screen.getByLabelText("Search incidents"), { key: "z", ctrlKey: true });
     expect(fine()).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(row("Person climbed the gate").getByRole("button", { name: "All fine" }));
+    expect(screen.getByRole("dialog", { name: "Mark a high threat as fine?" })).toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+    expect(fine()).toHaveAttribute("aria-pressed", "true");
+    press("Cancel");
     fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
     expect(fine()).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
   });
 
   it("says when an answer was not saved, and saves it when asked again", async () => {
@@ -362,5 +387,32 @@ describe("answering from the list", () => {
     fireEvent.click(row("Cat on the wall").getByRole("link"));
     expect(window.location.pathname).toBe("/incidents/all");
     expect(pressed()).toBe("true");
+  });
+
+  it("finishes a swipe when the row takes touch capture from its link", async () => {
+    await open();
+    const cat = row("Cat on the wall");
+    const link = cat.getByRole("link");
+    const item = link.closest("li")!;
+    item.setPointerCapture = vi.fn();
+    const touch = { pointerId: 3, pointerType: "touch", isPrimary: true, clientY: 100 };
+    fireEvent.pointerDown(link, { ...touch, clientX: 60 });
+    fireEvent.pointerMove(link, { ...touch, clientX: 140 });
+    fireEvent.lostPointerCapture(link, touch);
+    fireEvent.pointerUp(item, { ...touch, clientX: 210 });
+    expect(cat.getByRole("button", { name: "All fine" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("captures horizontal touch swipes and springs back when pointer capture is lost", async () => {
+    await open();
+    const item = screen.getByRole("link", { name: /Cat on the wall/ }).closest("li")!;
+    const capture = vi.fn();
+    item.setPointerCapture = capture;
+    fireEvent.pointerDown(item, { pointerId: 3, pointerType: "touch", isPrimary: true, clientX: 60, clientY: 100 });
+    fireEvent.pointerMove(item, { pointerId: 3, pointerType: "touch", clientX: 140, clientY: 100 });
+    expect(capture).toHaveBeenCalledWith(3);
+    expect(item).toHaveClass("is-swiped");
+    fireEvent.lostPointerCapture(item, { pointerId: 3 });
+    expect(item).not.toHaveClass("is-swiped");
   });
 });

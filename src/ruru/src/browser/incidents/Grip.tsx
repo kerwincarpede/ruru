@@ -85,6 +85,7 @@ export default function Grip({ drawer }: { drawer: Drawer }) {
       onPointerMove={onPointerMove}
       onPointerUp={onEnd}
       onPointerCancel={onEnd}
+      onLostPointerCapture={onEnd}
       onDoubleClick={() => settle(null)}
       onKeyDown={onKeyDown}
     />

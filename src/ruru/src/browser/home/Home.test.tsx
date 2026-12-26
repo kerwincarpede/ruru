@@ -375,6 +375,19 @@ describe("what is wrong, on Home", () => {
     await pass(CAMERAS_RETRY_MS);
     expect(screen.queryByRole("list", { name: "Problems" })).not.toBeInTheDocument();
   });
+
+  it("remembers its scroll position after loading and restores it on Back", async () => {
+    render(<BrowserApp />);
+    await heading("All quiet");
+    const home = document.querySelector<HTMLElement>(".home")!;
+    home.scrollTop = 240;
+    fireEvent.scroll(home);
+    fireEvent.click(lately().getByRole("link", { name: /Cat b/ }));
+    await waitFor(() => expect(document.querySelector(".home")).toBeNull());
+    window.history.back();
+    await heading("All quiet");
+    expect(document.querySelector<HTMLElement>(".home")!.scrollTop).toBe(240);
+  });
 });
 
 describe("updates, on Home", () => {

@@ -102,6 +102,19 @@ describe("the panel", () => {
     expect(panel()).not.toHaveClass("is-open");
   });
 
+  it("keeps following the finger when a sheet drag reverses from up to down", async () => {
+    layout("top");
+    await showScene();
+    const head = document.querySelector(".details-head")!;
+    fireEvent.pointerDown(head, { button: 0, pointerId: 1, clientY: 500 });
+    fireEvent.pointerMove(window, { pointerId: 1, clientY: 480 });
+    expect(panel().style.getPropertyValue("--details-moved")).toBe("-20px");
+    fireEvent.pointerMove(window, { pointerId: 1, clientY: 650 });
+    expect(panel().style.getPropertyValue("--details-moved")).toBe("150px");
+    fireEvent.pointerUp(window, { pointerId: 1, clientY: 650 });
+    expect(panel()).not.toHaveClass("is-open");
+  });
+
   it("is always there on the page itself and for an alert link, with only what a link may do", async () => {
     const first = await showScene({ inline: true });
     expect(panel()).toHaveClass("is-inline");
@@ -400,6 +413,20 @@ describe("the end of the panel", () => {
     fireEvent.click(question.getByRole("button", { name: "Delete" }));
     expect(await question.findByRole("alert")).toHaveTextContent("The disk is full.");
     expect(screen.getByTestId("title")).toHaveTextContent("Person climbed the gate");
+  });
+
+  it("locks the delete dialog while deleting so Escape and Cancel cannot dismiss a failure", async () => {
+    let fail: (error: Error) => void = () => {};
+    remove = () => new Promise((_, reject) => (fail = reject));
+    await showScene();
+    const question = ask();
+    fireEvent.click(question.getByRole("button", { name: "Delete" }));
+    expect(question.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    expect(question.getByRole("button", { name: "Delete" })).toBeDisabled();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    expect(screen.getByRole("dialog", { name: "Delete this incident?" })).toBeInTheDocument();
+    await act(async () => fail(new Error("Could not delete.")));
+    expect(await question.findByRole("alert")).toHaveTextContent("Could not delete.");
   });
 
   it("goes home after the last one, but leaves a page opened meanwhile alone", async () => {

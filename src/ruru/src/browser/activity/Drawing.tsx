@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import { createBrush, type Brush } from "./draw";
 import type { Player } from "./player";
 import { boxed, type Box, type Rows } from "./room";
@@ -92,11 +92,26 @@ export function Scroller({ player, view, rows, rowAt, still, label, onScrolled, 
   const scroller = useRef<HTMLDivElement>(null);
   useFollow(scroller, { player, rows, rowAt, still });
   const thumb = useRef<HTMLElement>(null);
+  const scrolled = useRef(onScrolled);
+  useEffect(() => {
+    scrolled.current = onScrolled;
+  });
   const scrolls = rows.seen < rows.count;
   const track = view.h - RAIL * 2;
-  const point = (top: number) => {
-    if (thumb.current) thumb.current.style.transform = `translateY(${((top / (rows.count * rows.height)) * track).toFixed(1)}px)`;
-  };
+  const point = useCallback(
+    (top: number) => {
+      if (thumb.current) thumb.current.style.transform = `translateY(${((top / (rows.count * rows.height)) * track).toFixed(1)}px)`;
+    },
+    [rows.count, rows.height, track],
+  );
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (!element) return;
+    if (!scrolls) {
+      if (element.scrollTop !== 0) element.scrollTop = 0;
+      scrolled.current?.(0);
+    } else point(element.scrollTop);
+  }, [scrolls, point]);
   return (
     <>
       <div

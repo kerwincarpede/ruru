@@ -48,7 +48,7 @@ interface IncidentDiagramProps {
 
 interface Seeker {
   player: Player;
-  go: (play: number) => void;
+  go: (play: number, pin?: Pinned | null) => void;
 }
 
 const onlyAfter = (time: number) => time + 0.005;
@@ -137,21 +137,21 @@ interface LaneProps extends Seeker {
   lane: Lane;
   item: IncidentItem;
   current: { at: number; camera: string } | null;
-  onPin: (pinned: Pinned) => void;
 }
 
-function LaneRow({ lane, item, current, onPin, player, go }: LaneProps) {
+function LaneRow({ lane, item, current, player, go }: LaneProps) {
   const { track, band, label, look, told, camera, shots } = lane;
   const { name, about, lit, seen, open } = track;
   const busy = useMemo(() => seen.map(({ from, to }): [number, number] => [from, Math.max(to, from + 0.3)]), [seen]);
   const next = () => {
     const { play } = player.now();
     const at = lit.find((one) => one > play + 0.02) ?? lit[0];
-    if (at !== undefined) go(onlyAfter(at));
+    if (at === undefined) return;
+    const match = shots.find(({ shot }) => shot.play === at)?.shot;
+    go(onlyAfter(at), match ? { at: match.at, camera: match.camera } : null);
   };
   const pick = ({ shot }: Lane["shots"][number]) => {
-    onPin({ at: shot.at, camera: shot.camera });
-    go(onlyAfter(shot.play));
+    go(onlyAfter(shot.play), { at: shot.at, camera: shot.camera });
   };
   const nearest = (event: MouseEvent<HTMLDivElement>) => {
     if (shots.length === 0) return next();
@@ -372,7 +372,7 @@ export default function IncidentDiagram({ item, detail: read, now, player, from,
     const { play, playing } = player.now();
     const lit = story.answer?.lit ?? null;
     if (from && !(before?.read ?? false)) player.load(tape, Math.min(map.total, map.toPlay(from.at) + from.inside), false);
-    else if (!before) player.load(tape, still ? map.total : 0);
+    else if (!before) player.load(tape, still ? map.total : 0, false);
     else if (lit !== null && !before.answered && !still && read !== null) player.load(tape, Math.max(0, lit - RUN_UP), true);
     else player.load(tape, still && play >= player.now().total ? map.total : carried(before.map, map, play, live), playing);
     loaded.current = { map, answered: lit !== null || read === null, read: read !== null };
@@ -381,7 +381,10 @@ export default function IncidentDiagram({ item, detail: read, now, player, from,
   const onMove = useCallback(() => setPinned(null), []);
   useWheel(player, box, onMove);
   const onLeave = useLeft(player, activityAddress(item.id), map, pinned?.camera ?? null, { path: incidentAddress(item.id), live });
-  const go = (play: number) => player.seek(play);
+  const go = (play: number, pin: Pinned | null = null) => {
+    setPinned(pin);
+    player.seek(play);
+  };
   const seeker = { player, go };
   const rowAt = useCallback(
     (play: number) => {
@@ -454,7 +457,7 @@ export default function IncidentDiagram({ item, detail: read, now, player, from,
   const drawing = (
     <Drawing player={player} scene={scene} still={still} chosen={null}>
       {hub}
-      <Lanes plan={plan} story={story} item={item} pinned={pinned} onPin={setPinned} {...seeker} />
+      <Lanes plan={plan} story={story} item={item} pinned={pinned} {...seeker} />
     </Drawing>
   );
   const fixed = (

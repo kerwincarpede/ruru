@@ -20,6 +20,11 @@ export default function PasswordDialog({ title, action, danger = false, children
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const change = (set: (value: string) => void) => (value: string) => {
+    set(value);
+    setError(null);
+  };
+
   const confirm = async () => {
     setBusy(true);
     setError(null);
@@ -54,7 +59,8 @@ export default function PasswordDialog({ title, action, danger = false, children
           autoComplete="current-password"
           data-autofocus
           value={password}
-          onChange={setPassword}
+          readOnly={busy}
+          onChange={change(setPassword)}
         />
         {administrator && (
           <TextField
@@ -64,7 +70,8 @@ export default function PasswordDialog({ title, action, danger = false, children
             type="password"
             autoComplete="one-time-code"
             value={administratorPassword}
-            onChange={setAdministratorPassword}
+            readOnly={busy}
+            onChange={change(setAdministratorPassword)}
           />
         )}
         {error && <Wrong>{error}</Wrong>}

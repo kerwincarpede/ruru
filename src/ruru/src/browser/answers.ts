@@ -1,7 +1,8 @@
-import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { respondToIncident, type IncidentItem, type Verdict } from "../app/api";
 import { signOut, SignedOut } from "../app/bridge";
 import { clearUndo } from "../ui/message";
+import { modalDepth } from "../ui/useModal";
 import { announce } from "./announce";
 import { VERDICTS, waits } from "./incidentData";
 
@@ -143,6 +144,7 @@ export function createAnswers() {
     const held = ids.filter((id) => given.get(id)?.state === "held");
     if (held.length === 0) return;
     drop(held);
+    clearUndo();
     announce(held.length === 1 ? "Undone. No answer yet." : `Undone. ${held.length} incidents have no answer yet.`);
   };
 
@@ -246,9 +248,13 @@ export function useAnswers(): { answers: Answers; given: All } {
   return { answers, given: useSyncExternalStore(answers.subscribe, answers.given) };
 }
 
-export function useAnswering(items: IncidentItem[] | null, listed: boolean, path: string): { answers: Answers; shown: IncidentItem[] | null } {
+export function useAnswering(items: IncidentItem[] | null, listed: boolean, path: string, overModal = false): { answers: Answers; shown: IncidentItem[] | null } {
   const [answers] = useState(createAnswers);
   const given = useSyncExternalStore(answers.subscribe, answers.given);
+  const allowOver = useRef(overModal);
+  useEffect(() => {
+    allowOver.current = overModal;
+  }, [overModal]);
   useEffect(() => {
     mounted = answers;
     return () => {
@@ -268,8 +274,9 @@ export function useAnswering(items: IncidentItem[] | null, listed: boolean, path
       if (key === KEPT || key === null) answers.follow();
     };
     const undo = (event: KeyboardEvent) => {
-      const typing = event.target instanceof Element && event.target.closest("input, select, textarea, [role=dialog]");
-      if (typing || event.key !== "z" || event.shiftKey || !(event.ctrlKey || event.metaKey)) return;
+      if (event.defaultPrevented || event.key !== "z" || event.shiftKey || event.altKey || !(event.ctrlKey || event.metaKey)) return;
+      if (event.target instanceof Element && event.target.closest("input, select, textarea, [contenteditable], [inert]")) return;
+      if (modalDepth() !== (allowOver.current ? 1 : 0) || document.querySelector('[role="menu"]')) return;
       if (answers.undoLast()) event.preventDefault();
     };
     document.addEventListener("visibilitychange", leave);

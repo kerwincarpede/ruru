@@ -8,6 +8,10 @@ export function modalOpen(): boolean {
   return open.length > 0 || document.querySelector('[aria-modal="true"]') !== null;
 }
 
+export function modalDepth(): number {
+  return Math.max(open.length, document.querySelectorAll('[aria-modal="true"]').length);
+}
+
 export function useModal<T extends HTMLElement>(onClose: () => void, on = true, given?: RefObject<T | null>): RefObject<T | null> {
   const own = useRef<T>(null);
   const box = given ?? own;
@@ -34,7 +38,7 @@ export function useModal<T extends HTMLElement>(onClose: () => void, on = true, 
       const [first, last] = [items[0], items[items.length - 1]];
       const at = document.activeElement;
       if (!first) event.preventDefault();
-      else if (event.shiftKey ? at === first || at === element : at === last) {
+      else if (!element.contains(at) || (event.shiftKey ? at === first || at === element : at === last)) {
         event.preventDefault();
         (event.shiftKey ? last : first).focus();
       }

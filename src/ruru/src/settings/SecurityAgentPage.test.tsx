@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import SecurityAgentPage from "./SecurityAgentPage";
@@ -331,6 +332,50 @@ describe("SecurityAgentPage", () => {
     expect(screen.getByRole("region", { name: "New answer" })).toHaveTextContent("For the new text.");
   });
 
+  it("keeps a pending report action from running twice", async () => {
+    let finish = () => {};
+    const pending = () => new Promise<null>((resolve) => (finish = () => resolve(null)));
+    const { calls } = await open(on, {
+      security_reports: () => [report],
+      analyse_recent_events: pending,
+      delete_security_report: pending,
+    });
+    part("Saved reports");
+    const analyse = screen.getByRole("button", { name: "Analyse recent events" });
+    fireEvent.click(analyse);
+    expect(analyse).toBeDisabled();
+    fireEvent.keyDown(screen.getByLabelText("Last minutes"), { key: "Enter" });
+    await act(async () => finish());
+    expect(calls.filter(({ cmd }) => cmd === "analyse_recent_events")).toHaveLength(1);
+    expect(analyse).toBeEnabled();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Delete:/ }));
+    const remove = screen.getByRole("button", { name: /^Delete now/ });
+    fireEvent.click(remove);
+    expect(remove).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Keep:/ })).toBeDisabled();
+    fireEvent.click(remove);
+    await act(async () => finish());
+    expect(calls.filter(({ cmd }) => cmd === "delete_security_report")).toHaveLength(1);
+  });
+
+  it("recovers the saved reports after the list fails to load", async () => {
+    let offline = true;
+    await open(on, {
+      security_reports: () => {
+        if (offline) throw new Error("Could not read the reports.");
+        return [report];
+      },
+    });
+    part("Saved reports");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not read the reports.");
+    offline = false;
+    click("button", "Try again");
+    expect(await screen.findByRole("list", { name: "Reports" })).toHaveTextContent("Gate beam");
+    expect(screen.queryByText("Could not read the reports.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
+
   it("lists the reports, and opens, exports and deletes one", async () => {
     let listed = [report, { ...report, id: "1000-ab", title: "Alert at Yard", threat: null }];
     const { calls } = await open(on, {
@@ -420,6 +465,20 @@ describe("SecurityAgentPage", () => {
     await open(off);
     part("Saved reports");
     expect(screen.getByRole("button", { name: "Analyse recent events" })).toBeDisabled();
+  });
+
+  it("ignores a late connection result after editing the mail recipient", async () => {
+    let finish = () => {};
+    await open(on, { test_security_mail: () => new Promise((resolve) => (finish = () => resolve(null))) });
+    part("Alerts and reports");
+    click("switch", "Email");
+    fireEvent.change(screen.getByRole("textbox", { name: "Mail server" }), { target: { value: "smtp.home.local" } });
+    type("From", "ruru@home.local");
+    type("To", "first@home.local");
+    click("button", "Test the mail server");
+    type("To", "second@home.local");
+    await act(async () => finish());
+    expect(screen.queryByText("Sent. Check your inbox.")).not.toBeInTheDocument();
   });
 
   it("saves where reports go, the mail server, their own AI and the days to keep", async () => {
@@ -668,6 +727,19 @@ describe("SecurityAgentPage", () => {
     { id: "lock.shed", name: "Shed lock" },
   ];
 
+  it("ignores a late connection result from a different Home Assistant", async () => {
+    let finish = () => {};
+    await open(withAi, { test_security_home: () => new Promise((resolve) => (finish = () => resolve(entities))) });
+    part("Home Assistant and the alarm");
+    type("Home Assistant address", "http://old:8123");
+    type("Home Assistant token", "secret");
+    click("button", "Test Home Assistant");
+    type("Home Assistant address", "http://new:8123");
+    await act(async () => finish());
+    expect(screen.queryByRole("checkbox", { name: "Side gate" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Connected. Found/)).not.toBeInTheDocument();
+  });
+
   it("connects to Home Assistant and picks the sensors, the alarm and its cameras", async () => {
     const { calls, onClose } = await open(withAi, { test_security_home: () => entities, save_security_agent: () => withAi });
     part("Home Assistant and the alarm");
@@ -726,5 +798,102 @@ describe("SecurityAgentPage", () => {
     await open({ ...on, home: ha });
     part("Home Assistant and the alarm");
     expect(screen.getByRole("note")).toHaveTextContent("Threat detected is unavailable");
+  });
+
+  it("polls on its interval even when the parent passes a new status callback each render", async () => {
+    vi.useFakeTimers();
+    try {
+      const calls = mockCommands({
+        security_agent: () => off,
+        security_past_incidents: () => [],
+        security_reports: () => [],
+        security_on_this_computer: () => false,
+      });
+      function Wrapper() {
+        const [, setSeen] = useState<SecurityAgent | null>(null);
+        return <SecurityAgentPage cameras={["front_door"]} onStatus={(next) => setSeen({ ...next })} />;
+      }
+      render(<Wrapper />);
+      await act(() => vi.advanceTimersByTimeAsync(100));
+      expect(calls.filter((call) => call.cmd === "security_agent")).toHaveLength(1);
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      expect(calls.filter((call) => call.cmd === "security_agent")).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not submit the settings form when pressing Enter in Find an entity or Last minutes", async () => {
+    const { calls } = await open(on, {
+      test_security_home: () => [{ id: "binary_sensor.gate", name: "Gate", domain: "binary_sensor" }],
+      analyse_recent_events: () => null,
+      save_security_agent: () => on,
+    });
+    part("Home Assistant and the alarm");
+    type("Home Assistant address", "http://ha:8123");
+    type("Home Assistant token", "secret");
+    click("button", "Test Home Assistant");
+    const find = await screen.findByLabelText("Find an entity");
+    expect(fireEvent.keyDown(find, { key: "Enter" })).toBe(false);
+    expect(calls.some((call) => call.cmd === "save_security_agent")).toBe(false);
+
+    part("Saved reports");
+    const minutes = screen.getByLabelText("Last minutes");
+    expect(fireEvent.keyDown(minutes, { key: "Enter" })).toBe(false);
+    await waitFor(() => expect(calls.some((call) => call.cmd === "analyse_recent_events")).toBe(true));
+    expect(calls.some((call) => call.cmd === "save_security_agent")).toBe(false);
+  });
+
+  it("clears Home Assistant entities when the address changes and resets transient test errors on Discard", async () => {
+    let fail = false;
+    mockCommands({
+      security_agent: () => on,
+      security_past_incidents: () => [],
+      security_reports: () => [],
+      security_on_this_computer: () => false,
+      test_security_home: () => {
+        if (fail) throw new Error("Home Assistant refused the token.");
+        return [{ id: "binary_sensor.gate", name: "Gate", domain: "binary_sensor" }];
+      },
+    });
+    render(<SecurityAgentPage cameras={["front_door"]} remote />);
+    await screen.findByRole("switch", { name: "Turn on the security agent" });
+    part("Home Assistant and the alarm");
+    type("Home Assistant address", "http://ha-1:8123");
+    type("Home Assistant token", "secret");
+    click("button", "Test Home Assistant");
+    expect(await screen.findByRole("checkbox", { name: "Gate" })).toBeInTheDocument();
+    type("Home Assistant address", "http://ha-2:8123");
+    expect(screen.queryByRole("checkbox", { name: "Gate" })).not.toBeInTheDocument();
+
+    fail = true;
+    click("button", "Test Home Assistant");
+    expect(await screen.findByText("Home Assistant refused the token.")).toBeInTheDocument();
+    click("button", "Discard");
+    expect(screen.queryByText("Home Assistant refused the token.")).not.toBeInTheDocument();
+  });
+
+  it("keeps the Home Assistant entity picker visible while re-testing", async () => {
+    let finish: (value: { id: string; name: string; domain: string }[]) => void = () => {};
+    let attempt = 0;
+    await open(on, {
+      test_security_home: () => {
+        attempt += 1;
+        if (attempt === 1) return [{ id: "binary_sensor.gate", name: "Gate", domain: "binary_sensor" }];
+        return new Promise((resolve) => {
+          finish = resolve;
+        });
+      },
+    });
+    part("Home Assistant and the alarm");
+    type("Home Assistant address", "http://ha:8123");
+    type("Home Assistant token", "secret");
+    click("button", "Test Home Assistant");
+    expect(await screen.findByRole("checkbox", { name: "Gate" })).toBeInTheDocument();
+    click("button", "Test Home Assistant");
+    expect(screen.getByRole("checkbox", { name: "Gate" })).toBeInTheDocument();
+    expect(screen.queryByText("Choose Test to list your entities.")).not.toBeInTheDocument();
+    await act(async () => finish([{ id: "binary_sensor.gate", name: "Gate", domain: "binary_sensor" }]));
+    expect(await screen.findByText("Connected. Found 1 entity.")).toBeInTheDocument();
   });
 });

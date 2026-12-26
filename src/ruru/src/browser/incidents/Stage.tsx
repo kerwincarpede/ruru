@@ -5,6 +5,7 @@ import Icon from "../../ui/Icon";
 import { showMessage } from "../../ui/message";
 import Name from "../../ui/Name";
 import { rang } from "../cause";
+import { useVisit } from "../history";
 import { clipsAhead, clipsOf } from "../incidentData";
 import { useKeys } from "../keys";
 import Clip from "./Clip";
@@ -72,6 +73,7 @@ export default function Stage() {
   const store = usePlaceStore();
   const actions = usePlaceActions();
   const { item, detail, shot, poster, moment, cameras, live, following, clip, wall, footage } = usePlace();
+  const { report } = useVisit();
   const covered = clip !== null || wall !== null || footage !== null;
   const id = item?.id ?? null;
   const camera = shot?.camera ?? null;
@@ -101,7 +103,7 @@ export default function Stage() {
   const size = useCallback(() => screen.current?.size() ?? WIDEST, []);
   const zoom = useHands(root, canvas, { actions, picture: size });
   useEffect(() => zoom.current.whole(), [zoom, id, camera]);
-  useKeys({ "+": () => zoom.current.by(CLOSER / 1.5), "=": () => zoom.current.by(CLOSER / 1.5), "-": () => zoom.current.by(1.5 / CLOSER), "0": () => zoom.current.whole(), f: toggleFullScreen }, { on: !covered });
+  useKeys({ "+": () => zoom.current.by(CLOSER / 1.5), "=": () => zoom.current.by(CLOSER / 1.5), "-": () => zoom.current.by(1.5 / CLOSER), "0": () => zoom.current.whole(), f: toggleFullScreen }, { on: !covered && !report });
 
   const key = id && poster ? pictureKey(id, poster) : null;
   const failed = useFailed(key);

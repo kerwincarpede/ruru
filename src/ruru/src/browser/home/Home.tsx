@@ -45,7 +45,7 @@ export default function Home({ settings, info, reachable, release, onRelease }: 
   const now = useMinute();
   const { live, check, wait } = useMemo(() => sorted(saved ?? NONE), [saved]);
   const { steady } = useSteady(check, useNear());
-  const page = useKeptScroll<HTMLDivElement>("home");
+  const page = useKeptScroll<HTMLDivElement>((agent && !saved) || live.length > 0 ? "" : "home");
   const left = useRef<string | null>(null);
 
   const house = houseOf(status, settings, info, reachable, current, now);

@@ -38,6 +38,7 @@ export default function SignIn({ onSignedIn, expired = false }: { onSignedIn: ()
   };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (!password || busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -52,6 +53,7 @@ export default function SignIn({ onSignedIn, expired = false }: { onSignedIn: ()
       setBusy(false);
       setMood("puzzled");
       gesture(false);
+      field.current?.focus();
       field.current?.select();
     }
   };
@@ -65,6 +67,7 @@ export default function SignIn({ onSignedIn, expired = false }: { onSignedIn: ()
           type="password"
           autoComplete="current-password"
           autoFocus
+          readOnly={busy}
           wrong={error}
           value={password}
           onChange={type}
@@ -72,7 +75,7 @@ export default function SignIn({ onSignedIn, expired = false }: { onSignedIn: ()
           onFocus={() => password && setMood((now) => (now === "awake" ? "closed" : now))}
         />
         <label className="alone-keep">
-          <input type="checkbox" checked={keep} aria-labelledby={`${id}-keep`} aria-describedby={`${id}-how-long`} onChange={(event) => setKeep(event.target.checked)} />
+          <input type="checkbox" disabled={busy} checked={keep} aria-labelledby={`${id}-keep`} aria-describedby={`${id}-how-long`} onChange={(event) => setKeep(event.target.checked)} />
           <b id={`${id}-keep`}>Keep me signed in</b>
           <small id={`${id}-how-long`}>{keep ? "Until you stay away for 400 days" : "For 12 hours"}</small>
         </label>

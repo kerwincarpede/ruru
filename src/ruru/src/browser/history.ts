@@ -73,15 +73,22 @@ function settle(): void {
   if (write(path) && path !== seen.path) show(false);
 }
 
-function blocking(next: Where): Guard | undefined {
-  return [...guards].find((guard) => (guard.visit.over ? next.path !== guard.visit.path : next.beneath !== guard.visit.beneath));
+function blockedBy(next: Where): Guard[] {
+  return [...guards].filter((guard) => (guard.visit.over ? next.path !== guard.visit.path : next.beneath !== guard.visit.beneath));
 }
 
-function ask(guard: Guard, leave: () => void): void {
-  guard.ask(() => {
-    guards.delete(guard);
-    leave();
-  });
+function askAll(blocked: Guard[], leave: () => void): void {
+  const step = (index: number) => {
+    while (index < blocked.length && !guards.has(blocked[index])) index += 1;
+    const guard = blocked[index];
+    if (!guard) {
+      for (const confirmed of blocked) guards.delete(confirmed);
+      leave();
+      return;
+    }
+    guard.ask(() => step(index + 1));
+  };
+  step(0);
 }
 
 function onPop(): void {
@@ -90,12 +97,12 @@ function onPop(): void {
     return;
   }
   const next = read(entry.place + 1);
-  const guard = blocking(whereAt(window.location.pathname, next.beneath));
-  if (guard) {
+  const blocked = blockedBy(whereAt(window.location.pathname, next.beneath));
+  if (blocked.length > 0) {
     const away = next.place - entry.place;
     returning = true;
     window.history.go(-away);
-    ask(guard, () => window.history.go(away));
+    askAll(blocked, () => window.history.go(away));
     return;
   }
   if (following) {
@@ -155,8 +162,8 @@ export function openPath(path: string, kept: Kept = {}): void {
   const now = visitNow();
   const next = whereAt(path, now.beneath);
   const beneath = next.over ? now.beneath : null;
-  const guard = blocking(next);
-  if (guard) return ask(guard, () => openPath(path, kept));
+  const blocked = blockedBy(next);
+  if (blocked.length > 0) return askAll(blocked, () => openPath(path, kept));
   entry = { place: entry.place + 1, beneath, over: next.over ? entry.over + 1 : 0, from: now.path, kept };
   window.history.pushState(entry, "", path);
   show();
@@ -166,8 +173,8 @@ export function replacePath(path: string, kept?: Kept): void {
   settle();
   const now = visitNow();
   const next = whereAt(path, now.over ? entry.beneath : now.beneath);
-  const guard = blocking(next);
-  if (guard) return ask(guard, () => replacePath(path, kept));
+  const blocked = blockedBy(next);
+  if (blocked.length > 0) return askAll(blocked, () => replacePath(path, kept));
   entry = { ...entry, beneath: next.over ? (entry.beneath ?? (now.over ? null : now.beneath)) : null, over: next.over ? entry.over : 0, kept: kept ?? entry.kept };
   window.history.replaceState(entry, "", path);
   show();
@@ -198,8 +205,8 @@ export function closeOver(to?: { path: string; kept: Kept }): void {
   const now = visitNow();
   if (!now.over) return;
   if (entry.over === 0) return replacePath(to?.path ?? now.beneath, to?.kept ?? (landing?.path === now.beneath ? landing.kept() : undefined));
-  const guard = blocking({ ...now, path: now.beneath, over: null });
-  if (guard) return ask(guard, () => closeOver(to));
+  const blocked = blockedBy({ ...now, path: now.beneath, over: null });
+  if (blocked.length > 0) return askAll(blocked, () => closeOver(to));
   arriving = to ?? null;
   window.history.go(-entry.over);
 }
@@ -212,10 +219,12 @@ export function landAt(path: string, kept: () => Kept): () => void {
   };
 }
 
-export function goBackTo(path: string): void {
+export function goBackTo(path: string, kept?: Kept): void {
   settle();
-  if (entry.from === path) window.history.back();
-  else replacePath(path);
+  if (entry.from === path) {
+    arriving = kept ? { path, kept } : null;
+    window.history.back();
+  } else replacePath(path, kept);
 }
 
 export function keptNow(): Kept {

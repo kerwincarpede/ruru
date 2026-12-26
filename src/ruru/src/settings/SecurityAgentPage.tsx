@@ -12,9 +12,11 @@ import SecurityDelivery from "./SecurityDelivery";
 import { changed, deliveryNow, draftOf, FOLDS, inputOf, PARTS, problemFrom, problemWith, reportProvider, savedNow, sentNow, toldNow, unsavedParts, watchNow, type FoldPart, type Part, type Problem, type SecurityDraft } from "./securityDraft";
 import SecurityHome from "./SecurityHome";
 import SecurityReports from "./SecurityReports";
-import { message, type Test } from "./securityText";
+import { message } from "./securityText";
+import { useConnectionTest } from "./useConnectionTest";
 import SecurityTexts, { Editor } from "./SecurityTexts";
 import SettingsForm from "./SettingsForm";
+import { poll } from "./poll";
 
 interface SecurityAgentPageProps {
   cameras: string[];
@@ -34,28 +36,26 @@ export default function SecurityAgentPage({ cameras, onClose, onSaved, onStatus,
   const [agent, setAgent] = useState<SecurityAgent | null>(null);
   const [saved, setSaved] = useState<SecurityAgent | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-
+  const statusCallback = useRef(onStatus);
   useEffect(() => {
-    let active = true;
-    const refresh = async () => {
-      try {
-        const next = await securityAgent();
-        if (!active) return;
-        setAgent(next);
-        onStatus?.(next);
-        setSaved((current) => current ?? next);
-        setLoadError(null);
-      } catch (error) {
-        if (active) setLoadError(message(error));
-      }
-    };
-    void refresh();
-    const interval = window.setInterval(() => void refresh(), 3000);
-    return () => {
-      active = false;
-      window.clearInterval(interval);
-    };
-  }, [onStatus]);
+    statusCallback.current = onStatus;
+  });
+
+  useEffect(
+    () =>
+      poll(
+        securityAgent,
+        3000,
+        (next) => {
+          setAgent(next);
+          statusCallback.current?.(next);
+          setSaved((current) => current ?? next);
+          setLoadError(null);
+        },
+        (error) => setLoadError(message(error)),
+      ),
+    [],
+  );
 
   if (!agent || !saved) {
     return (
@@ -117,9 +117,10 @@ function useOpenPart(remote: boolean) {
 
 function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = false }: SecurityAgentPageProps & { agent: SecurityAgent; saved: SecurityAgent }) {
   const [draft, setDraft] = useState(() => draftOf(saved));
-  const [mailTest, setMailTest] = useState<Test>({ kind: "idle" });
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
+  const mailTest = useConnectionTest(() => setProblem(null));
+  const [discards, setDiscards] = useState(0);
   const [reports, setReports] = useState<ReportItem[] | null>(null);
   const { open, show, place } = useOpenPart(remote);
   const form = useRef<HTMLFormElement>(null);
@@ -137,10 +138,6 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
   const unsaved = unsavedParts(draft, saved);
   const writer = reportProvider(draft);
 
-  const testMail = (next: Test) => {
-    setMailTest(next);
-    if (next.kind === "testing") setProblem(null);
-  };
   const point = (found: Problem) => {
     setProblem(found);
     if (isFold(found.part)) show(found.part);
@@ -151,7 +148,7 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
   }, [problem]);
 
   const save = async () => {
-    if (mailTest.kind === "failed") setMailTest({ kind: "idle" });
+    if (mailTest.test.kind === "failed") mailTest.reset();
     const found = problemWith(draft);
     if (found) return point(found);
     setSaving(true);
@@ -162,7 +159,7 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
       onSaved?.(next);
       onClose?.();
     } catch (error) {
-      point(problemFrom(message(error), draft));
+      point(problemFrom(message(error), draft, saved));
     }
     setSaving(false);
   };
@@ -195,7 +192,8 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
           ? () => {
               setDraft(draftOf(saved));
               setProblem(null);
-              setMailTest({ kind: "idle" });
+              mailTest.reset();
+              setDiscards((now) => now + 1);
             }
           : undefined
       }
@@ -216,10 +214,10 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
         </Row>
       </Group>
       <div ref={place("ai")} className="settings-part-place">
-        <LiveAi agent={agent} saved={saved} draft={draft} problem={problem} onAi={changeAi} remote={remote} />
+        <LiveAi key={discards} agent={agent} saved={saved} draft={draft} problem={problem} onAi={changeAi} remote={remote} />
       </div>
       <div ref={place("reports")} className="settings-part-place">
-        <ReportAi saved={saved} draft={draft} problem={problem} onReport={changeReport} remote={remote} />
+        <ReportAi key={discards} saved={saved} draft={draft} problem={problem} onReport={changeReport} remote={remote} />
       </div>
       <div ref={place("normal")} className="settings-part-place">
         <Group title="Your home">
@@ -292,7 +290,7 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
           />
         </Fold>
         <Fold {...fold("home")} now={homeNow(draft.home, ai.provider === "none")}>
-          <SecurityHome agent={agent} saved={saved.home} home={draft.home} noAi={ai.provider === "none"} cameras={cameras} problem={problem} onHome={(part) => change({ home: { ...draft.home, ...part } })} />
+          <SecurityHome key={discards} agent={agent} saved={saved.home} home={draft.home} noAi={ai.provider === "none"} cameras={cameras} problem={problem} onHome={(part) => change({ home: { ...draft.home, ...part } })} />
         </Fold>
         <Fold {...fold("delivery")} now={deliveryNow(draft)}>
           <SecurityDelivery
@@ -302,7 +300,6 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
             report={report}
             onReport={changeReport}
             mailTest={mailTest}
-            onMailTest={testMail}
             problem={problem}
             remote={remote}
           />

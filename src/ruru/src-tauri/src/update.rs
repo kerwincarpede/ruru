@@ -32,6 +32,8 @@ impl<T> Default for Pending<T> {
     }
 }
 
+const CHECK_AGAIN: &str = "Check for updates again.";
+
 impl<T> Pending<T> {
     fn lock(&self) -> MutexGuard<'_, Option<(UpdateChannel, T)>> {
         self.0
@@ -46,10 +48,10 @@ impl<T> Pending<T> {
     fn take(&self, channel: UpdateChannel) -> Result<T, String> {
         let found = self.lock().take();
         let Some((checked, update)) = found else {
-            return Err("There is no update to install. Check for updates again.".into());
+            return Err(format!("There is no update to install. {CHECK_AGAIN}"));
         };
         if checked != channel {
-            return Err("The update channel changed. Check for updates again.".into());
+            return Err(format!("The update channel changed. {CHECK_AGAIN}"));
         }
         Ok(update)
     }
@@ -254,7 +256,7 @@ impl Relaunch for AppRelaunch<'_> {
         let (_, update) = self
             .update
             .as_ref()
-            .ok_or("There is no update to install. Check for updates again.")?;
+            .ok_or_else(|| format!("There is no update to install. {CHECK_AGAIN}"))?;
         update
             .install(bytes)
             .map_err(|err| format!("The update could not be installed: {err}"))
@@ -585,22 +587,15 @@ mod tests {
     #[test]
     fn a_pending_update_is_taken_once_and_only_on_its_channel() {
         let pending = Pending::default();
-        assert!(
-            pending
-                .take(UpdateChannel::Stable)
-                .unwrap_err()
-                .contains("no update")
-        );
+        let empty = pending.take(UpdateChannel::Stable).unwrap_err();
+        assert!(empty.contains("no update") && empty.contains(CHECK_AGAIN));
         pending.keep(UpdateChannel::Stable, Some("1.0.0"));
         assert_eq!(pending.take(UpdateChannel::Stable), Ok("1.0.0"));
         assert!(pending.take(UpdateChannel::Stable).is_err());
         pending.keep(UpdateChannel::Edge, Some("1.1.0"));
-        assert!(
-            pending
-                .take(UpdateChannel::Stable)
-                .unwrap_err()
-                .contains("channel changed")
-        );
+        let moved = pending.take(UpdateChannel::Stable).unwrap_err();
+        assert!(moved.contains("channel changed") && moved.contains(CHECK_AGAIN));
+        assert!(include_str!("../../src/app/updates.ts").contains(CHECK_AGAIN));
         pending.keep(UpdateChannel::Stable, Some("1.0.0"));
         pending.keep(UpdateChannel::Stable, None);
         assert!(pending.take(UpdateChannel::Stable).is_err());

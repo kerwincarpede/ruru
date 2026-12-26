@@ -10,7 +10,7 @@ import Incidents from "./incidents/Incidents";
 import Shell from "./Shell";
 
 function elsewhere({ page, incident, over }: Visit, linked: boolean): string | null {
-  if (linked) return over && incident ? incidentAddress(incident) : null;
+  if (linked) return (over || page !== "incidents") && incident ? incidentAddress(incident) : null;
   if (over?.kind === "settings") return INCIDENTS;
   return !over && (page === "home" || page === "wall") ? INCIDENTS : null;
 }

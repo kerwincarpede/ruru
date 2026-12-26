@@ -79,7 +79,7 @@ function pieces(draft: SecurityDraft): Record<"switch" | Exclude<Part, "sent" | 
   return {
     switch: draft.enabled,
     watch: [draft.analysis, draft.everyCamera || [...draft.chosen].sort(), draft.alerts, draft.detections],
-    home: homeInput({ ...draft.home, entities: [...draft.home.entities].sort(), chosen: [...draft.home.chosen].sort() }),
+    home: [homeInput({ ...draft.home, entities: [...draft.home.entities].sort(), chosen: [...draft.home.chosen].sort() }), draft.home.everyCamera],
     ai: aiInput(ai),
     reports: [own, report.review, reviewer],
     normal: ai.normal,
@@ -141,25 +141,29 @@ const SIGNS: [RegExp, Part, string?][] = [
   [/\bdays\b/i, "keep", "report-keep"],
 ];
 
-const AI_SIGNS: [RegExp, (choice: AiChoice) => boolean, string][] = [
+const AI_SIGNS: [RegExp, (choice: AiChoice, keySaved: boolean) => boolean, string][] = [
   [/Ollama URL/i, ({ provider, url }) => provider === "ollama" && !/^https?:\/\/./.test(url.trim()), "url"],
   [/\bmodel\b/i, ({ provider, model }) => provider !== "none" && !model.trim(), "model"],
-  [/API key/i, ({ provider, key }) => (provider === "openai" || provider === "openrouter") && !key, "key"],
+  [/API key/i, ({ provider, key }, keySaved) => (provider === "openai" || provider === "openrouter") && !key && !keySaved, "key"],
 ];
 
-function aiProblem(message: string, { ai, report }: SecurityDraft): Problem | null {
+function aiProblem(message: string, { ai, report }: SecurityDraft, saved?: SecurityAgent): Problem | null {
   const sign = AI_SIGNS.find(([words]) => words.test(message));
-  if (!sign) return /\bAI\b|\bmodel\b|\bkey\b|Ollama/i.test(message) ? { part: "ai", message } : null;
+  const forReports = /^Reports:\s*/i.test(message);
+  if (!sign) return /\bAI\b|\bmodel\b|\bkey\b|Ollama/i.test(message) ? { part: forReports ? "reports" : "ai", message } : null;
   const [, lacks, field] = sign;
-  const [live, own] = [lacks(ai), report.ai !== null && lacks(report.ai)];
+  if (forReports) return { part: "reports", field: `report-ai-${field}`, message };
+  const liveSaved = Boolean(saved && saved.aiKeySaved && ai.provider === saved.aiProvider);
+  const reportSaved = Boolean(saved && saved.report.aiKeySaved && report.ai?.provider === saved.report.aiProvider);
+  const [live, own] = [lacks(ai, liveSaved), report.ai !== null && lacks(report.ai, reportSaved)];
   if (own && !live) return { part: "reports", field: `report-ai-${field}`, message };
   return live && !own ? { part: "ai", field: `security-ai-${field}`, message } : { part: "ai", message };
 }
 
-export function problemFrom(message: string, draft: SecurityDraft): Problem {
+export function problemFrom(message: string, draft: SecurityDraft, saved?: SecurityAgent): Problem {
   const known = SIGNS.find(([sign]) => sign.test(message));
   if (known) return { part: known[1], field: known[2], message };
-  return aiProblem(message, draft) ?? { part: null, message };
+  return aiProblem(message, draft, saved) ?? { part: null, message };
 }
 
 const and = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);

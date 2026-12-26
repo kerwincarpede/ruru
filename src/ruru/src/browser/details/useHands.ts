@@ -30,6 +30,10 @@ interface Hands {
 export function useHands({ area, token, first, last, onTurn }: Hands) {
   const [seen, setSeen] = useState<{ token: string; view: View }>({ token, view: WHOLE });
   const now = useRef(seen);
+  if (seen.token !== token) setSeen({ token, view: WHOLE });
+  useEffect(() => {
+    if (now.current.token !== token) now.current = { token, view: WHOLE };
+  }, [token]);
   const [swiped, setSwiped] = useState(0);
   const [held, setHeld] = useState(false);
   const hand = useRef<Hand>({ points: new Map(), from: { x: 0, y: 0, at: 0 }, moved: false, pinched: false, tapped: null });
@@ -65,6 +69,7 @@ export function useHands({ area, token, first, last, onTurn }: Hands) {
     latest.current = {
       onWheel: (event) => {
         event.preventDefault();
+        if (event.deltaY === 0) return;
         zoomBy(event.deltaY < 0 ? 1.2 : 1 / 1.2, middleOf({ x: event.clientX, y: event.clientY }));
       },
       onKey: (event) => {
@@ -128,7 +133,7 @@ export function useHands({ area, token, first, last, onTurn }: Hands) {
     if (!points.delete(event.pointerId) || points.size > 0) return;
     setHeld(false);
     setSwiped(0);
-    if (event.type === "pointercancel") return;
+    if (event.type === "pointercancel" || event.type === "lostpointercapture") return;
     const at = { x: event.clientX, y: event.clientY };
     if (!moved && !pinched) {
       const again = tapped && event.timeStamp - tapped.at < TWICE_MS && Math.hypot(at.x - tapped.x, at.y - tapped.y) < NEAR;
@@ -140,5 +145,5 @@ export function useHands({ area, token, first, last, onTurn }: Hands) {
     const by = turned(at.x - from.x, event.timeStamp - from.at, area.current?.clientWidth ?? 0);
     if (by !== 0) onTurn(by);
   };
-  return { view, swiped, held, close, toggle: () => toggle(), handlers: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp } };
+  return { view, swiped, held, close, toggle: () => toggle(), handlers: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp, onLostPointerCapture: onPointerUp } };
 }

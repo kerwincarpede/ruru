@@ -42,7 +42,9 @@ interface SecurityReportsProps {
 
 export default function SecurityReports({ agent, onReports, remote = false }: SecurityReportsProps) {
   const [reports, setReports] = useState<ReportItem[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [opened, setOpened] = useState<{ report: ReportItem; html: string } | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
@@ -50,32 +52,41 @@ export default function SecurityReports({ agent, onReports, remote = false }: Se
   const [minutes, setMinutes] = useState(String(agent.report.minutes));
   const [expecting, setExpecting] = useState(false);
   const [all, setAll] = useState(false);
-  const active = useRef(true);
+  const pending = useRef<symbol | null>(null);
 
-  const refresh = useCallback(
-    () =>
-      securityReports()
-        .then((found) => {
-          if (!active.current) return;
+  const refresh = useCallback(() => {
+    const request = Symbol();
+    pending.current = request;
+    return securityReports()
+      .then(
+        (found) => {
+          if (pending.current !== request) return;
+          setLoadError(null);
           setReports(found);
           onReports(found);
-        })
-        .catch((error: unknown) => active.current && setProblem(message(error))),
-    [onReports],
-  );
+        },
+        (error: unknown) => {
+          if (pending.current === request) setLoadError(message(error));
+        },
+      )
+      .finally(() => {
+        if (pending.current === request) pending.current = null;
+      });
+  }, [onReports]);
 
   useEffect(() => {
-    active.current = true;
     void refresh();
     return () => {
-      active.current = false;
+      pending.current = null;
     };
   }, [refresh]);
 
   const writing = expecting || (reports?.some((report) => !report.finished) ?? false);
   useEffect(() => {
     if (!writing) return;
-    const interval = window.setInterval(() => void refresh(), REFRESH_MS);
+    const interval = window.setInterval(() => {
+      if (!pending.current) void refresh();
+    }, REFRESH_MS);
     return () => window.clearInterval(interval);
   }, [writing, refresh]);
   useEffect(() => {
@@ -85,12 +96,16 @@ export default function SecurityReports({ agent, onReports, remote = false }: Se
   }, [expecting]);
 
   const attempt = async (work: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
     setProblem(null);
     setNotice(null);
     try {
       await work();
     } catch (error) {
       setProblem(message(error));
+    } finally {
+      setBusy(false);
     }
   };
   const analyse = () =>
@@ -127,34 +142,40 @@ export default function SecurityReports({ agent, onReports, remote = false }: Se
     return deleting === report.id ? (
       <>
         <span>Delete it with its pictures?</span>
-        <Button kind="danger" aria-label={`Delete now: ${name}`} onClick={() => void remove(report.id)}>
+        <Button kind="danger" disabled={busy} aria-label={`Delete now: ${name}`} onClick={() => void remove(report.id)}>
           Delete
         </Button>
-        <Button aria-label={`Keep: ${name}`} onClick={() => setDeleting(null)}>
+        <Button disabled={busy} aria-label={`Keep: ${name}`} onClick={() => setDeleting(null)}>
           Keep
         </Button>
       </>
     ) : (
       <>
         {opened === null && (
-          <Button aria-label={`Open: ${name}`} disabled={!report.finished} onClick={() => void open(report)}>
+          <Button aria-label={`Open: ${name}`} disabled={busy || !report.finished} onClick={() => void open(report)}>
             Open
           </Button>
         )}
-        <Button kind="flat" aria-label={`${exporting}: ${name}`} disabled={!report.finished} onClick={() => void save(report)}>
+        <Button kind="flat" aria-label={`${exporting}: ${name}`} disabled={busy || !report.finished} onClick={() => void save(report)}>
           {exporting}
         </Button>
-        <Button kind="flat" className="settings-remove" aria-label={`Delete: ${name}`} onClick={() => setDeleting(report.id)}>
+        <Button kind="flat" className="settings-remove" disabled={busy} aria-label={`Delete: ${name}`} onClick={() => setDeleting(report.id)}>
           Delete
         </Button>
       </>
     );
   };
 
-  const messages = (notice || problem) && (
+  const messages = (notice || problem || loadError) && (
     <Row stacked>
       <div aria-live="polite">{notice && <p>{notice}</p>}</div>
       {problem && <Wrong>{problem}</Wrong>}
+      {loadError && (
+        <>
+          <Wrong>{loadError}</Wrong>
+          <Button disabled={busy} onClick={() => void attempt(refresh)}>Try again</Button>
+        </>
+      )}
     </Row>
   );
   if (opened) {
@@ -162,6 +183,7 @@ export default function SecurityReports({ agent, onReports, remote = false }: Se
       <>
         <div className="settings-actions">
           <Button
+            disabled={busy}
             icon="chevron-left"
             onClick={() => {
               setOpened(null);
@@ -209,9 +231,21 @@ export default function SecurityReports({ agent, onReports, remote = false }: Se
       {messages}
       <h5 className="settings-sub">Make one now</h5>
       <SelectRow id="report-target" label="Cameras to analyse" value={target} options={agent.report.targets.map((choice) => ({ value: choice, label: targetLabel(choice) }))} onChange={setTarget} />
-      <FieldRow id="report-minutes" label="Last minutes" size="short" inputMode="numeric" value={minutes} onChange={setMinutes} />
+      <FieldRow
+        id="report-minutes"
+        label="Last minutes"
+        size="short"
+        inputMode="numeric"
+        value={minutes}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          if (running) void analyse();
+        }}
+        onChange={setMinutes}
+      />
       <div className="settings-actions">
-        <Button disabled={!running} onClick={() => void analyse()}>
+        <Button disabled={busy || !running} onClick={() => void analyse()}>
           Analyse recent events
         </Button>
         {!running && <span>Turn on the security agent and save first.</span>}

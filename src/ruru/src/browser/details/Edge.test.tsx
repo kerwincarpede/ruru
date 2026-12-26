@@ -103,8 +103,20 @@ describe("the edge of the details", () => {
     expect(width()).toBe("600px");
     fireEvent.doubleClick(edge());
     expect(width()).toBe("");
+    expect(edge()).toHaveAttribute("aria-valuenow", String(DETAILS));
     await again();
     expect(width()).toBe("");
+  });
+
+  it("releases resizing when pointer capture is lost", async () => {
+    await showScene();
+    drag(900, 800);
+    expect(scene()).toHaveAttribute("data-resizing");
+    fireEvent.lostPointerCapture(edge(), { pointerId: 1 });
+    expect(scene()).not.toHaveAttribute("data-resizing");
+    expect(window.localStorage.getItem("ruru.details.width")).toBe("484");
+    fireEvent.pointerMove(edge(), { pointerId: 1, clientX: 600 });
+    expect(width()).toBe("484px");
   });
 
   it("is only there where the details lie beside the picture", async () => {

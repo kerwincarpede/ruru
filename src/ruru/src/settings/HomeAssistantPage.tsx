@@ -3,6 +3,7 @@ import { saveMqtt, testMqtt, type MqttInput, type MqttSettings, type Settings } 
 import { CheckRow, FieldRow, Group, SwitchRow } from "./rows";
 import { message } from "./securityText";
 import SettingsForm from "./SettingsForm";
+import { useConnectionTest } from "./useConnectionTest";
 
 interface HomeAssistantPageProps {
   mqtt: MqttSettings;
@@ -14,8 +15,6 @@ interface HomeAssistantPageProps {
 
 const PLAIN_PORT = 1883;
 const TLS_PORT = 8883;
-
-type Test = { kind: "idle" } | { kind: "testing" } | { kind: "ok"; address: string } | { kind: "failed"; message: string };
 
 interface Problem {
   field: string | null;
@@ -49,7 +48,7 @@ export default function HomeAssistantPage({ mqtt, onSaved, onClose, onDiscard, r
   const [password, setPassword] = useState<string | null>(null);
   const [discoveryPrefix, setDiscoveryPrefix] = useState(mqtt.discoveryPrefix);
   const [frigatePrefix, setFrigatePrefix] = useState(mqtt.frigatePrefix);
-  const [test, setTest] = useState<Test>({ kind: "idle" });
+  const { test, run, reset } = useConnectionTest<string>();
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const form = useRef<HTMLFormElement>(null);
@@ -84,7 +83,7 @@ export default function HomeAssistantPage({ mqtt, onSaved, onClose, onDiscard, r
     <T,>(set: (value: T) => void) =>
     (value: T) => {
       set(value);
-      setTest({ kind: "idle" });
+      reset();
       setProblem(null);
     };
   const input = (): MqttInput | null => {
@@ -96,13 +95,10 @@ export default function HomeAssistantPage({ mqtt, onSaved, onClose, onDiscard, r
   const runTest = async () => {
     const value = input();
     if (!value) return setProblem(BAD_PORT);
-    setTest({ kind: "testing" });
-    try {
+    await run(async () => {
       await testMqtt(value, password || null);
-      setTest({ kind: "ok", address: `${value.host.trim()}:${value.port}` });
-    } catch (error) {
-      setTest({ kind: "failed", message: message(error) });
-    }
+      return `${value.host.trim()}:${value.port}`;
+    });
   };
 
   const save = async () => {
@@ -157,7 +153,7 @@ export default function HomeAssistantPage({ mqtt, onSaved, onClose, onDiscard, r
             button="Test connection"
             busy={test.kind === "testing" && "Testing…"}
             disabled={!host.trim()}
-            well={test.kind === "ok" && `Connected to the broker at ${test.address}.`}
+            well={test.kind === "ok" && `Connected to the broker at ${test.value}.`}
             failed={test.kind === "failed" ? test.message : null}
             onRun={() => void runTest()}
           />

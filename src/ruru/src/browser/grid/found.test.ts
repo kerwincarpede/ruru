@@ -53,10 +53,17 @@ describe("finding an incident", () => {
 });
 
 describe("what one can choose", () => {
+  it("offers each day of an overnight incident even if no other one started that day", () => {
+    const overnight = [items[1]];
+    const days = dayOptions(overnight, "any", now).slice(1);
+    expect(days.map(({ value }) => value)).toEqual([dateValue(at(4)), dateValue(at(3))]);
+    for (const { value } of days) expect(found(overnight, { ...ALL, day: value }, now)).toEqual(overnight);
+  });
+
   it("offers the cameras and days there are, and keeps a chosen one that is gone", () => {
     expect(cameraOptions(items, "any").map(({ label }) => label)).toEqual(["Any camera", "Driveway", "Front gate", "Yard"]);
     expect(cameraOptions(items, "side_door").map(({ label }) => label)).toContain("Side door");
-    expect(dayOptions(items, "any", now).map(({ label }) => label)).toEqual(["Any day", "Yesterday", "Sat 3 Jan"]);
+    expect(dayOptions(items, "any", now).map(({ label }) => label)).toEqual(["Any day", "Today", "Yesterday", "Sun 4 Jan", "Sat 3 Jan"]);
     expect(dayOptions(items, "2025-12-30", now).at(-1)).toEqual({ value: "2025-12-30", label: "30 Dec 2025" });
   });
 

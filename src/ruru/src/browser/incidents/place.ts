@@ -338,7 +338,7 @@ export function createPlace({ detailOf, moved, panel = false }: Outside) {
       if (pass.length === 0) return false;
       passed = new Set(pass.map(({ id }) => id));
       if (passed.has(state.id ?? "")) change({ kind });
-      else move({ kind, id: pass[0].id, at: null, camera: null, ...still });
+      else move({ kind, id: pass[0].id, at: null, camera: null, watching: true, ...still });
       return true;
     },
   };

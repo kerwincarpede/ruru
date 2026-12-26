@@ -7,6 +7,7 @@ const WHEEL_STEP = 50;
 const WHEEL_REST = 220;
 const TAP_MS = 280;
 const TAP_NEAR = 24;
+const STILL = 8;
 const STEP = 60;
 const STEP_PHONE = 44;
 
@@ -35,6 +36,7 @@ export function useHands(box: RefObject<HTMLElement | null>, moved: RefObject<HT
     let view: View = WHOLE;
     let from = 0;
     let turning = false;
+    let start: Spot | null = null;
     let tap: (Spot & { time: number }) | null = null;
     let wheel = 0;
     let wheeled = 0;
@@ -63,7 +65,10 @@ export function useHands(box: RefObject<HTMLElement | null>, moved: RefObject<HT
         if (event.button !== 0 || (event.pointerType === "touch" && event.clientX < EDGE)) return;
         if (event.target instanceof Element && event.target.closest("button, select, .clip, .clipwall")) return;
         root.setPointerCapture?.(event.pointerId);
-        down.set(event.pointerId, spot(event));
+        const at = spot(event);
+        down.set(event.pointerId, at);
+        start = down.size === 1 && byTouch ? at : null;
+        if (!start) tap = null;
         turning = down.size === 1 && view.scale === 1;
         from = event.clientX;
         actions.pause();
@@ -77,6 +82,7 @@ export function useHands(box: RefObject<HTMLElement | null>, moved: RefObject<HT
         if (!was) return;
         const before = [...down.values()];
         const at = spot(event);
+        if (start && Math.hypot(at.x - start.x, at.y - start.y) > STILL) start = null;
         down.set(event.pointerId, at);
         const now = [...down.values()];
         if (now.length > 1) {
@@ -108,14 +114,18 @@ export function useHands(box: RefObject<HTMLElement | null>, moved: RefObject<HT
         turning = false;
         return;
       }
-      if (!done || event.pointerType !== "touch") return;
+      if (!done || !start) {
+        tap = null;
+        return;
+      }
       const again = tap && event.timeStamp - tap.time < TAP_MS && Math.hypot(was.x - tap.x, was.y - tap.y) < TAP_NEAR;
       tap = again ? null : { ...was, time: event.timeStamp };
       if (again) twice(was);
     };
     root.addEventListener("pointerup", (event) => lift(event, true), { signal });
     root.addEventListener("pointercancel", (event) => lift(event, false), { signal });
-    root.addEventListener("dblclick", (event) => !byTouch && !(event.target as Element).closest("button, select") && twice(spot(event)), { signal });
+    root.addEventListener("lostpointercapture", (event) => lift(event, false), { signal });
+    root.addEventListener("dblclick", (event) => !byTouch && event.target instanceof Element && !event.target.closest("button, select, .clip, .clipwall") && twice(spot(event)), { signal });
     root.addEventListener(
       "wheel",
       (event) => {

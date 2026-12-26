@@ -9,6 +9,7 @@ import { heroItems, spanWidth, type WallSize } from "./dynamic";
 import type { DynamicView } from "./heroes";
 import { COLUMNS, GAP, ROW_RATIO, compactItems, fitWidth, fromGridItems, gridHeight, gridRows, hideCamera, rowHeight, toGridItems, wallPlacements, type GridItem } from "./layout";
 import { useLasting } from "../app/useLasting";
+import { modalOpen } from "../ui/useModal";
 import type { StreamKind } from "./streams";
 import Tile from "./Tile";
 
@@ -228,7 +229,8 @@ export default memo(function Wall({
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onMaximise?.(null);
+      if (event.key !== "Escape" || event.defaultPrevented || modalOpen() || document.querySelector('[role="menu"]')) return;
+      onMaximise?.(null);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

@@ -5,7 +5,8 @@ import Question from "../ui/Question";
 import Segments from "../ui/Segments";
 import TextField from "../ui/TextField";
 import { Wrong } from "./rows";
-import { message, type Test } from "./securityText";
+import { message } from "./securityText";
+import { useConnectionTest } from "./useConnectionTest";
 
 interface PersonDialogProps {
   person: Person | null;
@@ -33,7 +34,7 @@ export default function PersonDialog({ person, alerts, remote, onSaved, onClose 
   const [url, setUrl] = useState(person?.gotifyUrl ?? "");
   const [token, setToken] = useState("");
   const [password, setPassword] = useState("");
-  const [test, setTest] = useState<Test>({ kind: "idle" });
+  const { test, run, reset } = useConnectionTest();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -48,18 +49,9 @@ export default function PersonDialog({ person, alerts, remote, onSaved, onClose 
   };
   const changingGotify = (set: (value: string) => void) => (value: string) => {
     changing(set)(value);
-    setTest({ kind: "idle" });
+    reset();
   };
 
-  const runTest = async () => {
-    setTest({ kind: "testing" });
-    try {
-      await testPersonGotify(person?.id ?? null, gotify);
-      setTest({ kind: "ok" });
-    } catch (failure) {
-      setTest({ kind: "failed", message: message(failure) });
-    }
-  };
   const save = async () => {
     setBusy(true);
     setError(null);
@@ -120,7 +112,7 @@ export default function PersonDialog({ person, alerts, remote, onSaved, onClose 
               onChange={changingGotify(setToken)}
             />
             <div className="settings-ask-test" aria-live="polite">
-              <Button disabled={!url.trim() || (!token && !tokenSaved) || test.kind === "testing"} onClick={() => void runTest()}>
+              <Button disabled={!url.trim() || (!token && !tokenSaved) || test.kind === "testing"} onClick={() => void run(() => testPersonGotify(person?.id ?? null, gotify))}>
                 {test.kind === "testing" ? "Testing…" : "Test"}
               </Button>
               {test.kind === "ok" && <p className="settings-well">Sent. Check their phone.</p>}

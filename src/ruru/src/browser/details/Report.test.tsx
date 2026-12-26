@@ -53,6 +53,20 @@ describe("the report", () => {
     expect(where()).toHaveTextContent(`driveway ${exactClock(started + 120)}`);
   });
 
+  it("keeps the jumped moment after returning from a report opened from the incident", async () => {
+    await showScene({ read: () => [{ ...gate, report: drawn }, cat], access: "incidents" });
+    expect(where()).toHaveTextContent(`front_gate ${exactClock(started + 60)}`);
+    fireEvent.click(screen.getByRole("button", { name: "Read the report" }));
+    fireEvent.click(within(steps()[4]).getByRole("button", { name: /Opens the garage/ }));
+    await waitFor(() => expect(window.location.pathname).toBe("/incidents/1000-ab"));
+    expect(where()).toHaveTextContent(`driveway ${exactClock(started + 120)}`);
+    fireEvent.click(screen.getByRole("button", { name: "Read the report" }));
+    fireEvent.click(within(inside().getByRole("complementary", { name: "Pictures it used" })).getByRole("button", { name: new RegExp(exactClock(started)) }));
+    press("See it in the incident");
+    await waitFor(() => expect(window.location.pathname).toBe("/incidents/1000-ab"));
+    expect(where()).toHaveTextContent(`front_gate ${exactClock(started)}`);
+  });
+
   it("previews what a sentence cites", async () => {
     await read();
     const cite = inside().getAllByRole("button", { name: /^Picture 1,/ })[0];
@@ -64,6 +78,40 @@ describe("the report", () => {
     fireEvent.pointerLeave(cite);
     expect(document.querySelector(".sources-peek")).toBeNull();
     expect(inside().queryByRole("button", { name: /gone/ })).not.toBeInTheDocument();
+  });
+
+  it("flips a citation preview below near the top edge and hides it on scroll", async () => {
+    await read();
+    const cite = inside().getAllByRole("button", { name: /^Picture 1,/ })[0];
+    vi.spyOn(cite, "getBoundingClientRect").mockReturnValue({ left: 100, top: 40, bottom: 64, width: 34, right: 134, height: 24, x: 100, y: 40, toJSON: () => ({}) });
+    fireEvent.pointerEnter(cite, { pointerType: "mouse" });
+    const below = document.querySelector<HTMLElement>(".sources-peek");
+    expect(below).toHaveClass("is-below");
+    expect(below?.style.top).toBe("64px");
+    fireEvent.scroll(document.querySelector(".story-body")!);
+    expect(document.querySelector(".sources-peek")).toBeNull();
+    vi.spyOn(cite, "getBoundingClientRect").mockReturnValue({ left: 100, top: 300, bottom: 324, width: 34, right: 134, height: 24, x: 100, y: 300, toJSON: () => ({}) });
+    fireEvent.pointerEnter(cite, { pointerType: "mouse" });
+    const above = document.querySelector<HTMLElement>(".sources-peek");
+    expect(above).not.toHaveClass("is-below");
+    expect(above?.style.top).toBe("300px");
+  });
+
+  it("repositions a keyboard-focused citation preview when the browser scrolls it into view", async () => {
+    await read();
+    const cite = inside().getAllByRole("button", { name: /^Picture 1,/ })[0];
+    let rect = { left: 100, top: 600, bottom: 624, width: 34, right: 134, height: 24, x: 100, y: 600, toJSON: () => ({}) };
+    vi.spyOn(cite, "getBoundingClientRect").mockImplementation(() => rect);
+    const nativeMatches = cite.matches.bind(cite);
+    vi.spyOn(cite, "matches").mockImplementation((selector) => selector === ":focus-visible" || nativeMatches(selector));
+    fireEvent.focus(cite);
+    expect(document.querySelector<HTMLElement>(".sources-peek")?.style.top).toBe("600px");
+    rect = { left: 100, top: 320, bottom: 344, width: 34, right: 134, height: 24, x: 100, y: 320, toJSON: () => ({}) };
+    fireEvent.scroll(document.querySelector(".story-body")!);
+    expect(document.querySelector<HTMLElement>(".sources-peek")?.style.top).toBe("320px");
+    rect = { left: 100, top: -40, bottom: -16, width: 34, right: 134, height: 24, x: 100, y: -40, toJSON: () => ({}) };
+    fireEvent.scroll(document.querySelector(".story-body")!);
+    expect(document.querySelector(".sources-peek")).toBeNull();
   });
 
   it("closes when another incident is chosen", async () => {
@@ -94,6 +142,18 @@ describe("the report", () => {
     fourth.unmount();
     await read({ report: null });
     expect(inside().getByText("There is no report.")).toBeInTheDocument();
+  });
+
+  it("shows an error instead of loading forever when the incident cannot be read", async () => {
+    await showScene({
+      path,
+      open: false,
+      access: "incidents",
+      ask: () => Promise.reject(new Error("Could not read incident.")),
+    });
+    expect(await inside().findByRole("alert")).toHaveTextContent("Could not read incident.");
+    fireEvent.click(inside().getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(window.location.pathname).toBe("/incidents/1000-ab"));
   });
 });
 
@@ -214,6 +274,19 @@ describe("the larger picture", () => {
     expect(where()).toHaveTextContent(`driveway ${exactClock(started + 120)}`);
   });
 
+  it("pauses a report walk-through while inspecting a larger picture", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await read({ report: drawn });
+    press("Walk through it");
+    expect(now()).toHaveTextContent("Waits outside");
+    fireEvent.click(within(steps()[0]).getByRole("button", { name: /^Picture 1,/ }));
+    await act(() => vi.advanceTimersByTimeAsync(STEP_MS * 3));
+    expect(now()).toHaveTextContent("Waits outside");
+    press("See it in the incident");
+    await waitFor(() => expect(window.location.pathname).toBe("/incidents/1000-ab"));
+    expect(where()).toHaveTextContent(`front_gate ${exactClock(started)}`);
+  });
+
   it("zooms with a button, the keyboard and the wheel", async () => {
     await open();
     press("Zoom in on the picture");
@@ -228,10 +301,22 @@ describe("the larger picture", () => {
     expect(shown().style.transform).toContain("scale(1)");
     fireEvent.wheel(area(), { deltaY: -100 });
     expect(shown().style.transform).toContain("scale(1.2)");
+    fireEvent.wheel(area(), { deltaX: 80, deltaY: 0 });
+    expect(shown().style.transform).toContain("scale(1.2)");
     key("-");
     key("x");
     press("Close");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("resets zoom when navigating away and back to a picture", async () => {
+    await open();
+    press("Zoom in on the picture");
+    expect(shown().style.transform).toContain("scale(2.5)");
+    press("Next picture");
+    expect(shown().style.transform).toContain("scale(1)");
+    press("Previous picture");
+    expect(shown().style.transform).toContain("scale(1)");
   });
 
   it("turns with a swipe, and zooms with a double tap or two fingers", async () => {

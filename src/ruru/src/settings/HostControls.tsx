@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import {
   approveHostReboot,
   authoriseHostReboot,
@@ -13,6 +13,7 @@ import Button from "../ui/Button";
 import PasswordDialog from "./PasswordDialog";
 import { CheckRow, FieldRow, Group, Note, Row, Standing, SwitchRow, Wrong } from "./rows";
 import { message } from "./securityText";
+import { poll } from "./poll";
 
 type Action = "test" | "enable" | "disable" | "toggle-reboot" | "authorise-reboot";
 
@@ -26,13 +27,17 @@ export default function HostControls({ mqttEnabled, remote = false, onStatus }: 
   const [approving, setApproving] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [status, showStatus] = useState<HostControlsStatus>();
-  const setStatus = useCallback(
-    (next: HostControlsStatus) => {
-      showStatus(next);
-      onStatus?.(next);
-    },
-    [onStatus],
-  );
+  const [loadError, setLoadError] = useState<string>();
+  const statusCallback = useRef(onStatus);
+  useEffect(() => {
+    statusCallback.current = onStatus;
+  });
+  const setStatus = useCallback((next: HostControlsStatus) => {
+    setLoadError(undefined);
+    showStatus(next);
+    if (next.connected) setRestarting(false);
+    statusCallback.current?.(next);
+  }, []);
   const [setup, setSetup] = useState(false);
   const [shared, setShared] = useState(true);
   const [username, setUsername] = useState("");
@@ -43,28 +48,16 @@ export default function HostControls({ mqttEnabled, remote = false, onStatus }: 
   const [tested, setTested] = useState(false);
 
   useEffect(() => {
-    let active = true;
-    const refresh = async () => {
-      try {
-        const next = await hostControlsStatus();
-        if (active) setStatus(next);
-      } catch {
-      }
-    };
-    if (busy === undefined) void refresh();
-    const interval = window.setInterval(() => {
-      if (busy === undefined) void refresh();
-    }, 3000);
-    return () => {
-      active = false;
-      window.clearInterval(interval);
-    };
+    if (busy !== undefined) return;
+    return poll(hostControlsStatus, 3000, setStatus, (failure) => setLoadError(message(failure)));
   }, [busy, setStatus]);
 
   if (!status || !(status.supported || status.enabled || status.cleanupPending)) {
     return (
       <div className="settings-pane">
-        <div className="settings-groups">{status && <Note>Host controls need Ruru’s Ubuntu .deb and a GNOME Wayland desktop.</Note>}</div>
+        <div className="settings-groups">
+          {loadError ? <Wrong>{loadError}</Wrong> : <Note>{status ? "Host controls need Ruru’s Ubuntu .deb and a GNOME Wayland desktop." : "Loading…"}</Note>}
+        </div>
       </div>
     );
   }
@@ -85,6 +78,9 @@ export default function HostControls({ mqttEnabled, remote = false, onStatus }: 
         case "enable":
           await enableHostControls(credentials, consent);
           setPassword("");
+          setSetup(false);
+          setConsent(false);
+          setLoadError(undefined);
           setRestarting(true);
           break;
         case "toggle-reboot":
@@ -126,7 +122,7 @@ export default function HostControls({ mqttEnabled, remote = false, onStatus }: 
     setTested(false);
   };
   const working = busy !== undefined;
-  const problem = error ?? status.message;
+  const problem = error ?? (restarting ? undefined : loadError) ?? status.message;
 
   return (
     <div className="settings-pane">
@@ -192,7 +188,7 @@ export default function HostControls({ mqttEnabled, remote = false, onStatus }: 
                 <span>Control the display and see or change Ruru’s running state in Home Assistant even when the wall is closed.</span>
               </div>
               {!setup && (
-                <Button disabled={!mqttEnabled} onClick={() => setSetup(true)}>
+                <Button disabled={!mqttEnabled || restarting} onClick={() => setSetup(true)}>
                   Enable host controls
                 </Button>
               )}

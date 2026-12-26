@@ -6,6 +6,7 @@ import { exactClock } from "../../app/times";
 import { message } from "../../settings/securityText";
 import Button, { IconButton } from "../../ui/Button";
 import { clipAddress, playOf } from "../incidentData";
+import { useVisit } from "../history";
 import { useKeys } from "../keys";
 import PlayBar from "./PlayBar";
 import { CLIP_BEFORE } from "./reel";
@@ -29,11 +30,13 @@ interface ClipProps {
 }
 
 export default function Clip({ id, event, ended, count, through, ahead, speed, onSpeed, onThrough, onNext, onClose }: ClipProps) {
+  const { report } = useVisit();
   const [address] = useState(() => clipAddress(id, event, playOf(event, ended)));
   const [attempt, setAttempt] = useState(0);
   const [ready, setReady] = useState(false);
   const [failure, setFailure] = useState<{ text: string; gone: boolean } | null>(null);
-  const [playing, setPlaying] = useState(true);
+  const [playing, setPlaying] = useState(!report);
+  if (report && playing) setPlaying(false);
   const [{ now, length }, setTime] = useState({ now: 0, length: 0 });
   const video = useRef<HTMLVideoElement>(null);
 
@@ -50,6 +53,10 @@ export default function Clip({ id, event, ended, count, through, ahead, speed, o
     return () => asked.abort();
   }, [address, attempt, onClose]);
 
+  useEffect(() => {
+    if (report) video.current?.pause();
+  }, [report, ready]);
+
   const settled = ready || failure !== null;
   useEffect(() => {
     if (!settled) return;
@@ -63,7 +70,7 @@ export default function Clip({ id, event, ended, count, through, ahead, speed, o
     return () => asked.abort();
   }, [settled, ahead]);
 
-  const goesOn = failure !== null && through && onNext !== null;
+  const goesOn = !report && failure !== null && through && onNext !== null;
   useEffect(() => {
     if (!goesOn || !onNext) return;
     const timer = setTimeout(onNext, SKIP_MS);
@@ -97,8 +104,8 @@ export default function Clip({ id, event, ended, count, through, ahead, speed, o
     if (element.paused) void element.play()?.catch(() => {});
     else element.pause();
   };
-  usePlayKeys({ now, length, onToggle: toggle, onSeek: seek });
-  useKeys({ Escape: onClose });
+  usePlayKeys({ now, length, onToggle: toggle, onSeek: seek, on: !report });
+  useKeys({ Escape: onClose }, { on: !report });
 
   const what = `${event.what}, ${cameraLabel(event.camera)}`;
   return (
@@ -111,6 +118,7 @@ export default function Clip({ id, event, ended, count, through, ahead, speed, o
               onClick={() => {
                 setFailure(null);
                 setReady(false);
+                setPlaying(true);
                 setAttempt((before) => before + 1);
               }}
             >
@@ -123,13 +131,13 @@ export default function Clip({ id, event, ended, count, through, ahead, speed, o
           ref={video}
           src={address}
           aria-label={`Clip from ${cameraLabel(event.camera)}`}
-          autoPlay
+          autoPlay={playing}
           muted
           playsInline
           onClick={toggle}
-          onPlay={() => setPlaying(true)}
+          onPlay={(event) => (report ? event.currentTarget.pause() : setPlaying(true))}
           onPause={() => setPlaying(false)}
-          onEnded={() => through && onNext?.()}
+          onEnded={() => !report && through && onNext?.()}
           onError={() => setFailure({ text: "This browser can’t play the clip.", gone: false })}
         />
       ) : (

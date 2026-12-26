@@ -1,7 +1,8 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import SettingsDialog from "./SettingsDialog";
 import { DEFAULT_MQTT_SETTINGS, DEFAULT_WALL_OPTIONS, type Settings } from "../app/api";
+import { CHECK_UPDATES_AGAIN } from "../app/updates";
 import { mockCommands } from "../test/mockCommands";
 
 const empty: Settings = { frigateUrl: null, fullScreen: false, wall: DEFAULT_WALL_OPTIONS, updateChannel: "stable", autoUpdate: false, mqtt: DEFAULT_MQTT_SETTINGS, layouts: {}, dynamicWalls: {} };
@@ -55,6 +56,26 @@ describe("SettingsDialog", () => {
     const { field } = open({ ...empty, frigateUrl: "http://f" });
     fireEvent.submit((field as HTMLInputElement).form as HTMLFormElement);
     expect(calls).toEqual([]);
+  });
+
+  it("ignores a late connection result when another Frigate has already replied", async () => {
+    let finish = () => {};
+    let first = true;
+    mockCommands({
+      test_frigate: () => {
+        if (!first) return { version: "0.18.0", cameraCount: 3 };
+        first = false;
+        return new Promise((resolve) => (finish = () => resolve({ version: "0.17.0", cameraCount: 1 })));
+      },
+    });
+    const { field } = open({ ...empty, frigateUrl: "http://old" });
+    fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+    fireEvent.change(field, { target: { value: "http://new" } });
+    fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+    const result = "Connected to Frigate 0.18.0, with 3 cameras.";
+    expect(await screen.findByText(result)).toBeInTheDocument();
+    await act(async () => finish());
+    expect(screen.getByText(result)).toBeInTheDocument();
   });
 
   it("tests the connection and shows Frigate's version and camera count", async () => {
@@ -285,6 +306,13 @@ describe("SettingsDialog with unsaved changes", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onClose).toHaveBeenCalledOnce();
   });
+
+  it("does not ask to leave when clicking the already-open first page", () => {
+    const { field } = open({ ...empty, frigateUrl: "http://frigate:5000" });
+    fireEvent.change(field, { target: { value: "http://frigate:5001" } });
+    fireEvent.click(screen.getByRole("button", { name: "Frigate" }));
+    expect(screen.queryByRole("dialog", { name: "Leave without saving?" })).not.toBeInTheDocument();
+  });
 });
 
 describe("SettingsDialog Updates page", () => {
@@ -351,6 +379,22 @@ describe("SettingsDialog Updates page", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Install and restart" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("bad signature");
     expect(screen.getByRole("button", { name: "Install and restart" })).toBeEnabled();
+  });
+
+  it("offers Check for updates again when the pending update is no longer available", async () => {
+    mockCommands({
+      fake_update: () => null,
+      check_update: () => "0.4.0",
+      install_update: () => {
+        throw `There is no update to install. ${CHECK_UPDATES_AGAIN}`;
+      },
+    });
+    const { onUpdate } = openUpdates();
+    fireEvent.click(screen.getByRole("button", { name: "Check for updates" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Install and restart" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(CHECK_UPDATES_AGAIN);
+    expect(screen.getByRole("button", { name: "Check for updates" })).toBeEnabled();
+    expect(onUpdate).toHaveBeenLastCalledWith(null);
   });
 
   it("moving back to Stable says the version is kept until Stable passes it", async () => {

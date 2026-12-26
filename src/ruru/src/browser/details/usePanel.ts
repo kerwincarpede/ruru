@@ -48,8 +48,16 @@ export function usePanel({ linked, inline, spread, quiet }: { linked: boolean; i
     };
   }, [takes]);
 
-  const down = useDrag({ way: "down", onDrag: setMoved, onDone: () => (tall ? setTall(false) : close()) });
-  const up = useDrag({ way: "up", onDrag: (by) => setMoved(by === null ? null : -by), onDone: () => setTall(true) });
+  const down = useDrag({
+    way: "down",
+    onDrag: (by) => setMoved((now) => (by === null ? null : by > 0 || (now !== null && now >= 0) ? by : now)),
+    onDone: () => (tall ? setTall(false) : close()),
+  });
+  const up = useDrag({
+    way: "up",
+    onDrag: (by) => setMoved((now) => (by === null ? null : by > 0 || (now !== null && now <= 0) ? (by === 0 ? 0 : -by) : now)),
+    onDone: () => setTall(true),
+  });
   const aside = useDrag({ way: "right", onDrag: setMoved, onDone: close });
   const pulls = sheet && lifts;
   return {

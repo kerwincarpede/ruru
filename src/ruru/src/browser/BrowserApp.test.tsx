@@ -115,8 +115,16 @@ describe("signing in", () => {
     render(<BrowserApp />);
     const field = await screen.findByLabelText("Remote access password");
     fireEvent.change(field, { target: { value: "wrong" } });
-    press("Sign in");
+    const submit = screen.getByRole("button", { name: "Sign in" });
+    submit.focus();
+    fireEvent.click(submit);
+    const keep = screen.getByLabelText("Keep me signed in");
+    expect(keep).toBeDisabled();
+    expect(field).toHaveAttribute("readonly");
     expect(await screen.findByRole("alert")).toHaveTextContent("The password is not right.");
+    expect(keep).toBeEnabled();
+    expect(field).not.toHaveAttribute("readonly");
+    expect(field).toHaveFocus();
     expect(calls[calls.length - 1].body).toEqual({ password: "wrong", keep: true });
     fireEvent.change(field, { target: { value: "right" } });
     press("Sign in");
@@ -443,10 +451,17 @@ describe("host controls", () => {
     type("Administrator password", "admin");
     answers["confirmed/approve_host_reboot"] = () => new Failure(403, "The password is not right.");
     fireEvent.click(approve);
+    const password = screen.getByLabelText("Remote access password");
+    const administrator = screen.getByLabelText("Administrator password");
+    expect(password).toHaveAttribute("readonly");
+    expect(administrator).toHaveAttribute("readonly");
     expect(await dialog().findByRole("alert")).toHaveTextContent("The password is not right.");
-    expect(screen.getByLabelText("Administrator password")).toHaveValue("");
+    expect(administrator).toHaveValue("");
+    expect(password).not.toHaveAttribute("readonly");
+    expect(administrator).not.toHaveAttribute("readonly");
 
     type("Remote access password", "right");
+    expect(dialog().queryByRole("alert")).not.toBeInTheDocument();
     type("Administrator password", "admin");
     answers["confirmed/approve_host_reboot"] = () => ({ ...host, rebootAvailable: true, rebootCanAuthorise: false, rebootMessage: null });
     answers["command/host_controls_status"] = answers["confirmed/approve_host_reboot"];

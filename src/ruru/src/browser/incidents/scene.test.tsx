@@ -38,7 +38,7 @@ let clip: () => Response;
 let pictures: () => Response;
 let access: string;
 let made: () => Response;
-let editing: () => Response;
+let editing: () => Response | Promise<Response>;
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -89,6 +89,12 @@ const handle = () => screen.getByRole("slider", { name: "Time" });
 const stage = () => document.querySelector<HTMLElement>(".stage")!;
 const canvas = () => document.querySelector<HTMLCanvasElement>(".stage-picture")!;
 const width = (element: Element, size = 1000) => vi.spyOn(element, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, width: size, height: size, right: size, bottom: size } as DOMRect);
+
+async function showReport() {
+  act(() => window.history.pushState(null, "", "/incidents/a1/report"));
+  act(() => void window.dispatchEvent(new PopStateEvent("popstate")));
+  await pass(100);
+}
 
 const played = new Map<HTMLMediaElement, { from: number; since: number | null }>();
 let unready: string[] = [];
@@ -341,6 +347,15 @@ describe("the picture and its moments", () => {
     expect(cameras.map((camera) => camera.classList.contains("is-cut"))).toEqual([false, true]);
   });
 
+  it("pauses the pictures under an open report", async () => {
+    await open();
+    key(" ");
+    const moment = track();
+    await showReport();
+    await pass(PLAY_MS * 2);
+    expect(moment).toHaveAttribute("aria-valuenow", "1");
+  });
+
   it("plays on by itself, and pauses", async () => {
     await open();
     key(" ");
@@ -381,6 +396,34 @@ describe("hands on the picture", () => {
     touch("Down", 1, 500);
     touch("Move", 1, 565);
     await screen.findByRole("heading", { level: 1, name: /Alarm without pictures|Car outside/ });
+  });
+
+  it("does not count the end of a pan, pinch or swipe as the first tap of a double tap", () => {
+    const tap = (x: number) => {
+      touch("Down", 1, x);
+      touch("Up", 1, x);
+    };
+    touch("Down", 1, 500);
+    touch("Move", 1, 435);
+    touch("Up", 1, 435);
+    tap(435);
+    expect(scaled()).toBe("");
+
+    touch("Down", 1, 400);
+    touch("Down", 2, 500);
+    touch("Move", 2, 600);
+    touch("Up", 2, 600);
+    touch("Up", 1, 400);
+    tap(400);
+    expect(scaled()).toContain("scale(2)");
+
+    touch("Down", 1, 500);
+    touch("Move", 1, 350);
+    touch("Up", 1, 350);
+    tap(350);
+    expect(scaled()).toContain("scale(2)");
+    tap(350);
+    expect(scaled()).toBe("");
   });
 
   it("zooms with a double tap or two fingers, and moves the zoomed picture", () => {
@@ -529,6 +572,18 @@ describe("the timeline", () => {
     expect(scrollBy).not.toHaveBeenCalled();
   });
 
+  it("ignores stage zoom and full screen shortcuts while reading a report", async () => {
+    await open("/incidents/a1/report");
+    const full = vi.fn(async () => {});
+    const box = document.querySelector<HTMLElement>(".stage")!;
+    box.requestFullscreen = full;
+    key("f");
+    key("+");
+    key("=");
+    expect(full).not.toHaveBeenCalled();
+    expect(document.querySelector<HTMLElement>(".stage-picture")!.style.transform).toBe("");
+  });
+
   it("shows only alarms, and says when there is nothing to check", async () => {
     incidents = [{ ...gate, threat: "none" }, cat, empty];
     await open();
@@ -616,6 +671,16 @@ describe("a clip", () => {
       paused: { configurable: true, value: false },
     });
   };
+
+  it("pauses a clip under an open report", async () => {
+    await open();
+    press("Watch the clip: Person");
+    const element = await video("Gate");
+    runs(element, 40);
+    await showReport();
+    expect(element.pause).toHaveBeenCalled();
+    expect(element.autoplay).toBe(false);
+  });
 
   it("plays on the picture, and can be paused, moved through and sped up", async () => {
     await open();
@@ -715,7 +780,10 @@ describe("a clip", () => {
       await open();
       expect(list().getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent)).toEqual([expect.stringMatching(/^Play all 2\sclips$/), `Person, Gate, ${exactClock(now - 600)}`, `Dog, Yard, ${exactClock(now - 562)}`]);
       fireEvent.click(list().getByRole("button", { name: /^Dog, Yard/ }));
-      expect(await video("Yard")).toBeInTheDocument();
+      const clipVideo = await video("Yard");
+      expect(clipVideo).toBeInTheDocument();
+      fireEvent.doubleClick(clipVideo, { clientX: 500, clientY: 280 });
+      expect(document.querySelector(".stage")).not.toHaveAttribute("data-zoomed");
       expect(list().getByRole("button", { name: /^Dog, Yard/ })).toHaveAttribute("aria-pressed", "true");
       fireEvent.click(list().getByRole("button", { name: /^Dog, Yard/ }));
       expect(screen.queryByLabelText("Clip from Yard")).not.toBeInTheDocument();
@@ -761,6 +829,16 @@ describe("a clip", () => {
     };
 
     beforeEach(() => playVideos(30));
+
+    it("pauses all clips under an open report", async () => {
+      await playAll();
+      const first = await video("Gate");
+      expect(first.paused).toBe(false);
+      await showReport();
+      expect(first.paused).toBe(true);
+      key("f");
+      expect(document.querySelector(".clipwall")).not.toHaveClass("is-over");
+    });
 
     it("plays those of the same time side by side, skips the time between, and stops at the end", async () => {
       await playAll();
@@ -933,6 +1011,7 @@ describe("the footage", () => {
   it("shows cameras that saw the same moment side by side, on one clock", async () => {
     incidents = [{ ...filmed, footage: footage([["gate", start, start + 60], ["yard", start + 10, start + 30]]) }, cat];
     await watch();
+    vi.setTimerTickMode("manual");
     expect(bar()).toHaveAttribute("aria-valuemax", "60");
     expect(shown()).toEqual(["Gate"]);
     for (let half = 0; half < 24; half += 1) await pass(500);
@@ -947,12 +1026,27 @@ describe("the footage", () => {
     const cameras = within(screen.getByRole("group", { name: "Camera" }));
     const before = time();
     expect(before).toBeGreaterThanOrEqual(11);
+    const position = at(first);
     fireEvent.click(cameras.getByRole("button", { name: "Gate" }));
+    expect(time(), "the same moment").toBe(before);
     await pass(50);
     expect(screen.getByRole("button", { name: "Gate larger" })).toHaveAttribute("aria-pressed", "true");
-    expect(time(), "the same moment").toBe(before);
+    expect(at(player()) - position).toBeCloseTo(0.05, 2);
     await pass(20_000);
     expect(shown()).toEqual(["Gate"]);
+  });
+
+  it("keeps the footage paused when choosing a camera at the same moment", async () => {
+    incidents = [{ ...filmed, footage: footage([["gate", start, start + 60], ["yard", start, start + 60]]) }, cat];
+    await watch();
+    await goTo(10);
+    press("Pause the footage");
+    const cameras = within(screen.getByRole("group", { name: "Camera" }));
+    fireEvent.click(cameras.getByRole("button", { name: "Yard" }));
+    await pass(1000);
+    expect(screen.getByRole("button", { name: "Yard larger" })).toHaveAttribute("aria-pressed", "true");
+    expect(isPlaying()).toBe(false);
+    expect(time()).toBe(10);
   });
 
   it("shows only cameras where something was tracked, and a quiet one when it is chosen", async () => {
@@ -962,11 +1056,13 @@ describe("the footage", () => {
     await watch();
     await goTo(10);
     expect(shown()).toEqual(["Gate"]);
+    press("Pause the footage");
     fireEvent.click(within(screen.getByRole("group", { name: "Camera" })).getByRole("button", { name: "Yard" }));
     await pass(50);
     expect(shown()).toEqual(["Gate", "Yard"]);
     expect(screen.getByRole("button", { name: "Yard larger" })).toHaveAttribute("aria-pressed", "true");
     expect(time(), "the same moment").toBe(10);
+    expect(isPlaying()).toBe(false);
     await goTo(35);
     expect(shown()).toEqual(["Gate", "Yard"]);
     await goTo(48);
@@ -1036,6 +1132,23 @@ describe("the footage", () => {
     await goTo(10);
     await goTo(11);
     expect(at(player())).toBeCloseTo(11, 0);
+  });
+
+  it("seeks back to the start when replaying a short finished segment at four times the speed", async () => {
+    incidents = [{ ...filmed, footage: footage([["gate", start, start + 5]]) }, cat];
+    await watch();
+    press("Speed 1×");
+    press("Speed 2×");
+    await pass(50);
+    key("End");
+    await pass(50);
+    expect(isPlaying()).toBe(false);
+    expect(at(player())).toBeCloseTo(5, 0);
+    key(" ");
+    await pass(50);
+    expect(isPlaying()).toBe(true);
+    expect(at(player())).toBeLessThan(1);
+    expect(player().paused).toBe(false);
   });
 
   it("follows the track of the incident", async () => {
@@ -1113,9 +1226,7 @@ describe("the footage", () => {
 
   it("stops under an open report", async () => {
     await watch();
-    act(() => window.history.pushState(null, "", "/incidents/a1/report"));
-    act(() => void window.dispatchEvent(new PopStateEvent("popstate")));
-    await pass(100);
+    await showReport();
     expect(document.querySelector("video")!.paused).toBe(true);
   });
 
@@ -1332,6 +1443,27 @@ describe("the footage", () => {
       expect(screen.getAllByText(/^Choose an AI/)).not.toHaveLength(0);
       more();
       expect(screen.getByRole("menuitem", { name: "Make AI cut" })).toBeInTheDocument();
+    });
+
+    it("keeps Make AI cut hidden for that incident across incident switches while running", async () => {
+      let finish: (response: Response) => void = () => {};
+      editing = () => new Promise<Response>((resolve) => (finish = resolve));
+      await watch();
+      more();
+      pick("Make AI cut");
+      await pass(50);
+      fireEvent.click(screen.getByRole("button", { name: "Older incident" }));
+      await pass(400);
+      fireEvent.click(screen.getByRole("button", { name: "Newer incident" }));
+      await pass(400);
+      more();
+      expect(screen.queryByRole("menuitem", { name: /^Make AI cut/ })).not.toBeInTheDocument();
+      more();
+      incidents = [{ ...filmed, edit }, cat];
+      await act(async () => finish(new Response(JSON.stringify(incidents[0]))));
+      await pass(50);
+      more();
+      expect(screen.getByRole("menuitem", { name: "Make AI cut again" })).toBeInTheDocument();
     });
   });
 

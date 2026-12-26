@@ -36,6 +36,28 @@ describe("the details read so far", () => {
     expect(details.get("a").error).toBeNull();
   });
 
+  it("ignores an older refresh after making a video or deleting an incident", async () => {
+    const details = createDetails(ask);
+    const old = details.load("a");
+    const gone = details.load("b");
+    details.replace(incidentDetail({ id: "a", video: "making" }));
+    details.forget("b");
+    await Promise.all([old, gone]);
+    expect(details.get("a").detail?.video).toBe("making");
+    expect(details.get("b").detail).toBeNull();
+  });
+
+  it("keeps a newer refresh when an outdated request fails", async () => {
+    const details = createDetails(ask);
+    ask.mockRejectedValueOnce(new Error("Offline"));
+    const old = details.load("a");
+    details.replace(incidentDetail({ id: "a", video: "making" }));
+    const fresh = details.load("a");
+    await expect(old).rejects.toThrow("Offline");
+    await fresh;
+    expect(details.get("a")).toMatchObject({ detail: { id: "a", video: null }, error: null });
+  });
+
   it("forgets one that was deleted", async () => {
     const details = createDetails(ask);
     await Promise.all([details.load("a"), details.load("b")]);

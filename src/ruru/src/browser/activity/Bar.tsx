@@ -73,6 +73,9 @@ function Track({ player, timeAt, map, marks, onMove }: Omit<BarProps, "still">) 
     if (width > 0) player.seek(((event.clientX - left) / width) * map.total);
   };
   const held = useRef<number | null>(null);
+  const release = (event: PointerEvent<HTMLDivElement>) => {
+    if (held.current === event.pointerId) held.current = null;
+  };
   const onKeyDown = (event: KeyboardEvent) => {
     const { play } = player.now();
     const to = { PageUp: play + map.total * LEAP, PageDown: play - map.total * LEAP }[event.key];
@@ -101,8 +104,9 @@ function Track({ player, timeAt, map, marks, onMove }: Omit<BarProps, "still">) 
         go(event);
       }}
       onPointerMove={(event) => held.current === event.pointerId && go(event)}
-      onPointerUp={() => (held.current = null)}
-      onPointerCancel={() => (held.current = null)}
+      onPointerUp={release}
+      onPointerCancel={release}
+      onLostPointerCapture={release}
     >
       <div ref={fill} className="activity-track-fill" />
       {marks}
