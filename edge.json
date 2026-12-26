@@ -1,26 +1,32 @@
 {
-  "version": "0.40.2",
-  "notes": "- Turn Threat detected on when the AI confirms someone while Incident analysis is on",
-  "pub_date": "2026-12-25T23:06:15Z",
+  "version": "0.40.3",
+  "notes": "- Resolve usability bugs across settings and browser views",
+  "pub_date": "2026-12-26T05:54:12Z",
   "platforms": {
     "linux-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2dJUDFwZG8rYTI3VXd5L0RVMGVGNW51RGhwY3lMSEVsNkZCYjVtYnVuMmpFRW5XdVFwcitOajM3OFdTblBYaGRFNlpuS2FTSXhmS2cydW5zeW1iR2dVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjM5OTQ3CWZpbGU6UnVydV8wLjQwLjJfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjQwLjIKTEljcXdCVnJFMDlRMmVQK01RU1ZjUFpQTWFMbFJGeXg1ODdJMHVKQmFWanJ5RU9RcE1aRTk2ZVN5YjRMUXdrRjVCSEpUVE5hRnB5ZndHSTJGdEhTQkE9PQo=",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.40.2/Ruru_0.40.2_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK29OSi9GamZObW1ETitoYXBpZHdIOFJUa0pQUVFWWjhwN3NEKzZaSE5SYnFuMENxWldDd0NURG8vL0JIZXVHaWZmNjNwd203VW8xK0N0ekloMnA5dWd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjY0NDA5CWZpbGU6UnVydV8wLjQwLjNfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjQwLjMKS0l5K05KaFpvME5zNlFXQjdLcVorb05VM3ZJV3lKdEV3Z3NDRk01cUFxK1ExMVU3d3Y4MXNYc29NYUYwM2Y4WFJzOTZXRnVwVzBzeEV1OXJHMEFZRHc9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.40.3/Ruru_0.40.3_amd64.AppImage"
     },
     "linux-x86_64-appimage": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2dJUDFwZG8rYTI3VXd5L0RVMGVGNW51RGhwY3lMSEVsNkZCYjVtYnVuMmpFRW5XdVFwcitOajM3OFdTblBYaGRFNlpuS2FTSXhmS2cydW5zeW1iR2dVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjM5OTQ3CWZpbGU6UnVydV8wLjQwLjJfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjQwLjIKTEljcXdCVnJFMDlRMmVQK01RU1ZjUFpQTWFMbFJGeXg1ODdJMHVKQmFWanJ5RU9RcE1aRTk2ZVN5YjRMUXdrRjVCSEpUVE5hRnB5ZndHSTJGdEhTQkE9PQo=",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.40.2/Ruru_0.40.2_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK29OSi9GamZObW1ETitoYXBpZHdIOFJUa0pQUVFWWjhwN3NEKzZaSE5SYnFuMENxWldDd0NURG8vL0JIZXVHaWZmNjNwd203VW8xK0N0ekloMnA5dWd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjY0NDA5CWZpbGU6UnVydV8wLjQwLjNfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjQwLjMKS0l5K05KaFpvME5zNlFXQjdLcVorb05VM3ZJV3lKdEV3Z3NDRk01cUFxK1ExMVU3d3Y4MXNYc29NYUYwM2Y4WFJzOTZXRnVwVzBzeEV1OXJHMEFZRHc9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.40.3/Ruru_0.40.3_amd64.AppImage"
     },
     "linux-x86_64-deb": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2tGOGtrcmFveXFodFBJRXB3V0E1SXU2Q2RRMDUvYitwK2N5aVdOVVJQUXcrZmp4NmNiOVVlNWZMNXIrRFgrQVJmL0d4QStkL1dxTjFOYW9Gbzd5RFFBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjM5OTQ3CWZpbGU6UnVydV8wLjQwLjJfYW1kNjQuZGViCXZlcnNpb246MC40MC4yCk1YZ2RweXlVMW5jUDJRZG9SZi96RXhrbEhITXBORUhwTmNROVpRME5qeFlYWGhSSmJ5LzFyRnZZM2Fkc2tJT0RYWXFSUFpKb2cyMDM1bzhpb21sUERnPT0K",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.40.2/Ruru_0.40.2_amd64.deb"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2xZekVuNnBER1lGYVMzbHlqb0pRRjNCdEJPdkN3T2tUQUhPT0xFT1lmcGZUMm5sMHdTaGlhcjExdHpDWFhnZEIzT1Zqemp5a2p5OTM4Vkp3c3JYZVFZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjY0NDA5CWZpbGU6UnVydV8wLjQwLjNfYW1kNjQuZGViCXZlcnNpb246MC40MC4zCmV2REFaL2RhNFdDbVo2S243TkFDWEtqMTJuem1Fd2NnSHRRM1ZtQWJWV2pmMjBmdHNEdzlsQ1VkOGtEZDJvN3RaeUhFQTFkQTZIWUFIOUhBaVNuL0N3PT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.40.3/Ruru_0.40.3_amd64.deb"
     },
     "linux-x86_64-rpm": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3NlNlNod0JmcWxGemVFZkNqa2dMRWlhTEtqeE1iSlRvSmNPOFBuemRVcjVuKzBwQWVKdm1pZ0p3L3dFaGJGNkZLL1p2OC8rOWNBZ0VWcGQ2Y1FFUXd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjM5OTQ3CWZpbGU6UnVydS0wLjQwLjItMS54ODZfNjQucnBtCXZlcnNpb246MC40MC4yCjFwZE1ZQ2JGSHQvWldGOXBxbHB0bnkxSUNkemNna21RcVNGUkVDS1IzTlRnOGNrL2tUUU1hZ0RIQW9yV2h2NU5YWEdWUXBsK3pNZDdLeWJVYVl4RENRPT0K",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.40.2/Ruru-0.40.2-1.x86_64.rpm"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3ZKa0Y5MUhzYXFCWDBJRk8zeHEra2hSTlpTbUMvVEczSHNFTkhtUkVhR25UNG5FUlYrdHRIMzQrbFhJbXQ4bEdxNzR2dlBzSDBoVVRZcWNIQ0NuVUFrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjY0NDA5CWZpbGU6UnVydS0wLjQwLjMtMS54ODZfNjQucnBtCXZlcnNpb246MC40MC4zCmhvWnRyN3pOWFkyY3ZGUXR0REpReCtnR3lQT2s2Q2k1ODY3OU1BaHpOVURFcW1tN2R2NGxJWVlFRXFFd2ZyRStURzFHV3Z1TUhndWJvTzJMWUJSbkF3PT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.40.3/Ruru-0.40.3-1.x86_64.rpm"
     }
   },
   "changes": [
+    {
+      "version": "0.40.3",
+      "items": [
+        "Resolve usability bugs across settings and browser views"
+      ]
+    },
     {
       "version": "0.40.2",
       "items": [
@@ -325,12 +331,6 @@
       "version": "0.10.1",
       "items": [
         "Keep one copy of Ruru running so Home Assistant stops flipping"
-      ]
-    },
-    {
-      "version": "0.10.0",
-      "items": [
-        "Show an update's progress on the wall, however it started"
       ]
     }
   ]
