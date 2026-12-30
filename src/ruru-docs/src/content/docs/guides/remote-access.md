@@ -57,6 +57,13 @@ Open the address and enter the password. That signs the browser in as you, the o
 
 After 5 wrong passwords, signing in pauses for a minute. To sign out, choose **Sign out** at the bottom of **Settings**. Someone who sees incidents only finds it under their name.
 
+### Install it as an app
+
+Installed, Ruru opens from its own icon in its own window, without the browser's bars. It still needs your proxy, so it opens only where the address does.
+
+- **In Edge or Chrome:** open the address, then choose **Install** in the browser's menu. On Android it may be under **Add to phone** or **Add to Home screen**.
+- **On an iPhone or iPad:** in Safari, choose **Share**, then **Add to Home Screen**.
+
 ### See how Ruru is doing
 
 **Home** starts with one line about your home: how many incidents are **to check**, or **All quiet**. Below it is the most serious one to check, or the newest when there is none, and the others are under **Lately**. **See all** opens [all incidents](#see-all-incidents). You can [answer from here](#answer-incidents).

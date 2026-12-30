@@ -57,7 +57,7 @@ const PATIENCE: Duration = if cfg!(test) {
     Duration::from_secs(20)
 };
 const KEEP_WORK: Duration = Duration::from_secs(10 * 60);
-pub const CONTENT_POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'sha256-KUscj53IzdEvUzJOplSoJL06/jXxXWa3vmEf2BX9a0I='; font-src 'self' data:; img-src 'self' data:; media-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+pub const CONTENT_POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'sha256-KUscj53IzdEvUzJOplSoJL06/jXxXWa3vmEf2BX9a0I='; font-src 'self' data:; img-src 'self' data:; media-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refused {
@@ -783,7 +783,8 @@ fn page<B: Backend>(shared: &Shared<B>, method: &Method, path: &str) -> Answer {
     let bundled = path.starts_with("/assets/") && !path.contains("..");
     let file = match path {
         _ if is_page(path) => "/index.html",
-        "/icon.png" => path,
+        "/icon.png" | "/icon-192.png" | "/icon-512.png" | "/icon-maskable.png"
+        | "/manifest.json" => path,
         _ if bundled => path,
         _ => return message(StatusCode::NOT_FOUND, "Not found."),
     };
@@ -1193,6 +1194,15 @@ mod tests {
                 .unwrap()
                 .contains("immutable")
         );
+        for shipped in [
+            "/icon.png",
+            "/icon-192.png",
+            "/icon-512.png",
+            "/icon-maskable.png",
+            "/manifest.json",
+        ] {
+            assert_eq!(server.get(shipped).await.status(), 200, "{shipped}");
+        }
         for missing in [
             "/assets/none.js",
             "/settings.json",
