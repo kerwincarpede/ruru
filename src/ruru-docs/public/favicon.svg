@@ -1,22 +1,33 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
   <defs>
-    <clipPath id="b-tile"><rect x="32" y="32" width="960" height="960" rx="220"/></clipPath>
-    <radialGradient id="b-bg" cx="0.5" cy="0.42" r="0.7"><stop offset="0" stop-color="#1f232c"/><stop offset="1" stop-color="#07080a"/></radialGradient>
-    <radialGradient id="b-glow"><stop offset="0" stop-color="#f5b52e" stop-opacity="0.38"/><stop offset="1" stop-color="#f5b52e" stop-opacity="0"/></radialGradient>
-    <radialGradient id="b-iris" cx="0.5" cy="0.42" r="0.58"><stop offset="0" stop-color="#fff0a0"/><stop offset="0.55" stop-color="#ffc933"/><stop offset="1" stop-color="#e08a06"/></radialGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#24272c"/>
+      <stop offset="1" stop-color="#0e0f11"/>
+    </linearGradient>
+    <radialGradient id="iris" cx=".5" cy=".42" r=".58">
+      <stop offset="0" stop-color="#fff0a0"/>
+      <stop offset=".55" stop-color="#ffc933"/>
+      <stop offset="1" stop-color="#e08a06"/>
+    </radialGradient>
+    <radialGradient id="glow">
+      <stop offset="0" stop-color="#f5b52e"/>
+      <stop offset="1" stop-color="#f5b52e" stop-opacity="0"/>
+    </radialGradient>
   </defs>
-  <g clip-path="url(#b-tile)">
-    <rect x="32" y="32" width="960" height="960" fill="url(#b-bg)"/>
-    <circle cx="352" cy="540" r="270" fill="url(#b-glow)"/>
-    <circle cx="672" cy="540" r="270" fill="url(#b-glow)"/>
-    <circle cx="352" cy="540" r="150" fill="url(#b-iris)"/>
-    <circle cx="672" cy="540" r="150" fill="url(#b-iris)"/>
-    <circle cx="352" cy="548" r="90" fill="#050506"/>
-    <circle cx="672" cy="548" r="90" fill="#050506"/>
-    <circle cx="392" cy="506" r="28" fill="#fff"/><circle cx="712" cy="506" r="28" fill="#fff"/>
-    <circle cx="324" cy="584" r="10" fill="#fff" opacity="0.6"/><circle cx="644" cy="584" r="10" fill="#fff" opacity="0.6"/>
-    <path d="M168 372 Q352 278 500 452" fill="none" stroke="#ece0c8" stroke-width="40" stroke-linecap="round"/>
-    <path d="M856 372 Q672 278 524 452" fill="none" stroke="#ece0c8" stroke-width="40" stroke-linecap="round"/>
-    <path d="M478 640 L546 640 L512 730 Z" fill="#cdb48a"/>
+  <rect x="32" y="32" width="960" height="960" rx="220" fill="url(#tile)"/>
+  <g transform="translate(512 512) scale(4.1) translate(-110 -83)">
+    <circle cx="66" cy="86" r="74" fill="url(#glow)" opacity="0.38"/>
+    <circle cx="154" cy="86" r="74" fill="url(#glow)" opacity="0.38"/>
+    <circle cx="66" cy="86" r="40" fill="url(#iris)"/>
+    <circle cx="66" cy="88" r="24" fill="#0b0b0c"/>
+    <circle cx="75" cy="77" r="7" fill="#ffffff"/>
+    <circle cx="154" cy="86" r="40" fill="url(#iris)"/>
+    <circle cx="154" cy="88" r="24" fill="#0b0b0c"/>
+    <circle cx="163" cy="77" r="7" fill="#ffffff"/>
+    <g fill="none" stroke="#ece0c8" stroke-width="10" stroke-linecap="round">
+      <path d="M14 44 Q66 14 104 64"/>
+      <path d="M206 44 Q154 14 116 64"/>
+    </g>
+    <path d="M103 116 L117 116 L110 136 Z" fill="#cdb48a"/>
   </g>
 </svg>
