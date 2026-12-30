@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#24272c"/>
+      <stop offset="1" stop-color="#0e0f11"/>
+    </linearGradient>
+    <radialGradient id="iris" cx=".5" cy=".42" r=".58">
+      <stop offset="0" stop-color="#fff0a0"/>
+      <stop offset=".55" stop-color="#ffc933"/>
+      <stop offset="1" stop-color="#e08a06"/>
+    </radialGradient>
+    <radialGradient id="glow">
+      <stop offset="0" stop-color="#f5b52e"/>
+      <stop offset="1" stop-color="#f5b52e" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#tile)"/>
+  <g transform="translate(512 512) scale(3.5) translate(-110 -83)">
+    <circle cx="66" cy="86" r="74" fill="url(#glow)" opacity="0.38"/>
+    <circle cx="154" cy="86" r="74" fill="url(#glow)" opacity="0.38"/>
+    <circle cx="66" cy="86" r="40" fill="url(#iris)"/>
+    <circle cx="66" cy="88" r="24" fill="#0b0b0c"/>
+    <circle cx="75" cy="77" r="7" fill="#ffffff"/>
+    <circle cx="154" cy="86" r="40" fill="url(#iris)"/>
+    <circle cx="154" cy="88" r="24" fill="#0b0b0c"/>
+    <circle cx="163" cy="77" r="7" fill="#ffffff"/>
+    <g fill="none" stroke="#ece0c8" stroke-width="10" stroke-linecap="round">
+      <path d="M14 44 Q66 14 104 64"/>
+      <path d="M206 44 Q154 14 116 64"/>
+    </g>
+    <path d="M103 116 L117 116 L110 136 Z" fill="#cdb48a"/>
+  </g>
+</svg>
