@@ -7,10 +7,12 @@ import { isTauri } from "@tauri-apps/api/core";
 import App from "./App";
 import BrowserApp from "./browser/BrowserApp";
 import { startLayout } from "./browser/layout";
+import { registerWorker } from "./browser/worker";
 
 if (!isTauri()) {
   document.documentElement.classList.add("is-browser");
   startLayout();
+  registerWorker();
 }
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
