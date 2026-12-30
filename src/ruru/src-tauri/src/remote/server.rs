@@ -57,7 +57,7 @@ const PATIENCE: Duration = if cfg!(test) {
     Duration::from_secs(20)
 };
 const KEEP_WORK: Duration = Duration::from_secs(10 * 60);
-pub const CONTENT_POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'sha256-KUscj53IzdEvUzJOplSoJL06/jXxXWa3vmEf2BX9a0I='; font-src 'self' data:; img-src 'self' data:; media-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+pub const CONTENT_POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'sha256-KUscj53IzdEvUzJOplSoJL06/jXxXWa3vmEf2BX9a0I='; font-src 'self' data:; img-src 'self' data:; media-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refused {
@@ -784,7 +784,7 @@ fn page<B: Backend>(shared: &Shared<B>, method: &Method, path: &str) -> Answer {
     let file = match path {
         _ if is_page(path) => "/index.html",
         "/icon.png" | "/icon-192.png" | "/icon-512.png" | "/icon-maskable.png"
-        | "/manifest.json" => path,
+        | "/manifest.json" | "/sw.js" => path,
         _ if bundled => path,
         _ => return message(StatusCode::NOT_FOUND, "Not found."),
     };
@@ -948,6 +948,7 @@ mod tests {
         fn asset(&self, path: &str) -> Option<(Vec<u8>, String)> {
             match path {
                 "/assets/app.js" => Some((b"js".to_vec(), "text/javascript".into())),
+                "/sw.js" => Some((b"sw".to_vec(), "text/javascript".into())),
                 _ => Some((b"<html lang=\"en\">".to_vec(), "text/html".into())),
             }
         }
@@ -1180,6 +1181,17 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_service_worker_is_served_so_browsers_can_install_the_app() {
+        let server = start("127.0.0.1").await;
+        let worker = server.get("/sw.js").await;
+        assert_eq!(worker.status(), 200);
+        assert_eq!(worker.headers()["content-type"], "text/javascript");
+        assert_eq!(worker.headers()["cache-control"], "no-store");
+        assert_eq!(worker.text().await.unwrap(), "sw");
+        assert!(CONTENT_POLICY.contains("worker-src 'self';"));
+    }
+
+    #[tokio::test]
     async fn the_page_is_served_with_a_strict_policy() {
         let server = start("127.0.0.1").await;
         let page = server.get("/").await;
@@ -1200,6 +1212,7 @@ mod tests {
             "/icon-512.png",
             "/icon-maskable.png",
             "/manifest.json",
+            "/sw.js",
         ] {
             assert_eq!(server.get(shipped).await.status(), 200, "{shipped}");
         }
