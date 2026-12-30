@@ -1,26 +1,33 @@
 {
-  "version": "0.41.0",
-  "notes": "- Install Ruru as an app from your browser",
-  "pub_date": "2026-12-30T04:31:04Z",
+  "version": "0.42.0",
+  "notes": "- Install Ruru as an app from your browser\n- Give Ruru a logo with its own owl eyes",
+  "pub_date": "2026-12-30T04:36:27Z",
   "platforms": {
     "linux-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK25EOFl2Z0ttTzdQTkxqTXJRODZYYStTVFdmdW9tQ3QrSVdlM0Zta2VUcktlQ0RzVFZLYi9pY1A0MGJoOWM5VEZKUEhMNFJ6M0RSUmxma3pNYlA2M2dFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NjA1MDE1CWZpbGU6UnVydV8wLjQxLjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjQxLjAKajFyV1djRFhoSXh2aUg0Z0JpZzV1V1NYL1FLNkRIeFlPSDZUR21FTE02TzkyM3daempvWEJQOThRcU00Yjk2bFY5ZWRxOUpsWjRxSC9wU3JjbG1xQmc9PQo=",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.41.0/Ruru_0.41.0_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2cydHE0d29naUpGWllsVjlmRlgwRXdMVWxydURma3ZQempWazZCcmdjaGQvTHNXeXhuVE5qb29MRjZ0Vy9Xc2dKWko0OVVIMGJoWHB3M2EzNUVyRnc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NjA1MzIwCWZpbGU6UnVydV8wLjQyLjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjQyLjAKMXpmdVMyVitHMkplM3lGUGFSbW12TU1hNmU0SnlsejFBZlhQdkdvTm5kMnQvYmFRaCtBZHRDOXhnZ3Y5MzRQNksybzlkM0RCWGE3YTZYOGhNOVlyRGc9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.42.0/Ruru_0.42.0_amd64.AppImage"
     },
     "linux-x86_64-appimage": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK25EOFl2Z0ttTzdQTkxqTXJRODZYYStTVFdmdW9tQ3QrSVdlM0Zta2VUcktlQ0RzVFZLYi9pY1A0MGJoOWM5VEZKUEhMNFJ6M0RSUmxma3pNYlA2M2dFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NjA1MDE1CWZpbGU6UnVydV8wLjQxLjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjQxLjAKajFyV1djRFhoSXh2aUg0Z0JpZzV1V1NYL1FLNkRIeFlPSDZUR21FTE02TzkyM3daempvWEJQOThRcU00Yjk2bFY5ZWRxOUpsWjRxSC9wU3JjbG1xQmc9PQo=",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.41.0/Ruru_0.41.0_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2cydHE0d29naUpGWllsVjlmRlgwRXdMVWxydURma3ZQempWazZCcmdjaGQvTHNXeXhuVE5qb29MRjZ0Vy9Xc2dKWko0OVVIMGJoWHB3M2EzNUVyRnc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NjA1MzIwCWZpbGU6UnVydV8wLjQyLjBfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjQyLjAKMXpmdVMyVitHMkplM3lGUGFSbW12TU1hNmU0SnlsejFBZlhQdkdvTm5kMnQvYmFRaCtBZHRDOXhnZ3Y5MzRQNksybzlkM0RCWGE3YTZYOGhNOVlyRGc9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.42.0/Ruru_0.42.0_amd64.AppImage"
     },
     "linux-x86_64-deb": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2pZSGZPOW1YY096bmlUUmFEellraGhORTJHWGYxai9ZUmZ0Z1pMb29aT2JHc2l5ZStlb2hHRVpLdDBQUTRmbXlNU1JhRjY5SGVpWk1SUVZsTEs1MXcwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NjA1MDE1CWZpbGU6UnVydV8wLjQxLjBfYW1kNjQuZGViCXZlcnNpb246MC40MS4wCkRkNHNIV2hGRW90VldpRnllSG1STjV6OGZlYlpEVmozZkkzQ3k5dFZBVFhjVmZpeEQ2SFQwS0JqTTBkWTNHenBUd2ZUTG9zU2cwVHRkOHRZbEN2WEJBPT0K",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.41.0/Ruru_0.41.0_amd64.deb"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3M3S0VsQzVTMnh2dDg4WkdJMGNXOUtSZnFRMWtwUjZsMFVHZ3pLRm5DZ0luNmVOeHRPdVpRUzhvRWxXdzBlelZ5dUhHT3BEN3RsNW00M3lPU1ovaXdBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NjA1MzIwCWZpbGU6UnVydV8wLjQyLjBfYW1kNjQuZGViCXZlcnNpb246MC40Mi4wCml5WlEvdWZ4RFNhVVladE9MMW1GRzFKeEQvdEdjTmpueVpxUkN2TVNZd0Y1aXBmWEREOUlHeGJjcFA2UjFPNkRZeXdaVjZKc0d4MlZIYVFpNTBMakRnPT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.42.0/Ruru_0.42.0_amd64.deb"
     },
     "linux-x86_64-rpm": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3NvZlpPWVpoUXJSS1NsZk1zZjU4cUs1MmtPS1pQWHRoNkVGWnk3ZGc0SUNvSllLb0VtYzd1UWU3ZnpvcUxHUXZKYTZqc3pkY0tGQ3daWkRRUlRlNFFNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NjA1MDE1CWZpbGU6UnVydS0wLjQxLjAtMS54ODZfNjQucnBtCXZlcnNpb246MC40MS4wCmxKelZlSDFVZ2tyd2xGaGk2M0R6MWVnMDdVZ0xXb3VzMnNHL1doaG9pd2NtR04yMTZYUmtwR0JObXdNWUxHMzZlV3dCSUkwcG1LMnFwNmNYalFwQkNBPT0K",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.41.0/Ruru-0.41.0-1.x86_64.rpm"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3IyZTBieDlMeGVSRGFFNHZFRnRRTjczY21TVHlzRlRqVVFPTzgvQTlESFM3ZVRpME42aHRiNWo0THBEb2krVW4wRCtuNzRCaW5neHdZZ1RmMHVOOUF3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NjA1MzIwCWZpbGU6UnVydS0wLjQyLjAtMS54ODZfNjQucnBtCXZlcnNpb246MC40Mi4wCktWdlJHVGIwRXNkMzgxNXNqb3NyeXplSEZ2dEtwMURVNlUwZVlsSDNiUlRLSCtxZEJHcWw4dTVuTURINVVIN25DVGJnL0VMWUFsNXpDYTNpOVlJaER3PT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.42.0/Ruru-0.42.0-1.x86_64.rpm"
     }
   },
   "changes": [
+    {
+      "version": "0.42.0",
+      "items": [
+        "Install Ruru as an app from your browser",
+        "Give Ruru a logo with its own owl eyes"
+      ]
+    },
     {
       "version": "0.41.0",
       "items": [
@@ -325,12 +332,6 @@
       "items": [
         "Add Ruru host controls on Ubuntu",
         "Reboot Ubuntu from Home Assistant"
-      ]
-    },
-    {
-      "version": "0.11.0",
-      "items": [
-        "Make Settings larger and easier to navigate"
       ]
     }
   ]
