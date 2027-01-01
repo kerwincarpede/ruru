@@ -504,11 +504,11 @@ pub async fn tracks(
 }
 
 impl TrackItem {
-    fn is_in(&self, alert: &ReviewEvent, since: u64) -> bool {
+    fn is_in(&self, alert: &ReviewEvent, since: u64, detections: bool) -> bool {
         let own = alert.detections.contains(&self.id);
         let counts = match self.data.max_severity {
             Some(Severity::Alert) => true,
-            Some(Severity::Detection) => alert.severity == Severity::Detection,
+            Some(Severity::Detection) => detections,
             None => own,
         };
         let path = self.data.path_data.iter().flatten();
@@ -532,6 +532,7 @@ pub async fn left(
     base: &str,
     going_on: &[ReviewEvent],
     since: u64,
+    detections: bool,
 ) -> Result<BTreeSet<String>, FrigateError> {
     let earlier = |alert: &&ReviewEvent| alert.started().is_some_and(|began| began < since);
     let earlier: Vec<&ReviewEvent> = going_on.iter().filter(earlier).collect();
@@ -556,7 +557,11 @@ pub async fn left(
     }
     let mut left = BTreeSet::new();
     for alert in earlier {
-        if alert.detections.is_empty() || tracked.iter().any(|item| item.is_in(alert, since)) {
+        if alert.detections.is_empty()
+            || tracked
+                .iter()
+                .any(|item| item.is_in(alert, since, detections))
+        {
             continue;
         }
         let ids = url::form_urlencoded::Serializer::new(String::new())

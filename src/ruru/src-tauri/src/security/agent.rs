@@ -1282,11 +1282,12 @@ impl Agent {
         let (http, events) = (self.http.clone(), self.events.clone());
         let since = self.memory.analysis_since;
         let since = since.filter(|_| !self.config.ai.chosen());
+        let detections = self.config.detections;
         let task = async_runtime::spawn(async move {
             let found = async {
                 let alerts = frigate::going_on(&http, &base, now).await?;
                 let left = match since {
-                    Some(since) => frigate::left(&http, &base, &alerts, since).await?,
+                    Some(since) => frigate::left(&http, &base, &alerts, since, detections).await?,
                     None => BTreeSet::new(),
                 };
                 Ok(GoingOn { alerts, left })
@@ -4495,6 +4496,23 @@ mod tests {
             going.lock().unwrap().1 = vec![track];
             assert!(look_again(&mut agent, &mut events).await);
             assert_eq!(agent.engine.open().is_some(), counts, "{what}");
+        }
+    }
+
+    #[tokio::test]
+    async fn without_an_ai_a_detection_in_an_open_alert_counts_when_detections_do() {
+        for detections in [true, false] {
+            let dir = TestDir::new();
+            let began = now() - 60;
+            let going = Going::default();
+            let mut low = tracked("new", "person", now(), now());
+            low["data"]["max_severity"] = "detection".into();
+            let alert = open_alert(&format!("{began}.5-a"), began, &["owner"]);
+            *going.lock().unwrap() = (vec![alert], vec![low]);
+            let (mut agent, mut events) = leaving(&going, false, &dir).await;
+            agent.config.detections = detections;
+            assert!(look_again(&mut agent, &mut events).await);
+            assert_eq!(agent.engine.open().is_some(), detections);
         }
     }
 
