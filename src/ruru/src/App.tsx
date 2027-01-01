@@ -45,6 +45,7 @@ function App() {
   const [unreadable, setUnreadable] = useState<string | null>(null);
   const [cameras, setCameras] = useState<Camera[] | null>(null);
   const [discoveryError, setDiscoveryError] = useState<string | null>(null);
+  const [notSaved, setNotSaved] = useState<{ server: string; why: string } | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -309,7 +310,9 @@ function App() {
     let current = true;
     let stop: (() => void) | null = null;
     void onLayoutChanged(({ server, layout }) => {
-      if (current) setSettings((now) => now && { ...now, layouts: { ...now.layouts, [server]: layout } });
+      if (!current) return;
+      setNotSaved(null);
+      setSettings((now) => now && { ...now, layouts: { ...now.layouts, [server]: layout } });
     }).then((unlisten) => {
       if (current) stop = unlisten;
       else unlisten();
@@ -368,7 +371,10 @@ function App() {
   const changeLayout = useCallback((next: SavedLayout) => {
     if (!url) return;
     setSettings((current) => (current ? { ...current, layouts: { ...current.layouts, [url]: next } } : current));
-    void saveLayout(url, next).catch(() => {});
+    saveLayout(url, next).then(
+      () => setNotSaved(null),
+      (error: unknown) => setNotSaved({ server: url, why: message(error) }),
+    );
   }, [url]);
 
   const wallOptions = settings?.wall ?? DEFAULT_WALL_OPTIONS;
@@ -551,6 +557,11 @@ function App() {
         {url && cameras && discoveryError && (
           <p className="window-wrong" role="alert">
             {discoveryError}
+          </p>
+        )}
+        {url && !discoveryError && notSaved?.server === url && (
+          <p className="window-wrong is-low" role="alert">
+            The new layout is not saved, so it is gone when Ruru restarts. {notSaved.why}
           </p>
         )}
         {url && cameras && cameras.length === 0 && <NoCameras onCheck={() => void discover(url)} />}

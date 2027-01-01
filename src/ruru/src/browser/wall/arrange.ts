@@ -1,7 +1,6 @@
 import type { SavedLayout } from "../../app/api";
-import { COLUMNS, defaultPlacements, fromGridItems, GAP, gridRows, ROW_RATIO, rowHeight, toGridItems, wallPlacements, type GridItem } from "../../wall/layout";
+import { COLUMNS, defaultPlacements, fromGridItems, GAP, gridRows, MOST_ROWS, ROW_RATIO, rowHeight, toGridItems, wallPlacements, type GridItem } from "../../wall/layout";
 
-const MAX_ROWS = 48;
 const MAGNET = 1.5;
 
 export type Direction = "left" | "right" | "up" | "down";
@@ -102,7 +101,7 @@ export function stretched(items: GridItem[], camera: string, by: Point, lock: bo
   if (!tile) return null;
   const most = Math.abs(by.x) >= Math.abs(by.y) ? by.x : by.y;
   const w = clamp(Math.round(tile.w + (lock ? most : by.x)), 1, COLUMNS - tile.x);
-  const h = lock ? w : clamp(Math.round(tile.h + by.y), 1, MAX_ROWS);
+  const h = lock ? w : clamp(Math.round(tile.h + by.y), 1, MOST_ROWS);
   if (w === tile.w && h === tile.h) return null;
   return { next: change(items, camera, { w, h }), spot: { x: tile.x, y: tile.y, w, h } };
 }
@@ -145,7 +144,7 @@ export function resize(items: GridItem[], camera: string, direction: Direction, 
   const by = direction === "right" || direction === "down" ? 1 : -1;
   const wider = lock || direction === "left" || direction === "right";
   const w = wider ? Math.max(1, Math.min(COLUMNS - tile.x, tile.w + by)) : tile.w;
-  const h = lock ? w : wider ? tile.h : Math.max(1, Math.min(MAX_ROWS, tile.h + by));
+  const h = lock ? w : wider ? tile.h : Math.max(1, Math.min(MOST_ROWS, tile.h + by));
   return w === tile.w && h === tile.h ? items : change(items, camera, { w, h });
 }
 
@@ -153,7 +152,7 @@ export function scale(items: GridItem[], camera: string, by: number, lock: boole
   const tile = items.find((item) => item.i === camera);
   if (!tile) return items;
   const w = Math.max(1, Math.min(COLUMNS, tile.w + by));
-  const h = lock ? w : Math.max(1, Math.min(MAX_ROWS, Math.round((tile.h * w) / tile.w)));
+  const h = lock ? w : Math.max(1, Math.min(MOST_ROWS, Math.round((tile.h * w) / tile.w)));
   return w === tile.w && h === tile.h ? items : change(items, camera, { w, h, x: Math.min(tile.x, COLUMNS - w) });
 }
 

@@ -116,6 +116,23 @@ describe("App", () => {
     expect(await screen.findByRole("button", { name: "Connect to Frigate" })).toBeInTheDocument();
   });
 
+  it("says when the layout can’t be saved, until a later one is", async () => {
+    let full = true;
+    wall({
+      save_layout: () => {
+        if (full) throw "The settings could not be saved: No space left on device";
+        return null;
+      },
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit layout" }));
+    fireEvent.click(screen.getByRole("button", { name: "Hide Maingate" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The new layout is not saved, so it is gone when Ruru restarts. The settings could not be saved: No space left on device");
+    full = false;
+    fireEvent.click(screen.getByRole("button", { name: "Show Maingate" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  });
+
   it("leaves the footer empty when app_info fails", async () => {
     const calls = backend({
       app_info: () => {

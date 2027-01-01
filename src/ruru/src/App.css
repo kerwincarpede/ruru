@@ -85,3 +85,10 @@
   text-align: center;
   transform: translateX(-50%);
 }
+
+.window-wrong.is-low {
+  top: auto;
+  bottom: 12px;
+  width: max-content;
+  overflow-wrap: anywhere;
+}

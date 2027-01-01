@@ -7,7 +7,7 @@ import type { Camera } from "../app/frigate";
 import type { Activity, ActivityStyle, CameraActivity, SavedLayout } from "../app/api";
 import { heroItems, spanWidth, type WallSize } from "./dynamic";
 import type { DynamicView } from "./heroes";
-import { COLUMNS, GAP, ROW_RATIO, compactItems, fitWidth, fromGridItems, gridHeight, gridRows, hideCamera, rowHeight, toGridItems, wallPlacements, type GridItem } from "./layout";
+import { COLUMNS, GAP, MOST_ROWS, ROW_RATIO, compactItems, fitWidth, fromGridItems, gridHeight, gridRows, hideCamera, rowHeight, toGridItems, wallPlacements, type GridItem } from "./layout";
 import { useLasting } from "../app/useLasting";
 import { modalOpen } from "../ui/useModal";
 import type { StreamKind } from "./streams";
@@ -196,6 +196,7 @@ export default memo(function Wall({
   const heroes = view?.kind === "heroes" || view?.kind === "takeover" ? (view.heroes.length ? view.heroes : null) : null;
   const moved = useMemo(() => (heroes ? heroItems(items, heroSlots, heroes, size) : null), [heroes, items, heroSlots, size]);
   const shown = moved ?? items;
+  const placed = useMemo(() => (editing ? shown.map((item) => ({ ...item, maxH: MOST_ROWS })) : shown), [editing, shown]);
   const overviewWidth = fitToWindow ? fitWidth(size.width, size.height, gridRows(items)) : size.width;
   const overviewHeight = gridHeight(overviewWidth, gridRows(items));
   const rows = gridRows(shown);
@@ -263,7 +264,7 @@ export default memo(function Wall({
           rowHeight={rowHeight(width)}
           margin={[GAP, GAP * ROW_RATIO]}
           containerPadding={[GAP, GAP]}
-          layout={shown}
+          layout={placed}
           compactType={moved ? null : "vertical"}
           useCSSTransforms={false}
           isDraggable={editing && !open}
