@@ -21,6 +21,8 @@ It installs the latest Stable release for your computer:
 - **Fedora and openSUSE:** the `.rpm`, with `dnf` or `zypper`.
 - **Anything else:** the AppImage, in `~/.local/bin`. It needs no password.
 
+The package installs also bring the H.264 decoder that most cameras need. See [This computer can't play the video](/ruru/reference/troubleshooting/#the-wall-says-this-computer-cant-play-the-video) if it is missing.
+
 The package installs ask for your password through `sudo`. Set `RURU_FORMAT` to `deb`, `rpm` or `appimage` to choose the installer, or `RURU_VERSION` to install a specific release:
 
 ```sh

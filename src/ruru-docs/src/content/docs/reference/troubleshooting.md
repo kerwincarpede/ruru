@@ -39,9 +39,17 @@ If the camera is there but hidden, choose **Edit layout** and then **Show** with
 
 The camera's stream dropped or stopped moving, and Ruru is getting it back. Check the camera in Frigate's own live view. If the whole window says **Reconnecting to Frigate**, most cameras dropped at once: check that Frigate is running and reachable, since a Frigate restart or a network drop does this. Right-click the tile and choose **Reconnect** to start it again by hand. See [When a picture stops](/ruru/wall/watch/#when-a-picture-stops).
 
+## The wall says **This computer can't play the video**
+
+Ruru found no H.264 decoder, so no camera can play. The installers bring one, but updating from inside Ruru does not add it to an older install. Run the command on the wall, then restart Ruru:
+
+- **Debian and Ubuntu:** `sudo apt install gstreamer1.0-libav`
+- **Fedora:** `sudo dnf install gstreamer1-plugin-openh264`
+- **openSUSE:** `sudo zypper install gstreamer-plugins-bad`
+
 ## A tile says **Can't play this stream**
 
-The stream's video doesn't play on this computer, often because of its codec. If the camera has a second stream, Ruru plays that instead and says so. It tries the stream again after 10 minutes. Otherwise, set the camera to send H.264, which Ruru plays everywhere.
+The stream's video doesn't play on this computer, often because of its codec. If the camera has a second stream, Ruru plays that instead and says so. It tries the stream again after 10 minutes. Otherwise, set the camera to send H.264.
 
 ## The wall lags or drops frames
 

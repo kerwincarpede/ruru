@@ -68,6 +68,23 @@
   overflow-wrap: anywhere;
 }
 
+.wall-notice-command {
+  max-width: 100%;
+  margin-top: 18px;
+  padding: 10px 16px;
+  border-radius: var(--radius-small);
+  background: var(--panel);
+  color: var(--text);
+  font:
+    var(--size-xl) / 1.5 ui-monospace,
+    "SF Mono",
+    Menlo,
+    Consolas,
+    monospace;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
 .wall-notice-buttons {
   display: flex;
   flex-wrap: wrap;

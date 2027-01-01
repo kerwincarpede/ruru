@@ -18,6 +18,8 @@ import type { StreamKind } from "./wall/streams";
 import Connecting from "./wall/Connecting";
 import { useLasting } from "./app/useLasting";
 import { EveryCameraHidden, NoCameras } from "./wall/EmptyWall";
+import NoDecoder from "./wall/NoDecoder";
+import { playsAnyVideo } from "./wall/player";
 import StreamsOff from "./wall/StreamsOff";
 import Wall from "./wall/Wall";
 import Toolbar from "./wall/Toolbar";
@@ -402,9 +404,14 @@ function App() {
     const report = { maximised: shownMaximised, fullScreen: fullScreenNow, windowShown: live, streams, dynamicWall: dynamicWallOn, cameras: JSON.parse(onWallKey) as string[] };
     void reportWallState(report).catch(() => {});
   }, [onWallKey, shownMaximised, fullScreenNow, live, streams, dynamicWallOn]);
+  const [noDecoder, setNoDecoder] = useState(false);
   const onProblem = useCallback((camera: string, problem: boolean, playing: boolean) => {
+    if (playing) setNoDecoder(false);
+    else if (problem && !playsAnyVideo()) setNoDecoder(true);
     void reportTileProblem(camera, problem, playing).catch(() => {});
   }, []);
+
+  const showNoDecoder = noDecoder && streams && !editing && onWall !== null && onWall.length > 0;
 
   const dynamicWall = (url ? settings?.dynamicWalls[url] : undefined) ?? DEFAULT_DYNAMIC_WALL;
   const priorityKey = JSON.stringify(dynamicWall.priorityCameras);
@@ -566,8 +573,9 @@ function App() {
           />
         )}
 
-        {connectingCameras && onWall && <Connecting stage="cameras" cameras={onWall} connected={connected} />}
-        {showWallDown && onWall && <Connecting stage="reconnecting" cameras={onWall} reconnecting={reconnecting} />}
+        {showNoDecoder && <NoDecoder />}
+        {connectingCameras && !showNoDecoder && <Connecting stage="cameras" cameras={onWall} connected={connected} />}
+        {showWallDown && !showNoDecoder && onWall && <Connecting stage="reconnecting" cameras={onWall} reconnecting={reconnecting} />}
 
         {menu && <WallMenu x={menu.x} y={menu.y} sections={sections} onClose={closeMenu} />}
         {settingsOpen && settings && (

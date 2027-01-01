@@ -74,6 +74,8 @@ Ruru reconnects on its own when a camera or the network drops. While it does, th
 
 Once the last frame is 30 seconds old, or straight away when the tile has no frame to keep, the tile shows the Ruru owl looking around and **Reconnecting…** instead. A reconnecting tile never goes back to the camera's snapshot, which can be hours old on a wall nobody touches.
 
+When this computer has no H.264 decoder, the owl fills the window with **This computer can't play the video** and the command that installs one. See [Troubleshooting](/ruru/reference/troubleshooting/#the-wall-says-this-computer-cant-play-the-video).
+
 When more than half the wall has been reconnecting for 10 seconds, such as while Frigate restarts or the network is down, the owl fills the window with **Reconnecting to Frigate**, how many cameras lost their video, and a dot for each camera that lights up as it comes back. The wall returns once at least half its cameras play again.
 
 The caption clears as soon as new video arrives. To force a fresh start, right-click the tile and choose **Reconnect**.

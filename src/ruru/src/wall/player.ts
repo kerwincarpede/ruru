@@ -84,6 +84,10 @@ export function supportedMseCodecs(isTypeSupported: (type: string) => boolean): 
   return MSE_CODECS.filter((codec) => isTypeSupported(`video/mp4; codecs="${codec}"`)).join();
 }
 
+export function playsAnyVideo(): boolean {
+  return typeof MediaSource === "undefined" || supportedMseCodecs((type) => MediaSource.isTypeSupported(type)) !== "";
+}
+
 type Mode = "webrtc" | "mse";
 
 interface Queued {
@@ -309,6 +313,10 @@ export class Go2rtcPlayer {
   private fail(): void {
     const { base, stream } = this.options;
     undecodable.add(streamKey(base, stream));
+    this.giveUp();
+  }
+
+  private giveUp(): void {
     this.stopped = true;
     this.setState("failed");
     this.teardown();
@@ -398,6 +406,10 @@ export class Go2rtcPlayer {
     const { base, stream, video } = this.options;
     if (typeof MediaSource === "undefined") {
       this.retry(generation);
+      return;
+    }
+    if (!playsAnyVideo()) {
+      this.giveUp();
       return;
     }
     const source = new MediaSource();

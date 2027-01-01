@@ -77,6 +77,7 @@ npm run tauri build
 ### Playback on Linux
 
 - **WebRTC:** WebKitGTK ships with it turned off, so Ruru turns it on for the main window at startup (`src-tauri/src/webview.rs`). Most distributions, Ubuntu and Debian among them, build WebKitGTK without it, so there tiles play over MSE.
+- **H.264 decoder:** WebKitGTK plays only what GStreamer can decode. The `.deb` and `.rpm` recommend the package with a decoder, in `tauri.linux.conf.json`. Never move it to `depends`: the updater runs `dpkg -i`, which fails when a dependency is missing. Fedora's `gstreamer1-plugin-libav` does not decode H.264, so the `.rpm` names `gstreamer1-plugin-openh264` for Fedora and `gstreamer-plugins-bad` for openSUSE. When the webview plays no codec at all, the wall shows the command from `src-tauri/src/decoder.rs`. GStreamer looks for plugins once, so Ruru must restart after the install.
 - **Never change `playbackRate`.** WebKitGTK does a flushing seek for it, which restarts the decoder and blanks or repeats frames.
 - **Late frames:** a hardware H.264 decoder holds each frame back until its picture buffer is full. The player reads that depth from the stream's init segment and stays far enough behind the newest frame.
 - **DMABuf sink off:** Ruru sets `WEBKIT_GST_DMABUF_SINK_DISABLED=1` before anything else starts, because that sink lets a hardware decoder reuse a frame that is still on screen ([WebKit bug 253807](https://bugs.webkit.org/show_bug.cgi?id=253807)). Set the variable yourself, such as to `0`, and Ruru leaves it alone.
