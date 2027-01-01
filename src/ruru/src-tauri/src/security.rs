@@ -13,6 +13,8 @@ mod config;
 #[cfg(target_os = "linux")]
 mod diagram;
 #[cfg(target_os = "linux")]
+mod down;
+#[cfg(target_os = "linux")]
 mod edit;
 #[cfg(target_os = "linux")]
 mod film;

@@ -22,6 +22,7 @@ use super::{
     brief::{self, Brief},
     checks::{CONFIRMED_FOR, Check, Checks, Package, Subject, matters},
     config::{Config, Connection, Controls, Files},
+    down::{Down, Trouble},
     footage::{self, Ask, Reels, Work},
     frigate::{self, Layout, MAX_STILL, PastReview, ReviewEvent, Severity, StillError, Track},
     gotify,
@@ -95,7 +96,9 @@ pub struct Checked {
 #[derive(Debug, PartialEq, Eq)]
 enum Failure {
     Ai(String),
+    Limit(String),
     Pictures(String),
+    Storage(String),
 }
 
 struct HomeLink {
@@ -756,7 +759,7 @@ impl Agent {
         }
         if another || !new.has_alarm() {
             let known = Memory {
-                ai_down: self.memory.ai_down,
+                down: self.memory.down.clone(),
                 analysis_since: self.memory.analysis_since,
                 ..Memory::default()
             };
@@ -901,7 +904,7 @@ impl Agent {
         if !home::is_armed(&state) {
             memory.confirmed = None;
             memory.confirmed_exactly = None;
-            memory.ai_down = false;
+            memory.down = Down::default();
             self.threatened = None;
         }
         let was_armed = before.as_deref().is_some_and(home::is_armed);
@@ -1190,12 +1193,9 @@ impl Agent {
                     }
                 }
                 self.engine.assessed(id, assessed, now);
-                if self.memory.ai_down {
-                    self.engine.tell(id, true, "", now);
-                    self.remember(Memory {
-                        ai_down: false,
-                        ..self.memory.clone()
-                    });
+                if check.alarm {
+                    let stills = checked.package.as_ref().map(|package| &package.stills[..]);
+                    self.alarm_check_worked(id, stills.unwrap_or_default(), now);
                 }
             }
             Err(Failure::Pictures(why)) => {
@@ -1203,21 +1203,66 @@ impl Agent {
                 self.fault("pictures", Some(why));
                 self.checks.failed(check, None, now);
                 self.engine.assessed(id, assessed, now);
+                let of = super::incident::names(asked_about(check));
+                let why = format!("Frigate gives no pictures of {of}.");
+                self.alarm_check_failed(check, Trouble::Pictures, &why, now);
+            }
+            Err(Failure::Storage(why)) => {
+                let open = self.engine.open().is_some_and(|open| open.id == *id);
+                let unsaved = open && !self.store.has(id);
+                let why = if unsaved {
+                    "The incident could not be saved.".into()
+                } else {
+                    why
+                };
+                let assessed = failed(&why);
+                self.fault("pictures", Some(why.clone()));
+                self.checks.failed(check, checked.package, now);
+                self.engine.assessed(id, assessed, now);
+                self.alarm_check_failed(check, Trouble::Storage, &why, now);
+            }
+            Err(Failure::Limit(why)) => {
+                let assessed = failed(&why);
+                self.checks.failed(check, checked.package, now);
+                self.engine.assessed(id, assessed, now);
+                self.alarm_check_failed(check, Trouble::Limit, &why, now);
             }
             Err(Failure::Ai(why)) => {
                 let assessed = failed(&why);
                 self.fault("ai", Some(why.clone()));
                 self.checks.failed(check, checked.package, now);
                 self.engine.assessed(id, assessed, now);
-                if self.armed() && check.alarm && !self.memory.ai_down {
-                    self.engine.tell(id, false, &why, now);
-                    self.remember(Memory {
-                        ai_down: true,
-                        ..self.memory.clone()
-                    });
-                }
+                self.alarm_check_failed(check, Trouble::Ai, &why, now);
             }
         }
+    }
+
+    fn alarm_check_failed(&mut self, check: &Check, trouble: Trouble, why: &str, now: u64) {
+        if !self.armed() || !check.alarm || self.engine.get_mut(&check.incident).is_none() {
+            return;
+        }
+        let mut memory = self.memory.clone();
+        if memory.down.failed(trouble, asked_about(check), now) {
+            self.engine.tell(&check.incident, Some(why), now);
+        }
+        self.remember(memory);
+    }
+
+    fn alarm_check_worked(&mut self, id: &str, stills: &[Still], now: u64) {
+        let mut memory = self.memory.clone();
+        let room =
+            !memory.down.has(Trouble::Limit) || assess::has_room_for_alarm_checks(&self.files, now);
+        if memory.down.checked(stills, room, now) {
+            self.engine.tell(id, None, now);
+        }
+        self.remember(memory);
+    }
+
+    fn watch_limit(&mut self, now: u64) {
+        let used_up = self.config.ai.chosen()
+            && self.memory.down.has(Trouble::Limit)
+            && !assess::has_room_for_alarm_checks(&self.files, now);
+        self.fault("limit", used_up.then(assess::no_alarm_checks_left));
     }
 
     fn threaten(&mut self, check: &Check, cameras: &[String], assessed: &Assessed, now: u64) {
@@ -1596,6 +1641,7 @@ impl Agent {
                 self.engine.note_activity(self.activity.since(from), missed);
             }
             self.watch_alarm(now);
+            self.watch_limit(now);
             self.ask_what_goes_on(now);
             self.engine.tick(now, &ids);
             self.save();
@@ -1686,7 +1732,7 @@ impl Agent {
         let Some((id, index, message)) = self.engine.start_send(person, now) else {
             return;
         };
-        if !self.save() && message.kind != Kind::Alarm {
+        if !self.save() && !message.is_urgent() {
             self.engine.sent(person, &id, index, false, now);
             return;
         }
@@ -2185,7 +2231,7 @@ impl Agent {
                             Ok(package) => Arc::new(package),
                             Err(why) => {
                                 return Checked {
-                                    result: Err(Failure::Pictures(why)),
+                                    result: Err(Failure::Storage(why)),
                                     package: None,
                                 };
                             }
@@ -2203,7 +2249,10 @@ impl Agent {
                     && let Err(why) = assess::count_alarm_check(&taker.files, super::now())
                 {
                     return Checked {
-                        result: Err(Failure::Ai(why)),
+                        result: Err(match why {
+                            assess::Uncounted::Full(why) => Failure::Limit(why),
+                            assess::Uncounted::Failed(why) => Failure::Storage(why),
+                        }),
                         package: Some(package),
                     };
                 }
@@ -2468,6 +2517,13 @@ impl Agent {
             }
             self.save();
         }
+    }
+}
+
+fn asked_about(check: &Check) -> &[String] {
+    match &check.subject {
+        Subject::Camera(camera) => std::slice::from_ref(camera),
+        Subject::Scan { cameras, .. } => cameras,
     }
 }
 
@@ -5379,6 +5435,224 @@ mod tests {
         agent.checked(&check, answered(super::super::Seen::No), at);
         assert_eq!(count(&agent), 2);
         assert!(!agent.faults.contains_key("ai"));
+    }
+
+    fn notices(agent: &Agent) -> Vec<(u8, String)> {
+        let messages = &agent.engine.open().unwrap().messages;
+        let notices = messages.iter().filter(|m| m.kind == Kind::Notice);
+        notices
+            .map(|m| (m.priority, format!("{}\n{}", m.title, m.body)))
+            .collect()
+    }
+
+    fn pictured(agent: &Agent, check: &Check, cameras: &[&str], at: u64) -> Arc<Package> {
+        let picture = |camera: &&str| Still {
+            token: agent.store.save_still(&check.incident, JPEG).unwrap(),
+            camera: (*camera).into(),
+            shows: at,
+            saved: at,
+            close: false,
+        };
+        Arc::new(Package {
+            stills: cameras.iter().map(picture).collect(),
+            evidence: String::new(),
+        })
+    }
+
+    fn saw(agent: &Agent, check: &Check, cameras: &[&str], at: u64) -> Checked {
+        Checked {
+            package: Some(pictured(agent, check, cameras, at)),
+            ..answered(super::super::Seen::No)
+        }
+    }
+
+    fn no_pictures() -> Checked {
+        Checked {
+            result: Err(Failure::Pictures("There was no picture to assess.".into())),
+            package: None,
+        }
+    }
+
+    fn check_of(agent: &mut Agent, camera: &str, at: u64) -> Check {
+        agent.checks.follow(agent.engine.open());
+        let subject = Subject::Camera(camera.into());
+        let mut due = agent.due(at).into_iter();
+        let check = due.find(|check| check.subject == subject).unwrap();
+        agent.checks.begun(&check, at);
+        check
+    }
+
+    #[test]
+    fn a_loss_of_pictures_rings_once_and_each_other_failure_once_more() {
+        let dir = TestDir::new();
+        let (mut agent, _events) = guarding(&dir);
+        agent.heard_home(alarm("armed_away"));
+        agent.input(alert("1.a", "gate", "person"));
+        agent.input(alert("1.b", "yard", "person"));
+        agent.save();
+        let mut at = now();
+        for camera in ["gate", "gate", "yard", "gate"] {
+            let check = check_of(&mut agent, camera, at);
+            agent.checked(&check, no_pictures(), at);
+            assert_eq!(notices(&agent).len(), 1, "one failure of Frigate");
+            at += 60;
+        }
+        let (priority, said) = notices(&agent).remove(0);
+        assert_eq!(priority, 8);
+        assert!(
+            said.contains("Frigate gives no pictures of Gate."),
+            "{said}"
+        );
+
+        for _ in 0..2 {
+            let check = check_of(&mut agent, "gate", at);
+            let refused = Checked {
+                result: Err(Failure::Ai("OpenAI refused the key.".into())),
+                package: None,
+            };
+            agent.checked(&check, refused, at);
+            let notices = notices(&agent);
+            assert_eq!(notices.len(), 2, "another failure is not hidden");
+            assert!(notices[1].0 == 8 && notices[1].1.contains("OpenAI refused the key."));
+            at += 60;
+        }
+
+        let check = check_of(&mut agent, "gate", at);
+        let seen = saw(&agent, &check, &["gate"], at);
+        agent.checked(&check, seen, at);
+        assert_eq!(notices(&agent).len(), 2, "the yard is still not checked");
+        at += 60;
+        let check = check_of(&mut agent, "gate", at);
+        agent.checked(&check, no_pictures(), at);
+        assert_eq!(
+            notices(&agent).len(),
+            3,
+            "the gate worked and is lost again"
+        );
+        for camera in ["gate", "yard"] {
+            at += 60;
+            let check = check_of(&mut agent, camera, at);
+            let seen = saw(&agent, &check, &[camera], at);
+            agent.checked(&check, seen, at);
+        }
+        let told = notices(&agent);
+        assert_eq!(told.len(), 4);
+        assert!(told[3].0 < 8 && told[3].1.contains("again"));
+    }
+
+    #[test]
+    fn a_full_disk_does_not_hold_back_that_the_cameras_are_not_checked() {
+        async_runtime::block_on(async {
+            let dir = TestDir::new();
+            let (url, mut messages) = server(|_| b"{}".to_vec()).await;
+            save_people(&dir, &[person("kim", "Kim", &url)]);
+            let (mut agent, _events) = guarding(&dir);
+            let gotify = agent.receivers().remove(0).1;
+            agent.heard_home(alarm("armed_away"));
+            let saved = agent.files.incidents();
+            fs::remove_dir_all(&saved).unwrap();
+            fs::write(&saved, "in the way").unwrap();
+            let yard = ["yard".to_string()];
+            let first = request("Gate beam");
+            agent
+                .engine
+                .request(&yard, &first, now(), || Store::new_id(now()));
+            let people = ["kim".to_string()];
+            agent.engine.tick(now() + 10, &people);
+            agent.input(alert("1.a", "gate", "person"));
+            assert!(!agent.save());
+            let check = check_of(&mut agent, "gate", now());
+            agent.ask(check, None, now());
+            let mut events = _events;
+            within("the check", async {
+                loop {
+                    let event = events.recv().await?;
+                    let over = matches!(event, Event::Checked(..));
+                    agent.handle(event);
+                    if over {
+                        return Some(());
+                    }
+                }
+            })
+            .await;
+            agent.engine.tick(now() + 10, &people);
+            for _ in 0..2 {
+                agent.send_message("kim", &gotify, now() + 10);
+            }
+            let message = within("the message", messages.recv()).await;
+            assert!(message.contains("cannot check the cameras"), "{message}");
+            assert!(message.contains("could not be saved"), "{message}");
+            assert!(!message.contains("deleted"), "{message}");
+        });
+    }
+
+    #[test]
+    fn a_used_up_hour_rings_once_until_there_is_room_to_check_again() {
+        async_runtime::block_on(async {
+            let dir = TestDir::new();
+            let (mut agent, mut events) = guarding(&dir);
+            let reply = json!({ "choices": [{ "message": { "content":
+                crate::security::testing::answer("no", "none").to_string() } }] })
+            .to_string();
+            let (ai, _asked) = server(move |_| reply.clone().into_bytes()).await;
+            agent.config.ai.url = ai;
+            agent.controls.analysis = true;
+            agent.heard_home(alarm("armed_away"));
+            agent.input(alert("1.a", "gate", "person"));
+            agent.input(alert("1.b", "street", "person"));
+            agent.save();
+            let mut at = now();
+            let mut told = Vec::new();
+            for (camera, used) in [
+                ("gate", 60),
+                ("street", 60),
+                ("gate", 59),
+                ("gate", 60),
+                ("street", 60),
+                ("gate", 20),
+                ("gate", 21),
+            ] {
+                let times = vec![now() - 60; used];
+                let bytes = serde_json::to_vec(&times).unwrap();
+                fs::write(agent.files.alarm_usage(), bytes).unwrap();
+                let mut check = check_of(&mut agent, camera, at);
+                check.package = Some(pictured(&agent, &check, &[camera], at));
+                let turn = (camera == "street")
+                    .then(|| assess::take_turn(&agent.files, at).ok())
+                    .flatten();
+                agent.ask(check, turn, at);
+                within("the check", async {
+                    loop {
+                        let event = events.recv().await?;
+                        let over = matches!(event, Event::Checked(..));
+                        agent.handle(event);
+                        if over {
+                            return Some(());
+                        }
+                    }
+                })
+                .await;
+                agent.watch_limit(now());
+                let fault = agent.problems().join(" ").contains("60 alarm checks");
+                told.push((notices(&agent).len(), fault));
+                at += 120;
+            }
+            assert_eq!(
+                told,
+                [
+                    (1, true),
+                    (1, true),
+                    (1, true),
+                    (1, true),
+                    (1, true),
+                    (2, false),
+                    (2, false)
+                ]
+            );
+            let told = notices(&agent);
+            assert!(told[0].0 == 8 && told[0].1.contains("The limit of 60 alarm checks"));
+            assert!(told[1].0 < 8 && told[1].1.contains("again"));
+        });
     }
 
     #[test]

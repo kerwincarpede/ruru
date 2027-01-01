@@ -18,7 +18,9 @@ use tokio_tungstenite::{
     tungstenite::{Message, protocol::WebSocketConfig},
 };
 
-use super::{AlarmSensor, AlarmState, Door, HomeEntity, HomeInput, House, assess::local};
+use super::{
+    AlarmSensor, AlarmState, Door, HomeEntity, HomeInput, House, assess::local, down::Down,
+};
 use crate::settings::normalise_frigate_url;
 
 pub const BEFORE: u64 = 10 * 60;
@@ -209,7 +211,7 @@ pub struct Memory {
     pub own: bool,
     pub confirmed: Option<u64>,
     pub confirmed_exactly: Option<u64>,
-    pub ai_down: bool,
+    pub down: Down,
     pub armed_since: Option<u64>,
     pub analysis_since: Option<u64>,
     pub pending: Option<Cause>,

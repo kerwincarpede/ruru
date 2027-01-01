@@ -374,6 +374,12 @@ impl Drop for Turn {
 }
 
 #[derive(Debug, PartialEq, Eq)]
+pub enum Uncounted {
+    Full(String),
+    Failed(String),
+}
+
+#[derive(Debug, PartialEq, Eq)]
 pub enum Refused {
     Busy,
     Spent(String),
@@ -417,25 +423,41 @@ fn uncounted(err: &io::Error) -> String {
 }
 
 fn count_one(files: &Files, now: u64) -> Result<(), String> {
-    count_in(&files.usage(), now, AN_HOUR, "assessments")
+    count_in(&files.usage(), now, AN_HOUR, "assessments").map_err(|refused| match refused {
+        Uncounted::Full(why) | Uncounted::Failed(why) => why,
+    })
 }
+
+const ALARM_CHECKS: &str = "alarm checks";
 
 static COUNTING: Mutex<()> = Mutex::new(());
 
-pub fn count_alarm_check(files: &Files, now: u64) -> Result<(), String> {
+pub fn count_alarm_check(files: &Files, now: u64) -> Result<(), Uncounted> {
     let _one_at_a_time = COUNTING.lock().unwrap_or_else(PoisonError::into_inner);
-    count_in(&files.alarm_usage(), now, ALARM_AN_HOUR, "alarm checks")
+    count_in(&files.alarm_usage(), now, ALARM_AN_HOUR, ALARM_CHECKS)
 }
 
 pub fn alarm_count(files: &Files, now: u64) -> usize {
     times(&files.alarm_usage(), now).map_or(0, |times| times.len())
 }
 
-fn count_in(path: &Path, now: u64, most: usize, what: &str) -> Result<(), String> {
-    let failed = |err: io::Error| uncounted(&err);
+pub fn has_room_for_alarm_checks(files: &Files, now: u64) -> bool {
+    alarm_count(files, now) <= ALARM_AN_HOUR / 2
+}
+
+pub fn no_alarm_checks_left() -> String {
+    full(ALARM_AN_HOUR, ALARM_CHECKS)
+}
+
+fn full(most: usize, what: &str) -> String {
+    format!("The limit of {most} {what} an hour is reached.")
+}
+
+fn count_in(path: &Path, now: u64, most: usize, what: &str) -> Result<(), Uncounted> {
+    let failed = |err: io::Error| Uncounted::Failed(uncounted(&err));
     let mut times = times(path, now).map_err(failed)?;
     if times.len() >= most {
-        return Err(format!("The limit of {most} {what} an hour is reached."));
+        return Err(Uncounted::Full(full(most, what)));
     }
     times.push(now);
     let bytes = serde_json::to_vec(&times).map_err(|err| failed(err.into()))?;
@@ -682,7 +704,7 @@ mod tests {
             count_alarm_check(&files, 10_000 + step).unwrap();
         }
         let refused = count_alarm_check(&files, 10_060).unwrap_err();
-        assert!(refused.contains("60 alarm checks"));
+        assert!(matches!(refused, Uncounted::Full(why) if why.contains("60 alarm checks")));
         assert_eq!(
             (count(&files, 10_060), alarm_count(&files, 10_060)),
             (1, 60)

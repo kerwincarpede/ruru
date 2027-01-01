@@ -144,6 +144,10 @@ impl Outgoing {
         self.settled = Some(now);
     }
 
+    pub fn is_urgent(&self) -> bool {
+        self.kind == Kind::Alarm || (self.kind == Kind::Notice && self.priority == LOUD)
+    }
+
     fn unsettled(&self) -> bool {
         matches!(self.delivery, Delivery::Waiting | Delivery::Sending)
     }
@@ -1017,29 +1021,28 @@ impl Engine {
         }
     }
 
-    pub fn tell(&mut self, id: &str, works: bool, why: &str, now: u64) {
+    pub fn tell(&mut self, id: &str, lost: Option<&str>, now: u64) {
         let brief = self.brief.is_some();
         let Some(incident) = self.get_mut(id) else {
             return;
         };
         let announced = incident.announced;
-        let (title, body) = if works {
-            (
-                "The AI answers again",
-                "Ruru checks the cameras for the alarm again.".to_string(),
-            )
-        } else {
-            (
-                "The AI cannot check the cameras",
+        let (title, body) = match lost {
+            None => (
+                "Ruru can check the cameras again",
+                "It checks them for the alarm, as before.".to_string(),
+            ),
+            Some(why) => (
+                "Ruru cannot check the cameras",
                 format!("The alarm is on, but Ruru cannot confirm what the cameras see. {why}"),
-            )
+            ),
         };
         let body = if brief { body } else { plain(&body) };
         incident.write(Kind::Notice, title.into(), body, Vec::new(), now);
         incident.announced = announced;
         if let Some(message) = incident.messages.last_mut() {
             message.brief = brief;
-            if !works {
+            if lost.is_some() {
                 message.priority = LOUD;
             }
         }
@@ -1416,8 +1419,8 @@ impl Engine {
                 let index = if ready(&messages[first]) {
                     first
                 } else {
-                    let alarm = |m: &Outgoing| m.kind == Kind::Alarm && ready(m);
-                    messages.iter().position(alarm)?
+                    let urgent = |m: &Outgoing| m.is_urgent() && ready(m);
+                    messages.iter().position(urgent)?
                 };
                 Some((messages[index].priority != LOUD, incident, index))
             })
@@ -2309,8 +2312,8 @@ pub(super) mod tests {
     #[test]
     fn a_lost_ai_is_told_without_starting_the_incident_s_messages() {
         let mut engine = watched(1000);
-        engine.tell("a", false, "It is <busy>.", 1020);
-        engine.tell("a", true, "", 1030);
+        engine.tell("a", Some("It is <busy>."), 1020);
+        engine.tell("a", None, 1030);
         engine.tick(1030, &me());
         let sent = deliver(&mut engine, 1030);
         let told: Vec<_> = sent.iter().map(|m| (m.kind, m.priority)).collect();
