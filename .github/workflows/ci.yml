@@ -202,3 +202,7 @@ jobs:
         run: |
           sudo python3 .github/scripts/install_linux_deps.py ffmpeg
           python3 .github/scripts/check_playback.py src/ruru/src-tauri/target/release/bundle/appimage/*.AppImage
+
+      - name: Check the licences in the AppImage
+        if: needs.build-route.outputs.package == 'true'
+        run: python3 .github/scripts/third_party.py check src/ruru/src-tauri/target/release/bundle/appimage/*.AppImage

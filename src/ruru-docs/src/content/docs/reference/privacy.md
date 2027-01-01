@@ -37,3 +37,12 @@ No analytics, no telemetry, no cloud account.
 ## Open source
 
 Ruru is free and MIT licensed. Read the code on [GitHub](https://github.com/kerwincarpede/ruru).
+
+The AppImage also contains libraries from Ubuntu, such as the ones that decode video. They keep their own licences, and some, such as FFmpeg and x264, are under the GNU GPL. To read the licences, and the list of every library with its version and a link to its source code, unpack them from the AppImage:
+
+```sh
+./Ruru_*.AppImage --appimage-extract 'usr/share/doc/*'
+./Ruru_*.AppImage --appimage-extract 'usr/share/common-licenses/*'
+```
+
+The list is `squashfs-root/usr/share/doc/ruru/third-party.md`.

@@ -242,6 +242,8 @@ The AppImage finds GStreamer plugins only inside itself. Tauri's `bundleMediaFra
 python3 .github/scripts/check_playback.py path/to/Ruru.AppImage
 ```
 
+Some of the AppImage's libraries have the GNU GPL or LGPL. Before bundling, [`.github/scripts/third_party.py`](../.github/scripts/third_party.py) collects the licence of every Ubuntu package it uses, and lists each one's version with a link to its source in `usr/share/doc/ruru/third-party.md` inside the AppImage. The Build job fails when a bundled library has no licence or source link.
+
 To force packaging for any branch, run the workflow by hand from **Actions** on GitHub, or:
 
 ```sh

@@ -1,4 +1,7 @@
 {
+  "build": {
+    "beforeBundleCommand": "python3 ../../.github/scripts/third_party.py collect src-tauri/target/third-party"
+  },
   "bundle": {
     "linux": {
       "deb": {
@@ -16,7 +19,10 @@
       "appimage": {
         "bundleMediaFramework": true,
         "files": {
-          "/usr/lib/libasound.so.2": "/usr/lib/x86_64-linux-gnu/libasound.so.2"
+          "/usr/lib/libasound.so.2": "/usr/lib/x86_64-linux-gnu/libasound.so.2",
+          "/usr/share/common-licenses": "/usr/share/common-licenses",
+          "/usr/share/doc": "target/third-party",
+          "/usr/share/doc/ruru/LICENSE": "../../../LICENSE"
         }
       },
       "rpm": {
