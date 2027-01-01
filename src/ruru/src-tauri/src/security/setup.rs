@@ -492,6 +492,9 @@ const HOME_SECONDS: u8 = 30;
 pub fn test_home(files: &Files, input: HomeInput) -> Result<Vec<HomeEntity>, String> {
     let mut home = files.config()?.home;
     home.sign_in(&input.url, input.token)?;
+    home.alarm = input.alarm;
+    home.entities = input.entities;
+    home.entities.truncate(home::MAX_ENTITIES);
     if home.url.is_empty() || home.token.is_empty() {
         return Err("Enter the Home Assistant address and token.".into());
     }

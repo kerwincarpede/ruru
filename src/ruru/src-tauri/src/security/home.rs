@@ -455,8 +455,13 @@ pub async fn list(home: &Home) -> Result<Vec<HomeEntity>, String> {
                 name: clean(name, MAX_NAME),
             })
         })
-        .take(MAX_LISTED)
         .collect();
+    let chosen = home.followed();
+    entities.sort_by_key(|entity| {
+        let alarm = entity.id.starts_with("alarm_control_panel.");
+        !(alarm || chosen.contains(&entity.id))
+    });
+    entities.truncate(MAX_LISTED);
     entities.sort_by_key(|entity| (entity.name.to_lowercase(), entity.id.clone()));
     Ok(entities)
 }
@@ -526,6 +531,13 @@ struct Known {
     delay: Option<u64>,
     since: u64,
     written: u64,
+    gone: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Absence {
+    Gone,
+    Silent,
 }
 
 impl Known {
@@ -626,6 +638,7 @@ struct Write {
 #[derive(Debug, Default)]
 pub struct Activity {
     pub connected: bool,
+    listed: bool,
     pub one_area: bool,
     known: BTreeMap<String, Known>,
     changes: VecDeque<Change>,
@@ -795,6 +808,7 @@ impl Activity {
         now: u64,
     ) -> Option<Panel> {
         let followed = home.followed();
+        let first = !std::mem::replace(&mut self.listed, true);
         let mut alarm = None;
         let nothing = Value::Null;
         let added = event["a"].as_object().into_iter().flatten();
@@ -848,11 +862,16 @@ impl Activity {
                     self.changes.pop_front();
                 }
             }
+            known.gone = false;
             self.known.insert(id.clone(), known);
         }
-        for id in event["r"].as_array().into_iter().flatten() {
-            if let Some(known) = id.as_str().and_then(|id| self.known.get_mut(id)) {
+        let absent = |id: &&str| event["a"].get(id).is_none() && event["c"].get(id).is_none();
+        let unlisted = Some(home.alarm.as_str()).filter(|_| first).filter(absent);
+        let removed = event["r"].as_array().into_iter().flatten();
+        for id in removed.filter_map(Value::as_str).chain(unlisted) {
+            if let Some(known) = self.known.get_mut(id) {
                 known.state = "unavailable".into();
+                known.gone = true;
             }
         }
         alarm.map(|(before, whole)| self.panel(home, memory, &before, whole, now))
@@ -864,6 +883,18 @@ impl Activity {
         }
         self.one_area &= up;
         self.connected = up;
+        self.listed = false;
+    }
+
+    pub fn is_listed(&self) -> bool {
+        self.connected && self.listed
+    }
+
+    pub fn alarm_lost(&self, home: &Home) -> Option<Absence> {
+        match self.known.get(&home.alarm) {
+            Some(known) if !known.gone => (!is_known(&known.state)).then_some(Absence::Silent),
+            _ => Some(Absence::Gone),
+        }
     }
 
     pub fn missed(&self, from: u64) -> bool {

@@ -34,6 +34,15 @@ export function homeNow({ url, entities, alarm }: HomeDraft, noAi: boolean): str
   return alarm ? `${followed}. Checks the cameras while the alarm is on` : `${followed}. No alarm chosen`;
 }
 
+export const lacks = (listed: HomeEntity[], id: string) => id !== "" && !listed.some((entity) => entity.id === id);
+
+export function found(listed: HomeEntity[], { alarm, entities }: HomeDraft): string {
+  const count = `Connected. Found ${listed.length} ${listed.length === 1 ? "entity" : "entities"}`;
+  const sensors = entities.filter((id) => lacks(listed, id)).length;
+  const missing = [lacks(listed, alarm) && "your alarm", sensors > 0 && (sensors === 1 ? "1 chosen sensor" : `${sensors} chosen sensors`)].filter(Boolean);
+  return missing.length === 0 ? `${count}.` : `${count}, but not ${missing.join(" or ")}.`;
+}
+
 export function offered(listed: HomeEntity[], chosen: string[], find: string): { shown: HomeEntity[]; more: number } {
   const known = new Set(listed.map(({ id }) => id));
   const all = [...chosen.filter((id) => !known.has(id)).map((id) => ({ id, name: id })), ...listed].filter(({ id }) => !isAlarm(id));

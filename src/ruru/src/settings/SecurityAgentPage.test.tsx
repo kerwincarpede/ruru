@@ -794,6 +794,19 @@ describe("SecurityAgentPage", () => {
     expect(screen.getByRole("button", { name: "Test Home Assistant" })).toBeDisabled();
   });
 
+  it("says after a test that the chosen alarm is gone", async () => {
+    const renamed = [{ id: "alarm_control_panel.new", name: "House alarm" }, ...entities.slice(1)];
+    await open({ ...withAi, home: ha }, { test_security_home: () => renamed });
+    part("Home Assistant and the alarm");
+    expect(screen.queryByText(/does not have this alarm/)).not.toBeInTheDocument();
+    click("button", "Test Home Assistant");
+    expect(await screen.findByText("Connected. Found 3 entities, but not your alarm.")).toBeInTheDocument();
+    expect(screen.getByRole("note")).toHaveTextContent("Home Assistant does not have this alarm");
+    type("Alarm", "alarm_control_panel.new");
+    expect(screen.getByText("Connected. Found 3 entities.")).toBeInTheDocument();
+    expect(screen.queryByText(/does not have this alarm/)).not.toBeInTheDocument();
+  });
+
   it("warns that nothing is checked for the alarm without an AI", async () => {
     await open({ ...on, home: ha });
     part("Home Assistant and the alarm");

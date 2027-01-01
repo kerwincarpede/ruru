@@ -20,7 +20,7 @@ use super::{
     footage::{self, Ask, Reels, Work},
     frigate::{self, Layout, MAX_STILL, PastReview, ReviewEvent, Severity, StillError, Track},
     gotify,
-    home::{self, Activity, Heard, Memory, Panel},
+    home::{self, Absence, Activity, Cause, Heard, Memory, Panel},
     incident::{Alarm, Assessed, Delivery, Engine, Kind, Response, Shot, Still},
     links,
     live::Live,
@@ -53,6 +53,7 @@ const KEPT: u64 = 24 * 60 * 60;
 const MOST_FOOTAGE: u64 = 20 * 1024 * 1024 * 1024;
 
 const ALARM_CHECKS: usize = 3;
+const ALARM_LOST: u64 = 3 * 60;
 const CAUGHT_UP: u64 = 120;
 const CATCH_UP_RETRY: Duration = Duration::from_secs(2);
 const CATCH_UP_RETRY_MOST: Duration = Duration::from_secs(30);
@@ -195,6 +196,7 @@ struct Agent {
     home: Option<HomeLink>,
     activity: Activity,
     memory: Memory,
+    alarm_lost: Option<u64>,
     threatened: Option<Threatened>,
     checking: bool,
     catch_up: CatchUp,
@@ -381,6 +383,7 @@ impl Agent {
                     checks: Checks::default(),
                     home: None,
                     activity: Activity::default(),
+                    alarm_lost: None,
                     threatened: None,
                     layout: fs::read(files.layout())
                         .ok()
@@ -732,6 +735,8 @@ impl Agent {
         let another =
             new.has_alarm() != old.has_alarm() || new.alarm != old.alarm || new.url != old.url;
         if another {
+            self.alarm_lost = None;
+            self.fault("alarm", None);
             self.threatened = None;
             self.checks.start_afresh();
         }
@@ -809,6 +814,43 @@ impl Agent {
                 }
             }
         }
+    }
+
+    fn watch_alarm(&mut self, now: u64) {
+        let home = &self.config.home;
+        if home.has_alarm() && !self.activity.is_listed() {
+            if !self.faults.contains_key("alarm") {
+                self.alarm_lost = None;
+            }
+            return;
+        }
+        let lost = self.activity.alarm_lost(home);
+        let Some(lost) = lost.filter(|_| home.has_alarm()) else {
+            self.alarm_lost = None;
+            return self.fault("alarm", None);
+        };
+        if now < *self.alarm_lost.get_or_insert(now) + ALARM_LOST {
+            return;
+        }
+        let why = match lost {
+            Absence::Gone => {
+                if self.armed() {
+                    let gone = Panel {
+                        state: "disarmed".into(),
+                        cause: Cause::default(),
+                        same_delay: false,
+                        gap: true,
+                    };
+                    self.alarm_is(gone, now);
+                }
+                "Home Assistant does not have the alarm you chose, so it counts as off. Choose it again in Settings → Security agent.".into()
+            }
+            Absence::Silent => format!(
+                "Home Assistant does not know whether your alarm is on. Until it does, Ruru counts it as {}, as it last saw it.",
+                if self.armed() { "on" } else { "off" }
+            ),
+        };
+        self.fault("alarm", Some(why));
     }
 
     fn alarm_is(&mut self, panel: Panel, now: u64) {
@@ -1502,6 +1544,7 @@ impl Agent {
                 let missed = self.config.home.chosen() && self.activity.missed(from);
                 self.engine.note_activity(self.activity.since(from), missed);
             }
+            self.watch_alarm(now);
             self.ask_what_goes_on(now);
             self.engine.tick(now, &ids);
             self.save();
@@ -4198,6 +4241,82 @@ mod tests {
         assert_eq!(agent.on_guard_since(), Some(1000), "also after a restart");
         arm(&mut agent, "armed_away");
         assert!(agent.on_guard_since() > Some(1000), "the alarm goes first");
+    }
+
+    #[test]
+    fn an_alarm_that_home_assistant_no_longer_has_is_a_fault_and_counts_as_off() {
+        const PANEL: &str = "alarm_control_panel.home";
+        let states = |event: serde_json::Value| Heard::States(event);
+        let whole = |state: &str| json!({ "a": { PANEL: { "s": state } } });
+        for renamed_while_connected in [true, false] {
+            let dir = TestDir::new();
+            let (mut agent, _events) = guarding(&dir);
+            agent.change_controls(|controls| controls.analysis = false);
+            let mut at = now();
+            agent.heard_home(Heard::Up);
+            agent.heard_home(states(whole("armed_away")));
+            agent.input(alert("1.a", "gate", "person"));
+            let check = next_check(&mut agent, at);
+            if renamed_while_connected {
+                agent.heard_home(states(json!({ "r": [PANEL] })));
+            } else {
+                agent.heard_home(Heard::Down("gone".into()));
+                agent.watch_alarm(at + 1000);
+                agent.heard_home(Heard::Up);
+                at += 1000;
+                agent.watch_alarm(at);
+                agent.heard_home(states(json!({ "a": {} })));
+            }
+            agent.watch_alarm(at);
+            agent.watch_alarm(at + 179);
+            assert!(!agent.faults.contains_key("alarm") && agent.armed());
+            agent.watch_alarm(at + 180);
+            assert!(agent.faults["alarm"].contains("does not have the alarm you chose"));
+            assert!(!agent.armed());
+            agent.checked(&check, answered(super::super::Seen::Yes), at + 180);
+            assert!(!detected(&agent, at + 180));
+            assert!(agent.due(at + 300).is_empty(), "nothing is watched");
+
+            agent.heard_home(Heard::Down("gone".into()));
+            agent.watch_alarm(at + 181);
+            assert!(agent.faults.contains_key("alarm"), "it is still gone");
+            agent.heard_home(Heard::Up);
+            agent.heard_home(states(whole("armed_home")));
+            agent.watch_alarm(at + 182);
+            assert!(!agent.faults.contains_key("alarm") && agent.armed());
+            let (agent, _events) = still_agent(&dir);
+            assert!(agent.armed());
+        }
+    }
+
+    #[test]
+    fn an_alarm_without_a_state_for_minutes_is_a_fault_and_keeps_its_last_state() {
+        for (last, word) in [("armed_away", " on,"), ("disarmed", " off,")] {
+            for silent in ["unavailable", "unknown"] {
+                let dir = TestDir::new();
+                let (mut agent, _events) = guarding(&dir);
+                let at = now();
+                agent.heard_home(Heard::Up);
+                agent.heard_home(alarm(last));
+                agent.watch_alarm(at);
+                for (after, state) in [(100, silent), (200, last), (300, silent)] {
+                    agent.heard_home(alarm(state));
+                    agent.watch_alarm(at + after);
+                }
+                agent.watch_alarm(at + 479);
+                assert!(!agent.faults.contains_key("alarm"), "a short gap");
+                agent.watch_alarm(at + 480);
+                assert!(agent.faults["alarm"].contains(word));
+                assert_eq!(agent.armed(), last == "armed_away");
+                assert_eq!(agent.memory.alarm.as_deref(), Some(last));
+                let mut config = home_config();
+                config.home.alarm = "alarm_control_panel.new".into();
+                agent.change_home(&config);
+                agent.config = config;
+                agent.watch_alarm(at + 481);
+                assert!(!agent.faults.contains_key("alarm"), "another one is chosen");
+            }
+        }
     }
 
     #[test]
