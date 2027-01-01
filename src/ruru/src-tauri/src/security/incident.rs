@@ -538,12 +538,15 @@ impl Incident {
             .any(|message| message.kind != Kind::Notice)
     }
 
-    pub fn is_unasked(&self, camera: &str) -> bool {
-        !self
-            .assessments
-            .iter()
-            .flat_map(|assessed| &assessed.stills)
-            .any(|still| still.camera == camera)
+    pub fn last_shown(&self, camera: &str) -> Option<u64> {
+        let stills = self.assessments.iter().flat_map(|done| &done.stills);
+        let shown = stills.filter(|still| still.camera == camera);
+        shown.map(|still| still.shows).max()
+    }
+
+    pub fn is_asked(&self, still: &Still) -> bool {
+        let mut stills = self.assessments.iter().flat_map(|done| &done.stills);
+        stills.any(|asked| asked.token == still.token)
     }
 
     pub fn pictures_are_in(&self, now: u64) -> bool {

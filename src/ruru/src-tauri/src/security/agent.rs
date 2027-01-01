@@ -20,7 +20,7 @@ use tokio::{
 use super::{
     Assessment, Video, What, assess,
     brief::{self, Brief},
-    checks::{CONFIRMED_FOR, Check, Checks, Package, Subject, matters},
+    checks::{CONFIRMED_FOR, Check, Checks, Package, RECENT, Subject, matters},
     config::{Config, Connection, Controls, Files},
     footage::{self, Ask, Reels, Work},
     frigate::{self, Layout, MAX_STILL, PastReview, ReviewEvent, Severity, StillError, Track},
@@ -64,6 +64,9 @@ const CATCH_UP_RETRY: Duration = Duration::from_secs(2);
 const CATCH_UP_RETRY_MOST: Duration = Duration::from_secs(30);
 const CATCH_UP_QUIET_TRIES: u32 = 3;
 const LOOK_AGAIN: Duration = Duration::from_secs(5);
+const LATE: u64 = 3;
+const MOMENTS: usize = 3;
+const OWN_PICTURES: usize = 2;
 
 pub enum Event {
     Home(u64, Heard),
@@ -2160,7 +2163,17 @@ impl Agent {
             .activity
             .evidence(&self.config.home, &incident.activity);
         let (seen, earlier) = match &check.subject {
-            Subject::Camera(camera) => (seen_on(&incident, camera), Vec::new()),
+            Subject::Camera(camera) => {
+                let (mut seen, mut own) = (seen_on(&incident, camera, check.after), Vec::new());
+                own.extend(own_pictures(&incident, camera, &seen.moments, now));
+                own.retain(|still| since.is_none_or(|at| still.shows >= at));
+                let near = |at: u64| {
+                    own.iter()
+                        .any(|still: &Still| still.shows.abs_diff(at) <= 1)
+                };
+                seen.moments.retain(|at| !near(*at) && at + LATE <= now);
+                (seen, own)
+            }
             Subject::Scan { cameras, .. } => {
                 let earlier = assess::choose(&incident, |still| {
                     cameras.contains(&still.camera) && since.is_none_or(|at| still.shows >= at)
@@ -2478,17 +2491,57 @@ fn shown_on(check: &Check, assessed: &Assessed) -> Vec<String> {
     }
 }
 
-fn seen_on(incident: &super::incident::Incident, camera: &str) -> Seen {
-    incident
-        .reviews
-        .values()
-        .filter(|review| review.camera == camera)
-        .max_by_key(|review| (!review.ended, review.alert, review.heard, review.started))
+fn seen_on(incident: &super::incident::Incident, camera: &str, after: u64) -> Seen {
+    let reviews = incident.reviews.values();
+    let reviews: Vec<_> = reviews.filter(|review| review.camera == camera).collect();
+    let mut moments: Vec<u64> = reviews
+        .iter()
+        .filter(|review| review.heard > after)
+        .map(|review| review.moment() + 1)
+        .collect();
+    moments.sort_unstable_by(|a, b| b.cmp(a));
+    moments.dedup();
+    moments.truncate(MOMENTS);
+    moments.reverse();
+    let key = |review: &&super::incident::Review| {
+        let new = review.heard > after;
+        (new, !review.ended, review.alert, review.heard)
+    };
+    let newest = reviews.into_iter().max_by_key(key);
+    newest
         .map(|review| Seen {
             started: review.moment(),
+            moments,
             detections: review.detections.clone(),
         })
         .unwrap_or_default()
+}
+
+fn own_pictures(
+    incident: &super::incident::Incident,
+    camera: &str,
+    moments: &[u64],
+    now: u64,
+) -> Vec<Still> {
+    let Some(first) = moments.first() else {
+        return Vec::new();
+    };
+    let away = |still: &Still| {
+        let away = moments.iter().map(|at| still.shows.abs_diff(*at));
+        away.min().unwrap_or_default()
+    };
+    let wanted = |still: &&Still| {
+        still.camera == camera
+            && !still.close
+            && still.shows + 1 >= *first
+            && still.shows + LATE <= now
+            && now < still.shows + RECENT
+            && !incident.is_asked(still)
+    };
+    let mut own: Vec<Still> = incident.stills.iter().filter(wanted).cloned().collect();
+    own.sort_by_key(away);
+    own.truncate(OWN_PICTURES);
+    own
 }
 
 const CLEANED: &str = "#cleaned";
@@ -4034,11 +4087,90 @@ mod tests {
                 ..going_on(&format!("{began}.5-a"), "gate")
             };
             engine.review(heard, at, || "a".into());
-            seen_on(engine.open().unwrap(), "gate").started
+            seen_on(engine.open().unwrap(), "gate", 0).started
         };
         assert_eq!(hear(Severity::Detection, began + 2), began);
         assert_eq!(hear(Severity::Alert, began + 15), began + 15);
         assert_eq!(hear(Severity::Alert, began + 20), began + 15);
+    }
+
+    async fn taken(
+        agent: &mut Agent,
+        events: &mut UnboundedReceiver<Event>,
+        at: u64,
+    ) -> (Check, Vec<Still>) {
+        let check = next_check(agent, at);
+        agent.ask(check.clone(), None, now());
+        loop {
+            if let Event::Checked(_, checked) = within("the check", events.recv()).await {
+                let stills = checked.package.as_ref().unwrap().stills.clone();
+                agent.checked(&check, *checked, now());
+                return (check, stills);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_question_that_starts_late_shows_the_moment_of_its_alert_once() {
+        for recorded in [true, false] {
+            let dir = TestDir::new();
+            let (mut agent, mut events) = guarding(&dir);
+            let (base, _) = server(move |line| {
+                if line.contains("/recordings/") && !recorded {
+                    return b"not recorded yet".to_vec();
+                }
+                JPEG.into()
+            })
+            .await;
+            let reply = crate::security::testing::answer("no", "none").to_string();
+            let reply = json!({ "choices": [{ "message": { "content": reply } }] }).to_string();
+            let (ai, _) = server(move |_| reply.clone().into_bytes()).await;
+            agent.config.frigate_url = Some(base);
+            agent.config.ai.url = ai;
+            let began = now() - 15;
+            agent.remember(Memory {
+                analysis_since: Some(began - 60),
+                ..agent.memory.clone()
+            });
+            let event = |stage| ReviewEvent {
+                stage,
+                ..going_on(&format!("{began}.5-a"), "gate")
+            };
+            let id = || format!("{began}-ab");
+            agent.engine.review(event(Stage::New), began + 1, id);
+            agent.engine.review(event(Stage::End), began + 5, id);
+            agent.save();
+            let token = agent.store.save_still(&id(), JPEG).unwrap();
+            let (_, shot) = agent.engine.next_shot(now()).unwrap();
+            let still = Still {
+                token,
+                camera: "gate".into(),
+                shows: began + 2,
+                saved: began + 2,
+                close: false,
+            };
+            if !recorded {
+                agent.engine.shot_saved(&id(), &shot, still);
+            }
+            let (_, stills) = taken(&mut agent, &mut events, now()).await;
+            let then = |stills: &[Still]| {
+                let shown = stills.iter().filter(|still| !still.close);
+                shown
+                    .filter(|s| (began..began + 5).contains(&s.shows))
+                    .count()
+            };
+            assert_eq!(then(&stills), 1, "recorded: {recorded}");
+            assert!(stills.is_sorted_by_key(|still| still.shows), "oldest first");
+            assert!(stills.last().unwrap().shows >= began + 15);
+
+            let next = ReviewEvent {
+                stage: Stage::New,
+                ..going_on(&format!("{}.5-b", now()), "gate")
+            };
+            agent.engine.review(next, now() + 1, id);
+            let (_, stills) = taken(&mut agent, &mut events, now() + 70).await;
+            assert_eq!(then(&stills), 0, "they may have left since");
+        }
     }
 
     fn going_on(id: &str, camera: &str) -> ReviewEvent {
