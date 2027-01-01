@@ -545,6 +545,7 @@ mod tests {
         Layout {
             cameras: vec!["front_door".into(), "yard".into()],
             groups: [("Front".to_string(), vec!["front_door".to_string()])].into(),
+            ..Layout::default()
         }
     }
 

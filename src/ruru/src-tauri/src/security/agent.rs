@@ -27,7 +27,7 @@ use super::{
     frigate::{self, Layout, MAX_STILL, PastReview, ReviewEvent, Severity, StillError, Track},
     gotify,
     home::{self, Absence, Activity, Cause, Heard, Memory, Panel},
-    incident::{Alarm, Assessed, Delivery, Engine, Kind, Response, Shot, Still},
+    incident::{Alarm, Assessed, Delivery, Engine, Response, Shot, Still},
     links,
     live::Live,
     now,
@@ -943,18 +943,15 @@ impl Agent {
 
     fn alarm_went_off(&mut self, alarm: Alarm) {
         let now = alarm.at;
-        let known = self.layout.as_ref().map(|layout| layout.cameras.clone());
-        let mut cameras = match (&self.config.home.cameras, known) {
-            (chosen, Some(known)) if chosen.is_empty() => known,
-            (chosen, Some(known)) => {
-                let mut kept = chosen.clone();
-                kept.retain(|camera| known.contains(camera));
-                kept
-            }
-            (chosen, None) => chosen.clone(),
-        };
+        let listed = self.layout.as_ref().map(|layout| layout.cameras.clone());
+        let listed = listed.unwrap_or_default();
+        let mut cameras = self.config.home.cameras.clone();
+        cameras.retain(|camera| listed.is_empty() || listed.contains(camera));
+        if cameras.is_empty() {
+            cameras = listed;
+        }
         cameras.truncate(crate::settings::MAX_TILES);
-        self.engine.ai = self.config.ai.chosen();
+        self.engine.ai = self.config.ai.chosen() && !cameras.is_empty();
         self.engine.alarm(&cameras, alarm, || Store::new_id(now));
         self.checks.follow(self.engine.open());
         self.checks.scan(&cameras, &[], true);
@@ -1078,6 +1075,10 @@ impl Agent {
                         LAYOUT_RETRY
                     };
                 match result {
+                    Ok(layout) if layout.known.is_empty() && self.layout.is_some() => {
+                        self.layout_due = Instant::now() + LAYOUT_RETRY;
+                        self.fault("frigate", None);
+                    }
                     Ok(layout) => {
                         if let Ok(bytes) = serde_json::to_vec(&layout) {
                             let _ =
@@ -1258,6 +1259,24 @@ impl Agent {
         self.remember(memory);
     }
 
+    fn watch_cameras(&mut self) {
+        let lacks = |chosen: &[String], part: &str| {
+            let gone = self.layout.as_ref()?.lacks(chosen);
+            (!gone.is_empty()).then(|| {
+                format!(
+                    "Frigate no longer has {}, chosen under {part}. Choose again in Settings → Security agent.",
+                    super::incident::names(&gone)
+                )
+            })
+        };
+        let home = &self.config.home;
+        let guarding: &[String] = if home.has_alarm() { &home.cameras } else { &[] };
+        let alarm = lacks(guarding, "Alarm cameras");
+        let watched = lacks(&self.config.cameras, "What to watch");
+        self.fault("alarm cameras", alarm);
+        self.fault("cameras", watched);
+    }
+
     fn watch_limit(&mut self, now: u64) {
         let used_up = self.config.ai.chosen()
             && self.memory.down.has(Trouble::Limit)
@@ -1435,7 +1454,10 @@ impl Agent {
                 }
             }
             Input::HomeAssistantStarted => self.published.clear(),
-            Input::FrigateStarted => self.catch_up = CatchUp::now(),
+            Input::FrigateStarted => {
+                self.catch_up = CatchUp::now();
+                self.layout_due = Instant::now();
+            }
         }
     }
 
@@ -1642,6 +1664,7 @@ impl Agent {
             }
             self.watch_alarm(now);
             self.watch_limit(now);
+            self.watch_cameras();
             self.ask_what_goes_on(now);
             self.engine.tick(now, &ids);
             self.save();
@@ -2605,7 +2628,7 @@ mod tests {
     use crate::security::{
         Footage,
         frigate::{ReviewEvent, Stage},
-        incident::Verdict,
+        incident::{Kind, Verdict},
         store::TestDir,
         testing::{broker, broker_refusing, request, server},
         wire::Answer,
@@ -5652,6 +5675,72 @@ mod tests {
             let told = notices(&agent);
             assert!(told[0].0 == 8 && told[0].1.contains("The limit of 60 alarm checks"));
             assert!(told[1].0 < 8 && told[1].1.contains("again"));
+        });
+    }
+
+    async fn frigate_lists(agent: &mut Agent, cameras: &str) {
+        let config = format!("{{\"cameras\":{cameras}}}");
+        let (url, _) = server(move |_| config.clone().into_bytes()).await;
+        let layout = frigate::layout(&agent.http, &url).await.unwrap();
+        agent.handle(Event::Layout(agent.layout_generation(), Ok(layout)));
+        agent.drive();
+    }
+
+    #[test]
+    fn a_camera_frigate_no_longer_has_is_a_fault_until_it_is_back_or_chosen_again() {
+        async_runtime::block_on(async {
+            let dir = TestDir::new();
+            let (mut agent, _events) = guarding(&dir);
+            agent.config.cameras = vec!["drive".into()];
+            let faults = |agent: &Agent| agent.problems().join(" ");
+            let all = r#"{"gate":{},"yard":{"enabled":false},"drive":{}}"#;
+            frigate_lists(&mut agent, all).await;
+            assert!(!faults(&agent).contains("no longer"), "turned off is there");
+
+            let renamed = r#"{"front_gate":{},"yard":{},"lane":{}}"#;
+            frigate_lists(&mut agent, renamed).await;
+            let said = faults(&agent);
+            assert!(said.contains("no longer has Gate, chosen under Alarm cameras"));
+            assert!(said.contains("no longer has Drive, chosen under What to watch"));
+            agent.config.cameras = vec!["lane".into()];
+            agent.drive();
+            assert!(!faults(&agent).contains("What to watch"), "chosen again");
+
+            frigate_lists(&mut agent, all).await;
+            agent.config.cameras = Vec::new();
+            frigate_lists(&mut agent, "{}").await;
+            let failed = Err("no answer".to_string());
+            agent.handle(Event::Layout(agent.layout_generation(), failed));
+            agent.drive();
+            assert!(!faults(&agent).contains("no longer"), "no list, no fault");
+            assert_eq!(agent.layout.as_ref().unwrap().cameras, ["drive", "gate"]);
+        });
+    }
+
+    #[test]
+    fn an_alarm_looks_at_every_camera_when_none_of_its_own_are_left() {
+        async_runtime::block_on(async {
+            for (listed, looked_at) in [
+                (r#"{"front_gate":{},"yard":{}}"#, vec!["yard"]),
+                (r#"{"front_gate":{},"lane":{}}"#, vec!["front_gate", "lane"]),
+            ] {
+                let dir = TestDir::new();
+                let (mut agent, _events) = guarding(&dir);
+                frigate_lists(&mut agent, listed).await;
+                agent.heard_home(alarm("armed_away"));
+                agent.heard_home(alarm("triggered"));
+                assert_eq!(agent.engine.open().unwrap().cameras, looked_at);
+                let check = next_check(&mut agent, now());
+                assert!(check.alarm);
+            }
+            let dir = TestDir::new();
+            let (mut agent, _events) = guarding(&dir);
+            agent.config.home.cameras = Vec::new();
+            agent.heard_home(alarm("armed_away"));
+            agent.heard_home(alarm("triggered"));
+            let body = &agent.engine.open().unwrap().messages[0].body;
+            assert!(body.contains("Look at the cameras."), "{body}");
+            assert!(!body.contains("Cameras:"), "none are known: {body}");
         });
     }
 

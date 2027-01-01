@@ -15,7 +15,9 @@ use super::{
     ai::{self, Ai},
     assess::{self, Texts},
     config::{Config, Connection, Files, MAX_BEFORE, MAX_MINUTES, Recent},
-    edit, gotify,
+    edit,
+    frigate::Layout,
+    gotify,
     home::{self, Home},
     incidents, library, links,
     mail::{self, Mail},
@@ -124,6 +126,10 @@ pub fn describe(files: &Files) -> Result<SecurityAgent, String> {
     };
     let texts = config.texts();
     let report = describe_reports(files, &config);
+    let gone = layout(files)
+        .filter(|_| active)
+        .map(|layout| layout.lacks(&[&config.cameras[..], &config.home.cameras].concat()))
+        .unwrap_or_default();
     Ok(SecurityAgent {
         supported,
         enabled: config.enabled,
@@ -131,6 +137,7 @@ pub fn describe(files: &Files) -> Result<SecurityAgent, String> {
         connected: status.connected,
         message,
         analysis: controls.analysis,
+        gone,
         cameras: config.cameras,
         alerts: config.alerts,
         detections: config.detections,
@@ -159,11 +166,14 @@ pub fn describe(files: &Files) -> Result<SecurityAgent, String> {
     })
 }
 
+fn layout(files: &Files) -> Option<Layout> {
+    let bytes = fs::read(files.layout()).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
 fn describe_reports(files: &Files, config: &Config) -> ReportSettings {
     let controls = files.controls().unwrap_or_default();
-    let layout = fs::read(files.layout())
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok());
+    let layout = layout(files);
     let reports = config.reports.clone();
     let ai = reports.ai.clone().unwrap_or_default();
     ReportSettings {

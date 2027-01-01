@@ -13,6 +13,7 @@ const off: SecurityAgent = {
   message: null,
   analysis: true,
   cameras: [],
+  gone: [],
   alerts: true,
   detections: false,
   before: 5,
@@ -189,9 +190,12 @@ describe("SecurityAgentPage", () => {
   });
 
   it("keeps a chosen camera Frigate no longer lists, so it can be unticked", async () => {
-    await open({ ...on, running: false, cameras: ["old_gate"] });
+    await open({ ...on, running: false, cameras: ["old_gate", "turned_off"], gone: ["old_gate"], home: { ...on.home, url: "http://ha:8123", tokenSaved: true, alarm: "alarm_control_panel.home", cameras: ["old_gate"] } });
     part("What to watch");
-    expect(screen.getByRole("checkbox", { name: "Old gate" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Old gate (not in Frigate)" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Turned off" })).toBeChecked();
+    part("Home Assistant and the alarm");
+    expect(screen.getByRole("checkbox", { name: "Old gate (not in Frigate)" })).toBeChecked();
     expect(screen.getByRole("status")).toHaveTextContent("Security agent is not running");
   });
 

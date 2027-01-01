@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { cameraLabel } from "../app/frigate";
+import { tickLabel } from "./goneCamera";
 import { saveSecurityAgent, securityAgent, type ReportItem, type SecurityAgent } from "../app/api";
 import { aiGets, reportAiGets, reviewerGets, type AiDraft } from "./aiDraft";
 import Fold from "./Fold";
@@ -283,7 +283,7 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
             id="security-every-camera"
             label="Cameras"
             every={{ label: "All cameras", checked: everyCamera, onChange: (next) => change({ everyCamera: next }) }}
-            ticks={choices.map((camera) => ({ value: camera, label: cameraLabel(camera) }))}
+            ticks={choices.map((camera) => ({ value: camera, label: tickLabel(camera, agent.gone) }))}
             chosen={chosen}
             wrong={wrong("security-every-camera")}
             onToggle={(camera, on) => change({ chosen: toggled(chosen, camera, on) })}

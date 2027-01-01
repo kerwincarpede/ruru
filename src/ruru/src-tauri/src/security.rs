@@ -575,6 +575,7 @@ pub struct SecurityAgent {
     message: Option<String>,
     analysis: bool,
     cameras: Vec<String>,
+    gone: Vec<String>,
     alerts: bool,
     detections: bool,
     before: u8,

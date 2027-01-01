@@ -188,7 +188,9 @@ The alarm is on in any armed mode, during the entry delay and while it is going 
 
 **If you rename or replace your alarm in Home Assistant**, choose it again in Ruru. Until then Ruru does not know when it is on. When Home Assistant answers but has not had the chosen alarm for 3 minutes, **Agent fault** and the page say so, and the alarm counts as off. **Test** says it at once. When the alarm is there but has been unavailable or unknown for 3 minutes, **Agent fault** and the page say that too, and the last state still counts.
 
-**When another sensor sets the alarm off**, Ruru sends a message at once with sound, also without an AI, and has the AI look at all the alarm cameras. If **Threat detected** was on when the alarm went off, or when its entry delay began, the alarm is Ruru's own and starts nothing new, unless Ruru knows that [another sensor](#which-sensor-set-off-the-alarm) set it off, also together with **Threat detected**. Ruru knows its own sensor by the end of its entity ID, `_threat_detected`, so keep that when you rename it. When another sensor takes over during the entry delay, or Ruru was not connected and cannot tell that it is still the same delay, it counts as another sensor's. It also warns about an alarm it finds still going off after it was not connected, unless it is the one it already told you about. When Home Assistant restarts during an alarm, you can get that message twice.
+**If you rename a camera in Frigate**, or remove it, choose it again under **Alarm cameras** and **What to watch**. Until then Ruru does not check it. **Agent fault** and the page name it, and both lists mark it **not in Frigate**. A camera that is only turned off in Frigate does not count as gone.
+
+**When another sensor sets the alarm off**, Ruru sends a message at once with sound, also without an AI, and has the AI look at all the alarm cameras, or at every camera when Frigate has none of them on. Only an alarm camera turns **Threat detected** on. If **Threat detected** was on when the alarm went off, or when its entry delay began, the alarm is Ruru's own and starts nothing new, unless Ruru knows that [another sensor](#which-sensor-set-off-the-alarm) set it off, also together with **Threat detected**. Ruru knows its own sensor by the end of its entity ID, `_threat_detected`, so keep that when you rename it. When another sensor takes over during the entry delay, or Ruru was not connected and cannot tell that it is still the same delay, it counts as another sensor's. It also warns about an alarm it finds still going off after it was not connected, unless it is the one it already told you about. When Home Assistant restarts during an alarm, you can get that message twice.
 
 An AI can miss someone, and needs your network and often the internet. Keep the door, window and motion sensors in your alarm.
 
@@ -274,7 +276,7 @@ The Ruru device gains:
 | **Assessments in the last hour** | How often the AI was asked, without the checks for the alarm. |
 | **Last report** | The newest report's threat level and title, or `none`. Its attributes are `id`, `title`, `from`, `to`, `threat`, `confidence`, `summary`, `cameras`, `response` and `report`, which is the report in Markdown, shortened when it is long. |
 | **Last report picture** | The picture that best shows what the report is about. |
-| **Agent fault** | On while something is wrong, such as Frigate, Gotify, Home Assistant or the AI not answering, Home Assistant refusing the token, or no longer having your alarm. Its `message` attribute says what, and whose Gotify it is. |
+| **Agent fault** | On while something is wrong, such as Frigate, Gotify, Home Assistant or the AI not answering, Home Assistant refusing the token or no longer having your alarm, or Frigate no longer having a camera you chose. Its `message` attribute says what, and whose Gotify it is. |
 
 ### Announce an incident
 

@@ -574,6 +574,7 @@ export interface SecurityAgent {
   message: string | null;
   analysis: boolean;
   cameras: string[];
+  gone: string[];
   alerts: boolean;
   detections: boolean;
   before: number;

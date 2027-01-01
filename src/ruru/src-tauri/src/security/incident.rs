@@ -821,9 +821,13 @@ impl Incident {
             "Look at the cameras."
         };
         let body = format!(
-            "{lead} {next}\n\n{}Cameras: {}.",
+            "{lead} {next}\n\n{}{}",
             self.seen(),
-            plain(&names(&self.cameras))
+            if self.cameras.is_empty() {
+                String::new()
+            } else {
+                format!("Cameras: {}.", plain(&names(&self.cameras)))
+            }
         );
         self.write(Kind::Alarm, title, body, pictures, now);
     }

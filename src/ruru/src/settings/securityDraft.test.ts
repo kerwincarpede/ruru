@@ -36,6 +36,7 @@ const saved: SecurityAgent = {
   message: null,
   analysis: true,
   cameras: [],
+  gone: [],
   alerts: true,
   detections: false,
   before: 5,
