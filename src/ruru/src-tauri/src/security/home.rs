@@ -866,7 +866,7 @@ impl Activity {
             self.known.insert(id.clone(), known);
         }
         let absent = |id: &&str| event["a"].get(id).is_none() && event["c"].get(id).is_none();
-        let unlisted = Some(home.alarm.as_str()).filter(|_| first).filter(absent);
+        let unlisted = first.then_some(home.alarm.as_str()).filter(absent);
         let removed = event["r"].as_array().into_iter().flatten();
         for id in removed.filter_map(Value::as_str).chain(unlisted) {
             if let Some(known) = self.known.get_mut(id) {
