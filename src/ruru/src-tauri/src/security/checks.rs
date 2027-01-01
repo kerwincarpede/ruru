@@ -32,6 +32,7 @@ pub struct Check {
     pub period: u64,
     pub package: Option<Arc<Package>>,
     begun: u64,
+    sees_alert: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,6 +47,7 @@ enum Stage {
 struct Watch {
     stage: Stage,
     begun: u64,
+    saw_alert: bool,
     asked: u64,
     failing: Option<(u64, u32)>,
     package: Option<Arc<Package>>,
@@ -126,24 +128,33 @@ impl Checks {
                 due.push((*alarm, watch.begun, watch.order, check));
             }
         }
-        let mut cameras: BTreeMap<&str, (bool, bool, u64)> = BTreeMap::new();
+        let mut cameras: BTreeMap<&str, (bool, bool, u64, u64)> = BTreeMap::new();
         for review in incident.reviews.values() {
-            let (ongoing, alarm, newest) = cameras.entry(&review.camera).or_default();
+            let (ongoing, alarm, newest, alert) = cameras.entry(&review.camera).or_default();
             *ongoing |= !review.ended;
             *alarm |= review.alert && armed(&review.camera) && matters(&review.objects);
             *newest = (*newest).max(review.heard);
+            if review.alert {
+                *alert = (*alert).max(review.heard);
+            }
         }
-        for (camera, (ongoing, alarm, newest)) in cameras {
+        for (camera, (ongoing, alarm, newest, alert)) in cameras {
             let subject = Subject::Camera(camera.into());
             let watch = self.watches.get(&subject);
             let fresh = watch.map_or(incident.is_unasked(camera), |watch| newest > watch.begun);
             let is_due = match watch {
                 None => fresh || ongoing,
-                Some(watch) => watch.is_due(now, ongoing || fresh, alarm),
+                Some(watch) => {
+                    watch.is_due(now, ongoing || fresh, alarm) || watch.missed_alert(alert)
+                }
             };
             if is_due {
                 let begun = watch.map_or(0, |watch| watch.begun);
-                due.push((alarm, begun, usize::MAX, self.check(&subject, alarm, now)));
+                let check = Check {
+                    sees_alert: alert > 0,
+                    ..self.check(&subject, alarm, now)
+                };
+                due.push((alarm, begun, usize::MAX, check));
             }
         }
         due.sort_by_key(|(alarm, begun, order, _)| (!alarm, *begun, *order));
@@ -160,6 +171,7 @@ impl Checks {
             period: self.period,
             package: watch.and_then(|watch| watch.package_at(now)),
             begun: watch.map_or(0, |watch| watch.begun),
+            sees_alert: false,
         }
     }
 
@@ -181,6 +193,7 @@ impl Checks {
                 *since = now;
             }
             watch.begun = now;
+            watch.saw_alert = check.sees_alert;
         }
     }
 
@@ -261,6 +274,7 @@ impl Watch {
         Self {
             stage: Stage::Waiting,
             begun: 0,
+            saw_alert: false,
             asked: 0,
             failing: None,
             package: None,
@@ -298,6 +312,17 @@ impl Watch {
             }
         );
         self.near == Near::Yes && found_nothing
+    }
+
+    fn missed_alert(&self, heard: u64) -> bool {
+        let found_nothing = matches!(
+            self.stage,
+            Stage::Answered {
+                confirmed: None,
+                ..
+            }
+        );
+        found_nothing && !self.saw_alert && heard > self.begun
     }
 
     fn is_due(&self, now: u64, wanted: bool, alarm: bool) -> bool {
@@ -582,6 +607,42 @@ mod tests {
             checks.failed(&check, None, at);
         }
         assert!(checks.due(&over, 1600, |_| true).is_empty() && !checks.busy(1600));
+    }
+
+    #[test]
+    fn a_detection_that_becomes_an_alert_gets_its_look_when_it_does() {
+        for same in [true, false] {
+            let mut engine = Engine::default();
+            let mut hear = |id: &str, severity, stage, at| {
+                let heard = ReviewEvent {
+                    severity,
+                    ..event(id, "gate", stage, "person")
+                };
+                engine.review(heard, at, || "a".into());
+                engine.open().unwrap().clone()
+            };
+            let street = hear("r1", Severity::Detection, Heard::New, 1000);
+            let mut checks = following(&street);
+            let look = |checks: &mut Checks, seen: &Incident, at| {
+                let due = checks.due(seen, at, |_| false);
+                for check in &due {
+                    checks.begun(check, at);
+                    checks.answered(check, false, at + 9);
+                }
+                due.len()
+            };
+            assert_eq!(look(&mut checks, &street, 1000), 1);
+            let more = hear("r1", Severity::Detection, Heard::Update, 1012);
+            assert_eq!(look(&mut checks, &more, 1012), 0, "nothing new");
+            let alert = if same { "r1" } else { "r2" };
+            hear(alert, Severity::Alert, Heard::Update, 1015);
+            let over = hear(alert, Severity::Alert, Heard::End, 1025);
+            assert_eq!(look(&mut checks, &over, 1025), 1, "also when it is over");
+            assert_eq!(look(&mut checks, &over, 1039), 0);
+            let next = hear("r3", Severity::Alert, Heard::New, 1040);
+            assert_eq!(look(&mut checks, &next, 1040), 0, "a minute apart again");
+            assert_eq!(look(&mut checks, &next, 1094), 1);
+        }
     }
 
     #[test]

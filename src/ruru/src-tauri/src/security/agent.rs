@@ -2485,7 +2485,7 @@ fn seen_on(incident: &super::incident::Incident, camera: &str) -> Seen {
         .filter(|review| review.camera == camera)
         .max_by_key(|review| (!review.ended, review.alert, review.heard, review.started))
         .map(|review| Seen {
-            started: review.started,
+            started: review.moment(),
             detections: review.detections.clone(),
         })
         .unwrap_or_default()
@@ -4022,6 +4022,23 @@ mod tests {
             assert_eq!(detected(&agent, late), detects, "after {answer} seconds");
             assert!(!agent.due(late + 5).is_empty() || detects, "looks again");
         }
+    }
+
+    #[test]
+    fn a_detection_that_became_an_alert_is_looked_at_from_that_moment() {
+        let mut engine = Engine::default();
+        let began = 1_000;
+        let mut hear = |severity, at| {
+            let heard = ReviewEvent {
+                severity,
+                ..going_on(&format!("{began}.5-a"), "gate")
+            };
+            engine.review(heard, at, || "a".into());
+            seen_on(engine.open().unwrap(), "gate").started
+        };
+        assert_eq!(hear(Severity::Detection, began + 2), began);
+        assert_eq!(hear(Severity::Alert, began + 15), began + 15);
+        assert_eq!(hear(Severity::Alert, began + 20), began + 15);
     }
 
     fn going_on(id: &str, camera: &str) -> ReviewEvent {

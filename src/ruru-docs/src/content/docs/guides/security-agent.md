@@ -87,7 +87,7 @@ Run Ollama on another computer. On the one that shows the wall, its work is outs
 
 ### When it assesses
 
-- When Frigate reports something on a camera, and again a minute later while Frigate still sees it. A request is asked about once, with its pictures from the last minutes.
+- When Frigate reports something on a camera, and again a minute later while Frigate still sees it. When what was only a detection becomes an alert, it asks again at once, with pictures from that moment. A request is asked about once, with its pictures from the last minutes.
 - One question at a time, and at most 30 in any hour. Reports, the [second AI](#a-second-ai-checks-it)'s check of each, an [AI cut](/ruru/guides/remote-access/#let-an-ai-cut-the-video), **Test** and **Try on a past incident** count too. Settings and Home Assistant show the last hour's count. Checks for your alarm are [faster and counted apart](#check-the-cameras-for-your-alarm).
 - Home Assistant gets every result.
 

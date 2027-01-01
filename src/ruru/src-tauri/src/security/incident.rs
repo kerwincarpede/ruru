@@ -192,6 +192,8 @@ pub(super) struct Review {
     pub alert: bool,
     #[serde(default)]
     pub heard: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    became_alert: Option<u64>,
     #[serde(default)]
     pub detections: Vec<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -327,6 +329,12 @@ pub fn nearest_first<'a>(
 ) -> impl Iterator<Item = &'a String> {
     let rest = cameras.iter().filter(|camera| !near.contains(camera));
     near.iter().chain(rest)
+}
+
+impl Review {
+    pub fn moment(&self) -> u64 {
+        self.became_alert.unwrap_or(self.started)
+    }
 }
 
 impl Incident {
@@ -1177,8 +1185,16 @@ impl Engine {
             .reviews
             .get(&event.id)
             .filter(|review| ended || !review.let_go);
-        let heard = before.map_or(now, |review| review.heard);
         let alert = event.severity == Severity::Alert || before.is_some_and(|review| review.alert);
+        let became_alert = match before {
+            Some(review) if alert && !review.alert => Some(now),
+            Some(review) => review.became_alert,
+            None => None,
+        };
+        let heard = match before {
+            Some(review) if became_alert != Some(now) => review.heard,
+            _ => now,
+        };
         let started = before
             .map(|review| review.started)
             .unwrap_or_else(|| event.started().unwrap_or(now).max(since).min(now));
@@ -1190,6 +1206,8 @@ impl Engine {
         if !incident.cameras.contains(&event.camera) {
             incident.join(&event.camera, now);
             incident.look_before(&event.camera, started, lead, now);
+        } else if became_alert == Some(now) {
+            incident.look(&event.camera);
         }
         incident.reviews.insert(
             event.id,
@@ -1201,6 +1219,7 @@ impl Engine {
                 objects: event.objects,
                 alert,
                 heard,
+                became_alert,
                 detections: event.detections,
                 let_go: false,
             },
