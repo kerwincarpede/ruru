@@ -384,6 +384,19 @@ pub fn follow(files: &Files, settings: &Settings) -> Result<(), String> {
     files.save_config(&config)
 }
 
+pub fn follow_frigate(files: &Files, url: Option<String>) -> Result<(), String> {
+    if !files.exists() {
+        return Ok(());
+    }
+    let _lock = files.lock()?;
+    let mut config = files.config()?;
+    if !config.enabled {
+        return Ok(());
+    }
+    config.frigate_url = url;
+    files.save_config(&config)
+}
+
 fn remote_address(remote: Option<&RemoteSettings>) -> String {
     remote
         .filter(|remote| remote.enabled)
@@ -1058,6 +1071,10 @@ mod tests {
         follow(&files, &settings).unwrap();
         let config = files.config().unwrap();
         assert_eq!(config.frigate_url.as_deref(), Some("http://frigate:5000"));
+        assert_eq!(config.connection.unwrap().host, "broker");
+        follow_frigate(&files, Some("http://other:5000".into())).unwrap();
+        let config = files.config().unwrap();
+        assert_eq!(config.frigate_url.as_deref(), Some("http://other:5000"));
         assert_eq!(config.connection.unwrap().host, "broker");
         settings.mqtt.enabled = false;
         follow(&files, &settings).unwrap();

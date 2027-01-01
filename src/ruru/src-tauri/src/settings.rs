@@ -9,6 +9,10 @@ use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager, State, WebviewWindow};
 
 pub const SETTINGS_FILE: &str = "settings.json";
+const OLD_FILE: &str = "settings-old";
+
+const NOT_SAVED: &str =
+    "Ruru can’t read its settings file, so nothing was saved. Close Settings to see what to do.";
 
 pub const MAX_TILES: usize = 256;
 pub const MAX_TILE_SPAN: u32 = 48;
@@ -220,6 +224,7 @@ pub enum SettingsError {
     Io(io::Error),
     Parse(serde_json::Error),
     Invalid(String),
+    Unreadable,
 }
 
 impl fmt::Display for SettingsError {
@@ -228,6 +233,7 @@ impl fmt::Display for SettingsError {
             Self::Io(err) => write!(f, "The settings could not be saved: {err}"),
             Self::Parse(err) => write!(f, "The settings file is not valid: {err}"),
             Self::Invalid(message) => f.write_str(message),
+            Self::Unreadable => f.write_str(NOT_SAVED),
         }
     }
 }
@@ -352,31 +358,75 @@ pub fn save(path: &Path, settings: &Settings) -> Result<(), SettingsError> {
     }
     let mut json = serde_json::to_string_pretty(settings)?;
     json.push('\n');
-    let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, json)?;
-    fs::rename(&tmp, path)?;
+    crate::remote::replace_private(path, &json)?;
     Ok(())
+}
+
+fn set_aside(path: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+    }
+    let mut old = path.with_file_name(format!("{OLD_FILE}.json"));
+    let mut number = 2;
+    while old.symlink_metadata().is_ok() {
+        old = path.with_file_name(format!("{OLD_FILE}-{number}.json"));
+        number += 1;
+    }
+    fs::rename(path, old)
 }
 
 #[derive(Debug, Default)]
 pub struct SettingsStore {
     path: Option<PathBuf>,
     current: Settings,
+    unreadable: Option<String>,
 }
 
 impl SettingsStore {
     pub fn open(path: Option<PathBuf>) -> Self {
-        let current = match &path {
-            Some(path) => load(path).unwrap_or_else(|err| {
-                eprintln!(
-                    "Ruru: using default settings, could not read {}: {err}",
-                    path.display()
-                );
-                Settings::default()
-            }),
-            None => Settings::default(),
+        let loaded = path.as_deref().map(|path| {
+            load(path).map_err(|err| match err {
+                SettingsError::Io(err) => format!("{} could not be read: {err}", path.display()),
+                SettingsError::Parse(err) => format!("{} is not valid: {err}", path.display()),
+                err => err.to_string(),
+            })
+        });
+        let (current, unreadable) = match loaded {
+            Some(Ok(settings)) => (settings, None),
+            Some(Err(problem)) => {
+                eprintln!("Ruru: {problem}");
+                (Settings::default(), Some(problem))
+            }
+            None => (Settings::default(), None),
         };
-        Self { path, current }
+        Self {
+            path,
+            current,
+            unreadable,
+        }
+    }
+
+    pub fn unreadable(&self) -> Option<&str> {
+        self.unreadable.as_deref()
+    }
+
+    pub fn read(&self) -> Result<&Settings, SettingsError> {
+        match self.unreadable {
+            Some(_) => Err(SettingsError::Unreadable),
+            None => Ok(&self.current),
+        }
+    }
+
+    pub fn start_over(&mut self) -> Result<&Settings, SettingsError> {
+        if let (Some(_), Some(path)) = (&self.unreadable, &self.path) {
+            match set_aside(path) {
+                Err(err) if err.kind() != io::ErrorKind::NotFound => return Err(err.into()),
+                _ => self.unreadable = None,
+            }
+        }
+        Ok(&self.current)
     }
 
     pub fn current(&self) -> &Settings {
@@ -384,7 +434,7 @@ impl SettingsStore {
     }
 
     fn update(&mut self, change: impl FnOnce(&mut Settings)) -> Result<&Settings, SettingsError> {
-        let mut next = self.current.clone();
+        let mut next = self.read()?.clone();
         change(&mut next);
         if let Some(path) = &self.path {
             save(path, &next)?;
@@ -399,6 +449,10 @@ impl SettingsStore {
     }
 
     pub fn set_full_screen(&mut self, full_screen: bool) -> Result<&Settings, SettingsError> {
+        if self.unreadable.is_some() {
+            self.current.full_screen = full_screen;
+            return Ok(&self.current);
+        }
         self.update(|settings| settings.full_screen = full_screen)
     }
 
@@ -526,8 +580,20 @@ pub(crate) fn lock(state: &SharedSettings) -> std::sync::MutexGuard<'_, Settings
 }
 
 #[tauri::command]
-pub fn get_settings(state: State<'_, SharedSettings>) -> Settings {
-    lock(&state).current().for_page()
+pub fn get_settings(state: State<'_, SharedSettings>) -> Result<Settings, String> {
+    let store = lock(&state);
+    match store.unreadable() {
+        Some(problem) => Err(problem.into()),
+        None => Ok(store.current().for_page()),
+    }
+}
+
+#[tauri::command]
+pub async fn start_over_settings(state: State<'_, SharedSettings>) -> Result<Settings, String> {
+    lock(&state)
+        .start_over()
+        .map(Settings::for_page)
+        .map_err(|err| err.to_string())
 }
 
 #[tauri::command]
@@ -540,7 +606,7 @@ pub async fn save_frigate_url(
         .cloned()
         .map_err(|err| err.to_string())?;
     let page = saved.for_page();
-    crate::security::follow(saved).await;
+    crate::security::follow_frigate(saved.frigate_url).await;
     Ok(page)
 }
 
@@ -814,16 +880,95 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_broken_file_opens_with_defaults_and_is_replaced_on_the_next_change() {
-        let dir = TempDir::new("broken");
+    const UNREADABLE: [&[u8]; 5] = [
+        b"{ not json",
+        b"",
+        br#"{"frigateUrl": "http://a",, "fullScreen": false}"#,
+        br#"{"layouts": {"http://a": {"tiles": [{"camera": "front", "x": 0, "y": 0, "w": 1, "h": 1, "stream": "best"}]}}}"#,
+        b"{\"frigateUrl\": \"\xff\"}",
+    ];
+
+    fn write(dir: &TempDir, text: &[u8]) {
         fs::create_dir_all(dir.file().parent().unwrap()).unwrap();
-        fs::write(dir.file(), "{ not json").unwrap();
-        assert!(matches!(load(&dir.file()), Err(SettingsError::Parse(_))));
+        fs::write(dir.file(), text).unwrap();
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_never_written_over() {
+        for text in UNREADABLE {
+            let dir = TempDir::new("unreadable");
+            write(&dir, text);
+            let mut store = SettingsStore::open(Some(dir.file()));
+            assert!(store.unreadable().unwrap().contains("settings.json"));
+            assert!(store.read().is_err());
+            assert!(store.follow_full_screen(true).unwrap(), "only on screen");
+            assert!(store.set_frigate_url("http://b").is_err());
+            assert!(store.set_wall_options(WallOptions::default()).is_err());
+            assert!(store.set_update_channel(UpdateChannel::Edge).is_err());
+            assert!(store.set_auto_update(true).is_err());
+            assert!(store.set_mqtt(MqttSettings::default()).is_err());
+            assert!(store.set_remote(RemoteSettings::default()).is_err());
+            assert!(
+                store
+                    .set_layout("http://a", SavedLayout::default())
+                    .is_err()
+            );
+            assert!(
+                store
+                    .set_dynamic_wall(WallOptions::default(), None, DynamicWall::default())
+                    .is_err()
+            );
+            assert_eq!(fs::read(dir.file()).unwrap(), text);
+        }
+    }
+
+    #[test]
+    fn starting_over_keeps_every_old_file_for_this_account_only() {
+        let dir = TempDir::new("start-over");
+        let old = |name: &str| dir.file().with_file_name(name);
+        for (text, kept) in [
+            ("{ one", "settings-old.json"),
+            ("{ two", "settings-old-2.json"),
+        ] {
+            write(&dir, text.as_bytes());
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(dir.file(), fs::Permissions::from_mode(0o644)).unwrap();
+            }
+            let mut store = SettingsStore::open(Some(dir.file()));
+            store.set_full_screen(true).unwrap();
+            assert!(store.start_over().unwrap().full_screen);
+            assert!(store.unreadable().is_none());
+            assert_eq!(fs::read_to_string(old(kept)).unwrap(), text);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let mode = fs::metadata(old(kept)).unwrap().permissions().mode();
+                assert_eq!(mode & 0o777, 0o600);
+            }
+            store.set_frigate_url("http://b").unwrap();
+            store.start_over().unwrap();
+            let saved = load(&dir.file()).unwrap();
+            assert_eq!(saved.frigate_url.as_deref(), Some("http://b"));
+        }
+        assert_eq!(
+            fs::read_to_string(old("settings-old.json")).unwrap(),
+            "{ one"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_this_account_can_read_the_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = TempDir::new("private");
+        write(&dir, b"{}");
+        fs::set_permissions(dir.file(), fs::Permissions::from_mode(0o644)).unwrap();
         let mut store = SettingsStore::open(Some(dir.file()));
-        assert_eq!(store.current(), &Settings::default());
         store.set_full_screen(true).unwrap();
-        assert!(load(&dir.file()).unwrap().full_screen);
+        let mode = fs::metadata(dir.file()).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
     }
 
     #[test]
@@ -850,7 +995,8 @@ mod tests {
         );
         assert!(settings.full_screen);
         assert_eq!(settings.layouts["https://frigate.example.net"], layout);
-        assert!(!dir.file().with_extension("json.tmp").exists());
+        let files = fs::read_dir(dir.file().parent().unwrap()).unwrap();
+        assert_eq!(files.count(), 1);
     }
 
     #[test]
@@ -1162,7 +1308,7 @@ mod tests {
         fs::create_dir_all(dir.file()).unwrap();
         let mut store = SettingsStore {
             path: Some(dir.file()),
-            current: Settings::default(),
+            ..SettingsStore::default()
         };
         let err = store.set_full_screen(true).unwrap_err();
         assert!(matches!(err, SettingsError::Io(_)));

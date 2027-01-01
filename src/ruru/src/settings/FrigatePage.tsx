@@ -19,7 +19,8 @@ interface FrigatePageProps {
 const cameras = (count: number) => (count === 1 ? "1 camera" : `${count} cameras`);
 
 export default function FrigatePage({ url: saved, draft, onDraft, onSaved, onClose, onDiscard, remote = false }: FrigatePageProps) {
-  const [url, setUrl] = useState(draft ?? saved ?? "");
+  const [typed, setTyped] = useState(draft ?? null);
+  const url = typed ?? saved ?? "";
   const { test, run, reset } = useConnectionTest<FrigateStatus>();
   const [saving, setSaving] = useState(false);
   const [wrong, setWrong] = useState<string | null>(null);
@@ -50,7 +51,7 @@ export default function FrigatePage({ url: saved, draft, onDraft, onSaved, onClo
           data-autofocus={!remote || undefined}
           wrong={wrong}
           onChange={(next) => {
-            setUrl(next);
+            setTyped(next);
             onDraft?.(next);
             reset();
             setWrong(null);

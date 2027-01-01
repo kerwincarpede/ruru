@@ -50,7 +50,7 @@ Ruru needs a Frigate server to show anything. Choose **Connect to Frigate**, ent
 
 For each camera, Ruru takes the main and sub go2rtc streams from `live.streams` when it names more than one; otherwise from the `rtsp://127.0.0.1:8554/<name>` paths of the `record` (main) and `detect` (sub) inputs; otherwise `<camera>` and `<camera>_sub` when go2rtc has them. A camera with one stream uses it for both.
 
-Settings are saved as `settings.json` in the app config folder (for example `~/.config/com.kerwincarpede.ruru/` on Linux). Delete it to start again from **Connect to Frigate**.
+Settings are saved as `settings.json` in the app config folder (for example `~/.config/com.kerwincarpede.ruru/` on Linux). Delete it to start again from **Connect to Frigate**. A file that exists but can't be read is never written over: `SettingsStore` refuses every change but full screen, which it keeps in memory, and `get_settings` fails with the reason, which the window shows.
 
 WebKitGTK needs some care to play video well: see [Playback on Linux](#playback-on-linux).
 
@@ -187,7 +187,7 @@ The file holds one camera's stretches after another's, so the browser does not p
 
 **Play all** in the browser puts an incident's clips on one clock. `reel.ts` lays them out: which camera plays what and when, without time that no clip covers and without the same recording twice. `ClipWall.tsx` holds the clock while a camera loads or falls behind, for at most 15 seconds, so nothing is skipped and the cameras stay together.
 
-A saved change reaches the wall as the `settings-changed` event, and a layout as `layout-changed`. `replace_layout` takes the layout the browser started from and saves nothing when the wall has another one by now, so nobody's move on the wall is undone.
+A saved change reaches the wall as the `settings-changed` event, and a layout as `layout-changed`. `replace_layout` takes the layout the browser started from and saves nothing when the wall has another one by now, so nobody's move on the wall is undone. A settings page with several fields keeps only what was edited (`settings/edits.ts`): it follows newer settings for the rest, reads them once more just before it saves, and treats fields that belong together as one.
 
 An alert link ends in `#` and a code, which is an HMAC of the person and the incident under the link key. Browsers send nothing after the `#`, so no proxy logs it. The agent and the wall both work the code out, so neither keeps a list, and a new remote access password makes a new key. The page sends the code once and gets a cookie for that incident alone, apart from the session cookie, so an alert link never signs anyone out. That cookie lasts 2 days, so opened alerts do not pile up in the `Cookie` header. `server.rs` checks the access again on every command, file and `/changes`.
 

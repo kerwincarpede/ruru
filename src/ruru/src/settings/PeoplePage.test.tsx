@@ -47,6 +47,14 @@ describe("Settings, People", () => {
     expect(calls).toContainEqual({ cmd: "sign_out_device", payload: { id: "a" } });
   });
 
+  it("says why the people can’t be read, and nothing about alerts it does not know", async () => {
+    const lost: Person = { ...owner, gotifyUrl: "", gotifyTokenSaved: false };
+    await open({ ...everyone, problem: "/home/me/people.json is not valid: expected value at line 1 column 1", people: [lost] });
+    expect(screen.getByRole("alert")).toHaveTextContent("/home/me/people.json is not valid: expected value at line 1 column 1. Alerts wait until this is put right.");
+    expect(screen.queryByText("No Gotify server, so no alerts")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Alex" })).toHaveAccessibleDescription("Owner, admin, 1 device");
+  });
+
   it("ignores a late connection result for a previous Gotify token", async () => {
     let finish = () => {};
     await open(everyone, { test_person_gotify: () => new Promise((resolve) => (finish = () => resolve(null))) });
@@ -79,6 +87,17 @@ describe("Settings, People", () => {
     press("Save");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(calls).toContainEqual({ cmd: "save_person", payload: { input: { id: "s", name: "Samira", access: "admin", gotify: { url: "https://new.local", token: "secret" } } } });
+  });
+
+  it("saves only what was changed here over what was changed somewhere else", async () => {
+    let now = everyone;
+    const { calls } = await open(everyone, { people: () => now, save_person: () => now });
+    press("Sam");
+    press("Edit Sam");
+    now = { ...everyone, people: [owner, { ...sam, access: "admin", gotifyUrl: "https://new.local" }] };
+    type("Name", "Samira");
+    press("Save");
+    await waitFor(() => expect(calls).toContainEqual({ cmd: "save_person", payload: { input: { id: "s", name: "Samira", access: "admin", gotify: { url: "https://new.local", token: null } } } }));
   });
 
   it("says why a test or a save failed", async () => {

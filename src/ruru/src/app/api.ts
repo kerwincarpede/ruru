@@ -95,6 +95,10 @@ export function getSettings(): Promise<Settings> {
   return invoke<Settings>("get_settings");
 }
 
+export function startOverSettings(): Promise<Settings> {
+  return invoke<Settings>("start_over_settings");
+}
+
 export function saveFrigateUrl(url: string): Promise<Settings> {
   return invoke<Settings>("save_frigate_url", { url });
 }
@@ -262,6 +266,7 @@ export interface Person {
 export interface People {
   remote: boolean;
   alerts: boolean;
+  problem?: string | null;
   people: Person[];
 }
 

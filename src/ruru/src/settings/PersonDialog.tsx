@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { savePerson, testPersonGotify, type People, type Person, type PersonAccess } from "../app/api";
+import { people, savePerson, testPersonGotify, type People, type Person, type PersonAccess } from "../app/api";
 import Button from "../ui/Button";
 import Question from "../ui/Question";
 import Segments from "../ui/Segments";
 import TextField from "../ui/TextField";
+import { useEdits } from "./edits";
 import { Wrong } from "./rows";
 import { message } from "./securityText";
 import { useConnectionTest } from "./useConnectionTest";
@@ -28,11 +29,16 @@ const SIGNS: [RegExp, string][] = [
   [/password/i, "password"],
 ];
 
+const draftOf = (person: Person | null) => ({
+  name: person?.name ?? "",
+  access: person?.access ?? ("incidents" as PersonAccess),
+  gotify: { url: person?.gotifyUrl ?? "", token: "" },
+});
+
 export default function PersonDialog({ person, alerts, remote, onSaved, onClose }: PersonDialogProps) {
-  const [name, setName] = useState(person?.name ?? "");
-  const [access, setAccess] = useState<PersonAccess>(person?.access ?? "incidents");
-  const [url, setUrl] = useState(person?.gotifyUrl ?? "");
-  const [token, setToken] = useState("");
+  const edits = useEdits(draftOf(person));
+  const { name, access } = edits.draft;
+  const { url, token } = edits.draft.gotify;
   const [password, setPassword] = useState("");
   const { test, run, reset } = useConnectionTest();
   const [busy, setBusy] = useState(false);
@@ -40,23 +46,22 @@ export default function PersonDialog({ person, alerts, remote, onSaved, onClose 
 
   const hasToken = person?.gotifyTokenSaved ?? false;
   const tokenSaved = hasToken && url.trim().replace(/\/+$/, "") === person?.gotifyUrl;
-  const gotify = { url, token: token || null };
+  const typed = ({ url, token }: typeof edits.draft.gotify) => ({ url, token: token || null });
   const field = error && SIGNS.find(([sign, field]) => sign.test(error) && (alerts || (field !== "url" && field !== "token")) && (remote || field !== "password"))?.[1];
   const wrong = (one: string) => (field === one ? error : null);
-  const changing = (set: (value: string) => void) => (value: string) => {
-    set(value);
+  const change = (next: Partial<typeof edits.draft>) => {
+    edits.change(next);
     setError(null);
-  };
-  const changingGotify = (set: (value: string) => void) => (value: string) => {
-    changing(set)(value);
-    reset();
+    if (next.gotify) reset();
   };
 
   const save = async () => {
     setBusy(true);
     setError(null);
     try {
-      onSaved(await savePerson({ id: person?.id ?? null, name, access, gotify: alerts ? gotify : null }, remote ? password : undefined));
+      const newest = person && (await people()).people.find(({ id }) => id === person.id);
+      const { gotify, ...now } = edits.onto(draftOf(newest ?? person)).draft;
+      onSaved(await savePerson({ id: person?.id ?? null, ...now, gotify: alerts ? typed(gotify) : null }, remote ? password : undefined));
       onClose();
     } catch (failure) {
       setError(message(failure));
@@ -75,13 +80,13 @@ export default function PersonDialog({ person, alerts, remote, onSaved, onClose 
       onNo={onClose}
     >
       <div className="settings-ask">
-        <TextField id="person-name" label="Name" data-autofocus={!person || undefined} maxLength={40} autoComplete="off" value={name} wrong={wrong("name")} onChange={changing(setName)} />
+        <TextField id="person-name" label="Name" data-autofocus={!person || undefined} maxLength={40} autoComplete="off" value={name} wrong={wrong("name")} onChange={(next) => change({ name: next })} />
         {person?.owner ? (
           <p className="settings-ask-note">The owner is always an admin. The remote access password signs a device in as the owner.</p>
         ) : (
           <div className="field-box">
             <b>Access</b>
-            <Segments label="Access" value={access} options={ACCESS} onChange={setAccess} />
+            <Segments label="Access" value={access} options={ACCESS} onChange={(next) => edits.change({ access: next })} />
             <p aria-live="polite">{ACCESS.find(({ value }) => value === access)?.about}</p>
           </div>
         )}
@@ -98,7 +103,7 @@ export default function PersonDialog({ person, alerts, remote, onSaved, onClose 
               spellCheck={false}
               value={url}
               wrong={wrong("url")}
-              onChange={changingGotify(setUrl)}
+              onChange={(next) => change({ gotify: { url: next, token } })}
             />
             <TextField
               id="person-gotify-token"
@@ -109,10 +114,10 @@ export default function PersonDialog({ person, alerts, remote, onSaved, onClose 
               autoComplete="off"
               value={token}
               wrong={wrong("token")}
-              onChange={changingGotify(setToken)}
+              onChange={(next) => change({ gotify: { url, token: next } })}
             />
             <div className="settings-ask-test" aria-live="polite">
-              <Button disabled={!url.trim() || (!token && !tokenSaved) || test.kind === "testing"} onClick={() => void run(() => testPersonGotify(person?.id ?? null, gotify))}>
+              <Button disabled={!url.trim() || (!token && !tokenSaved) || test.kind === "testing"} onClick={() => void run(() => testPersonGotify(person?.id ?? null, typed(edits.draft.gotify)))}>
                 {test.kind === "testing" ? "Testing…" : "Test"}
               </Button>
               {test.kind === "ok" && <p className="settings-well">Sent. Check their phone.</p>}
@@ -120,7 +125,10 @@ export default function PersonDialog({ person, alerts, remote, onSaved, onClose 
             </div>
           </>
         )}
-        {remote && <TextField id="person-password" label="Remote access password" type="password" autoComplete="current-password" value={password} wrong={wrong("password")} onChange={changing(setPassword)} />}
+        {remote && <TextField id="person-password" label="Remote access password" type="password" autoComplete="current-password" value={password} wrong={wrong("password")} onChange={(next) => {
+              setPassword(next);
+              setError(null);
+            }} />}
         {error && !field && <Wrong>{error}</Wrong>}
       </div>
     </Question>

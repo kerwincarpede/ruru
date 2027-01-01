@@ -987,6 +987,9 @@ pub async fn save_mqtt(
 ) -> Result<Settings, String> {
     let enabled = input.enabled;
     let input = input.validated(enabled).map_err(|err| err.to_string())?;
+    settings::lock(&store)
+        .read()
+        .map_err(|err| err.to_string())?;
     #[cfg(target_os = "linux")]
     let _guard = crate::host_controls::CHANGE.lock().await;
     let password = checked_password(password).map_err(|err| err.to_string())?;

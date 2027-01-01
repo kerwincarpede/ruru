@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { unedited } from "./edits";
 import { savedReportDraft } from "./reportDraft";
-import { deliveryNow, draftOf, inputOf, problemFrom, problemWith, savedNow, sentNow, toldNow, unsavedParts, watchNow, type SecurityDraft } from "./securityDraft";
+import { changed, deliveryNow, draftOf, inputOf, ontoSaved, problemFrom, problemWith, savedNow, sentNow, toldNow, unsavedParts, watchNow, type SecurityDraft } from "./securityDraft";
 import type { ReportSettings, SecurityAgent } from "../app/api";
 
 const settings: ReportSettings = {
@@ -151,5 +152,33 @@ describe("what is sent", () => {
     expect(input.report.reviewer).toBe("strong");
     expect(input).not.toHaveProperty("everyCamera");
     expect(input.report).not.toHaveProperty("review");
+  });
+});
+
+describe("a draft onto newer settings", () => {
+  const withAi = (provider: "claude-code" | "openai", reviewer: string): SecurityDraft => ({ ...draft, ai: { ...draft.ai, provider, model: "eyes" }, report: { ...draft.report, review: reviewer !== "", reviewer } });
+  const edited = (from: SecurityDraft, part: Partial<SecurityDraft>) => ({ ...unedited(from), draft: changed(from, part, "strong") });
+
+  it("returns the same draft when nothing changed", () => {
+    const { draft: now } = ontoSaved(unedited(draft), draft);
+    expect(now).toEqual(draft);
+    expect(now.ai).toBe(draft.ai);
+  });
+
+  it("keeps the mail account whole, and takes the addresses from the newest", () => {
+    const mail = { ...draft.report.mail, host: "mine", password: "typed" };
+    const newest = { ...draft, report: { ...draft.report, mail: { ...draft.report.mail, host: "theirs", port: "25", to: "them@b" } } };
+    const now = ontoSaved(edited(draft, { report: { ...draft.report, mail } }), newest).draft.report.mail;
+    expect(now).toEqual({ ...mail, to: "them@b" });
+  });
+
+  it("never gives a second AI of one provider to another", () => {
+    const before = withAi("claude-code", "strong");
+    const theirs = withAi("openai", "their-model");
+    const mine = edited(before, { report: { ...before.report, reviewer: "stronger" } });
+    expect(ontoSaved(mine, before).draft.report).toMatchObject({ review: true, reviewer: "stronger" });
+    expect(ontoSaved(mine, theirs).draft.report).toMatchObject({ review: true, reviewer: "their-model" });
+    const moved = edited(before, { ai: { ...before.ai, provider: "openai" } });
+    expect(ontoSaved(moved, withAi("claude-code", "stronger")).draft.report).toMatchObject({ review: false, reviewer: "" });
   });
 });

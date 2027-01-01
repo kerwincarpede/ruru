@@ -21,9 +21,11 @@ With [remote access](/ruru/guides/remote-access/#arrange-the-wall) on, you can a
 
 | Option | What it does |
 | --- | --- |
-| **Lock to 16:9** | Keeps a tile widescreen as you resize it. Turn it off to resize freely. |
+| **Lock to 16:9** | Keeps a tile widescreen as you resize it. Turn it off to resize freely. A tile can be at most twice as tall as a full-width widescreen one. |
 | **Fit to window** | On by default. Shrinks the wall so every tile fits the window without scrolling. It is also in the right-click menu. |
 | **Reset to Frigate order** | Puts every camera back, in Frigate's order and size, and clears each tile's stream choice. |
+
+If Ruru can't save a layout, such as when the disk is full, the wall says so until a later change is saved.
 
 Ruru remembers **Lock to 16:9**, **Fit to window** and **Show stream info** for next time.
 

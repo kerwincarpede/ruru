@@ -10,7 +10,9 @@ import UpdatePrompt from "./app/UpdatePrompt";
 import { findUpdate, onUpdateStatus, versionLabel, type AvailableUpdate, type UpdateStatus } from "./app/updates";
 import Button from "./ui/Button";
 import { Names } from "./ui/names";
+import { message } from "./settings/securityText";
 import SettingsDialog from "./settings/SettingsDialog";
+import UnreadableSettings from "./settings/UnreadableSettings";
 import { keepUnchanged } from "./wall/activity";
 import { EMPTY_LAYOUT, hideCamera, showCamera, wallPlacements } from "./wall/layout";
 import { tileMenu, type MenuItem, type MenuSection } from "./wall/menu";
@@ -40,8 +42,10 @@ function App() {
   const [update, setUpdate] = useState<AvailableUpdate | null>(null);
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [unreadable, setUnreadable] = useState<string | null>(null);
   const [cameras, setCameras] = useState<Camera[] | null>(null);
   const [discoveryError, setDiscoveryError] = useState<string | null>(null);
+  const [notSaved, setNotSaved] = useState<{ server: string; why: string } | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -135,7 +139,10 @@ function App() {
   useEffect(() => {
     getSettings()
       .then(setSettings)
-      .catch(() => setSettings(NO_SETTINGS));
+      .catch((error: unknown) => {
+        setUnreadable(message(error));
+        setSettings(NO_SETTINGS);
+      });
   }, []);
 
   const currentUrl = useRef<string | null>(null);
@@ -303,7 +310,9 @@ function App() {
     let current = true;
     let stop: (() => void) | null = null;
     void onLayoutChanged(({ server, layout }) => {
-      if (current) setSettings((now) => now && { ...now, layouts: { ...now.layouts, [server]: layout } });
+      if (!current) return;
+      setNotSaved(null);
+      setSettings((now) => now && { ...now, layouts: { ...now.layouts, [server]: layout } });
     }).then((unlisten) => {
       if (current) stop = unlisten;
       else unlisten();
@@ -362,7 +371,10 @@ function App() {
   const changeLayout = useCallback((next: SavedLayout) => {
     if (!url) return;
     setSettings((current) => (current ? { ...current, layouts: { ...current.layouts, [url]: next } } : current));
-    void saveLayout(url, next).catch(() => {});
+    saveLayout(url, next).then(
+      () => setNotSaved(null),
+      (error: unknown) => setNotSaved({ server: url, why: message(error) }),
+    );
   }, [url]);
 
   const wallOptions = settings?.wall ?? DEFAULT_WALL_OPTIONS;
@@ -518,7 +530,16 @@ function App() {
           onSettings={() => setSettingsOpen(true)}
         />
 
-        {settings && !url && (
+        {unreadable !== null && (
+          <UnreadableSettings
+            why={unreadable}
+            onSettings={(fresh) => {
+              setUnreadable(null);
+              setSettings(fresh);
+            }}
+          />
+        )}
+        {settings && !url && unreadable === null && (
           <section className="window-start">
             <Owl mood="awake" className="on-wall" />
             <h1>Ruru</h1>
@@ -536,6 +557,11 @@ function App() {
         {url && cameras && discoveryError && (
           <p className="window-wrong" role="alert">
             {discoveryError}
+          </p>
+        )}
+        {url && !discoveryError && notSaved?.server === url && (
+          <p className="window-wrong is-low" role="alert">
+            The new layout is not saved, so it is gone when Ruru restarts. {notSaved.why}
           </p>
         )}
         {url && cameras && cameras.length === 0 && <NoCameras onCheck={() => void discover(url)} />}

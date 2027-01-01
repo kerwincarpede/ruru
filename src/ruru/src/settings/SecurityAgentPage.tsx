@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { tickLabel } from "./goneCamera";
 import { saveSecurityAgent, securityAgent, type ReportItem, type SecurityAgent } from "../app/api";
 import { aiGets, reportAiGets, reviewerGets, type AiDraft } from "./aiDraft";
+import { useEdits } from "./edits";
 import Fold from "./Fold";
 import type { ReportDraft } from "./reportDraft";
 import { homeNow } from "./homeDraft";
@@ -9,7 +10,7 @@ import { FieldRow, Group, Note, Row, Standing, SwitchRow, Ticks, Wrong } from ".
 import toggled from "./toggled";
 import { LiveAi, ReportAi } from "./SecurityAi";
 import SecurityDelivery from "./SecurityDelivery";
-import { changed, deliveryNow, draftOf, FOLDS, inputOf, PARTS, problemFrom, problemWith, reportProvider, savedNow, sentNow, toldNow, unsavedParts, watchNow, type FoldPart, type Part, type Problem, type SecurityDraft } from "./securityDraft";
+import { changed, deliveryNow, draftOf, FOLDS, inputOf, ontoSaved, PARTS, problemFrom, problemWith, reportProvider, savedNow, sentNow, settingsOf, toldNow, unsavedParts, watchNow, type FoldPart, type Part, type Problem, type SecurityDraft } from "./securityDraft";
 import SecurityHome from "./SecurityHome";
 import SecurityReports from "./SecurityReports";
 import { message } from "./securityText";
@@ -36,6 +37,7 @@ export default function SecurityAgentPage({ cameras, onClose, onSaved, onStatus,
   const [agent, setAgent] = useState<SecurityAgent | null>(null);
   const [saved, setSaved] = useState<SecurityAgent | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [saves, setSaves] = useState(0);
   const statusCallback = useRef(onStatus);
   useEffect(() => {
     statusCallback.current = onStatus;
@@ -49,12 +51,12 @@ export default function SecurityAgentPage({ cameras, onClose, onSaved, onStatus,
         (next) => {
           setAgent(next);
           statusCallback.current?.(next);
-          setSaved((current) => current ?? next);
+          setSaved((current) => (current && settingsOf(current) === settingsOf(next) ? current : next));
           setLoadError(null);
         },
         (error) => setLoadError(message(error)),
       ),
-    [],
+    [saves],
   );
 
   if (!agent || !saved) {
@@ -67,6 +69,7 @@ export default function SecurityAgentPage({ cameras, onClose, onSaved, onStatus,
   const store = (next: SecurityAgent) => {
     setAgent(next);
     setSaved(next);
+    setSaves((now) => now + 1);
     onSaved?.(next);
   };
   return <SecurityAgentForm agent={agent} saved={saved} cameras={cameras} onClose={onClose} onSaved={store} remote={remote} />;
@@ -116,7 +119,8 @@ function useOpenPart(remote: boolean) {
 }
 
 function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = false }: SecurityAgentPageProps & { agent: SecurityAgent; saved: SecurityAgent }) {
-  const [draft, setDraft] = useState(() => draftOf(saved));
+  const edits = useEdits(useMemo(() => draftOf(saved), [saved]), ontoSaved);
+  const { draft } = edits;
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const mailTest = useConnectionTest(() => setProblem(null));
@@ -126,7 +130,7 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
   const form = useRef<HTMLFormElement>(null);
 
   const change = (part: Partial<SecurityDraft>) => {
-    setDraft((now) => changed(now, part, saved.report.defaultReviewer));
+    edits.change((now) => changed(now, part, saved.report.defaultReviewer));
     setProblem(null);
   };
   const changeAi = (part: Partial<AiDraft>) => change({ ai: { ...draft.ai, ...part } });
@@ -154,10 +158,15 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
     setSaving(true);
     setProblem(null);
     try {
-      const next = await saveSecurityAgent(inputOf(draft));
-      setDraft((now) => (now === draft ? draftOf(next) : now));
-      onSaved?.(next);
-      onClose?.();
+      const newest = edits.onto(draftOf(await securityAgent())).draft;
+      const mixed = problemWith(newest);
+      if (mixed) point(mixed);
+      else {
+        const next = await saveSecurityAgent(inputOf(newest));
+        edits.settle(newest);
+        onSaved?.(next);
+        onClose?.();
+      }
     } catch (error) {
       point(problemFrom(message(error), draft, saved));
     }
@@ -190,7 +199,7 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
       onDiscard={
         remote
           ? () => {
-              setDraft(draftOf(saved));
+              edits.discard();
               setProblem(null);
               mailTest.reset();
               setDiscards((now) => now + 1);
@@ -270,7 +279,7 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
           <Ticks
             id="security-alerts"
             label="Start on"
-            hint="Alerts are what Frigate finds important. Detections are everything it sees."
+            hint="Alerts are what Frigate finds important. Detections are the rest. Tick both for everything."
             ticks={[
               { value: "alerts", label: "Alerts" },
               { value: "detections", label: "Detections" },

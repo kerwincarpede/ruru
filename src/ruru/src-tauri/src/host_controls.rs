@@ -81,6 +81,15 @@ pub struct HostControlsStatus {
     reboot_message: Option<String>,
 }
 
+#[cfg(target_os = "linux")]
+fn saved_broker(
+    store: &crate::settings::SharedSettings,
+) -> Result<crate::settings::MqttSettings, String> {
+    let store = crate::settings::lock(store);
+    let settings = store.read().map_err(|err| err.to_string())?;
+    Ok(settings.mqtt.clone())
+}
+
 #[tauri::command]
 pub async fn host_controls_status() -> Result<HostControlsStatus, String> {
     #[cfg(target_os = "linux")]
@@ -102,7 +111,7 @@ pub async fn test_host_controls(
 ) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {
-        let saved = crate::settings::lock(&store).current().mqtt.clone();
+        let saved = saved_broker(&store)?;
         setup::test(saved, credentials).await
     }
     #[cfg(not(target_os = "linux"))]
@@ -122,7 +131,7 @@ pub async fn enable_host_controls(
     #[cfg(target_os = "linux")]
     {
         let _guard = setup::CHANGE.lock().await;
-        let saved = crate::settings::lock(&store).current().mqtt.clone();
+        let saved = saved_broker(&store)?;
         setup::enable(saved, credentials, consent).await?;
         app.exit(0);
         Ok(())
@@ -143,10 +152,7 @@ pub async fn enable_from_browser(
     {
         use tauri::Manager;
         let guard = setup::CHANGE.lock().await;
-        let saved = crate::settings::lock(&app.state::<crate::settings::SharedSettings>())
-            .current()
-            .mqtt
-            .clone();
+        let saved = saved_broker(&app.state::<crate::settings::SharedSettings>())?;
         setup::enable(saved, credentials, consent).await?;
         tauri::async_runtime::spawn(async move {
             let _guard = guard;
