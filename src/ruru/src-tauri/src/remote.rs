@@ -5,6 +5,7 @@ mod clips;
 mod commands;
 mod files;
 pub(crate) mod people;
+mod places;
 pub(crate) mod server;
 mod status;
 
