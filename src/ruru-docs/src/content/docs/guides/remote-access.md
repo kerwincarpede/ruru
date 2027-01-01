@@ -7,6 +7,10 @@ sidebar:
 
 Ruru often runs on a wall display without a keyboard. Remote access opens its settings, the wall's layout and the security agent's incidents in a browser on another computer or your phone. It is off until you turn it on.
 
+:::note
+Remote access needs Ruru 0.18.0 or newer, and **Settings → People** 0.24.0 or newer. Find your version in **Settings → Updates**. A newer one can be on the [Edge channel](/ruru/get-started/updates/#stable-and-edge) before it is Stable.
+:::
+
 In the browser, **Home** says whether everything is well, **Wall** arranges the cameras, and **Settings** has every page of Ruru's settings. The wall follows a saved change at once. With Ubuntu's `.deb`, the settings include the [security agent](/ruru/guides/security-agent/) and [host controls](/ruru/guides/home-assistant/#ubuntu-host-controls), **Incidents** shows what the agent saved, and **Activity** plays it back step by step. The browser never shows your cameras live.
 
 ## Before you start
@@ -35,6 +39,7 @@ Copy the certificate to a file Caddy can read, such as `/etc/caddy/trust/ruru.pe
 
 ```text
 ruru.example.net {
+	encode zstd gzip
 	reverse_proxy https://192.168.1.20:8791 {
 		header_up Host {host}
 		transport http {
@@ -43,6 +48,12 @@ ruru.example.net {
 		}
 	}
 }
+```
+
+`tls_trust_pool` needs Caddy 2.8 or newer; `caddy version` shows yours. With an older one, such as the 2.6.2 that Ubuntu installs, use this line in its place:
+
+```text
+tls_trusted_ca_certs /etc/caddy/trust/ruru.pem
 ```
 
 The certificate is always for the name `ruru.internal`, whatever your address is. It keeps the connection between Caddy and Ruru encrypted, so your passwords never cross your network in the clear. Copy only `certificate.pem`; `key.pem` beside it is private and stays where it is.

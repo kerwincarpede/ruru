@@ -7,6 +7,10 @@ sidebar:
 
 The security agent sends you a picture when Frigate raises an alert or Home Assistant asks, then updates until the incident is over. An AI you choose can check that a person or vehicle is really there first, and say how serious it looks. It can also give your alarm [one sensor to trust](#check-the-cameras-for-your-alarm). Then it writes a [report](#reports). It is a service of its own: it runs while the wall is closed, and is limited to half a processor core and 1 GB of memory so the wall keeps playing smoothly.
 
+:::note
+The security agent needs Ruru 0.17.3 or newer, and **Settings → People** 0.24.0 or newer. Find your version in **Settings → Updates**. A newer one can be on the [Edge channel](/ruru/get-started/updates/#stable-and-edge) before it is Stable.
+:::
+
 It is off until you turn it on, and only Ubuntu's `.deb` has it. Elsewhere the page is not shown in Settings. It does not control Home Assistant or disarm an alarm, recognise people or number plates, or contact emergency services.
 
 ## Set it up

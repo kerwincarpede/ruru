@@ -52,7 +52,7 @@ export function aiGets(provider: AiProvider): string {
 
 export function reportAiGets(provider: AiProvider): string {
   if (provider === "none") return "Nothing. No AI is chosen for reports.";
-  return `Up to 28 pictures a report, its events and paths, the most serious live assessment, your responses and your texts, to ${PLACES[provider]}.`;
+  return `Up to 28 pictures a report, its events and paths, the most serious live assessment, your responses and your texts, to ${PLACES[provider]}. Make AI cut sends an incident’s pictures and details once more, with when each camera recorded, never the video.`;
 }
 
 export function reviewerGets(provider: AiProvider): string {

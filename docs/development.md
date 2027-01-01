@@ -105,6 +105,7 @@ Test on a disposable Ubuntu GNOME Wayland machine with an MQTT 5 broker, Home As
 - The display state, after local input as well as after a command.
 - Opening Ruru locally, a remote stop then start, and all three ways to update. The service's main PID changes once per relaunch and stays inside `ruru.service`, and CPU sampling starts over.
 - Turning the feature off restores the previous service and GNOME autostart files.
+- `sudo apt remove ruru` with the display off. The agent reports itself offline, turns the display on and stops. After an update or a downgrade it starts again instead, by exiting with an error, which the unit's `Restart=on-failure` picks up.
 
 To diagnose a failure, use `systemctl --user status ruru.service ruru-host-agent.service` and the user journal.
 
@@ -274,7 +275,7 @@ npm run build    # into dist/
 
 Each non-docs push to `main`, such as a merged code pull request, is released as an Edge build: a [GitHub release](https://github.com/kerwincarpede/ruru/releases) of that commit, marked as a pre-release, with the `.AppImage`, `.deb` and `.rpm` attached. A Stable release is an Edge release promoted later, with the same installers (see [Promoting to Stable](#promoting-to-stable)).
 
-`install.sh` at the repository root is the one-line installer from the README. It reads the latest Stable release from the GitHub API (or the tag in `RURU_VERSION`) and picks the installer by its file name, so renaming the installers means updating its patterns. Check it with `sh -n install.sh` and by running it in an Ubuntu container.
+`install.sh` at the repository root is the one-line installer from the README. It reads the latest Stable release from the GitHub API (or the tag in `RURU_VERSION`) and picks the installer by its file name, so renaming the installers means updating its patterns. `.github/scripts/test_install.py` runs it against stand-ins for `curl` and the package managers. Also run it in Ubuntu, Fedora and openSUSE containers after changing how it installs.
 
 [`.github/workflows/release.yml`](../.github/workflows/release.yml) has four jobs:
 

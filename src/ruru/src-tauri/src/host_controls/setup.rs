@@ -74,6 +74,10 @@ pub(crate) fn installed() -> bool {
         })
 }
 
+pub(super) fn packaged() -> bool {
+    Path::new("/usr/bin/ruru").is_file() && Path::new(UBUNTU_AGENT).is_file()
+}
+
 pub(super) fn enabled() -> bool {
     directory().is_ok_and(|dir| dir.join(ACTIVE).is_file())
 }

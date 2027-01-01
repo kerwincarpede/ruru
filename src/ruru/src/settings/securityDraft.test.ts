@@ -73,6 +73,7 @@ const ollama = { provider: "ollama" as const, model: "eyes", url: "http://o", ke
 describe("what each part says it is set to", () => {
   it("names what is watched, and where", () => {
     expect(watchNow(draft, false)).toBe("Paused. Only requests start an incident");
+    expect(watchNow({ ...draft, home: { ...draft.home, alarm: "alarm_control_panel.home" } }, false)).toBe("Paused. Only requests and checks for the alarm run");
     expect(watchNow({ ...draft, alerts: false }, true)).toBe("Nothing chosen");
     expect(watchNow({ ...draft, everyCamera: false, chosen: ["front_gate", "garage"] }, true)).toBe("Alerts on Front gate and Garage");
     expect(watchNow({ ...draft, everyCamera: false, chosen: ["a", "b", "c"], alerts: false, detections: true }, true)).toBe("Detections on 3 cameras");
