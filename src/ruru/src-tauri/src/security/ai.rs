@@ -25,7 +25,9 @@ use super::{
 use crate::settings::normalise_frigate_url;
 
 const TIMEOUT: Duration = Duration::from_secs(60);
-const MAX_TOKENS: u32 = 4096;
+const MAX_TOKENS: u32 = 16_384;
+const FEWER_TOKENS: u32 = 4096;
+const SAYING_WHY: Duration = Duration::from_secs(5);
 const MAX_REPLY: usize = 1024 * 1024;
 const MAX_STREAM: usize = 32 * 1024 * 1024;
 
@@ -177,7 +179,7 @@ impl Ai {
             .map_err(|why| refusal.unwrap_or(why))
     }
 
-    fn body(&self, question: &Question, stream: bool, counted: bool) -> Value {
+    fn body(&self, question: &Question, stream: bool, counted: bool, most: u32) -> Value {
         let mut content = vec![json!({ "type": "text", "text": question.text })];
         for picture in &question.pictures {
             let data = STANDARD.encode(&picture.jpeg);
@@ -205,17 +207,17 @@ impl Ai {
         });
         match self.provider {
             Provider::OpenAi => {
-                body["max_completion_tokens"] = MAX_TOKENS.into();
+                body["max_completion_tokens"] = most.into();
                 body["store"] = false.into();
             }
             Provider::OpenRouter => {
-                body["max_tokens"] = MAX_TOKENS.into();
+                body["max_tokens"] = most.into();
                 body["provider"] = json!({
                     "require_parameters": true,
                     "data_collection": "deny",
                 });
             }
-            _ => body["max_tokens"] = MAX_TOKENS.into(),
+            _ => body["max_tokens"] = most.into(),
         }
         if counted {
             body["stream_options"] = json!({ "include_usage": true });
@@ -236,11 +238,14 @@ impl Ai {
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|err| err.to_string())?;
-        let send = |counted: bool| {
+        let send = |counted: bool, most: u32| {
             let mut request = client
                 .post(format!("{base}/chat/completions"))
                 .header("Content-Type", "application/json")
-                .body(self.body(question, hear.is_some(), counted).to_string());
+                .body(
+                    self.body(question, hear.is_some(), counted, most)
+                        .to_string(),
+                );
             if !self.key.is_empty() {
                 request = request.bearer_auth(&self.key);
             }
@@ -258,32 +263,44 @@ impl Ai {
             format!("Could not reach {}: {cause}", self.name())
         };
         *used = Tokens::unknown();
-        let mut response = send(counted).await;
-        if counted
-            && self.provider == Provider::Ollama
-            && let Ok(refused) = &mut response
-            && matches!(refused.status().as_u16(), 400 | 422)
-        {
-            *refusal = Some(self.refused(refused.status().as_u16()));
-            if is_about_counting(refused).await {
-                response = send(false).await;
-                if response.as_ref().is_ok_and(|now| now.status().is_success()) {
-                    uncounted().insert(base.into());
-                    *refusal = None;
+        let (mut counts, mut most) = (counted, MAX_TOKENS);
+        let mut response = loop {
+            let mut response = send(counts, most).await.map_err(|err| {
+                if err.is_connect() {
+                    *used = Tokens::default();
                 }
+                lost(err)
+            })?;
+            if response.status().is_success() {
+                if counted && !counts {
+                    uncounted().insert(base.into());
+                }
+                *refusal = None;
+                break response;
             }
-        }
-        let mut response = response.map_err(|err| {
-            if err.is_connect() {
+            let status = response.status().as_u16();
+            let first = refusal.is_none();
+            refusal.get_or_insert_with(|| self.refused(status, ""));
+            let said = match status {
+                400 | 402 | 403 | 422 => why(&mut response).await,
+                _ => String::new(),
+            };
+            if first {
+                *refusal = Some(self.refused(status, &said));
+            }
+            if counts
+                && self.provider == Provider::Ollama
+                && matches!(status, 400 | 422)
+                && said.contains("stream_options")
+            {
+                counts = false;
+            } else if most > FEWER_TOKENS && self.may_want_fewer(status, &said) {
+                most = FEWER_TOKENS;
+            } else {
                 *used = Tokens::default();
+                return Err(self.refused(status, &said));
             }
-            lost(err)
-        })?;
-        let status = response.status();
-        if !status.is_success() {
-            *used = Tokens::default();
-            return Err(self.refused(status.as_u16()));
-        }
+        };
         let priced = self.provider == Provider::OpenRouter;
         let mut reply = Reply::default();
         let mut size = 0;
@@ -304,15 +321,55 @@ impl Ai {
         if let Some(tokens) = spent::chat(&usage, priced) {
             *used = tokens;
         }
-        answer.ok_or_else(|| format!("{} gave no answer.", self.name()))
+        answer.map_err(|lost| self.explain(&lost))
     }
 
-    fn refused(&self, status: u16) -> String {
+    fn may_want_fewer(&self, status: u16, said: &str) -> bool {
+        said.contains("max_tokens")
+            || said.contains("max_completion_tokens")
+            || (self.provider == Provider::OpenRouter && matches!(status, 404 | 503))
+    }
+
+    fn explain(&self, lost: &Lost) -> String {
+        let name = self.name();
+        match lost {
+            Lost::Nothing => format!("{name} gave no answer."),
+            Lost::Refused => format!("{name} refused to answer."),
+            Lost::CutOff if self.provider == Provider::Ollama => format!(
+                "{name}’s answer was cut off at its length limit. Raise Ollama’s context length, or choose a model that thinks less."
+            ),
+            Lost::CutOff => format!(
+                "{name}’s answer was cut off at its length limit. Choose a model that thinks less."
+            ),
+            Lost::Failed(error) => match error["code"].as_u64() {
+                Some(code @ 400..600) => {
+                    self.refused(code as u16, &json!({ "error": error }).to_string())
+                }
+                _ => format!("{name} stopped with an error."),
+            },
+        }
+    }
+
+    fn refused(&self, status: u16, said: &str) -> String {
         let name = self.name();
         match (status, self.provider) {
             (401 | 403, Provider::Ollama) => format!(
                 "Ollama’s address refused Ruru with HTTP {status}. Check the Ollama URL, and that it lets this computer in without signing in."
             ),
+            (403, Provider::OpenRouter) => {
+                let said: Value = serde_json::from_str(said).unwrap_or_default();
+                let details = &said["error"]["metadata"];
+                if !details["reasons"].is_null() {
+                    "OpenRouter’s moderation refused the question.".into()
+                } else if !details["limit_source"].is_null() {
+                    "OpenRouter says a spending limit is reached.".into()
+                } else {
+                    format!(
+                        "OpenRouter did not allow the question. Check the key, and that its rules and your region allow {}.",
+                        self.model
+                    )
+                }
+            }
             (401 | 403, _) => format!("{name} refused the key."),
             (402, _) => format!("{name} says there is no credit left."),
             (404, Provider::OpenRouter) => format!(
@@ -445,19 +502,30 @@ impl Ai {
     }
 }
 
-async fn is_about_counting(refused: &mut reqwest::Response) -> bool {
+async fn why(refused: &mut reqwest::Response) -> String {
     let mut said = Vec::new();
-    while said.len() < MAX_REPLY
-        && let Ok(Some(part)) = refused.chunk().await
-    {
-        said.extend_from_slice(&part);
-    }
-    String::from_utf8_lossy(&said).contains("stream_options")
+    let _ = tokio::time::timeout(SAYING_WHY, async {
+        while said.len() < MAX_REPLY
+            && let Ok(Some(part)) = refused.chunk().await
+        {
+            said.extend_from_slice(&part);
+        }
+    })
+    .await;
+    String::from_utf8_lossy(&said).into_owned()
 }
 
 fn uncounted() -> MutexGuard<'static, BTreeSet<String>> {
     static ADDRESSES: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
     ADDRESSES.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[derive(Debug, PartialEq)]
+enum Lost {
+    Nothing,
+    CutOff,
+    Refused,
+    Failed(Value),
 }
 
 #[derive(Default)]
@@ -466,7 +534,9 @@ struct Reply {
     plain: Vec<u8>,
     text: String,
     usage: Value,
-    failed: bool,
+    finish: String,
+    refused: bool,
+    error: Value,
 }
 
 impl Reply {
@@ -488,36 +558,54 @@ impl Reply {
             return;
         };
         if let Ok(event) = serde_json::from_slice::<Value>(data) {
-            if event["usage"].is_object() {
-                self.usage.clone_from(&event["usage"]);
-            }
-            self.failed |= !event["error"].is_null();
-            if let Some(more) = event["choices"][0]["delta"]["content"].as_str() {
-                self.text.push_str(more);
+            self.read(&event, "delta");
+        }
+    }
+
+    fn read(&mut self, event: &Value, part: &str) {
+        if event["usage"].is_object() {
+            self.usage.clone_from(&event["usage"]);
+        }
+        let choice = &event["choices"][0];
+        for error in [&event["error"], &choice["error"]] {
+            if !error.is_null() {
+                self.error.clone_from(error);
             }
         }
+        if let Some(finish) = choice["finish_reason"].as_str() {
+            self.finish = finish.into();
+        }
+        let said = &choice[part];
+        self.refused |= said["refusal"].as_str().is_some_and(|why| !why.is_empty());
+        self.text
+            .push_str(said["content"].as_str().unwrap_or_default());
     }
 
     fn size(&self) -> usize {
         self.rest.len() + self.plain.len() + self.text.len()
     }
 
-    fn answer(mut self) -> (Option<String>, Value) {
+    fn answer(mut self) -> (Result<String, Lost>, Value) {
         let rest = std::mem::take(&mut self.rest);
         self.line(&rest);
-        if self.failed {
-            return (None, self.usage);
+        if self.text.is_empty()
+            && let Ok(reply) = serde_json::from_slice::<Value>(&self.plain)
+        {
+            self.read(&reply, "message");
         }
-        if !self.text.is_empty() {
-            return (Some(self.text), self.usage);
-        }
-        let reply: Value = serde_json::from_slice(&self.plain).unwrap_or_default();
-        let text = reply["choices"][0]["message"]["content"].as_str();
-        let text = text.map(str::to_string);
-        if self.usage.is_null() {
-            self.usage.clone_from(&reply["usage"]);
-        }
-        (text, self.usage)
+        let whole = serde_json::from_str::<Value>(&self.text).is_ok_and(|text| text.is_object());
+        let answer = if !self.error.is_null() {
+            Err(Lost::Failed(self.error))
+        } else if self.refused || (self.finish == "content_filter" && !whole) {
+            Err(Lost::Refused)
+        } else if self.finish == "length" && !whole {
+            Err(Lost::CutOff)
+        } else if self.text.is_empty() {
+            Err(Lost::Nothing)
+        } else {
+            Ok(self.text)
+        };
+        (answer, self.usage)
     }
 }
 
@@ -682,9 +770,9 @@ mod tests {
 
     #[test]
     fn openrouter_and_openai_are_asked_not_to_keep_pictures() {
-        let body = ai(Provider::OpenRouter, "").body(&question(), false, false);
+        let body = ai(Provider::OpenRouter, "").body(&question(), false, false, MAX_TOKENS);
         assert_eq!(body["provider"]["data_collection"], "deny");
-        let body = ai(Provider::OpenAi, "").body(&question(), false, false);
+        let body = ai(Provider::OpenAi, "").body(&question(), false, false, MAX_TOKENS);
         assert_eq!(body["store"], false);
         assert!(body.get("max_tokens").is_none());
     }
@@ -749,7 +837,151 @@ mod tests {
             )
             .await;
             let (answer, _) = listen(&ai(Provider::Ollama, &url)).await;
-            assert!(answer.unwrap_err().contains("gave no answer"));
+            assert!(answer.unwrap_err().contains("HTTP 502"));
+        });
+    }
+
+    async fn told(provider: Provider, url: &str, hear: Option<Hear<'_>>) -> Result<String, String> {
+        let (mut used, mut first) = (Tokens::default(), None);
+        ai(provider, "")
+            .chat(url, &question(), hear, &mut used, &mut first)
+            .await
+            .map_err(|why| first.unwrap_or(why))
+    }
+
+    #[test]
+    fn why_there_is_no_answer_is_told() {
+        tauri::async_runtime::block_on(async {
+            let length = "cut off at its length limit";
+            for (provider, said, wanted) in [
+                (
+                    Provider::OpenAi,
+                    json!({ "finish_reason": "length", "PART": { "content": "" } }),
+                    length,
+                ),
+                (
+                    Provider::Ollama,
+                    json!({ "finish_reason": "length", "PART": { "content": "{\"a\":" } }),
+                    "Raise Ollama’s context length",
+                ),
+                (
+                    Provider::OpenAi,
+                    json!({ "finish_reason": "stop", "PART": { "content": null, "refusal": "I can't." } }),
+                    "OpenAI refused to answer.",
+                ),
+                (
+                    Provider::OpenRouter,
+                    json!({ "finish_reason": "content_filter", "PART": { "content": "" } }),
+                    "OpenRouter refused to answer.",
+                ),
+                (
+                    Provider::OpenRouter,
+                    json!({ "finish_reason": "error", "error": { "code": 429 }, "PART": { "content": "{" } }),
+                    "its limit is reached",
+                ),
+                (
+                    Provider::OpenRouter,
+                    json!({ "finish_reason": "error", "error": { "code": "odd" }, "PART": {} }),
+                    "OpenRouter stopped with an error.",
+                ),
+            ] {
+                for part in ["message", "delta"] {
+                    let choice = said.to_string().replace("PART", part);
+                    let reply = format!("{{\"choices\":[{choice}]}}");
+                    let streamed = part == "delta";
+                    let reply = if streamed {
+                        format!("data: {reply}\n\ndata: {{\"choices\":[]}}\n\ndata: [DONE]\n\n")
+                    } else {
+                        reply
+                    };
+                    let (url, _seen) = server(move |_| reply.clone().into_bytes()).await;
+                    let hear = |_: &str| {};
+                    let hear = streamed.then_some(&hear as Hear<'_>);
+                    let why = told(provider, &url, hear).await.unwrap_err();
+                    assert!(why.contains(wanted), "{why}, not {wanted}");
+                }
+            }
+            let whole =
+                r#"{"choices":[{"finish_reason":"length","message":{"content":"{\"a\":1}"}}]}"#;
+            let (url, _seen) = server(move |_| whole.into()).await;
+            let answer = told(Provider::OpenAi, &url, None).await;
+            assert_eq!(answer.unwrap(), "{\"a\":1}", "whole after all");
+        });
+    }
+
+    #[test]
+    fn openrouter_s_403_is_not_always_the_key() {
+        tauri::async_runtime::block_on(async {
+            for (body, wanted) in [
+                (
+                    r#"{"error":{"code":403,"metadata":{"reasons":["x"]}}}"#,
+                    "moderation",
+                ),
+                (
+                    r#"{"error":{"code":403,"metadata":{"limit_source":"key"}}}"#,
+                    "spending limit",
+                ),
+                (
+                    r#"{"error":{"code":403,"message":"not in your region"}}"#,
+                    "your region",
+                ),
+            ] {
+                let (url, _asked) = stand(false, move |_| ("403 Forbidden", body.into())).await;
+                let why = told(Provider::OpenRouter, &url, None).await.unwrap_err();
+                assert!(why.contains(wanted), "{why}");
+            }
+        });
+    }
+
+    #[test]
+    fn there_is_room_to_think_and_less_is_asked_for_only_when_that_is_refused() {
+        tauri::async_runtime::block_on(async {
+            for (provider, field, head, body) in [
+                (
+                    Provider::OpenAi,
+                    "max_completion_tokens",
+                    "400 Bad Request",
+                    "max_tokens is too large",
+                ),
+                (
+                    Provider::OpenRouter,
+                    "max_tokens",
+                    "402 Payment Required",
+                    "or fewer max_tokens",
+                ),
+                (Provider::OpenRouter, "max_tokens", "404 Not Found", ""),
+                (
+                    Provider::Ollama,
+                    "max_tokens",
+                    "400 Bad Request",
+                    "max_tokens is too large",
+                ),
+            ] {
+                let (url, mut asked) = stand(false, move |sent| {
+                    if sent[field].as_u64() > Some(4096) {
+                        (head, body.into())
+                    } else {
+                        (
+                            "200 OK",
+                            r#"{"choices":[{"message":{"content":"yes"}}]}"#.into(),
+                        )
+                    }
+                })
+                .await;
+                assert_eq!(told(provider, &url, None).await.unwrap(), "yes");
+                let first = asked.recv().await.unwrap();
+                assert_eq!(first[field], 16_384);
+                assert!(
+                    first.get("reasoning_effort").is_none() && first.get("reasoning").is_none()
+                );
+                assert_eq!(asked.recv().await.unwrap()[field], 4096);
+            }
+            let (url, mut asked) = stand(false, |_| ("404 Not Found", String::new())).await;
+            let why = told(Provider::OpenRouter, &url, None).await.unwrap_err();
+            assert!(why.contains("nobody to run"));
+            asked.recv().await.unwrap();
+            asked.recv().await.unwrap();
+            assert!(asked.try_recv().is_err(), "twice at most");
         });
     }
 
@@ -803,8 +1035,8 @@ mod tests {
     fn counting_leaves_the_question_as_it_was() {
         for provider in [Provider::Ollama, Provider::OpenRouter, Provider::OpenAi] {
             let ai = ai(provider, "");
-            let mut plain = ai.body(&question(), true, false);
-            let counted = ai.body(&question(), true, true);
+            let mut plain = ai.body(&question(), true, false, MAX_TOKENS);
+            let counted = ai.body(&question(), true, true, MAX_TOKENS);
             plain["stream_options"] = json!({ "include_usage": true });
             assert_eq!(counted, plain);
         }

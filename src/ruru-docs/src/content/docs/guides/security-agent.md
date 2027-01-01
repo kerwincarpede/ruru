@@ -93,6 +93,8 @@ Run Ollama on another computer. On the one that shows the wall, its work is outs
 
 When the AI fails, takes longer than 60 seconds, gives an answer Ruru cannot use, or the hour's limit is reached, the result is **Not assessed**, with the reason, in Home Assistant and in Ruru. It is never sent as a message. Ruru asks again a minute later with the same pictures, for up to 10 minutes. **Not assessed** never means it is safe.
 
+An answer can use up to 16,384 tokens with OpenAI, OpenRouter and Ollama, and what the model thinks first counts towards that. You pay only for what it uses. When a service refuses that many, Ruru asks once more with at most 4,096. If the reason says the answer was cut off, choose a model that thinks less, or raise Ollama's context length.
+
 ### What is confirmed
 
 Frigate sometimes takes a shadow or a plant for a person. The AI looks for itself, and confirms only:
