@@ -25,7 +25,8 @@ Ruru is built with Rust and [Tauri 2](https://tauri.app/), with a React + TypeSc
 
    ```sh
    sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
-     librsvg2-dev libxdo-dev libssl-dev patchelf build-essential curl wget file
+     librsvg2-dev libxdo-dev libssl-dev patchelf build-essential curl wget file \
+     gstreamer1.0-libav
    ```
 
 3. Install the frontend dependencies from the repository root, which is an npm workspace over `src/*`:
@@ -234,6 +235,12 @@ Ordinary pull requests link the native app with `tauri build --no-bundle` and pr
 - a `package.json`, `package-lock.json`, `.cargo/` or `.gitattributes`
 
 A packaging build runs `tauri-action` and uploads the `.deb`, `.rpm` and `.AppImage` as one `ruru-installers` artifact.
+
+The AppImage finds GStreamer plugins only inside itself. Tauri's `bundleMediaFramework` copies every plugin that is installed on the build machine, so the Build job installs `gstreamer1.0-libav`, which has the H.264 decoder. The decoder also needs `libasound.so.2`, which linuxdeploy leaves out because most desktops have it, so `tauri.linux.conf.json` adds it. [`.github/scripts/check_playback.py`](../.github/scripts/check_playback.py) then starts the AppImage in an Ubuntu container without GStreamer, against a stand-in Frigate that sends a test pattern, and fails the job unless the pattern appears on the screen. A release publishes only after that. To run it yourself, with Docker and `ffmpeg` installed:
+
+```sh
+python3 .github/scripts/check_playback.py path/to/Ruru.AppImage
+```
 
 To force packaging for any branch, run the workflow by hand from **Actions** on GitHub, or:
 
