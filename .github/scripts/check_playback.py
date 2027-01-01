@@ -18,7 +18,7 @@ CAMERAS = ["front_door", "garage"]
 CODEC = "avc1.640029"
 COLOUR = (200, 0, 200)
 TOLERANCE = 40
-ENOUGH = 0.2
+ENOUGH = 0.05
 SECONDS = 90
 
 CONTAINER = """
