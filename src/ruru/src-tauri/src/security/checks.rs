@@ -205,14 +205,13 @@ impl Checks {
             let old = |still: &Still| watch.begun >= still.shows + RECENT;
             found.last_minutes.into_iter().partition(old)
         };
-        late.retain(|still| still.saved >= watch.begun && now < still.shows + RECENT);
+        late.retain(|still| still.saved >= watch.begun);
         late.extend(found.lead_up);
-        let counts = |still: &Still| self.since.is_none_or(|since| still.shows >= since);
-        for (mut stills, past, asked) in [
+        for (stills, past, asked) in [
             (late, false, watch.asked_late),
             (past, true, watch.asked_past),
         ] {
-            stills.retain(counts);
+            let stills = self.usable(stills, past, now);
             if !asked && !stills.is_empty() {
                 return Some((stills, past));
             }
@@ -220,8 +219,19 @@ impl Checks {
         None
     }
 
+    fn usable(&self, mut stills: Vec<Still>, past: bool, now: u64) -> Vec<Still> {
+        stills.retain(|still| {
+            self.since.is_none_or(|since| still.shows >= since)
+                && (past || now < still.shows + RECENT)
+        });
+        stills
+    }
+
     fn check(&self, subject: &Subject, alarm: bool, now: u64) -> Check {
         let watch = self.watches.get(subject);
+        let past = watch.is_some_and(|watch| watch.past);
+        let more = watch.map_or_else(Vec::new, |watch| watch.more.clone());
+        let more = self.usable(more, past, now);
         Check {
             incident: self.incident.clone(),
             subject: subject.clone(),
@@ -231,8 +241,8 @@ impl Checks {
             package: watch.and_then(|watch| watch.package_at(now)),
             begun: watch.map_or(0, |watch| watch.begun),
             after: 0,
-            more: watch.map_or_else(Vec::new, |watch| watch.more.clone()),
-            past: watch.is_some_and(|watch| watch.past),
+            past: past && !more.is_empty(),
+            more,
             sees_alert: false,
         }
     }
