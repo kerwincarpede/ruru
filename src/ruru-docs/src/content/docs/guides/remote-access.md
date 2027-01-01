@@ -202,7 +202,7 @@ An answer is saved with the incident, like a [response](/ruru/guides/security-ag
 
 On a computer, drag the left edge of **Details** to make it wider or narrower, or choose the edge and press `←` or `→`. Double-click it to go back to the usual width. Your browser remembers the width, and whether **Details** was open, for the next time you visit.
 
-**A clip** is Frigate's recording of an event, from 5 seconds before it to 5 seconds after, and at most 5 minutes. A long one takes a moment to start. The button beside the time changes the speed, and the one after it goes on to the next clip when this one ends. Ruru then gets the next two from Frigate while you watch, so they start sooner. A clip that cannot be played is skipped. Frigate needs up to a minute to save what it records, so you may have to try a new one again. Frigate deletes recordings after the days you set there, and the button then says **No longer kept**.
+**A clip** is Frigate's recording of an event, from 5 seconds before it to 5 seconds after, and at most 5 minutes. A long one takes a moment to start. The button beside the time changes the speed, and the one after it goes on to the next clip when this one ends. Ruru then gets the next two from Frigate while you watch, so they start sooner. A clip that cannot be played is skipped. Frigate needs up to a minute to save what it records, so the end of a new one can be missing. Open it again after a minute to get all of it. Frigate deletes recordings after the days you set there, and the button then says **No longer kept**.
 
 **More**, the three dots, has:
 

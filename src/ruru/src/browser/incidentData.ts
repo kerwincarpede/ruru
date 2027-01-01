@@ -54,7 +54,13 @@ export function pictureAddress(id: string, token: string): string {
   return `/files/${id}/${token}.jpg`;
 }
 
-export function clipAddress(id: string, event: IncidentEvent, play: number): string {
+const SAVED_AFTER = 65;
+const ONE_TRY = 10;
+
+const isSaved = (over: number) => Date.now() / 1000 >= over + SAVED_AFTER;
+
+export function clipAddress(id: string, event: IncidentEvent, over: number): string {
+  const play = isSaved(over) ? over : Math.floor(Date.now() / 1000 / ONE_TRY);
   return `/files/${id}/clip-${event.at}-${play}-${encodeURIComponent(event.camera)}.mp4`;
 }
 
@@ -81,7 +87,7 @@ export function clipsAhead(detail: IncidentDetail, clip: number): string[] {
   return clips.slice(next, next + CLIPS_AHEAD).flatMap((index) => {
     const event = detail.events[index];
     const over = event.until ?? detail.ended;
-    return over === null ? [] : [clipAddress(detail.id, event, over)];
+    return over === null || !isSaved(over) ? [] : [clipAddress(detail.id, event, over)];
   });
 }
 

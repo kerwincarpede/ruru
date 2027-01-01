@@ -755,6 +755,13 @@ describe("a clip", () => {
       expect(screen.getByLabelText("Clip from Pool")).toBeInTheDocument();
     });
 
+    it("leaves one that has only just ended until its turn, as its end may not be saved yet", async () => {
+      await goThrough({ events: events.slice(0, 2).map((event, index) => (index ? { ...event, until: now - 20 } : event)) });
+      await video("Gate");
+      await pass(50);
+      expect(asked()).toEqual(["gate"]);
+    });
+
     it("leaves an event that is still going on until its turn", async () => {
       await goThrough({ ended: null, events: events.slice(0, 2).map((event, index) => (index ? { ...event, until: null } : event)) });
       await video("Gate");
