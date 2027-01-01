@@ -232,8 +232,8 @@ export default function Footage({ id, footage, edit, video: making, alarms, star
               Still being made
             </small>
           )}
-          {making === "partial" && <small title="Frigate did not have all the recordings">Parts missing</small>}
-          {film.cut && <small title="Ruru keeps at most 20 minutes">Cut short</small>}
+          {(making === "partial" || (film.missing && making !== "making")) && <small title="Frigate did not have all the recordings">Parts missing</small>}
+          {film.cut && <small title="Ruru keeps at most 5 minutes at a time from one camera, and 20 minutes in all">Cut short</small>}
           {original && (
             <a href={original} target="_blank" rel="noreferrer" aria-label={`Original clip from ${name}`} title="Open the original clip from Frigate">
               Original

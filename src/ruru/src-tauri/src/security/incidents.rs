@@ -622,11 +622,12 @@ pub fn recording(files: &Files, id: &str, camera: &str, at: u64) -> Result<Recor
     let ended = saved.item().ended.unwrap_or_else(now);
     let until = event.until.unwrap_or(ended).max(event.at) + AROUND;
     let from = event.at.saturating_sub(AROUND);
+    let to = until.min(from + CLIP);
     Ok(Recording {
         camera: event.camera,
         from,
-        to: until.min(from + CLIP),
-        fresh: now() < at + SAVING,
+        to,
+        fresh: now() < to + SAVING,
     })
 }
 
@@ -992,6 +993,16 @@ mod tests {
                 .unwrap()
                 .fresh
         );
+        report.add_events(Ok(vec![PastReview {
+            camera: "street".into(),
+            started: at - 200,
+            ended: Some(at - 20),
+            severity: Severity::Alert,
+            objects: Vec::new(),
+        }]));
+        store.begin_report(&report).unwrap();
+        let just_over = recording(&files, &incident.id, "street", at - 200).unwrap();
+        assert!(just_over.fresh, "its end may not be saved yet");
         assert!(footage(&files, &incident.id, 1).is_err());
         let made = Footage {
             number: 1,

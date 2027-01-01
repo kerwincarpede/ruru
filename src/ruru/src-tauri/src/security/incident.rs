@@ -194,6 +194,8 @@ pub(super) struct Review {
     pub objects: Vec<String>,
     #[serde(default)]
     pub alert: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alerted: Option<u64>,
     #[serde(default)]
     pub heard: u64,
     #[serde(default)]
@@ -1186,6 +1188,9 @@ impl Engine {
             .filter(|review| ended || !review.let_go);
         let heard = before.map_or(now, |review| review.heard);
         let alert = event.severity == Severity::Alert || before.is_some_and(|review| review.alert);
+        let alerted = before
+            .and_then(|review| review.alerted)
+            .or((alert && !before.is_some_and(|review| review.alert)).then_some(now));
         let started = before
             .map(|review| review.started)
             .unwrap_or_else(|| event.started().unwrap_or(now).max(since).min(now));
@@ -1207,6 +1212,7 @@ impl Engine {
                 started,
                 objects: event.objects,
                 alert,
+                alerted,
                 heard,
                 detections: event.detections,
                 let_go: false,
