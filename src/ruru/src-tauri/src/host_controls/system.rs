@@ -376,7 +376,9 @@ mod tests {
             std::env::temp_dir().join(format!("ruru-lock-{}", crate::settings::new_device_id()));
         let install = lock_path(&path).unwrap();
         assert!(lock_path(&path).is_err());
-        drop(install);
+        // Dropping is not enough here: a process another test is starting can hold a copy of the
+        // file for a moment.
+        install.unlock().unwrap();
         let stop = lock_path(&path).unwrap();
         assert!(lock_path(&path).is_err());
         drop(stop);
