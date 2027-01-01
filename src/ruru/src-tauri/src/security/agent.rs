@@ -1190,8 +1190,10 @@ impl Agent {
                 self.fault("ai", None);
                 self.fault("pictures", None);
                 let confirmed = assessed.result.confirmed();
-                self.checks.answered(check, confirmed, now);
-                if confirmed && self.on_guard() && self.checks.counts(check, now) {
+                self.checks.since = self.on_guard_since();
+                let stills = &assessed.stills;
+                let counts = self.checks.answered(check, stills, confirmed, now);
+                if counts && self.on_guard() {
                     let cameras = shown_on(check, &assessed);
                     if self.guards(&cameras) {
                         self.threaten(check, &cameras, &assessed, now);
@@ -2223,7 +2225,11 @@ impl Agent {
             base: self.config.frigate_url.clone(),
             files: self.files.clone(),
             since,
-            before: self.config.before.into(),
+            before: if check.only_new {
+                0
+            } else {
+                self.config.before.into()
+            },
         };
         let (events, ai, texts) = (
             self.events.clone(),
@@ -2234,6 +2240,12 @@ impl Agent {
             .activity
             .evidence(&self.config.home, &incident.activity);
         let (seen, earlier) = match &check.subject {
+            Subject::Camera(camera) if check.only_new => {
+                let mut seen = seen_on(&incident, camera, check.after);
+                seen.moments.clear();
+                (seen, Vec::new())
+            }
+            Subject::Scan { .. } if check.only_new => Default::default(),
             Subject::Camera(camera) => {
                 let (mut seen, mut own) = (seen_on(&incident, camera, check.after), Vec::new());
                 own.extend(own_pictures(&incident, camera, &seen.moments, now));
@@ -4163,11 +4175,18 @@ mod tests {
             agent.input(alert("1.a", "gate", "person"));
             let at = now();
             let check = next_check(&mut agent, at);
+            let stills = vec![Still {
+                token: "1".into(),
+                camera: "gate".into(),
+                shows: at,
+                saved: at,
+                close: false,
+            }];
             let failed = Checked {
                 result: Err(Failure::Ai("It took too long.".into())),
                 package: Some(Arc::new(Package {
                     requests: 0,
-                    stills: Vec::new(),
+                    stills: stills.clone(),
                     evidence: String::new(),
                 })),
             };
@@ -4175,7 +4194,9 @@ mod tests {
             let again = next_check(&mut agent, at + 590);
             assert!(again.package.is_some());
             let late = at + answer;
-            agent.checked(&again, answered(super::super::Seen::Yes), late);
+            let mut found = answered(super::super::Seen::Yes);
+            found.result.as_mut().ok().unwrap().stills = stills;
+            agent.checked(&again, found, late);
             assert_eq!(detected(&agent, late), detects, "after {answer} seconds");
             assert!(!agent.due(late + 5).is_empty() || detects, "looks again");
         }
@@ -4424,6 +4445,50 @@ mod tests {
         let again = next_check(&mut agent, at + 560);
         assert!(again.more.iter().all(|still| at + 560 < still.shows + 600));
         assert!(again.more.is_empty() && !again.past, "a plain look");
+    }
+
+    #[tokio::test]
+    async fn a_slow_answer_about_an_old_picture_is_checked_with_new_ones_at_once() {
+        let dir = TestDir::new();
+        let (mut agent, mut events) =
+            asked_about_five_minutes(&dir, ["yes", "no", "no", "no"]).await;
+        fetch_all(&mut agent, &mut events).await;
+        let at = now();
+        let check = next_check(&mut agent, at);
+        let mut slow = answered(super::super::Seen::Yes);
+        let stills = agent.engine.open().unwrap().stills.clone();
+        slow.result.as_mut().ok().unwrap().stills = stills.clone();
+        let late = oldest(&stills) + 600;
+        agent.checked(&check, slow, late);
+        assert!(!detected(&agent, late), "they may have left");
+        let (_, new) = taken(&mut agent, &mut events, late).await;
+        assert!(oldest(&new) >= at, "no earlier picture");
+        assert!(detected(&agent, now()), "still there");
+    }
+
+    #[test]
+    fn an_answer_counts_by_its_oldest_picture_also_for_a_camera() {
+        for (age, detects) in [(599, true), (600, false)] {
+            let dir = TestDir::new();
+            let (mut agent, _events) = guarding(&dir);
+            agent.heard_home(alarm("armed_away"));
+            agent.input(alert("1.a", "gate", "person"));
+            let at = now();
+            let check = next_check(&mut agent, at);
+            let mut slow = answered(super::super::Seen::Yes);
+            slow.result.as_mut().ok().unwrap().stills = [at, at + 60]
+                .map(|shows| Still {
+                    token: shows.to_string(),
+                    camera: "gate".into(),
+                    shows,
+                    saved: shows,
+                    close: false,
+                })
+                .into();
+            agent.checked(&check, slow, at + age);
+            assert_eq!(detected(&agent, at + age), detects, "after {age} seconds");
+            assert_eq!(agent.due(at + age).len(), usize::from(!detects), "at once");
+        }
     }
 
     #[tokio::test]
