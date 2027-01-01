@@ -278,11 +278,17 @@ pub async fn answer_once(status: &str, body: &'static [u8]) -> (String, JoinHand
     (url, seen)
 }
 
-pub async fn broker() -> (
+type Broker = (
     u16,
     UnboundedReceiver<(String, Vec<u8>, bool)>,
     UnboundedSender<(String, String)>,
-) {
+);
+
+pub async fn broker() -> Broker {
+    broker_refusing("").await
+}
+
+pub async fn broker_refusing(refused: &'static str) -> Broker {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let (seen, published) = unbounded_channel();
@@ -311,7 +317,10 @@ pub async fn broker() -> (
                                 let codes = subscribe
                                     .filters
                                     .iter()
-                                    .map(|filter| v4::SubscribeReasonCode::Success(filter.qos))
+                                    .map(|filter| match filter.path == refused {
+                                        true => v4::SubscribeReasonCode::Failure,
+                                        false => v4::SubscribeReasonCode::Success(filter.qos),
+                                    })
                                     .collect();
                                 v4::SubAck::new(subscribe.pkid, codes)
                                     .write(&mut out)

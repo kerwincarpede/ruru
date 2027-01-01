@@ -2535,7 +2535,7 @@ mod tests {
         frigate::{ReviewEvent, Stage},
         incident::Verdict,
         store::TestDir,
-        testing::{broker, request, server},
+        testing::{broker, broker_refusing, request, server},
         wire::Answer,
     };
 
@@ -4466,6 +4466,45 @@ mod tests {
         assert_eq!(agent.on_guard_since(), Some(1000), "also after a restart");
         arm(&mut agent, "armed_away");
         assert!(agent.on_guard_since() > Some(1000), "the alarm goes first");
+    }
+
+    #[tokio::test]
+    async fn only_a_refusal_of_a_topic_the_agent_needs_ends_its_connection() {
+        const NEEDED: &str = "ruru/0123456789ab/security/request";
+        const STATUS: &str = "frigate/available";
+        for refused in [STATUS, NEEDED] {
+            let (port, _published, publish) = broker_refusing(refused).await;
+            let connection = Connection {
+                host: "127.0.0.1".into(),
+                port,
+                ..Connection::default()
+            };
+            let (sender, mut events) = unbounded_channel();
+            let task = tokio::spawn(connect(
+                7,
+                connection,
+                "ruru".into(),
+                "ruru/availability".into(),
+                vec![NEEDED.into(), "frigate/reviews".into()],
+                STATUS.into(),
+                sender,
+            ));
+            let first = within("an answer", events.recv()).await;
+            if refused == NEEDED {
+                let Event::Down(7, Some(why)) = first else {
+                    panic!("it went on without a topic it needs");
+                };
+                assert!(why.contains("broker permissions"), "{why}");
+            } else {
+                assert!(matches!(first, Event::Up(7, _)), "it stays connected");
+                publish.send((NEEDED.into(), "hello".into())).unwrap();
+                let Event::Heard(7, heard) = within("a message", events.recv()).await else {
+                    panic!("the connection ended");
+                };
+                assert_eq!(heard.topic, NEEDED);
+            }
+            task.abort();
+        }
     }
 
     #[test]
