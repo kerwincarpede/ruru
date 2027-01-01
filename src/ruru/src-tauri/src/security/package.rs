@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 
 use super::{
-    checks::{Check, Package, Subject, is_person, is_vehicle},
+    checks::{Check, Package, RECENT, Subject, is_person, is_vehicle},
     config::Files,
     frigate::{self, Area, Detection},
     incident::Still,
@@ -137,7 +137,7 @@ impl Taker {
     }
 
     async fn recorded(&self, camera: &str, at: u64) -> Option<(u64, Vec<u8>)> {
-        if self.since.is_some_and(|since| at < since) {
+        if self.since.is_some_and(|since| at < since) || now() >= at + RECENT {
             return None;
         }
         timeout(EARLIER_WAIT, self.frame(camera, Some(at)))

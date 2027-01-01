@@ -4111,6 +4111,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_new_look_at_a_long_alert_has_no_picture_from_its_start() {
+        for (ago, earlier) in [(400, true), (1500, false)] {
+            let dir = TestDir::new();
+            let (mut agent, mut events) = guarding(&dir);
+            let (base, _) = server(|_| JPEG.into()).await;
+            agent.config.frigate_url = Some(base);
+            let began = now() - ago;
+            agent.remember(Memory {
+                analysis_since: Some(began - 60),
+                ..agent.memory.clone()
+            });
+            let id = || format!("{began}-ab");
+            let event = going_on(&format!("{began}.5-a"), "gate");
+            agent.engine.review(event, began + 1, id);
+            agent.save();
+            let (_, stills) = taken(&mut agent, &mut events, now()).await;
+            let old = stills.iter().any(|still| still.shows < began + 5);
+            assert_eq!(old, earlier, "{ago} seconds");
+        }
+    }
+
+    #[tokio::test]
     async fn a_question_that_starts_late_shows_the_moment_of_its_alert_once() {
         for recorded in [true, false] {
             let dir = TestDir::new();
