@@ -139,20 +139,24 @@ pub enum Input {
     Target(String),
     Analyse,
     HomeAssistantStarted,
+    FrigateStarted,
 }
 
 pub struct Wire {
     topics: Topics,
     device: Device,
     reviews: String,
+    frigate_status: String,
 }
 
 impl Wire {
     pub fn new(topics: Topics, device: Device, frigate_prefix: &str) -> Self {
+        let prefix = frigate_prefix.trim_matches('/');
         Self {
             topics,
             device,
-            reviews: format!("{}/reviews", frigate_prefix.trim_matches('/')),
+            reviews: format!("{prefix}/reviews"),
+            frigate_status: format!("{prefix}/available"),
         }
     }
 
@@ -174,6 +178,10 @@ impl Wire {
         ]
     }
 
+    pub fn frigate_status(&self) -> &str {
+        &self.frigate_status
+    }
+
     pub fn read(&self, publish: &Publish) -> Result<Option<Input>, String> {
         if publish.retain || publish.dup {
             return Ok(None);
@@ -187,6 +195,9 @@ impl Wire {
         }
         if publish.topic == self.topics.home_assistant_status() {
             return Ok((payload == b"online").then_some(Input::HomeAssistantStarted));
+        }
+        if publish.topic == self.frigate_status {
+            return Ok((payload == b"online").then_some(Input::FrigateStarted));
         }
         if publish.topic == self.topic("request") {
             return Request::parse(payload)

@@ -18,7 +18,7 @@ use super::{
     checks::{CONFIRMED_FOR, Check, Checks, Package, Subject, matters},
     config::{Config, Connection, Controls, Files},
     footage::{self, Ask, Reels, Work},
-    frigate::{self, Layout, MAX_STILL, PastReview, Severity, StillError, Track},
+    frigate::{self, Layout, MAX_STILL, PastReview, ReviewEvent, Severity, StillError, Track},
     gotify,
     home::{self, Activity, Heard, Memory, Panel},
     incident::{Alarm, Assessed, Delivery, Engine, Kind, Response, Shot, Still},
@@ -53,6 +53,10 @@ const KEPT: u64 = 24 * 60 * 60;
 const MOST_FOOTAGE: u64 = 20 * 1024 * 1024 * 1024;
 
 const ALARM_CHECKS: usize = 3;
+const CAUGHT_UP: u64 = 120;
+const CATCH_UP_RETRY: Duration = Duration::from_secs(2);
+const CATCH_UP_RETRY_MOST: Duration = Duration::from_secs(30);
+const CATCH_UP_QUIET_TRIES: u32 = 3;
 
 pub enum Event {
     Home(u64, Heard),
@@ -66,6 +70,7 @@ pub enum Event {
     Checked(u64, Box<Checked>),
     Layout(u64, Result<Layout, String>),
     Review(String, bool),
+    GoingOn(u64, Result<Vec<ReviewEvent>, String>),
     History(String, Result<Vec<PastReview>, String>, Vec<Track>),
     Drafted(u64, Progress),
     Written(u64, Box<Written>),
@@ -142,6 +147,31 @@ struct Filming {
     task: JoinHandle<()>,
 }
 
+#[derive(Default)]
+struct CatchUp {
+    due: Option<Instant>,
+    failed: u32,
+    asking: Option<(u64, JoinHandle<()>)>,
+}
+
+impl Drop for CatchUp {
+    fn drop(&mut self) {
+        if let Some((_, task)) = &self.asking {
+            task.abort();
+        }
+    }
+}
+
+impl CatchUp {
+    fn now() -> Self {
+        Self {
+            due: Some(Instant::now()),
+            failed: 0,
+            asking: None,
+        }
+    }
+}
+
 struct Agent {
     files: Files,
     config: Config,
@@ -167,6 +197,7 @@ struct Agent {
     memory: Memory,
     threatened: Option<Threatened>,
     checking: bool,
+    catch_up: CatchUp,
     reporter: Reporter,
     gathering: bool,
     writing: Option<Asking>,
@@ -202,6 +233,7 @@ async fn connect(
     id: String,
     availability: String,
     subscriptions: Vec<String>,
+    frigate_status: String,
     events: UnboundedSender<Event>,
 ) {
     let mut attempt = 0;
@@ -215,6 +247,7 @@ async fn connect(
                 let (client, mut polled) = AsyncClient::new(options, QUEUE);
                 let filters = subscriptions
                     .iter()
+                    .chain([&frigate_status])
                     .map(|topic| SubscribeFilter::new(topic.clone(), QOS));
                 let _ = client.try_subscribe_many(filters);
                 let deadline = Instant::now() + client::CONNECT_TIMEOUT;
@@ -235,7 +268,15 @@ async fn connect(
                     };
                     match event {
                         Ok(MqttEvent::Incoming(Packet::SubAck(ack))) => {
-                            if ack.return_codes.contains(&SubscribeReasonCode::Failure) {
+                            let refused = ack
+                                .return_codes
+                                .iter()
+                                .position(|code| *code == SubscribeReasonCode::Failure);
+                            if refused == Some(subscriptions.len()) {
+                                eprintln!(
+                                    "Ruru security agent: the broker does not let it read {frigate_status}."
+                                );
+                            } else if refused.is_some() {
                                 break "The broker does not let the security agent read its topics. Check its broker permissions.".into();
                             }
                             up = true;
@@ -362,6 +403,7 @@ impl Agent {
                     sending: BTreeMap::new(),
                     asking: Vec::new(),
                     checking: false,
+                    catch_up: CatchUp::now(),
                     reporter,
                     gathering: false,
                     writing: None,
@@ -477,6 +519,9 @@ impl Agent {
                     self.repicture = true;
                 }
                 self.change_home(&config);
+                if config != self.config {
+                    self.catch_up = CatchUp::now();
+                }
                 self.config = config;
                 self.fault("settings", None);
             }
@@ -574,6 +619,7 @@ impl Agent {
             wire.client_id(),
             wire.topic("availability"),
             wire.subscriptions(),
+            wire.frigate_status().into(),
             self.events.clone(),
         ));
         self.link = Some(Link {
@@ -623,7 +669,16 @@ impl Agent {
             self.controls.analysis = false;
             self.drop_unwatched(now());
         }
+        if controls.analysis && !self.controls.analysis {
+            self.catch_up = CatchUp::now();
+        }
         self.controls = controls;
+        if self.controls.analysis != self.memory.analysis_since.is_some() {
+            self.remember(Memory {
+                analysis_since: self.controls.analysis.then(now),
+                ..self.memory.clone()
+            });
+        }
     }
 
     fn change_controls(&mut self, change: impl FnOnce(&mut Controls)) {
@@ -683,6 +738,7 @@ impl Agent {
         if another || !new.has_alarm() {
             let known = Memory {
                 ai_down: self.memory.ai_down,
+                analysis_since: self.memory.analysis_since,
                 ..Memory::default()
             };
             self.remember(known);
@@ -719,6 +775,14 @@ impl Agent {
 
     fn on_guard(&self) -> bool {
         self.controls.analysis || self.armed()
+    }
+
+    fn on_guard_since(&self) -> Option<u64> {
+        if self.armed() {
+            self.memory.armed_since
+        } else {
+            self.memory.analysis_since
+        }
     }
 
     fn guards(&self, cameras: &[String]) -> bool {
@@ -789,6 +853,9 @@ impl Agent {
             memory.armed_since = (!was_armed).then_some(now);
             self.threatened = None;
             self.checks.start_afresh();
+            if !was_armed {
+                self.catch_up = CatchUp::now();
+            }
         }
         memory.alarm = Some(state);
         self.remember(memory);
@@ -850,6 +917,7 @@ impl Agent {
                     link.unacked = 0;
                     self.showing = None;
                     self.published.clear();
+                    self.catch_up = CatchUp::now();
                     self.fault("broker", None);
                 }
             }
@@ -965,6 +1033,12 @@ impl Agent {
             Event::Review(review, ended) => {
                 self.checking = false;
                 self.engine.review_checked(&review, ended, now());
+            }
+            Event::GoingOn(sequence, result) => {
+                let asking = &self.catch_up.asking;
+                if asking.as_ref().is_some_and(|(asked, _)| *asked == sequence) {
+                    self.caught_up(result);
+                }
             }
             Event::History(id, result, tracks) => {
                 self.gathering = false;
@@ -1125,26 +1199,78 @@ impl Agent {
         hasher.finish()
     }
 
+    fn takes(&self, event: &ReviewEvent) -> bool {
+        let wanted = match event.severity {
+            Severity::Alert => self.config.alerts,
+            Severity::Detection => self.config.detections,
+        };
+        let chosen = self.config.cameras.is_empty() || self.config.cameras.contains(&event.camera);
+        let guarded = event.severity == Severity::Alert
+            && self.config.ai.chosen()
+            && self.armed()
+            && self.config.home.watches(&event.camera)
+            && matters(&event.objects);
+        (self.controls.analysis && wanted && chosen) || guarded
+    }
+
+    fn ask_what_goes_on(&mut self, now: u64) {
+        if !self.on_guard() {
+            self.catch_up = CatchUp::default();
+            return self.fault("alerts", None);
+        }
+        let due = self.catch_up.due.is_some_and(|due| Instant::now() >= due);
+        let Some(base) = self.config.frigate_url.clone().filter(|_| due) else {
+            return;
+        };
+        self.generation += 1;
+        let sequence = self.generation;
+        let (http, events) = (self.http.clone(), self.events.clone());
+        let task = async_runtime::spawn(async move {
+            let found = frigate::going_on(&http, &base, now).await;
+            let found = found.map_err(|err| err.to_string());
+            let _ = events.send(Event::GoingOn(sequence, found));
+        });
+        self.catch_up.due = None;
+        self.catch_up.asking = Some((sequence, task));
+    }
+
+    fn caught_up(&mut self, result: Result<Vec<ReviewEvent>, String>) {
+        self.catch_up.asking = None;
+        let now = now();
+        match result {
+            Ok(found) => {
+                self.catch_up = CatchUp::default();
+                self.fault("alerts", None);
+                let since = self.on_guard_since().unwrap_or_default();
+                self.engine.since = since.max(now.saturating_sub(CAUGHT_UP));
+                for event in found {
+                    self.engine.notice(&event, now);
+                    if self.takes(&event) {
+                        self.engine.review(event, now, || Store::new_id(now));
+                    }
+                }
+            }
+            Err(err) => {
+                let wait = CATCH_UP_RETRY * 2u32.pow(self.catch_up.failed.min(5));
+                self.catch_up.due = Some(Instant::now() + wait.min(CATCH_UP_RETRY_MOST));
+                self.catch_up.failed = self.catch_up.failed.saturating_add(1);
+                if self.catch_up.failed >= CATCH_UP_QUIET_TRIES {
+                    let why = format!("Ruru does not know which alerts are still going on. {err}");
+                    self.fault("alerts", Some(why));
+                }
+            }
+        }
+    }
+
     fn input(&mut self, input: Input) {
         let now = now();
         match input {
             Input::Review(event) => {
                 self.engine.notice(&event, now);
-                let wanted = match event.severity {
-                    Severity::Alert => self.config.alerts,
-                    Severity::Detection => self.config.detections,
-                };
-                let chosen =
-                    self.config.cameras.is_empty() || self.config.cameras.contains(&event.camera);
-                let analysed = self.controls.analysis && wanted && chosen;
-                let guarded = event.severity == Severity::Alert
-                    && self.config.ai.chosen()
-                    && self.armed()
-                    && self.config.home.watches(&event.camera)
-                    && matters(&event.objects);
                 let over =
                     event.stage == frigate::Stage::End && self.engine.knows_review(&event.id);
-                if analysed || guarded || over {
+                if over || self.takes(&event) {
+                    self.engine.since = self.on_guard_since().unwrap_or_default();
                     self.engine.review(event, now, || Store::new_id(now));
                 }
             }
@@ -1171,6 +1297,7 @@ impl Agent {
                 }
             }
             Input::HomeAssistantStarted => self.published.clear(),
+            Input::FrigateStarted => self.catch_up = CatchUp::now(),
         }
     }
 
@@ -1375,6 +1502,7 @@ impl Agent {
                 let missed = self.config.home.chosen() && self.activity.missed(from);
                 self.engine.note_activity(self.activity.since(from), missed);
             }
+            self.ask_what_goes_on(now);
             self.engine.tick(now, &ids);
             self.save();
             self.start_fetch();
@@ -1921,12 +2049,12 @@ impl Agent {
         self.checks.begun(&check, now);
         self.generation += 1;
         let sequence = self.generation;
-        let armed_since = self.memory.armed_since.filter(|_| self.armed());
+        let since = self.on_guard_since();
         let taker = Taker {
             http: self.http.clone(),
             base: self.config.frigate_url.clone(),
             files: self.files.clone(),
-            since: armed_since,
+            since,
             before: self.config.before.into(),
         };
         let (events, ai, texts) = (
@@ -1941,8 +2069,7 @@ impl Agent {
             Subject::Camera(camera) => (seen_on(&incident, camera), Vec::new()),
             Subject::Scan { cameras, .. } => {
                 let earlier = assess::choose(&incident, |still| {
-                    cameras.contains(&still.camera)
-                        && armed_since.is_none_or(|at| still.shows >= at)
+                    cameras.contains(&still.camera) && since.is_none_or(|at| still.shows >= at)
                 });
                 (Seen::default(), earlier)
             }
@@ -2576,7 +2703,7 @@ mod tests {
                 CONFIG.into()
             } else if line.contains("/api/review?") {
                 json!([{
-                    "id": "r", "camera": "yard", "start_time": started, "end_time": null,
+                    "id": "r", "camera": "yard", "start_time": started, "end_time": started + 20,
                     "severity": "alert", "data": { "objects": ["person"] },
                 }])
                 .to_string()
@@ -3775,6 +3902,302 @@ mod tests {
         assert!(agent.armed(), "the last known state counts after a restart");
         let (agent, _events) = guarding(&TestDir::new());
         assert!(!agent.armed(), "with none, it is not armed");
+    }
+
+    fn going_on(id: &str, camera: &str) -> ReviewEvent {
+        ReviewEvent {
+            id: id.into(),
+            camera: camera.into(),
+            severity: Severity::Alert,
+            stage: Stage::Update,
+            objects: vec!["person".into()],
+            detections: Vec::new(),
+        }
+    }
+
+    fn ask(agent: &mut Agent) -> Option<u64> {
+        agent.config.frigate_url = Some("http://127.0.0.1:1".into());
+        agent.ask_what_goes_on(now());
+        agent
+            .catch_up
+            .asking
+            .as_ref()
+            .map(|(sequence, _)| *sequence)
+    }
+
+    fn answer_with(agent: &mut Agent, sequence: u64, found: &[ReviewEvent]) {
+        agent.handle(Event::GoingOn(sequence, Ok(found.to_vec())));
+    }
+
+    fn arm(agent: &mut Agent, state: &str) {
+        agent.heard_home(alarm(state));
+    }
+
+    #[tokio::test]
+    async fn who_is_still_there_when_the_guard_begins_gets_a_look_of_their_own() {
+        for by_alarm in [true, false] {
+            let dir = TestDir::new();
+            let (mut agent, _events) = guarding(&dir);
+            let turn = |agent: &mut Agent, on: bool| {
+                if by_alarm {
+                    arm(agent, if on { "armed_away" } else { "disarmed" });
+                } else {
+                    agent.change_controls(|controls| controls.analysis = on);
+                }
+            };
+            agent.change_controls(|controls| controls.analysis = false);
+            arm(&mut agent, "arming");
+            agent.input(alert("1.a", "gate", "person"));
+            assert_eq!(ask(&mut agent), None, "nothing is on");
+            assert!(agent.engine.open().is_none());
+
+            let begun = now();
+            turn(&mut agent, true);
+            let sequence = ask(&mut agent).unwrap();
+            assert_eq!(ask(&mut agent), Some(sequence), "asked once");
+            answer_with(
+                &mut agent,
+                sequence,
+                &[going_on("1.a", "gate"), going_on("1.b", "gate")],
+            );
+            let incident = agent.engine.open().unwrap().clone();
+            assert_eq!(incident.reviews.len(), 2);
+            assert!(incident.reviews.values().all(|r| r.started >= begun));
+            assert!(agent.on_guard_since().unwrap() >= begun);
+            let check = next_check(&mut agent, now());
+            assert!(check.first && check.package.is_none());
+
+            turn(&mut agent, false);
+            agent.checked(&check, answered(super::super::Seen::Yes), now());
+            turn(&mut agent, true);
+            assert!(!detected(&agent, now()), "it takes a new look");
+            let sequence = ask(&mut agent).unwrap();
+            answer_with(&mut agent, sequence, &[going_on("1.a", "gate")]);
+            assert_eq!(agent.engine.open().unwrap().id, incident.id);
+            assert!(!agent.due(now() + 60).is_empty(), "the same incident");
+
+            turn(&mut agent, false);
+            while let Some((id, shot)) = agent.engine.next_shot(now()) {
+                agent.engine.shot_failed(&id, &shot, false, now());
+            }
+            agent.engine.hold_open(false);
+            agent.engine.tick(now() + 600, &[]);
+            agent.save();
+            assert!(agent.engine.open().is_none());
+            turn(&mut agent, true);
+            agent.input(alert("1.a", "gate", "person"));
+            let again = agent.engine.open().unwrap();
+            assert_eq!(again.reviews.len(), 1, "a new incident");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_alert_that_ends_while_frigate_is_asked_starts_nothing() {
+        let dir = TestDir::new();
+        let (mut agent, _events) = guarding(&dir);
+        arm(&mut agent, "armed_away");
+        let sequence = ask(&mut agent).unwrap();
+        let mut ended = going_on("1.a", "gate");
+        ended.stage = Stage::End;
+        agent.input(Input::Review(ended.clone()));
+        answer_with(&mut agent, sequence, &[going_on("1.a", "gate")]);
+        assert!(agent.engine.open().is_none());
+
+        agent.input(Input::FrigateStarted);
+        let sequence = ask(&mut agent).unwrap();
+        agent.input(alert("1.b", "gate", "person"));
+        let heard = agent.engine.open().unwrap().reviews["1.b"].heard;
+        answer_with(&mut agent, sequence, &[going_on("1.b", "gate")]);
+        let incident = agent.engine.open().unwrap();
+        assert_eq!(incident.reviews.len(), 1);
+        assert_eq!(incident.reviews["1.b"].heard, heard, "nothing new");
+        ended.id = "1.b".into();
+        agent.input(Input::Review(ended));
+        answer_with(&mut agent, sequence, &[going_on("1.b", "gate")]);
+        assert!(agent.engine.open().unwrap().reviews["1.b"].ended);
+    }
+
+    #[tokio::test]
+    async fn an_answer_from_before_the_alarm_was_turned_off_and_on_does_not_count() {
+        let dir = TestDir::new();
+        let (mut agent, _events) = guarding(&dir);
+        agent.change_controls(|controls| controls.analysis = false);
+        arm(&mut agent, "armed_away");
+        let old = ask(&mut agent).unwrap();
+        arm(&mut agent, "disarmed");
+        answer_with(&mut agent, old, &[going_on("1.a", "gate")]);
+        assert!(agent.engine.open().is_none(), "the alarm is off");
+        arm(&mut agent, "armed_away");
+        answer_with(&mut agent, old, &[going_on("1.a", "gate")]);
+        assert!(
+            agent.engine.open().is_none(),
+            "another answer is on its way"
+        );
+        let new = ask(&mut agent).unwrap();
+        answer_with(
+            &mut agent,
+            new,
+            &[going_on("1.s", "street"), going_on("1.a", "gate")],
+        );
+        assert_eq!(agent.engine.open().unwrap().cameras, ["gate"]);
+        assert_eq!(ask(&mut agent), None, "it is answered");
+    }
+
+    #[tokio::test]
+    async fn frigate_is_asked_again_until_it_answers() {
+        let dir = TestDir::new();
+        let (mut agent, _events) = guarding(&dir);
+        arm(&mut agent, "armed_away");
+        for failed in 1..=8 {
+            agent.catch_up.due = Some(Instant::now());
+            let sequence = ask(&mut agent).unwrap();
+            agent.handle(Event::GoingOn(sequence, Err("No answer.".into())));
+            let wait = agent.catch_up.due.unwrap() - Instant::now();
+            assert!(wait > Duration::from_secs(1) && wait <= CATCH_UP_RETRY_MOST);
+            assert_eq!(agent.faults.contains_key("alerts"), failed >= 3);
+            assert_eq!(ask(&mut agent), None, "not at once");
+        }
+        agent.catch_up.due = Some(Instant::now());
+        let sequence = ask(&mut agent).unwrap();
+        answer_with(&mut agent, sequence, &[going_on("1.a", "gate")]);
+        assert!(agent.engine.open().is_some());
+        assert!(!agent.faults.contains_key("alerts"));
+    }
+
+    #[tokio::test]
+    async fn frigate_is_asked_when_the_agent_the_broker_or_frigate_is_back() {
+        let dir = TestDir::new();
+        let (mut agent, _events) = guarding(&dir);
+        arm(&mut agent, "armed_away");
+        let (mut agent, _events) = {
+            drop(agent);
+            still_agent(&dir)
+        };
+        let mut asked = ask(&mut agent).expect("the agent started");
+        answer_with(&mut agent, asked, &[]);
+        assert_eq!(ask(&mut agent), None);
+        agent.config.connection = Some(Connection {
+            host: "127.0.0.1".into(),
+            port: 1,
+            ..Connection::default()
+        });
+        agent.start_link();
+        let generation = agent.link.as_ref().unwrap().generation;
+        let options = rumqttc::MqttOptions::new("x", "127.0.0.1", 1);
+        let (client, _polled) = AsyncClient::new(options, 1);
+        agent.handle(Event::Up(generation, client));
+        asked = ask(&mut agent).expect("the broker is back");
+        answer_with(&mut agent, asked, &[]);
+        agent.input(Input::FrigateStarted);
+        assert!(ask(&mut agent).is_some(), "Frigate is back");
+    }
+
+    #[test]
+    fn an_alert_going_on_when_the_alarm_turns_on_is_checked_without_an_update() {
+        async_runtime::block_on(async {
+            let mut stand = stand(None).await;
+            let reply = json!({ "choices": [{ "message": { "content":
+                crate::security::testing::answer("yes", "medium").to_string() } }] })
+            .to_string();
+            let (ai, _asked) = server(move |_| reply.clone().into_bytes()).await;
+            let answers = std::cell::Cell::new(0);
+            let started = now() - 900;
+            let (frigate, mut lines) = server(move |line| {
+                if line.contains("/api/config") {
+                    CONFIG.into()
+                } else if line.contains("/api/review?") {
+                    answers.set(answers.get() + 1);
+                    if answers.get() == 1 {
+                        return b"starting".to_vec();
+                    }
+                    json!([{
+                        "id": format!("{started}.5-abc"), "camera": "front_door",
+                        "start_time": started, "end_time": null, "severity": "alert",
+                        "data": { "objects": ["person"], "detections": [] },
+                    }])
+                    .to_string()
+                    .into_bytes()
+                } else {
+                    JPEG.into()
+                }
+            })
+            .await;
+            let first = json!({ "a": { "alarm_control_panel.home": { "s": "arming", "a": {} } } });
+            let ha = crate::security::testing::home_assistant(first).await;
+            let mut config = stand.files.config().unwrap();
+            config.frigate_url = Some(frigate);
+            config.home = home_config().home;
+            config.home.url = ha.url.clone();
+            config.home.cameras = vec!["front_door".into()];
+            config.ai = home_config().ai;
+            config.ai.url = ai;
+            stand.files.save_config(&config).unwrap();
+            stand
+                .files
+                .change_controls(|controls| controls.analysis = false)
+                .unwrap();
+            let agent = tokio::spawn(serve(stand.files.clone()));
+            within("the alarm's state", async {
+                while stand.files.memory().alarm.is_none() {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+                Some(())
+            })
+            .await;
+            ha.send
+                .send(
+                    json!({ "c": { "alarm_control_panel.home": { "+": { "s": "armed_away" } } } }),
+                )
+                .unwrap();
+            stand.hear("detected/state", "ON").await;
+            within("the message", stand.messages.recv()).await;
+            let asked = |lines: &mut UnboundedReceiver<String>| {
+                let mut count = 0;
+                while let Ok(line) = lines.try_recv() {
+                    count += usize::from(line.contains("/api/review?"));
+                    let early = format!("/recordings/{}/", started - 5);
+                    assert!(!line.contains(&early), "{line}");
+                }
+                count
+            };
+            assert_eq!(asked(&mut lines), 2, "tried again once");
+            stand
+                .publish
+                .send(("frigate/available".into(), "online".into()))
+                .unwrap();
+            within("another question", async {
+                while asked(&mut lines) == 0 {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+                Some(())
+            })
+            .await;
+            agent.abort();
+        });
+    }
+
+    #[test]
+    fn no_picture_from_before_incident_analysis_counts() {
+        let dir = TestDir::new();
+        let (mut agent, _events) = guarding(&dir);
+        agent.set_controls(agent.controls.clone());
+        assert!(agent.memory.analysis_since.is_some());
+        agent.change_controls(|controls| controls.analysis = false);
+        assert_eq!(agent.on_guard_since(), None, "a request looks back");
+        agent.change_controls(|controls| controls.analysis = true);
+        agent.remember(Memory {
+            analysis_since: Some(1000),
+            ..agent.memory.clone()
+        });
+        agent.change_home(&Config {
+            home: home::Home::default(),
+            ..home_config()
+        });
+        let (mut agent, _events) = still_agent(&dir);
+        agent.set_controls(agent.controls.clone());
+        assert_eq!(agent.on_guard_since(), Some(1000), "also after a restart");
+        arm(&mut agent, "armed_away");
+        assert!(agent.on_guard_since() > Some(1000), "the alarm goes first");
     }
 
     #[test]

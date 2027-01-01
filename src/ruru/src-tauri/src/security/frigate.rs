@@ -90,12 +90,16 @@ fn valid_review_id(id: &str) -> bool {
 
 pub fn parse_review(payload: &[u8]) -> Option<ReviewEvent> {
     let wire: Wire = serde_json::from_slice(payload).ok()?;
+    review_event(wire.after, wire.stage)
+}
+
+fn review_event(segment: Segment, stage: Stage) -> Option<ReviewEvent> {
     let Segment {
         id,
         camera,
         severity,
         data,
-    } = wire.after;
+    } = segment;
     if !valid_review_id(&id) || !valid_camera_name(&camera) {
         return None;
     }
@@ -111,7 +115,7 @@ pub fn parse_review(payload: &[u8]) -> Option<ReviewEvent> {
         camera,
         severity,
         detections,
-        stage: wire.stage,
+        stage,
         objects: labels(data),
     })
 }
@@ -234,6 +238,7 @@ struct HistoryItem {
 }
 
 const REVIEW_REACH: u64 = 60 * 60;
+const GOING_ON_REACH: u64 = 12 * 60 * 60;
 
 fn parse_history(
     text: &str,
@@ -273,6 +278,45 @@ pub async fn history(
     let after = from.saturating_sub(REVIEW_REACH);
     let path = format!("/api/review?after={after}&before={}", to + 1);
     parse_history(&get(client, base, &path).await?, cameras, from, to)
+}
+
+#[derive(Deserialize)]
+struct Span {
+    camera: String,
+    start_time: f64,
+    end_time: Option<f64>,
+}
+
+fn parse_going_on(text: &str, now: u64) -> Result<Vec<ReviewEvent>, FrigateError> {
+    let items: Vec<serde_json::Value> =
+        serde_json::from_str(text).map_err(|err| FrigateError::Parse(err.to_string()))?;
+    let mut newest: BTreeMap<String, (Span, serde_json::Value)> = BTreeMap::new();
+    for item in items {
+        let Ok(span) = Span::deserialize(&item) else {
+            continue;
+        };
+        let later = newest
+            .get(&span.camera)
+            .is_none_or(|(other, _)| span.start_time > other.start_time);
+        if later {
+            newest.insert(span.camera.clone(), (span, item));
+        }
+    }
+    let oldest = now.saturating_sub(GOING_ON_REACH) as f64;
+    Ok(newest
+        .into_values()
+        .filter(|(span, _)| span.end_time.is_none() && span.start_time >= oldest)
+        .filter_map(|(_, item)| review_event(Segment::deserialize(item).ok()?, Stage::Update))
+        .collect())
+}
+
+pub async fn going_on(
+    client: &reqwest::Client,
+    base: &str,
+    now: u64,
+) -> Result<Vec<ReviewEvent>, FrigateError> {
+    let path = format!("/api/review?after={}", now.saturating_sub(GOING_ON_REACH));
+    parse_going_on(&get(client, base, &path).await?, now)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -726,6 +770,50 @@ async fn fetch(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_what_still_goes_on_is_taken_from_either_frigate() {
+        let item = |id: &str, camera: &str, start: f64, end: serde_json::Value| {
+            serde_json::json!({
+                "id": id, "camera": camera, "start_time": start, "end_time": end,
+                "severity": "alert", "thumb_path": "/media/x.webp", "has_been_reviewed": 0,
+                "data": {
+                    "detections": ["1.5-a"], "objects": ["person"], "sub_labels": [],
+                    "zones": [], "audio": [],
+                },
+            })
+        };
+        let now = 100_000;
+        let open = serde_json::Value::Null;
+        let old = item("9000.5-a", "gate", 99_000.5, open.clone());
+        let mut new = item("9500.5-b", "yard", 99_500.5, open.clone());
+        new["severity"] = "detection".into();
+        new["has_been_reviewed"] = false.into();
+        new["data"]["verified_objects"] = serde_json::json!(["person-verified"]);
+        new["data"]["thumb_time"] = open.clone();
+        new["data"]["metadata"] = open.clone();
+        let text = serde_json::json!([
+            new,
+            old,
+            item("8.0-c", "door", 99_800.0, 99_900.0.into()),
+            item("7.0-d", "door", 99_000.0, open.clone()),
+            item("6.0-e", "shed", 50_000.0, open),
+            { "id": "odd" },
+        ])
+        .to_string();
+        let found = parse_going_on(&text, now).unwrap();
+        let cameras: Vec<_> = found.iter().map(|event| event.camera.as_str()).collect();
+        assert_eq!(
+            cameras,
+            ["gate", "yard"],
+            "not closed, replaced or forgotten"
+        );
+        assert_eq!(found[0].objects, ["person"]);
+        assert_eq!(found[0].detections, ["1.5-a"]);
+        assert_eq!(found[1].severity, Severity::Detection);
+        assert!(found.iter().all(|event| event.stage == Stage::Update));
+        assert!(parse_going_on("{}", now).is_err());
+    }
 
     fn shot(at: Option<u64>) -> Shot {
         serde_json::from_value(serde_json::json!({

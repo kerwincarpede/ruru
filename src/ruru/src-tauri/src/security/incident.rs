@@ -192,6 +192,8 @@ pub(super) struct Review {
     pub heard: u64,
     #[serde(default)]
     pub detections: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    let_go: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -351,6 +353,14 @@ impl Incident {
 
     pub fn is_open(&self) -> bool {
         self.ended.is_none()
+    }
+
+    fn over(&self) -> impl Iterator<Item = String> {
+        let over = |review: &Review| review.ended && !review.let_go;
+        self.reviews
+            .iter()
+            .filter(move |(_, review)| over(review))
+            .map(|(id, _)| id.clone())
     }
 
     fn unsettled(&self) -> bool {
@@ -796,6 +806,7 @@ pub struct Engine {
     pub holding: bool,
     pub ai: bool,
     pub before: u64,
+    pub since: u64,
     going_on: BTreeMap<String, (String, u64)>,
 }
 
@@ -814,12 +825,11 @@ impl Engine {
                     engine.changed.insert(incident.id.clone());
                 }
             }
+            engine.finished.extend(incident.over());
             engine.latest = Some((incident.id.clone(), incident.is_open()));
             engine.assessment = incident.assessments.last().map(|a| a.result.clone());
             if incident.is_open() || incident.unsettled() {
                 engine.incidents.push(incident);
-            } else {
-                engine.finished.extend(incident.reviews.into_keys());
             }
         }
         engine
@@ -973,11 +983,6 @@ impl Engine {
             .filter(|incident| changed.contains(&incident.id))
             .cloned()
             .collect();
-        for incident in &self.incidents {
-            if !incident.is_open() {
-                self.finished.extend(incident.reviews.keys().cloned());
-            }
-        }
         self.incidents
             .retain(|incident| incident.is_open() || incident.unsettled());
         out
@@ -1004,7 +1009,8 @@ impl Engine {
             .retain(|_, (_, heard)| now < *heard + REVIEW_LIFE);
         if event.stage == Stage::End {
             self.going_on.remove(&event.id);
-        } else {
+            self.finished.insert(event.id.clone());
+        } else if !self.finished.contains(&event.id) {
             self.going_on
                 .insert(event.id.clone(), (event.camera.clone(), now));
         }
@@ -1031,31 +1037,28 @@ impl Engine {
     }
 
     pub fn review(&mut self, event: ReviewEvent, now: u64, id: impl FnOnce() -> String) {
-        let known = self
-            .open()
-            .is_some_and(|incident| incident.reviews.contains_key(&event.id));
         let ended = event.stage == Stage::End;
-        if !known
-            && (ended
-                || self.finished.contains(&event.id)
-                || self
-                    .incidents
-                    .iter()
-                    .any(|incident| incident.reviews.contains_key(&event.id)))
-        {
+        if ended {
+            self.finished.insert(event.id.clone());
+            if !self.knows_review(&event.id) {
+                return;
+            }
+        } else if self.finished.contains(&event.id) {
             return;
         }
-        let lead = self.before;
+        let (lead, since) = (self.before, self.since);
         let incident = self.opened(StartedKind::Camera, now, id);
         incident.last_activity = now;
         incident.severity = incident.severity.max(Some(event.severity));
-        let before = incident.reviews.get(&event.id);
+        let before = incident
+            .reviews
+            .get(&event.id)
+            .filter(|review| ended || !review.let_go);
         let heard = before.map_or(now, |review| review.heard);
         let alert = event.severity == Severity::Alert || before.is_some_and(|review| review.alert);
         let started = before
             .map(|review| review.started)
-            .or_else(|| event.started())
-            .unwrap_or(now);
+            .unwrap_or_else(|| event.started().unwrap_or(now).max(since).min(now));
         for object in event.objects.iter().cloned() {
             if incident.objects.len() < 16 {
                 incident.objects.insert(object);
@@ -1076,6 +1079,7 @@ impl Engine {
                 alert,
                 heard,
                 detections: event.detections,
+                let_go: false,
             },
         );
     }
@@ -1143,6 +1147,7 @@ impl Engine {
             for review in incident.reviews.values_mut() {
                 if !review.ended && !keep(review) {
                     review.ended = true;
+                    review.let_go = true;
                     incident.last_activity = now;
                 }
             }
@@ -1246,6 +1251,10 @@ impl Engine {
     }
 
     pub fn review_checked(&mut self, review: &str, ended: bool, now: u64) {
+        if ended {
+            self.going_on.remove(review);
+            self.finished.insert(review.into());
+        }
         let Some(id) = self.open().map(|incident| incident.id.clone()) else {
             return;
         };

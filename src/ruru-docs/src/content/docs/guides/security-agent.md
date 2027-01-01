@@ -46,6 +46,7 @@ Gotify cannot store pictures, so its messages link to them on this computer. The
 ## What happens in an incident
 
 - **It starts** when Frigate reports an alert on a camera you chose, or when a [request](#requests) arrives. Tick **Detections** to start on those too. There is one incident at a time.
+- **An alert that is already going on** counts too. When **Incident analysis** or your alarm turns on, and when the agent, the broker or Frigate is back after being away, Ruru asks Frigate which alerts are still open and starts on those, with new pictures. It keeps asking until Frigate answers, and **Agent fault** turns on when that takes more than a few seconds. An alert that began more than 12 hours ago is left alone.
 - **The first alert** goes to Gotify at priority 8, which sounds, with a picture from each camera, up to four. It waits up to 3 seconds for them, then goes with the ones it has. With an AI, that is only so for a [request](#requests): an alert from Frigate sends nothing until the AI [confirms](#what-is-confirmed) it. **Incident picture** in Home Assistant shows the same picture.
 - **The seconds before** count too. When a camera joins, the agent takes a picture from Frigate's recording 5 seconds before the trigger, or the **Seconds before the trigger** you set. Frigate saves its recordings a little late, so the agent keeps trying for half a minute.
 - **Other cameras join** the open incident. Gotify gets a silent update, at most once a minute, naming the cameras that joined, with their pictures. Pictures that missed an earlier message come in the next update. While Frigate still sees something, the agent takes a new picture of those cameras each minute.
@@ -180,7 +181,7 @@ While the alarm is on:
 - **When the AI fails** it asks again with the same pictures after 5 seconds, then less often, for up to 10 minutes. One message, with sound, says that the AI cannot check the cameras, and a silent one says when it answers again.
 - **At most 60 checks an hour**, repeats included. They do not use up the 30 other assessments.
 
-**Threat detected** stays on for 60 seconds after the last confirmation, and turns off at once when the alarm is turned off, or **Incident analysis** is turned off with the alarm off or not chosen. When the alarm turns on, it takes a new confirmation. It is off after a restart, and unavailable without an AI chosen.
+**Threat detected** stays on for 60 seconds after the last confirmation, and turns off at once when the alarm is turned off, or **Incident analysis** is turned off with the alarm off or not chosen. When the alarm or **Incident analysis** turns on, it takes a new confirmation, and pictures from before that do not count, so whoever was seen leaving does not set it off. Someone who is still in view does count. It is off after a restart, and unavailable without an AI chosen.
 
 The alarm is on in any armed mode, during the entry delay and while it is going off, but not in the time you have to leave. While Home Assistant cannot be reached, also after a restart, the last state Ruru saw counts. If it never saw one, the alarm counts as off.
 
@@ -420,6 +421,7 @@ With the Mosquitto broker add-on, a Home Assistant user can read and write every
 
 ```text
 topic read frigate/reviews
+topic read frigate/available
 topic read homeassistant/status
 topic read ruru/<device id>/security/request
 topic read ruru/<device id>/security/response
@@ -427,6 +429,8 @@ topic read ruru/<device id>/security/command/+
 topic write ruru/<device id>/security/#
 topic write homeassistant/+/<device id>/+/config
 ```
+
+Without `frigate/available` the agent still works, but does not notice that Frigate is back after a restart.
 
 Home Assistant needs to read `ruru/<device id>/security/#` and write the request, response and command topics. Anyone who can write them can start incidents and message your phone. If your broker limits message sizes, allow 2 MB for pictures.
 

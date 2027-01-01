@@ -211,6 +211,7 @@ pub struct Memory {
     pub confirmed_exactly: Option<u64>,
     pub ai_down: bool,
     pub armed_since: Option<u64>,
+    pub analysis_since: Option<u64>,
     pub pending: Option<Cause>,
     pub sounded: Option<u64>,
 }
