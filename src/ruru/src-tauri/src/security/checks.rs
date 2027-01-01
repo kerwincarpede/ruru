@@ -54,7 +54,7 @@ struct Watch {
     asked: u64,
     failing: Option<(u64, u32)>,
     package: Option<Arc<Package>>,
-    again: bool,
+    again: Option<(usize, Near)>,
     order: usize,
     near: Near,
 }
@@ -108,7 +108,7 @@ impl Checks {
                 Near::No
             };
             match self.watches.get_mut(&subject) {
-                Some(watch) if watch.stage == Stage::Asking => watch.again |= alarm,
+                Some(watch) if watch.stage == Stage::Asking => watch.again = Some((order, near)),
                 _ => {
                     self.watches.insert(subject, Watch::scan(order, near));
                 }
@@ -292,7 +292,7 @@ impl Watch {
             asked: 0,
             failing: None,
             package: None,
-            again: false,
+            again: None,
             order: 0,
             near: Near::No,
         }
@@ -312,8 +312,8 @@ impl Watch {
     }
 
     fn look_again(&mut self) {
-        if self.again {
-            *self = Self::scan(self.order, self.near);
+        if let Some((order, near)) = self.again {
+            *self = Self::scan(order, near);
         }
     }
 
@@ -493,21 +493,22 @@ mod tests {
     }
 
     #[test]
-    fn a_second_alarm_during_a_scan_gets_one_look_of_its_own() {
+    fn a_second_alarm_or_request_during_a_scan_gets_one_look_of_its_own() {
         let seen = incident(Heard::End);
         let cameras = ["yard".to_string()];
-        for end in ["answered", "failed", "dropped"] {
+        let ends = ["answered", "failed", "dropped"];
+        for (end, alarm) in ends.into_iter().flat_map(|end| [(end, true), (end, false)]) {
             let mut checks = following(&seen);
             let scans = |checks: &Checks, at| -> Vec<Check> {
                 let mut due = checks.due(&seen, at, |_| true);
                 due.retain(|check| matches!(check.subject, Subject::Scan { .. }));
                 due
             };
-            checks.scan(&cameras, &[], true);
-            let first = scans(&checks, 1000).remove(0);
-            checks.begun(&first, 1000);
-            for at in 1001..1004 {
-                checks.scan(&cameras, &[], true);
+            checks.scan(&cameras, &[], alarm);
+            let first = scans(&checks, 1003).remove(0);
+            checks.begun(&first, 1003);
+            for at in 1004..1007 {
+                checks.scan(&cameras, &[], alarm);
                 assert!(scans(&checks, at).is_empty(), "one at a time");
             }
             let package = Some(Arc::new(Package {
@@ -521,26 +522,50 @@ mod tests {
             }
             assert!(checks.busy(1010));
             let second = scans(&checks, 1010);
-            assert_eq!(second.len(), 1, "{end}");
-            assert!(second[0].alarm && second[0].package.is_none(), "{end}");
+            assert_eq!(second.len(), 1, "{end}, {alarm}");
+            assert!(
+                second[0].alarm == alarm && second[0].package.is_none(),
+                "{end}, {alarm}"
+            );
             checks.begun(&second[0], 1010);
             checks.answered(&second[0], false, 1020);
-            assert!(scans(&checks, 2000).is_empty(), "three alarms, two looks");
+            assert!(scans(&checks, 2000).is_empty(), "four, two looks");
         }
-        let mut checks = following(&seen);
-        checks.scan(&cameras, &[], false);
-        let asked = checks.check(
-            &Subject::Scan {
-                cameras: cameras.to_vec(),
-                alarm: false,
-            },
-            false,
-            1000,
-        );
-        checks.begun(&asked, 1000);
-        checks.scan(&cameras, &[], false);
-        checks.answered(&asked, false, 1010);
-        assert_eq!(checks.due(&seen, 1010, |_| true).len(), 1, "only an alarm");
+    }
+
+    #[test]
+    fn a_request_during_a_look_keeps_its_own_nearest_camera() {
+        let cameras = ["gate".to_string()];
+        let mut engine = Engine::default();
+        engine.before = 5;
+        engine.request(&cameras, &request("Gate beam"), 1000, || "a".into());
+        let mut checks = following(engine.open().unwrap());
+        let scan = |checks: &Checks, engine: &Engine, at| {
+            checks.due(engine.open().unwrap(), at, |_| false).pop()
+        };
+        let first = scan(&checks, &engine, 1003).unwrap();
+        checks.begun(&first, 1003);
+        let near = Request {
+            near: cameras.to_vec(),
+            ..request("Window")
+        };
+        engine.request(&cameras, &near, 1010, || "a".into());
+        checks.scan(&cameras, &cameras, false);
+        checks.answered(&first, false, 1012);
+        let second = scan(&checks, &engine, 1013).unwrap();
+        checks.begun(&second, 1013);
+        checks.answered(&second, false, 1020);
+        while let Some((id, shot)) = engine.next_shot(1021) {
+            let still = Still {
+                token: format!("{:?}", shot.at),
+                camera: "gate".into(),
+                shows: shot.at.unwrap_or(1021),
+                saved: 1021,
+                close: false,
+            };
+            engine.shot_saved(&id, &shot, still);
+        }
+        assert!(scan(&checks, &engine, 1022).is_some(), "with its lead-up");
     }
 
     #[test]
