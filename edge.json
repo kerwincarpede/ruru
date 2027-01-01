@@ -1,26 +1,32 @@
 {
-  "version": "0.42.2",
-  "notes": "- Notice whoever is there when the alarm comes on, and play cameras on a new Ubuntu",
-  "pub_date": "2027-01-01T05:28:59Z",
+  "version": "0.42.3",
+  "notes": "- Judge the right pictures, say when a check fails, and keep your settings",
+  "pub_date": "2027-01-01T07:27:49Z",
   "platforms": {
     "linux-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2k2aFlWOFoxelprRGl4NVNzQU5HT2t0aVR3UWhYa04rOUs5VktRcFBVQjJNWU9RcHp2Uzk4dHMzUi9UOVplS2lmeXBac09sUGhmOW5URDFvR2FVNVEwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NzgxMjU2CWZpbGU6UnVydV8wLjQyLjJfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjQyLjIKQVRUOWJOLzkyOG5NTzU3OURxWU9OVURvWFlERWNsQ1ZBNGFzS2dBZXRHbVJ5a3IzWXAydzBPdDR1eTBwRHcrRjE3MzNrZ1pXZVJJRk9jT2JRMjNGQ0E9PQo=",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.42.2/Ruru_0.42.2_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK25wSTNCVjRWdGd6VldMMWFCVWNPSDRBRzNEaHZMQ0FiVldnTTI3VHBZcktxTURLaVpwWXE4ZjRYRUpCTmIrNGtZd3N3d3ZIK01veVVuU3E1Q0tOL0FjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4Nzg4Mzk3CWZpbGU6UnVydV8wLjQyLjNfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjQyLjMKMUVERllsVVhtYk1nOC90ZGNVSUlVZkxKL28zMWZjc1hwRjdzMUppdldmd3BRWTFYYUNZOHJmSk1rZGtadlhKdlBwdUNvQlZTVHNpRjl2bmhoRW40Qmc9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.42.3/Ruru_0.42.3_amd64.AppImage"
     },
     "linux-x86_64-appimage": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2k2aFlWOFoxelprRGl4NVNzQU5HT2t0aVR3UWhYa04rOUs5VktRcFBVQjJNWU9RcHp2Uzk4dHMzUi9UOVplS2lmeXBac09sUGhmOW5URDFvR2FVNVEwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NzgxMjU2CWZpbGU6UnVydV8wLjQyLjJfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjQyLjIKQVRUOWJOLzkyOG5NTzU3OURxWU9OVURvWFlERWNsQ1ZBNGFzS2dBZXRHbVJ5a3IzWXAydzBPdDR1eTBwRHcrRjE3MzNrZ1pXZVJJRk9jT2JRMjNGQ0E9PQo=",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.42.2/Ruru_0.42.2_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK25wSTNCVjRWdGd6VldMMWFCVWNPSDRBRzNEaHZMQ0FiVldnTTI3VHBZcktxTURLaVpwWXE4ZjRYRUpCTmIrNGtZd3N3d3ZIK01veVVuU3E1Q0tOL0FjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4Nzg4Mzk3CWZpbGU6UnVydV8wLjQyLjNfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjQyLjMKMUVERllsVVhtYk1nOC90ZGNVSUlVZkxKL28zMWZjc1hwRjdzMUppdldmd3BRWTFYYUNZOHJmSk1rZGtadlhKdlBwdUNvQlZTVHNpRjl2bmhoRW40Qmc9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.42.3/Ruru_0.42.3_amd64.AppImage"
     },
     "linux-x86_64-deb": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2xaWGdnODgwN0FTR2RmdDVFdUJZRWNYbHFJd0NJaktBTHNTa3VWeTgwdVdzK3JiM0tKQ0NLOU1xZ2ZJaWxMc2RHdURxL04zK0tnOXFieTJnbGxJTWdvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NzgxMjU2CWZpbGU6UnVydV8wLjQyLjJfYW1kNjQuZGViCXZlcnNpb246MC40Mi4yCjM4c0d0dkdxWjdBRXdFYjhUR1BZOCtNM0thNEhCT3cvV1JxcVFlNXNjNHhMNTJ2bG1SYUFLYlNTY3gyTzBLK3A0dkJTc0FkdDZPSjl6YlRqUGM5OERnPT0K",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.42.2/Ruru_0.42.2_amd64.deb"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3VtN2RoeVFUNzVVbWwvSlU3dVhKS016UGFiWUpkM2c5OE5iYm9sWVlHY2NpYVg5c1ZQRkFCTWRKVzFNZHZheHpRRW9WYmpaT0puN1AxMlZjdWEyMHc4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4Nzg4Mzk3CWZpbGU6UnVydV8wLjQyLjNfYW1kNjQuZGViCXZlcnNpb246MC40Mi4zCjJqVzdxMjFxSzRDQ1Z4M0oyTFcwQmswWGp0Ty9sUGVuNkhiUXF3UFVMSGFjQlFFSmFxZDBDUWVjeEJOaWhkeXBtSjFEalNqTlV3MFk3MVA4dEo4K0N3PT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.42.3/Ruru_0.42.3_amd64.deb"
     },
     "linux-x86_64-rpm": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2hTTDVya0lrMjRFN0Z1U0tlanVlVWYzWTNPemM1Vko4NHZHSEU0c09FS29aQzF0MUthS1VZclZIZ1liWlkyaTVNY285Rk1KcUU2MTFQdnM2MmtucUFRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NzgxMjU2CWZpbGU6UnVydS0wLjQyLjItMS54ODZfNjQucnBtCXZlcnNpb246MC40Mi4yCjlabHdDUjRCTnF2Y21KZVUrZFl0OTVqK0hrbE4wRzRTK0ZlSWpXa3ZZV2xmK2dTUXpSTkJrMk9TZDlrU2VLTmZZTlJRYVkrT1Q0WG55OEJBT0JPVkFBPT0K",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.42.2/Ruru-0.42.2-1.x86_64.rpm"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2tYcm5XalZCVE5wMVB6dllGcDlsVDMzKzh0Y0thZHFlV1ZXOHVaV2ZpejhJWDRqWmRRWW9HWVJtZ2NRZUJ5QXVHM2NyZGp0ejZnWWxXK29CSFVZaUFvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4Nzg4Mzk3CWZpbGU6UnVydS0wLjQyLjMtMS54ODZfNjQucnBtCXZlcnNpb246MC40Mi4zCkRLaUJPUktCVDNyWEFIZWFPaUhCTFNEZ0RyL0l2L2pNME14QUR6c3lGbXl3M2lBbnZ5UDJDb3JOSklEM0Z4RGtNMUs2SjR2Y296V3Bxd3MyaVN1ekNBPT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.42.3/Ruru-0.42.3-1.x86_64.rpm"
     }
   },
   "changes": [
+    {
+      "version": "0.42.3",
+      "items": [
+        "Judge the right pictures, say when a check fails, and keep your settings"
+      ]
+    },
     {
       "version": "0.42.2",
       "items": [
@@ -323,12 +329,6 @@
       "version": "0.14.0",
       "items": [
         "Add Dynamic wall"
-      ]
-    },
-    {
-      "version": "0.13.2",
-      "items": [
-        "Let host controls use Ruru's Home Assistant account"
       ]
     }
   ]
