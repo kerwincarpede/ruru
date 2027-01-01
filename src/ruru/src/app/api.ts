@@ -92,7 +92,7 @@ export interface Settings {
 }
 
 export function getSettings(): Promise<Settings> {
-  return invoke<Settings>("get_settings");
+  return invokeKept<Settings>("get_settings");
 }
 
 export function startOverSettings(): Promise<Settings> {

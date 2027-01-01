@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getSettings } from "./api";
 import { CHANGES_RETRY_MS, connectBrowser, fileReady, Gone, inBrowser, invoke, invokeKept, onIncidentChange, openSession, resetBridge, signIn, signInWithCode, signOut, SignedOut, Unreachable } from "./bridge";
 import { mockCommands } from "../test/mockCommands";
 
@@ -44,6 +45,12 @@ describe("the bridge in a browser", () => {
       for (let turn = 0; turn < 4; turn += 1) answers.push(await invokeKept("security_incidents"));
       expect(answers).toEqual([[1], [1], [2], [2]]);
       expect(sent()).toEqual(["", "one", "one", "two"]);
+    });
+
+    it("asks for the settings in the same way", async () => {
+      fetching.mockResolvedValueOnce(stamped('{"fullScreen":true}', "one")).mockResolvedValueOnce(stamped(null, "one", 204));
+      expect([await getSettings(), await getSettings()]).toEqual([{ fullScreen: true }, { fullScreen: true }]);
+      expect(sent()).toEqual(["", "one"]);
     });
 
     it("keeps the answers about each incident apart, and only a few", async () => {
