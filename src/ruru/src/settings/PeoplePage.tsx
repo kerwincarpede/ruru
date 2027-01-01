@@ -113,7 +113,7 @@ export default function PeoplePage({ remote = false, onPeople, onSignedOut }: Pe
   const only = everyone.length === 1 ? everyone[0].id : null;
   const opened = shown === undefined ? only : shown;
   const summary = (person: Person) => {
-    const gets = found?.alerts && (person.gotifyUrl ? "gets alerts" : "no alerts");
+    const gets = found?.alerts && !found.problem && (person.gotifyUrl ? "gets alerts" : "no alerts");
     const signedIn = found?.remote && (person.devices.length === 0 ? "no devices" : person.devices.length === 1 ? "1 device" : `${person.devices.length} devices`);
     return [access(person), gets, signedIn].filter(Boolean).join(", ");
   };
@@ -124,6 +124,11 @@ export default function PeoplePage({ remote = false, onPeople, onSignedOut }: Pe
     <div className="settings-pane">
       <div className="settings-groups">
         {found && !found.remote && <Note warning>Turn on Remote access to add devices. People open Ruru through it.</Note>}
+        {found?.problem && (
+          <Wrong>
+            {found.problem}. {found.alerts && "Alerts wait until this is put right. "}Quit Ruru, correct the file or put back a good copy, then start Ruru again.
+          </Wrong>
+        )}
         {(error ?? loadError) && <Wrong>{error ?? loadError}</Wrong>}
         {!found && !loadError && <Note>Loading…</Note>}
         {found && (
@@ -139,7 +144,7 @@ export default function PeoplePage({ remote = false, onPeople, onSignedOut }: Pe
                 notice={person.gotifyError && <Wrong>The last message did not arrive. {person.gotifyError}</Wrong>}
                 onToggle={() => setShown(opened === person.id ? null : person.id)}
               >
-                {found.alerts && <p className="settings-person-line">{person.gotifyUrl ? `Alerts go to ${person.gotifyUrl}` : "No Gotify server, so no alerts"}</p>}
+                {found.alerts && !found.problem && <p className="settings-person-line">{person.gotifyUrl ? `Alerts go to ${person.gotifyUrl}` : "No Gotify server, so no alerts"}</p>}
                 {found.remote && (person.devices.length > 0 ? devices(person) : <p className="settings-person-line">No devices yet</p>)}
                 <div className="settings-actions">
                   <Button aria-label={`Edit ${person.name}`} onClick={() => setOpen({ what: "edit", person })}>

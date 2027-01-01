@@ -16,6 +16,7 @@ use crate::{
 pub struct PeopleView {
     remote: bool,
     alerts: bool,
+    problem: Option<String>,
     people: Vec<PersonView>,
 }
 
@@ -48,7 +49,11 @@ async fn sessions(app: &AppHandle) -> Option<SharedSessions> {
 pub async fn view(app: &AppHandle, current: Option<&str>) -> PeopleView {
     let sessions = sessions(app).await;
     let mut errors = security::gotify_errors().await;
-    let people = people::lock(&app.state::<SharedPeople>()).all().to_vec();
+    let (people, problem) = {
+        let state = app.state::<SharedPeople>();
+        let people = people::lock(&state);
+        (people.all().to_vec(), people.problem().map(Into::into))
+    };
     let devices = |id: &str| {
         sessions
             .as_ref()
@@ -58,6 +63,7 @@ pub async fn view(app: &AppHandle, current: Option<&str>) -> PeopleView {
     PeopleView {
         remote: sessions.is_some(),
         alerts: security::supported(),
+        problem,
         people: people
             .into_iter()
             .map(|person| PersonView {

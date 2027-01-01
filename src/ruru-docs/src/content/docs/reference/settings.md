@@ -187,7 +187,7 @@ These are set on the wall itself and remembered for next time:
 
 ## Where settings are kept
 
-Ruru saves everything but the people and the security agent's settings in `settings.json` in its config folder, `~/.config/com.kerwincarpede.ruru/`.
+Ruru saves everything but the people and the security agent's settings in `settings.json` in its config folder, `~/.config/com.kerwincarpede.ruru/`. Only your desktop account can read the file. Quit Ruru before you change it. If Ruru [can't read it](/ruru/reference/troubleshooting/#ruru-says-it-cant-read-its-settings) afterwards, it says so and leaves the file alone.
 
 The MQTT broker password is kept in your computer's keychain, through the Secret Service (such as GNOME Keyring). When there is no keychain Ruru can use, including a locked one that would ask for its password, the password goes in `settings.json`, and **Settings → Home Assistant** says so.
 

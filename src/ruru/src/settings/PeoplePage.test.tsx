@@ -47,6 +47,14 @@ describe("Settings, People", () => {
     expect(calls).toContainEqual({ cmd: "sign_out_device", payload: { id: "a" } });
   });
 
+  it("says why the people can’t be read, and nothing about alerts it does not know", async () => {
+    const lost: Person = { ...owner, gotifyUrl: "", gotifyTokenSaved: false };
+    await open({ ...everyone, problem: "/home/me/people.json is not valid: expected value at line 1 column 1", people: [lost] });
+    expect(screen.getByRole("alert")).toHaveTextContent("/home/me/people.json is not valid: expected value at line 1 column 1. Alerts wait until this is put right.");
+    expect(screen.queryByText("No Gotify server, so no alerts")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Alex" })).toHaveAccessibleDescription("Owner, admin, 1 device");
+  });
+
   it("ignores a late connection result for a previous Gotify token", async () => {
     let finish = () => {};
     await open(everyone, { test_person_gotify: () => new Promise((resolve) => (finish = () => resolve(null))) });

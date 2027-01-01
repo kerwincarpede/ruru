@@ -50,7 +50,7 @@ Ruru needs a Frigate server to show anything. Choose **Connect to Frigate**, ent
 
 For each camera, Ruru takes the main and sub go2rtc streams from `live.streams` when it names more than one; otherwise from the `rtsp://127.0.0.1:8554/<name>` paths of the `record` (main) and `detect` (sub) inputs; otherwise `<camera>` and `<camera>_sub` when go2rtc has them. A camera with one stream uses it for both.
 
-Settings are saved as `settings.json` in the app config folder (for example `~/.config/com.kerwincarpede.ruru/` on Linux). Delete it to start again from **Connect to Frigate**.
+Settings are saved as `settings.json` in the app config folder (for example `~/.config/com.kerwincarpede.ruru/` on Linux). Delete it to start again from **Connect to Frigate**. A file that exists but can't be read is never written over: `SettingsStore` refuses every change but full screen, which it keeps in memory, and `get_settings` fails with the reason, which the window shows.
 
 WebKitGTK needs some care to play video well: see [Playback on Linux](#playback-on-linux).
 

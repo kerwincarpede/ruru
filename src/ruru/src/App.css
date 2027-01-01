@@ -43,6 +43,16 @@
   margin: 14px 0 22px;
 }
 
+.window-start > * {
+  max-width: 560px;
+}
+
+.window-start .window-why {
+  margin-bottom: 0;
+  color: var(--red-text);
+  overflow-wrap: anywhere;
+}
+
 .window-start .window-tagline {
   margin: 2px 0 0;
   color: var(--accent);

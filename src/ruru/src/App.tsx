@@ -10,7 +10,9 @@ import UpdatePrompt from "./app/UpdatePrompt";
 import { findUpdate, onUpdateStatus, versionLabel, type AvailableUpdate, type UpdateStatus } from "./app/updates";
 import Button from "./ui/Button";
 import { Names } from "./ui/names";
+import { message } from "./settings/securityText";
 import SettingsDialog from "./settings/SettingsDialog";
+import UnreadableSettings from "./settings/UnreadableSettings";
 import { keepUnchanged } from "./wall/activity";
 import { EMPTY_LAYOUT, hideCamera, showCamera, wallPlacements } from "./wall/layout";
 import { tileMenu, type MenuItem, type MenuSection } from "./wall/menu";
@@ -40,6 +42,7 @@ function App() {
   const [update, setUpdate] = useState<AvailableUpdate | null>(null);
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [unreadable, setUnreadable] = useState<string | null>(null);
   const [cameras, setCameras] = useState<Camera[] | null>(null);
   const [discoveryError, setDiscoveryError] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
@@ -135,7 +138,10 @@ function App() {
   useEffect(() => {
     getSettings()
       .then(setSettings)
-      .catch(() => setSettings(NO_SETTINGS));
+      .catch((error: unknown) => {
+        setUnreadable(message(error));
+        setSettings(NO_SETTINGS);
+      });
   }, []);
 
   const currentUrl = useRef<string | null>(null);
@@ -518,7 +524,16 @@ function App() {
           onSettings={() => setSettingsOpen(true)}
         />
 
-        {settings && !url && (
+        {unreadable !== null && (
+          <UnreadableSettings
+            why={unreadable}
+            onSettings={(fresh) => {
+              setUnreadable(null);
+              setSettings(fresh);
+            }}
+          />
+        )}
+        {settings && !url && unreadable === null && (
           <section className="window-start">
             <Owl mood="awake" className="on-wall" />
             <h1>Ruru</h1>
