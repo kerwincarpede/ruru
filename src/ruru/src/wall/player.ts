@@ -88,6 +88,8 @@ export function playsAnyVideo(): boolean {
   return typeof MediaSource === "undefined" || supportedMseCodecs((type) => MediaSource.isTypeSupported(type)) !== "";
 }
 
+const isCodecRefusal = (message: string) => /codecs not matched:.*\b(H26[45]|VP[89]|AV1|JPEG|RAW)\b.*=>/.test(message);
+
 type Mode = "webrtc" | "mse";
 
 interface Queued {
@@ -734,14 +736,16 @@ export class Go2rtcPlayer {
                 flush();
               }, { signal: listeners.signal });
               flush();
-            } catch {
-              this.retry(generation);
+            } catch (error) {
+              if (error instanceof DOMException && error.name === "NotSupportedError") this.fail();
+              else this.retry(generation);
             }
           };
           if (source.readyState === "open") create();
           else source.addEventListener("sourceopen", create, { once: true, signal: listeners.signal });
         } else if (message?.type === "error") {
-          this.retry(generation);
+          if (isCodecRefusal(message.value)) this.fail();
+          else this.retry(generation);
         }
         return;
       }

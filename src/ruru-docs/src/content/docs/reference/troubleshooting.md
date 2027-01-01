@@ -49,7 +49,7 @@ Ruru found no H.264 decoder, so no camera can play. The installers bring one, bu
 
 ## A tile says **Can't play this stream**
 
-The stream's video doesn't play on this computer, often because of its codec. If the camera has a second stream, Ruru plays that instead and says so. It tries the stream again after 10 minutes. Otherwise, set the camera to send H.264.
+The stream's video doesn't play on this computer, often because of its codec. If the camera has a second stream, Ruru plays that instead and says so. When neither plays, the tile keeps this message. Ruru tries the stream again after 10 minutes. To fix it, set the camera to send H.264.
 
 ## The wall lags or drops frames
 
