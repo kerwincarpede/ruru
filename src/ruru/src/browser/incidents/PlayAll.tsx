@@ -6,14 +6,14 @@ import { usePlaceActions, usePlacePart } from "./usePlace";
 export default function PlayAll({ detail, className, onShown }: { detail: IncidentDetail; className?: string; onShown?: () => void }) {
   const clips = clipsOf(detail);
   const single = clips.length === 1;
-  const playing = usePlacePart(({ item, clip, wall }) => item?.id === detail.id && (single ? clip !== null : wall !== null));
+  const playing = usePlacePart(({ item, clip, wall }) => item?.id === detail.id && (wall !== null || (single && clip !== null)));
   const { visit, showClip, showWall } = usePlaceActions();
   const toggle = () => {
     const show = single ? showClip : showWall;
     if (playing) return show(null);
-    const { at, camera } = detail.events[clips[0]];
-    visit(at, camera);
-    show(clips[0]);
+    const first = detail.events[clips[0]];
+    visit(first.at, first.camera);
+    show(first);
     onShown?.();
   };
   return (

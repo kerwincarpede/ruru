@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { IncidentDetail, IncidentItem } from "../app/api";
-import { clipAddress, clipLength, eventNumbers, eventText, marked, playOf, timeline } from "./incidentData";
+import { clipAddress, clipLength, clipsAfter, eventKeys, eventNumbers, eventText, findClip, marked, playOf, timeline } from "./incidentData";
 
 const at = (day: number, hour = 12) => new Date(2026, 0, day, hour).getTime() / 1000;
 const item = (id: string, more: Partial<IncidentItem> = {}): IncidentItem => ({ id, title: "Person at the gate", started: at(5), ended: at(5) + 300, recent: false, cameras: ["front_gate"], threat: "high", picture: null, summary: "", response: null, doing: null, startedBy: { kind: "camera", camera: null, mode: null, sensors: [] }, alarms: [], moments: [], ...more });
@@ -33,6 +33,26 @@ describe("the length of a clip", () => {
   it("has 5 seconds more at each end, and is never over 5 minutes", () => {
     const event = { at: 1000, until: null, camera: "gate", what: "Person" };
     expect([1020, 1290, 1600].map((over) => clipLength(event, over))).toEqual([30, 300, 300]);
+  });
+});
+
+describe("a clip that was chosen", () => {
+  const gate = { at: 150, until: 160, camera: "gate", what: "Car" };
+  const again = { ...yard, at: 170, until: 180 };
+
+  it("is found by its camera and start, however the list has changed", () => {
+    expect(findClip([gate, { ...yard, until: 140, what: "Alert: Person" }], yard)).toBe(1);
+    expect(findClip([{ ...yard, until: 115 }, yard], yard)).toBe(1);
+  });
+
+  it("is in the event that took its time, or nowhere", () => {
+    expect(findClip([gate, { ...yard, at: 100, until: 180 }], yard)).toBe(1);
+    expect(findClip([{ ...gate, at: 110 }, again], yard)).toBe(-1);
+    expect(clipsAfter({ ...incident, events: [again, { ...yard, at: 50, until: 60 }, gate] }, yard)).toEqual([2, 0]);
+  });
+
+  it("has a key of its own, also beside another of the same second", () => {
+    expect(eventKeys([yard, gate, yard])).toEqual(["110 yard 0", "150 gate 0", "110 yard 1"]);
   });
 });
 

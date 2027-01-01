@@ -18,6 +18,7 @@ const SKIP_MS = 1900;
 interface ClipProps {
   id: string;
   event: IncidentEvent;
+  what: string;
   ended: number | null;
   count: { place: number; of: number };
   through: boolean;
@@ -29,7 +30,7 @@ interface ClipProps {
   onClose: () => void;
 }
 
-export default function Clip({ id, event, ended, count, through, ahead, speed, onSpeed, onThrough, onNext, onClose }: ClipProps) {
+export default function Clip({ id, event, what: seen, ended, count, through, ahead, speed, onSpeed, onThrough, onNext, onClose }: ClipProps) {
   const { report } = useVisit();
   const [address] = useState(() => clipAddress(id, event, playOf(event, ended)));
   const [attempt, setAttempt] = useState(0);
@@ -107,7 +108,7 @@ export default function Clip({ id, event, ended, count, through, ahead, speed, o
   usePlayKeys({ now, length, onToggle: toggle, onSeek: seek, on: !report });
   useKeys({ Escape: onClose }, { on: !report });
 
-  const what = `${event.what}, ${cameraLabel(event.camera)}`;
+  const what = `${seen}, ${cameraLabel(event.camera)}`;
   return (
     <div className="clip" role="group" aria-label={`Clip: ${what}`} onPointerDown={(down) => down.stopPropagation()} onDoubleClick={(click) => click.stopPropagation()}>
       {failure ? (
@@ -147,14 +148,14 @@ export default function Clip({ id, event, ended, count, through, ahead, speed, o
       )}
       <div className="clip-what">
         <span>
-          {count.of > 1 && <small className="number">{`${count.place + 1} / ${count.of} `}</small>}
+          {count.of > 1 && count.place >= 0 && <small className="number">{`${count.place + 1} / ${count.of} `}</small>}
           {what}
         </span>
         <IconButton icon="close" label="Close the clip" hint="Close (Esc)" kind="flat" onClick={onClose} />
       </div>
       {ready && !failure && (
         <PlayBar what="clip" playing={playing} now={now} length={length} at={exactClock(event.at - CLIP_BEFORE + now)} speed={speed} onToggle={toggle} onSeek={seek} onSpeed={onSpeed}>
-          {count.of > 1 && <IconButton icon="skip-forward" label="Go on to the next clip" hint="Go on to the next clip when this one ends" kind="flat" pressed={through} onClick={() => onThrough(!through)} />}
+          {(count.of > 1 || onNext) && <IconButton icon="skip-forward" label="Go on to the next clip" hint="Go on to the next clip when this one ends" kind="flat" pressed={through} onClick={() => onThrough(!through)} />}
         </PlayBar>
       )}
     </div>

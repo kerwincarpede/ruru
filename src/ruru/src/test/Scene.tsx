@@ -19,7 +19,7 @@ import Message from "../ui/Message";
 function Where() {
   const { shot, clip, wall, time, older } = usePlace();
   const { choose } = usePlaceActions();
-  return <output data-testid="where" onClick={() => older && choose(older.id)}>{`${shot?.camera ?? "none"} ${time === null ? "" : exactClock(time)}${clip === null ? "" : ` clip ${clip}`}${wall ? ` wall from ${wall.start.clip}` : ""}`}</output>;
+  return <output data-testid="where" onClick={() => older && choose(older.id)}>{`${shot?.camera ?? "none"} ${time === null ? "" : exactClock(time)}${clip === null ? "" : ` clip ${clip}`}${wall ? ` wall from ${wall.start.clip.what}, ${wall.start.clip.camera}` : ""}`}</output>;
 }
 
 function View({ inline, spread }: { inline?: boolean; spread?: boolean }) {

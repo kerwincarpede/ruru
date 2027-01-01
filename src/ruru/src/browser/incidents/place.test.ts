@@ -10,10 +10,11 @@ const gate = incidentDetail({ id: "3-a", picture: "c", pictures, cameras: ["gate
 const cat = incidentDetail({ id: "2-a", started: 900, ended: 950, picture: "y", pictures: [picture("x", "bins", 900), picture("y", "bins", 910), picture("z", "bins", 920)] });
 const dog = incidentDetail({ id: "1-a", started: 800, ended: 850, threat: "high", startedBy: { kind: "alarm", camera: null, mode: null, sensors: [] } });
 const all = [gate, cat, dog];
+const seen = [1000, 1010, 1020].map((at, index) => ({ at, until: at + 5, camera: index === 1 ? "drive" : "gate", what: "Person" }));
 
-function place(id: string | null = "3-a") {
+function place(id: string | null = "3-a", known = all) {
   const moved = vi.fn();
-  const details = new Map(all.filter((one) => one.id === id).map((one) => [one.id, one]));
+  const details = new Map(known.filter((one) => one.id === id).map((one) => [one.id, one]));
   const store = createPlace({ moved, detailOf: (wanted) => details.get(wanted) ?? null });
   const read = (detail: IncidentDetail) => {
     details.set(detail.id, detail);
@@ -130,7 +131,7 @@ describe("the footage of an incident", () => {
   it("waits under a clip, and goes on when the clip is closed", () => {
     const { store } = open();
     store.visit(1010, "gate");
-    store.showClip(0);
+    store.showClip(seen[0]);
     expect(store.now().footage).toBeNull();
     store.showClip(null);
     expect(store.now().footage?.start).toEqual({ at: 1010, camera: "gate" });
@@ -296,40 +297,40 @@ describe("playing", () => {
   });
 
   it("shows a clip until the viewer moves", () => {
-    const { store } = place();
+    const { store } = place("3-a", [{ ...gate, events: seen }]);
     store.play();
-    store.showClip(2);
+    store.showClip(seen[2]);
     expect(store.now()).toMatchObject({ clip: 2, playing: false });
     store.step(1);
     expect(store.now().clip).toBeNull();
-    store.choose("2-a", { clip: 0, at: 910 });
-    expect(store.now()).toMatchObject({ clip: 0, time: 910 });
+    store.choose("2-a", { clip: seen[0], at: 910 });
+    expect(store.now()).toMatchObject({ played: seen[0], time: 910 });
   });
 
   it("goes through the clips until one is closed or the viewer moves", () => {
-    const { store } = place();
-    store.showClip(0, true);
-    store.showClip(1);
+    const { store } = place("3-a", [{ ...gate, events: seen }]);
+    store.showClip(seen[0], true);
+    store.showClip(seen[1]);
     expect(store.now()).toMatchObject({ clip: 1, through: true });
     store.showClip(null);
-    store.showClip(0);
+    store.showClip(seen[0]);
     expect(store.now().through).toBe(false);
     store.goThrough(true);
-    store.choose("2-a", { clip: 0 });
-    expect(store.now()).toMatchObject({ clip: 0, through: false });
+    store.choose("2-a", { clip: seen[0] });
+    expect(store.now()).toMatchObject({ played: seen[0], through: false });
   });
 
   it("shows all the clips on one wall until a clip is chosen or the viewer moves", () => {
-    const { store } = place();
-    store.tellWall([1]);
+    const { store } = place("3-a", [{ ...gate, events: seen }]);
+    store.tellWall([seen[1]]);
     expect(store.now().wall).toBeNull();
-    store.showClip(1);
-    store.showWall(0);
-    store.tellWall([0, 1]);
-    expect(store.now()).toMatchObject({ clip: null, wall: { start: { clip: 0 }, on: [0, 1] } });
-    store.showClip(1);
+    store.showClip(seen[1]);
+    store.showWall(seen[0]);
+    store.tellWall([seen[0], seen[1]]);
+    expect(store.now()).toMatchObject({ clip: null, wall: { start: { clip: seen[0] }, on: [0, 1] } });
+    store.showClip(seen[1]);
     expect(store.now()).toMatchObject({ clip: 1, wall: null });
-    store.showWall(0);
+    store.showWall(seen[0]);
     store.step(1);
     expect(store.now().wall).toBeNull();
   });
