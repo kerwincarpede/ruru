@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, sync::Arc};
 
-use super::incident::{Incident, Still};
+use super::incident::{About, Incident, Still};
 
 pub const AGAIN: u64 = 5;
 const AGAIN_CONFIRMED: u64 = 45;
@@ -9,6 +9,7 @@ const SPARE: u64 = 10;
 const AGAIN_QUIETLY: u64 = 60;
 const LONGEST_RETRY: u64 = 60;
 const GIVE_UP: u64 = 10 * 60;
+pub const RECENT: u64 = GIVE_UP - 60;
 const SCANNED: usize = 6;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -21,6 +22,7 @@ pub enum Subject {
 pub struct Package {
     pub stills: Vec<Still>,
     pub evidence: String,
+    pub requests: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,6 +33,11 @@ pub struct Check {
     pub first: bool,
     pub period: u64,
     pub package: Option<Arc<Package>>,
+    pub after: u64,
+    pub more: Vec<Still>,
+    pub past: bool,
+    begun: u64,
+    sees_alert: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,29 +48,39 @@ enum Stage {
     Failed { at: u64, since: u64, times: u32 },
 }
 
+impl Check {
+    pub fn about(&self, requests: usize) -> About {
+        let cameras = match &self.subject {
+            Subject::Camera(camera) => vec![camera.clone()],
+            Subject::Scan { cameras, .. } => cameras.clone(),
+        };
+        About { cameras, requests }
+    }
+}
+
 #[derive(Debug)]
 struct Watch {
     stage: Stage,
     begun: u64,
+    seen: u64,
+    saw_alert: bool,
     asked: u64,
     failing: Option<(u64, u32)>,
     package: Option<Arc<Package>>,
-    again: bool,
+    again: Option<(usize, bool)>,
     order: usize,
-    near: Near,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Near {
-    No,
-    Yes,
-    LookedTwice,
+    near: bool,
+    more: Vec<Still>,
+    past: bool,
+    asked_late: bool,
+    asked_past: bool,
 }
 
 #[derive(Debug, Default)]
 pub struct Checks {
     incident: String,
     period: u64,
+    pub since: Option<u64>,
     watches: BTreeMap<Subject, Watch>,
 }
 
@@ -96,13 +113,9 @@ impl Checks {
                 cameras: cameras.to_vec(),
                 alarm,
             };
-            let near = if near.contains(&cameras[0]) {
-                Near::Yes
-            } else {
-                Near::No
-            };
+            let near = near.contains(&cameras[0]);
             match self.watches.get_mut(&subject) {
-                Some(watch) if watch.stage == Stage::Asking => watch.again |= alarm,
+                Some(watch) if watch.stage == Stage::Asking => watch.again = Some((order, near)),
                 _ => {
                     self.watches.insert(subject, Watch::scan(order, near));
                 }
@@ -116,40 +129,98 @@ impl Checks {
         }
         let mut due = Vec::new();
         for (subject, watch) in &self.watches {
-            if let Subject::Scan { alarm, cameras } = subject
-                && (*alarm || incident.pictures_are_in(now))
-                && (watch.is_due(now, false, *alarm)
-                    || (watch.may_look_twice() && incident.has_new_lead_up(cameras)))
-            {
-                let check = self.check(subject, *alarm);
-                due.push((*alarm, watch.begun, watch.order, check));
+            let Subject::Scan { alarm, cameras } = subject else {
+                continue;
+            };
+            if !*alarm && !incident.pictures_are_in(now) {
+                continue;
             }
+            let check = self.check(subject, *alarm, now);
+            let check = if watch.is_due(now, false, *alarm) {
+                check
+            } else if let Some((more, past)) = self.more(watch, incident, cameras, *alarm, now) {
+                Check {
+                    more,
+                    past,
+                    ..check
+                }
+            } else {
+                continue;
+            };
+            due.push((*alarm, watch.begun, watch.order, check));
         }
-        let mut cameras: BTreeMap<&str, (bool, bool, u64)> = BTreeMap::new();
+        let mut cameras: BTreeMap<&str, (bool, bool, u64, u64)> = BTreeMap::new();
         for review in incident.reviews.values() {
-            let (ongoing, alarm, newest) = cameras.entry(&review.camera).or_default();
+            let (ongoing, alarm, newest, alert) = cameras.entry(&review.camera).or_default();
             *ongoing |= !review.ended;
             *alarm |= review.alert && armed(&review.camera) && matters(&review.objects);
             *newest = (*newest).max(review.heard);
+            if review.alert {
+                *alert = (*alert).max(review.heard);
+            }
         }
-        for (camera, (ongoing, alarm, newest)) in cameras {
+        for (camera, (ongoing, alarm, newest, alert)) in cameras {
             let subject = Subject::Camera(camera.into());
             let watch = self.watches.get(&subject);
-            let fresh = watch.map_or(incident.is_unasked(camera), |watch| newest > watch.begun);
+            let shown = incident.last_shown(camera);
+            let fresh = match watch {
+                Some(watch) => newest > watch.begun,
+                None => shown.is_none_or(|at| newest > at),
+            };
             let is_due = match watch {
                 None => fresh || ongoing,
-                Some(watch) => watch.is_due(now, ongoing || fresh, alarm),
+                Some(watch) => {
+                    watch.is_due(now, ongoing || fresh, alarm) || watch.missed_alert(alert)
+                }
             };
             if is_due {
                 let begun = watch.map_or(0, |watch| watch.begun);
-                due.push((alarm, begun, usize::MAX, self.check(&subject, alarm)));
+                let check = Check {
+                    after: watch.map_or(shown.unwrap_or_default(), |watch| watch.seen),
+                    sees_alert: alert > 0,
+                    ..self.check(&subject, alarm, now)
+                };
+                due.push((alarm, begun, usize::MAX, check));
             }
         }
         due.sort_by_key(|(alarm, begun, order, _)| (!alarm, *begun, *order));
         due.into_iter().map(|(.., check)| check).collect()
     }
 
-    fn check(&self, subject: &Subject, alarm: bool) -> Check {
+    fn more(
+        &self,
+        watch: &Watch,
+        incident: &Incident,
+        cameras: &[String],
+        alarm: bool,
+        now: u64,
+    ) -> Option<(Vec<Still>, bool)> {
+        if !watch.found_nothing() {
+            return None;
+        }
+        let found = incident.unasked_pictures(cameras, watch.near, watch.begun);
+        let (past, mut late) = if alarm {
+            (Vec::new(), Vec::new())
+        } else {
+            let old = |still: &Still| watch.begun >= still.shows + RECENT;
+            found.last_minutes.into_iter().partition(old)
+        };
+        late.retain(|still| still.saved >= watch.begun && now < still.shows + RECENT);
+        late.extend(found.lead_up);
+        let counts = |still: &Still| self.since.is_none_or(|since| still.shows >= since);
+        for (mut stills, past, asked) in [
+            (late, false, watch.asked_late),
+            (past, true, watch.asked_past),
+        ] {
+            stills.retain(counts);
+            if !asked && !stills.is_empty() {
+                return Some((stills, past));
+            }
+        }
+        None
+    }
+
+    fn check(&self, subject: &Subject, alarm: bool, now: u64) -> Check {
         let watch = self.watches.get(subject);
         Check {
             incident: self.incident.clone(),
@@ -157,7 +228,12 @@ impl Checks {
             alarm,
             first: watch.is_none_or(|watch| watch.begun == 0),
             period: self.period,
-            package: watch.and_then(|watch| watch.package.clone()),
+            package: watch.and_then(|watch| watch.package_at(now)),
+            begun: watch.map_or(0, |watch| watch.begun),
+            after: 0,
+            more: watch.map_or_else(Vec::new, |watch| watch.more.clone()),
+            past: watch.is_some_and(|watch| watch.past),
+            sees_alert: false,
         }
     }
 
@@ -165,19 +241,32 @@ impl Checks {
         let watch = self
             .watches
             .entry(check.subject.clone())
-            .or_insert_with(Watch::new);
-        if watch.may_look_twice() {
-            watch.near = Near::LookedTwice;
+            .or_insert_with(|| Watch {
+                seen: check.after,
+                ..Watch::new()
+            });
+        if !check.more.is_empty() {
+            watch.asked_late |= !check.past;
+            watch.asked_past |= check.past;
         }
+        watch.more = check.more.clone();
+        watch.past = check.past;
         watch.stage = Stage::Asking;
         watch.asked = now;
         if check.package.is_none() {
+            let expired = watch.package.take().is_some() && now >= watch.begun + GIVE_UP;
+            if let Some((since, _)) = &mut watch.failing
+                && expired
+            {
+                *since = now;
+            }
             watch.begun = now;
+            watch.saw_alert = check.sees_alert;
         }
     }
 
     pub fn answered(&mut self, check: &Check, confirmed: bool, now: u64) {
-        let counts = confirmed && self.is_current(check);
+        let counts = confirmed && self.counts(check, now);
         if let Some(watch) = self.watch(check) {
             watch.stage = Stage::Answered {
                 at: now,
@@ -185,8 +274,15 @@ impl Checks {
             };
             watch.failing = None;
             watch.package = None;
+            watch.seen = watch.begun;
             watch.look_again();
         }
+    }
+
+    pub fn counts(&self, check: &Check, now: u64) -> bool {
+        self.is_current(check)
+            && !check.past
+            && (check.package.is_none() || now < check.begun + GIVE_UP)
     }
 
     pub fn is_current(&self, check: &Check) -> bool {
@@ -249,16 +345,22 @@ impl Watch {
         Self {
             stage: Stage::Waiting,
             begun: 0,
+            seen: 0,
+            saw_alert: false,
             asked: 0,
             failing: None,
             package: None,
-            again: false,
+            again: None,
             order: 0,
-            near: Near::No,
+            near: false,
+            more: Vec::new(),
+            past: false,
+            asked_late: false,
+            asked_past: false,
         }
     }
 
-    fn scan(order: usize, near: Near) -> Self {
+    fn scan(order: usize, near: bool) -> Self {
         Self {
             order,
             near,
@@ -266,21 +368,39 @@ impl Watch {
         }
     }
 
+    fn package_at(&self, now: u64) -> Option<Arc<Package>> {
+        let package = self.package.as_ref()?;
+        if now >= self.begun + GIVE_UP {
+            return None;
+        }
+        let counts =
+            |still: &Still| self.past || still.shows >= self.begun || now < still.shows + RECENT;
+        if package.stills.iter().all(counts) {
+            return Some(package.clone());
+        }
+        let mut recent = (**package).clone();
+        recent.stills.retain(counts);
+        (!recent.stills.is_empty()).then(|| Arc::new(recent))
+    }
+
     fn look_again(&mut self) {
-        if self.again {
-            *self = Self::scan(self.order, self.near);
+        if let Some((order, near)) = self.again {
+            *self = Self::scan(order, near);
         }
     }
 
-    fn may_look_twice(&self) -> bool {
-        let found_nothing = matches!(
+    fn found_nothing(&self) -> bool {
+        matches!(
             self.stage,
             Stage::Answered {
                 confirmed: None,
                 ..
             }
-        );
-        self.near == Near::Yes && found_nothing
+        )
+    }
+
+    fn missed_alert(&self, heard: u64) -> bool {
+        self.found_nothing() && !self.saw_alert && heard > self.begun
     }
 
     fn is_due(&self, now: u64, wanted: bool, alarm: bool) -> bool {
@@ -415,6 +535,7 @@ mod tests {
         let seen = incident(Heard::Update);
         let mut checks = following(&seen);
         let package = Arc::new(Package {
+            requests: 0,
             stills: Vec::new(),
             evidence: "old".into(),
         });
@@ -437,24 +558,26 @@ mod tests {
     }
 
     #[test]
-    fn a_second_alarm_during_a_scan_gets_one_look_of_its_own() {
+    fn a_second_alarm_or_request_during_a_scan_gets_one_look_of_its_own() {
         let seen = incident(Heard::End);
         let cameras = ["yard".to_string()];
-        for end in ["answered", "failed", "dropped"] {
+        let ends = ["answered", "failed", "dropped"];
+        for (end, alarm) in ends.into_iter().flat_map(|end| [(end, true), (end, false)]) {
             let mut checks = following(&seen);
             let scans = |checks: &Checks, at| -> Vec<Check> {
                 let mut due = checks.due(&seen, at, |_| true);
                 due.retain(|check| matches!(check.subject, Subject::Scan { .. }));
                 due
             };
-            checks.scan(&cameras, &[], true);
-            let first = scans(&checks, 1000).remove(0);
-            checks.begun(&first, 1000);
-            for at in 1001..1004 {
-                checks.scan(&cameras, &[], true);
+            checks.scan(&cameras, &[], alarm);
+            let first = scans(&checks, 1003).remove(0);
+            checks.begun(&first, 1003);
+            for at in 1004..1007 {
+                checks.scan(&cameras, &[], alarm);
                 assert!(scans(&checks, at).is_empty(), "one at a time");
             }
             let package = Some(Arc::new(Package {
+                requests: 0,
                 stills: Vec::new(),
                 evidence: "the first alarm".into(),
             }));
@@ -465,25 +588,50 @@ mod tests {
             }
             assert!(checks.busy(1010));
             let second = scans(&checks, 1010);
-            assert_eq!(second.len(), 1, "{end}");
-            assert!(second[0].alarm && second[0].package.is_none(), "{end}");
+            assert_eq!(second.len(), 1, "{end}, {alarm}");
+            assert!(
+                second[0].alarm == alarm && second[0].package.is_none(),
+                "{end}, {alarm}"
+            );
             checks.begun(&second[0], 1010);
             checks.answered(&second[0], false, 1020);
-            assert!(scans(&checks, 2000).is_empty(), "three alarms, two looks");
+            assert!(scans(&checks, 2000).is_empty(), "four, two looks");
         }
-        let mut checks = following(&seen);
-        checks.scan(&cameras, &[], false);
-        let asked = checks.check(
-            &Subject::Scan {
-                cameras: cameras.to_vec(),
-                alarm: false,
-            },
-            false,
-        );
-        checks.begun(&asked, 1000);
-        checks.scan(&cameras, &[], false);
-        checks.answered(&asked, false, 1010);
-        assert_eq!(checks.due(&seen, 1010, |_| true).len(), 1, "only an alarm");
+    }
+
+    #[test]
+    fn a_request_during_a_look_keeps_its_own_nearest_camera() {
+        let cameras = ["gate".to_string()];
+        let mut engine = Engine::default();
+        engine.before = 5;
+        engine.request(&cameras, &request("Gate beam"), 1000, || "a".into());
+        let mut checks = following(engine.open().unwrap());
+        let scan = |checks: &Checks, engine: &Engine, at| {
+            checks.due(engine.open().unwrap(), at, |_| false).pop()
+        };
+        let first = scan(&checks, &engine, 1003).unwrap();
+        checks.begun(&first, 1003);
+        let near = Request {
+            near: cameras.to_vec(),
+            ..request("Window")
+        };
+        engine.request(&cameras, &near, 1010, || "a".into());
+        checks.scan(&cameras, &cameras, false);
+        checks.answered(&first, false, 1012);
+        let second = scan(&checks, &engine, 1013).unwrap();
+        checks.begun(&second, 1013);
+        checks.answered(&second, false, 1020);
+        while let Some((id, shot)) = engine.next_shot(1021) {
+            let still = Still {
+                token: format!("{:?}", shot.at),
+                camera: "gate".into(),
+                shows: shot.at.unwrap_or(1021),
+                saved: 1021,
+                close: false,
+            };
+            engine.shot_saved(&id, &shot, still);
+        }
+        assert!(scan(&checks, &engine, 1022).is_some(), "with its lead-up");
     }
 
     #[test]
@@ -505,6 +653,7 @@ mod tests {
         let mut checks = following(&over);
         let check = checks.due(&over, 1000, |_| true).remove(0);
         let package = Arc::new(Package {
+            requests: 0,
             stills: Vec::new(),
             evidence: "the same".into(),
         });
@@ -520,6 +669,214 @@ mod tests {
         assert!(checks.busy(1599), "late, but still worth an answer");
         assert!(!checks.busy(1600));
         assert!(checks.due(&over, 1600, |_| true).is_empty());
+    }
+
+    #[test]
+    fn pictures_of_ten_minutes_old_make_way_for_new_ones() {
+        let seen = incident(Heard::Update);
+        let over = incident(Heard::End);
+        let mut checks = following(&seen);
+        let shows = |at: u64| {
+            Some(Arc::new(Package {
+                requests: 0,
+                stills: vec![Still {
+                    token: at.to_string(),
+                    camera: "gate".into(),
+                    shows: at,
+                    saved: at,
+                    close: false,
+                }],
+                evidence: String::new(),
+            }))
+        };
+        let first = checks.due(&seen, 1000, |_| true).remove(0);
+        checks.begun(&first, 1000);
+        checks.failed(&first, shows(1000), 1005);
+        let same = checks.due(&seen, 1599, |_| true).remove(0);
+        assert_eq!(same.package, shows(1000), "late, but still of use");
+        let new = checks.due(&seen, 1600, |_| true).remove(0);
+        assert_eq!(new.package, None, "whoever that was has left");
+        checks.begun(&new, 1600);
+        checks.failed(&new, shows(1600), 1605);
+        let again = checks.due(&over, 1700, |_| true).remove(0);
+        assert_eq!(again.package, shows(1600), "new pictures get ten minutes");
+        assert!(checks.busy(2199) && !checks.busy(2205));
+        assert!(checks.due(&over, 2205, |_| true).is_empty());
+    }
+
+    #[test]
+    fn a_frigate_without_pictures_is_not_asked_for_ever() {
+        let over = incident(Heard::End);
+        let mut checks = following(&over);
+        let check = checks.due(&over, 1000, |_| true).remove(0);
+        for at in (1000..1600).step_by(60) {
+            checks.begun(&check, at);
+            checks.failed(&check, None, at);
+        }
+        assert!(checks.due(&over, 1600, |_| true).is_empty() && !checks.busy(1600));
+    }
+
+    #[test]
+    fn a_detection_that_becomes_an_alert_gets_its_look_when_it_does() {
+        for same in [true, false] {
+            let mut engine = Engine::default();
+            let mut hear = |id: &str, severity, stage, at| {
+                let heard = ReviewEvent {
+                    severity,
+                    ..event(id, "gate", stage, "person")
+                };
+                engine.review(heard, at, || "a".into());
+                engine.open().unwrap().clone()
+            };
+            let street = hear("r1", Severity::Detection, Heard::New, 1000);
+            let mut checks = following(&street);
+            let look = |checks: &mut Checks, seen: &Incident, at| {
+                let due = checks.due(seen, at, |_| false);
+                for check in &due {
+                    checks.begun(check, at);
+                    checks.answered(check, false, at + 9);
+                }
+                due.len()
+            };
+            assert_eq!(look(&mut checks, &street, 1000), 1);
+            let more = hear("r1", Severity::Detection, Heard::Update, 1012);
+            assert_eq!(look(&mut checks, &more, 1012), 0, "nothing new");
+            let alert = if same { "r1" } else { "r2" };
+            hear(alert, Severity::Alert, Heard::Update, 1015);
+            let over = hear(alert, Severity::Alert, Heard::End, 1025);
+            assert_eq!(look(&mut checks, &over, 1025), 1, "also when it is over");
+            assert_eq!(look(&mut checks, &over, 1039), 0);
+            let next = hear("r3", Severity::Alert, Heard::New, 1040);
+            assert_eq!(look(&mut checks, &next, 1040), 0, "a minute apart again");
+            assert_eq!(look(&mut checks, &next, 1094), 1);
+        }
+    }
+
+    #[test]
+    fn an_alert_after_a_request_was_looked_at_gets_a_look_of_its_own() {
+        for (heard, looks) in [(1060, 1), (1001, 0)] {
+            let cameras = ["yard".to_string(), "side".to_string()];
+            let mut engine = Engine::default();
+            engine.request(&cameras, &request("Gate beam"), 1000, || "a".into());
+            let mut checks = following(engine.open().unwrap());
+            let scan = checks
+                .due(engine.open().unwrap(), 1003, |_| false)
+                .remove(0);
+            checks.begun(&scan, 1003);
+            if heard < 1003 {
+                engine.review(
+                    event("r1", "yard", Heard::New, "person"),
+                    heard,
+                    String::new,
+                );
+            }
+            let still = |camera: &str| Still {
+                token: camera.into(),
+                camera: camera.into(),
+                shows: 1005,
+                saved: 1005,
+                close: false,
+            };
+            let answer = crate::security::incident::Assessed {
+                about: None,
+                result: crate::security::Assessment::failed(1010, String::new(), String::new()),
+                evidence: String::new(),
+                stills: vec![still("yard"), still("side")],
+            };
+            engine.assessed("a", answer, 1010);
+            checks.answered(&scan, false, 1010);
+            engine.review(
+                event("r1", "yard", Heard::New, "person"),
+                heard,
+                String::new,
+            );
+            engine.review(event("r1", "yard", Heard::End, "person"), 1065, String::new);
+            let due = checks.due(engine.open().unwrap(), 1080, |_| false);
+            assert_eq!(due.len(), looks, "heard at {heard}");
+            for check in due {
+                checks.begun(&check, 1080);
+                checks.answered(&check, false, 1090);
+            }
+            let due = checks.due(engine.open().unwrap(), 2000, |_| false);
+            assert!(due.is_empty(), "once");
+        }
+    }
+
+    fn save_shots(engine: &mut Engine, saved: u64) {
+        while let Some((id, shot)) = engine.next_shot(saved) {
+            let shows = shot.at.unwrap_or(saved);
+            let still = Still {
+                token: format!("{}-{shows}", shot.camera),
+                camera: shot.camera.clone(),
+                shows,
+                saved,
+                close: false,
+            };
+            engine.shot_saved(&id, &shot, still);
+        }
+    }
+
+    #[test]
+    fn a_request_waits_for_its_pictures_also_in_an_open_incident() {
+        let cameras = ["gate".to_string()];
+        let mut engine = Engine::default();
+        let mut checks = Checks::default();
+        let ask = |engine: &mut Engine, checks: &mut Checks, at| {
+            engine.request(&cameras, &request("Gate beam"), at, || "a".into());
+            checks.follow(engine.open());
+            checks.scan(&cameras, &[], false);
+        };
+        let due = |engine: &Engine, checks: &Checks, at| {
+            !checks.due(engine.open().unwrap(), at, |_| false).is_empty()
+        };
+        ask(&mut engine, &mut checks, 1000);
+        save_shots(&mut engine, 1000);
+        ask(&mut engine, &mut checks, 1060);
+        assert!(!due(&engine, &checks, 1060), "its pictures come first");
+        assert!(due(&engine, &checks, 1063), "three seconds at most");
+        save_shots(&mut engine, 1061);
+        assert!(due(&engine, &checks, 1061), "they are in");
+        for at in 1100..1103 {
+            ask(&mut engine, &mut checks, at);
+        }
+        assert!(due(&engine, &checks, 1103), "a beam that keeps tripping");
+    }
+
+    #[test]
+    fn pictures_of_the_last_minutes_that_come_late_get_one_more_question() {
+        let cameras = ["gate", "yard"].map(String::from);
+        for (late, confirmed, looks) in [(true, false, 1), (true, true, 0), (false, false, 0)] {
+            let mut engine = Engine::default();
+            let asked = Request {
+                minutes: 5,
+                ..request("Gate beam")
+            };
+            engine.request(&cameras, &asked, 1000, || "a".into());
+            let mut checks = following(engine.open().unwrap());
+            if !late {
+                save_shots(&mut engine, 1002);
+            }
+            let first = checks
+                .due(engine.open().unwrap(), 1003, |_| false)
+                .remove(0);
+            checks.begun(&first, 1003);
+            checks.answered(&first, confirmed, 1010);
+            assert!(
+                !late
+                    || checks
+                        .due(engine.open().unwrap(), 1011, |_| false)
+                        .is_empty()
+            );
+            save_shots(&mut engine, 1012);
+            let due = checks.due(engine.open().unwrap(), 1012, |_| false);
+            assert_eq!(due.len(), looks, "late: {late}, confirmed: {confirmed}");
+            for check in &due {
+                checks.begun(check, 1012);
+                checks.answered(check, false, 1020);
+            }
+            let due = checks.due(engine.open().unwrap(), 1100, |_| false);
+            assert!(due.is_empty(), "only once");
+        }
     }
 
     #[test]

@@ -260,7 +260,7 @@ pub fn assessed(incident: &Incident, new: &Assessed, answers: Option<&str>) -> W
     let newest = |stills: &[Still]| stills.iter().max_by_key(|still| still.shows).cloned();
     let picture = newest(&new.stills).or_else(|| newest(&incident.stills));
     let time = picture.as_ref().map_or(result.at, |still| still.shows);
-    let seen = format!("Seen on {} at {}.", on(&incident.cameras), at(time));
+    let seen = format!("Seen on {} at {}.", on(new.place(incident)), at(time));
     let (prose, last) = match result.confidence {
         Some(confidence) => {
             let sure = match confidence {
@@ -298,7 +298,7 @@ pub fn joined(incident: &Incident, new: &[String], since: u64, brief: Brief) -> 
         })
         .unwrap_or_default();
     let lead = format!("Now seen on {} at {}{after}.", on(new), at(since));
-    let threat = match incident.assessments.last().map(|last| &last.result) {
+    let threat = match incident.standing_answer().map(|answer| &answer.result) {
         Some(last) if last.threat.is_some() => format!("Still {}.", inside(last.level())),
         Some(_) => "The AI has not answered yet.".into(),
         None if brief.ai => "The AI has not answered yet.".into(),
@@ -333,14 +333,15 @@ fn period(level: &str, from: u64, to: u64, cameras: &[String]) -> String {
 
 pub fn ended(incident: &Incident, now: u64) -> Words {
     let last = incident.assessments.last().map(|last| &last.result);
+    let main = incident.main_answer().map(|main| &main.result);
     let known = incident.known_threat();
-    let prose = match last {
-        Some(last) if last.threat.is_some() => last.seen.clone(),
-        Some(last) if known.is_some() => {
+    let prose = match (last, main) {
+        (Some(last), Some(_)) if last.threat.is_none() => {
             format!("The last assessment failed: {}", inside(&last.why))
         }
-        Some(last) => last.why.clone(),
-        None => String::new(),
+        (_, Some(main)) => main.seen.clone(),
+        (Some(last), None) => last.why.clone(),
+        (None, None) => String::new(),
     };
     let to = incident.ended.unwrap_or(now);
     let lead = period(known_level(known), incident.started, to, &incident.cameras);
@@ -409,6 +410,7 @@ mod tests {
     use super::*;
     use crate::security::{
         Assessment,
+        incident::About,
         report::{Written, tests as reports},
     };
 
@@ -441,6 +443,7 @@ mod tests {
 
     fn answer(threat: Option<Threat>) -> Assessed {
         Assessed {
+            about: None,
             result: Assessment {
                 threat,
                 confidence: threat.map(|_| Confidence::Medium),
@@ -502,6 +505,23 @@ mod tests {
         );
         assert!(words.body.starts_with("The AI did not answer. Seen on"));
         assert!(words.body.ends_with("does not mean it is safe."));
+    }
+
+    #[test]
+    fn a_changed_threat_names_only_the_camera_it_is_about() {
+        let mut incident = incident();
+        incident.cameras.push("yard".into());
+        let mut new = answer(Some(Threat::High));
+        new.about = Some(About {
+            cameras: vec!["yard".into()],
+            requests: 0,
+        });
+        let words = assessed(&incident, &new, None);
+        assert!(words.body.contains("Seen on Yard at"), "{}", words.body);
+        new.about.as_mut().unwrap().cameras = incident.cameras.clone();
+        new.result.camera = Some("front_gate".into());
+        let words = assessed(&incident, &new, None);
+        assert!(words.body.contains("Seen on Front gate at"));
     }
 
     #[test]

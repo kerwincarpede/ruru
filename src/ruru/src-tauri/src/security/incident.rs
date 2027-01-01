@@ -11,6 +11,7 @@ use super::report::Report;
 use super::wire::Request;
 use super::{
     AlarmSensor, Assessment, StartedKind, Threat,
+    checks::RECENT,
     home::{Change, Home, remember},
     spoken::{self, Announcement, Spoken},
 };
@@ -86,6 +87,10 @@ impl Shot {
     fn is_retried(&self) -> bool {
         self.lead_up
             .is_some_and(|lead_up| lead_up.next + LEAD_UP_WAIT > lead_up.until)
+    }
+
+    fn is_recorded(&self) -> bool {
+        self.at.is_some() && self.lead_up.is_none() && self.closeup.is_none()
     }
 
     fn is_ready(&self, now: u64) -> bool {
@@ -194,10 +199,10 @@ pub(super) struct Review {
     pub objects: Vec<String>,
     #[serde(default)]
     pub alert: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub alerted: Option<u64>,
     #[serde(default)]
     pub heard: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    became_alert: Option<u64>,
     #[serde(default)]
     pub detections: Vec<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -205,12 +210,62 @@ pub(super) struct Review {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct About {
+    pub cameras: Vec<String>,
+    pub requests: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Assessed {
     pub result: Assessment,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<About>,
     #[serde(default)]
     pub evidence: String,
     #[serde(default)]
     pub stills: Vec<Still>,
+}
+
+fn highest(answers: Vec<&Assessed>) -> Option<&Assessed> {
+    answers.into_iter().max_by_key(|assessed| {
+        let threat = assessed.result.threat;
+        (threat > Some(Threat::None), threat.is_none(), threat)
+    })
+}
+
+impl Assessed {
+    pub fn place<'a>(&'a self, incident: &'a Incident) -> &'a [String] {
+        match (&self.result.camera, &self.about) {
+            (Some(camera), _) => std::slice::from_ref(camera),
+            (None, Some(about)) => &about.cameras,
+            (None, None) => &incident.cameras,
+        }
+    }
+
+    fn is_assessed(&self) -> bool {
+        self.result.threat.is_some()
+    }
+
+    fn asked_about(&self) -> Vec<&str> {
+        match &self.about {
+            Some(about) => about.cameras.iter().map(String::as_str).collect(),
+            None => self.stills.iter().map(|s| s.camera.as_str()).collect(),
+        }
+    }
+
+    fn shown_on(&self) -> Vec<&str> {
+        let named = self.result.camera.as_deref();
+        named.map_or_else(|| self.asked_about(), |camera| vec![camera])
+    }
+
+    fn replaces(&self, earlier: &Self) -> bool {
+        let cameras = self.asked_about();
+        cameras.is_empty() || earlier.shown_on().iter().all(|c| cameras.contains(c))
+    }
+
+    fn repeats(&self, earlier: &Self) -> bool {
+        earlier.result.why == self.result.why && earlier.asked_about() == self.asked_about()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -226,6 +281,12 @@ impl Response {
         let place = given.partition_point(|other| other.at <= self.at);
         given.insert(place, self);
     }
+}
+
+#[derive(Debug, Default)]
+pub struct Unasked {
+    pub lead_up: Vec<Still>,
+    pub last_minutes: Vec<Still>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -246,6 +307,21 @@ pub struct Asked {
 }
 
 impl Asked {
+    fn looks_back(&self) -> impl Iterator<Item = u64> {
+        let window = u64::from(self.minutes) * 60;
+        let most = if window <= RECENT + 60 {
+            RECENT - 60
+        } else {
+            window
+        };
+        let back = if window == 0 { 0 } else { STILLS_A_LOOK - 1 };
+        let at = self.at;
+        (1..=back).map(move |step| {
+            let ago = window * step / (STILLS_A_LOOK - 1);
+            at.saturating_sub(ago.min(most))
+        })
+    }
+
     pub fn what(&self) -> String {
         if self.minutes == 0 {
             self.reason.clone()
@@ -333,6 +409,12 @@ pub fn nearest_first<'a>(
 ) -> impl Iterator<Item = &'a String> {
     let rest = cameras.iter().filter(|camera| !near.contains(camera));
     near.iter().chain(rest)
+}
+
+impl Review {
+    pub fn moment(&self) -> u64 {
+        self.became_alert.unwrap_or(self.started)
+    }
 }
 
 impl Incident {
@@ -470,9 +552,8 @@ impl Incident {
     }
 
     pub fn subject(&self) -> String {
-        self.assessments
-            .iter()
-            .rev()
+        let main = self.main_answer().into_iter();
+        main.chain(self.assessments.iter().rev())
             .map(|assessed| &assessed.result.title)
             .find(|title| !title.is_empty())
             .map_or_else(|| self.causes(), |title| brief::outside(title))
@@ -536,16 +617,26 @@ impl Incident {
             .any(|message| message.kind != Kind::Notice)
     }
 
-    pub fn is_unasked(&self, camera: &str) -> bool {
-        !self
-            .assessments
-            .iter()
-            .flat_map(|assessed| &assessed.stills)
-            .any(|still| still.camera == camera)
+    pub fn last_shown(&self, camera: &str) -> Option<u64> {
+        let stills = self.assessments.iter().flat_map(|done| &done.stills);
+        let shown = stills.filter(|still| still.camera == camera);
+        shown.map(|still| still.shows).max()
+    }
+
+    pub fn is_asked(&self, still: &Still) -> bool {
+        let mut stills = self.assessments.iter().flat_map(|done| &done.stills);
+        stills.any(|asked| asked.token == still.token)
     }
 
     pub fn pictures_are_in(&self, now: u64) -> bool {
         let looked = self.joined.values().copied().fold(self.last_look, u64::max);
+        let looked = self.requests.iter().fold(looked, |looked, asked| {
+            if asked.at > looked + PICTURE_WAIT {
+                asked.at
+            } else {
+                looked
+            }
+        });
         self.shots.iter().all(Shot::is_retried) || now >= looked + PICTURE_WAIT
     }
 
@@ -565,36 +656,63 @@ impl Incident {
         }
     }
 
-    pub fn has_new_lead_up(&self, cameras: &[String]) -> bool {
-        let waiting = |shot: &Shot| shot.lead_up.is_some() && cameras.contains(&shot.camera);
-        if self.shots.iter().any(waiting) {
-            return false;
-        }
-        let asked: HashSet<&str> = self
-            .assessments
-            .iter()
-            .flat_map(|assessed| &assessed.stills)
-            .map(|still| still.token.as_str())
-            .collect();
-        self.stills.iter().any(|still| {
-            cameras.contains(&still.camera)
-                && !asked.contains(still.token.as_str())
-                && self
-                    .requests
-                    .iter()
-                    .any(|asked| asked.lead_up == Some(still.shows))
+    pub fn is_from_before_a_request(&self, still: &Still) -> bool {
+        self.requests.iter().any(|asked| {
+            asked.cameras.contains(&still.camera) && asked.looks_back().any(|at| at == still.shows)
         })
+    }
+
+    pub fn unasked_pictures(&self, cameras: &[String], near: bool, until: u64) -> Unasked {
+        let awaited = |shot: &Shot| {
+            cameras.contains(&shot.camera) && (shot.is_recorded() || near && shot.lead_up.is_some())
+        };
+        if self.shots.iter().any(awaited) {
+            return Unasked::default();
+        }
+        let requests = self.requests.iter().filter(|asked| asked.at <= until);
+        let requests: Vec<&Asked> = requests.collect();
+        let mut unasked = Unasked::default();
+        for still in &self.stills {
+            if !cameras.contains(&still.camera) || self.is_asked(still) {
+                continue;
+            }
+            let back = |asked: &&Asked| asked.looks_back().any(|at| at == still.shows);
+            if near && requests.iter().any(|a| a.lead_up == Some(still.shows)) {
+                unasked.lead_up.push(still.clone());
+            } else if requests.iter().any(back) {
+                unasked.last_minutes.push(still.clone());
+            }
+        }
+        unasked
     }
 
     pub fn remember(&mut self, changes: Vec<Change>) -> bool {
         remember(&mut self.activity, changes)
     }
 
+    fn newest_answers(&self, wanted: impl Fn(&Assessed) -> bool) -> Vec<&Assessed> {
+        let mut newest: Vec<&Assessed> = Vec::new();
+        for new in self.assessments.iter().filter(|new| wanted(new)) {
+            newest.retain(|earlier| !new.replaces(earlier));
+            newest.push(new);
+        }
+        newest
+    }
+
+    pub fn standing_answer(&self) -> Option<&Assessed> {
+        highest(self.newest_answers(|_| true))
+    }
+
+    pub fn main_answer(&self) -> Option<&Assessed> {
+        let confirmed = self.assessments.iter().filter(|a| a.result.confirmed());
+        let confirmed = confirmed.max_by_key(|assessed| assessed.result.threat);
+        confirmed
+            .filter(|_| !self.is_open())
+            .or_else(|| highest(self.newest_answers(Assessed::is_assessed)))
+    }
+
     pub fn known_threat(&self) -> Option<Threat> {
-        self.assessments
-            .iter()
-            .rev()
-            .find_map(|assessed| assessed.result.threat)
+        self.main_answer()?.result.threat
     }
 
     pub fn ended_briefly(&self) -> bool {
@@ -700,7 +818,7 @@ impl Incident {
         let body = format!(
             "{}{}Lasted {minutes} {}. Cameras: {}.",
             self.seen(),
-            self.last_assessment(),
+            self.most_serious(),
             if minutes == 1 { "minute" } else { "minutes" },
             plain(&names(&self.cameras))
         );
@@ -714,31 +832,31 @@ impl Incident {
         self.write(Kind::End, title, body, pictures, now);
     }
 
-    fn last_assessment(&self) -> String {
-        self.assessments
-            .iter()
-            .rfind(|last| last.result.threat.is_some())
-            .map(|last| {
+    fn most_serious(&self) -> String {
+        self.main_answer()
+            .map(|main| {
                 format!(
-                    "Last assessment: {}. {}\n\n",
-                    last.result.level(),
-                    plain(&last.result.why)
+                    "Most serious assessment: {}. {}\n\n",
+                    main.result.level(),
+                    plain(&main.result.why)
                 )
             })
             .unwrap_or_default()
     }
 
     fn assessed(&mut self, new: Assessed, now: u64, brief: bool) {
-        let last = self.assessments.last().map(|last| &last.result);
-        if new.result.threat.is_none()
-            && last.is_some_and(|last| last.threat.is_none() && last.why == new.result.why)
-        {
-            self.assessments.pop();
+        if new.result.threat.is_none() {
+            let failures = self.assessments.iter().rposition(Assessed::is_assessed);
+            let failures = failures.map_or(0, |last| last + 1);
+            let repeated = |failed: &Assessed| new.repeats(failed);
+            if let Some(index) = self.assessments[failures..].iter().position(repeated) {
+                self.assessments.remove(failures + index);
+            }
         }
+        self.assessments.push(new.clone());
         let confirmed = new.result.confirmed();
         let newly = confirmed && !self.confirmed;
         self.confirmed |= confirmed;
-        let threat = new.result.threat;
         let requests = self.requests_answered(&new);
         let waiting = |index: &usize| {
             let asked = &self.requests[*index];
@@ -746,16 +864,33 @@ impl Incident {
         };
         let answered: Vec<usize> = requests.iter().copied().filter(waiting).collect();
         let answers = !answered.is_empty();
-        if threat.is_some()
-            && (confirmed || !self.requests.is_empty())
-            && (newly || self.told != threat || answers)
+        let asked = !self.requests.is_empty();
+        let counts = |done: &Assessed| asked || done.result.confirmed();
+        let mut newest = self.newest_answers(Assessed::is_assessed);
+        newest.retain(|done| counts(done));
+        if new.is_assessed()
+            && counts(&new)
+            && let Some(highest) = highest(newest).cloned()
+            && (newly || self.told != highest.result.threat || answers)
         {
+            let new = if newly || answers {
+                new
+            } else {
+                highest.clone()
+            };
+            let threat = new.result.threat;
             let loud = threat >= Some(Threat::Medium) && (newly || self.told < threat || answers);
-            self.told = threat;
+            if new == highest {
+                self.told = threat;
+            }
             for index in &requests {
                 self.requests[*index].answered = true;
             }
-            let headline = self.headline_of(if answers { &answered } else { &requests });
+            let headline = if answers {
+                self.headline_of(&answered)
+            } else {
+                self.headline_of(&self.requests_answered(&new))
+            };
             if brief {
                 let words = brief::assessed(self, &new, answers.then_some(headline.as_str()));
                 self.write_brief(Kind::Assessment, words, now);
@@ -766,7 +901,6 @@ impl Incident {
                 message.priority = LOUD;
             }
         }
-        self.assessments.push(new);
     }
 
     fn write_assessment(&mut self, result: &Assessment, headline: &str, now: u64) {
@@ -960,7 +1094,7 @@ impl Engine {
             }
             engine.finished.extend(incident.over());
             engine.latest = Some((incident.id.clone(), incident.is_open()));
-            engine.assessment = incident.assessments.last().map(|a| a.result.clone());
+            engine.assessment = incident.standing_answer().map(|a| a.result.clone());
             if incident.is_open() || incident.unsettled() {
                 engine.incidents.push(incident);
             }
@@ -1073,17 +1207,22 @@ impl Engine {
 
     pub fn assessed(&mut self, id: &str, new: Assessed, now: u64) {
         let brief = self.brief.is_some();
-        if self.latest().is_some_and(|(latest, _)| latest == id) {
-            self.assessment = Some(new.result.clone());
-        }
+        let latest = self.latest().is_some_and(|(latest, _)| latest == id);
         let Some(incident) = self.get_mut(id) else {
+            if latest {
+                self.assessment = Some(new.result);
+            }
             return;
         };
         let said = spoken::announce(incident, &new, now);
         incident.assessed(new, now, brief);
+        let standing = incident.standing_answer().map(|a| a.result.clone());
         if let Some((spoken, announcement)) = said {
             incident.spoken = Some(spoken);
             self.announcements.extend(announcement);
+        }
+        if latest {
+            self.assessment = standing;
         }
     }
 
@@ -1186,11 +1325,16 @@ impl Engine {
             .reviews
             .get(&event.id)
             .filter(|review| ended || !review.let_go);
-        let heard = before.map_or(now, |review| review.heard);
         let alert = event.severity == Severity::Alert || before.is_some_and(|review| review.alert);
-        let alerted = before
-            .and_then(|review| review.alerted)
-            .or((alert && !before.is_some_and(|review| review.alert)).then_some(now));
+        let became_alert = match before {
+            Some(review) if alert && !review.alert => Some(now),
+            Some(review) => review.became_alert,
+            None => None,
+        };
+        let heard = match before {
+            Some(review) if became_alert != Some(now) => review.heard,
+            _ => now,
+        };
         let started = before
             .map(|review| review.started)
             .unwrap_or_else(|| event.started().unwrap_or(now).max(since).min(now));
@@ -1202,6 +1346,8 @@ impl Engine {
         if !incident.cameras.contains(&event.camera) {
             incident.join(&event.camera, now);
             incident.look_before(&event.camera, started, lead, now);
+        } else if became_alert == Some(now) {
+            incident.look(&event.camera);
         }
         incident.reviews.insert(
             event.id,
@@ -1212,8 +1358,8 @@ impl Engine {
                 started,
                 objects: event.objects,
                 alert,
-                alerted,
                 heard,
+                became_alert,
                 detections: event.detections,
                 let_go: false,
             },
@@ -1239,25 +1385,25 @@ impl Engine {
         if incident.reasons.last() != Some(&request.reason) && incident.reasons.len() < 32 {
             incident.reasons.push(request.reason.clone());
         }
-        let asked = Asked {
+        let mut asked = Asked {
             at: now,
             minutes: request.minutes,
             reason: request.reason.clone(),
             near: near.clone(),
             lead_up: (lead > 0).then(|| now.saturating_sub(lead)),
             cameras: cameras.to_vec(),
-            own_message: request.minutes > 0
-                && !incident.is_repeated(&request.reason, cameras, now),
+            own_message: false,
             answered: false,
         };
+        let back: Vec<u64> = asked.looks_back().collect();
+        asked.own_message =
+            request.minutes > 0 && !incident.is_repeated(&request.reason, cameras, now);
         if asked.own_message {
             incident.untold.push(asked.clone());
         }
         if incident.requests.len() < 32 || asked.own_message {
             incident.requests.push(asked);
         }
-        let window = u64::from(request.minutes) * 60;
-        let back = STILLS_A_LOOK - 1;
         for camera in nearest_first(cameras, &near) {
             incident.join(camera, now);
             if !incident.cameras.contains(camera) {
@@ -1265,17 +1411,12 @@ impl Engine {
             }
             incident.look(camera);
             incident.look_before(camera, now, lead, now);
-            if window == 0
-                || incident.shots.iter().any(|shot| {
-                    shot.at.is_some() && shot.lead_up.is_none() && shot.camera == *camera
-                })
-            {
+            let mut waiting = incident.shots.iter().filter(|shot| shot.is_recorded());
+            if waiting.any(|shot| shot.camera == *camera) {
                 continue;
             }
-            incident.shots.extend(
-                (1..=back)
-                    .map(|step| Shot::recorded(camera, now.saturating_sub(window * step / back))),
-            );
+            let shots = back.iter().map(|at| Shot::recorded(camera, *at));
+            incident.shots.extend(shots);
         }
     }
 
@@ -1677,7 +1818,7 @@ pub(super) mod tests {
             .filter(|shot| shot.camera == "front_door")
             .filter_map(|shot| shot.at)
             .collect();
-        assert_eq!(front, [9800, 9600, 9400]);
+        assert_eq!(front, [9800, 9600, 9520]);
         engine.tick(10_001, &me());
         let first = deliver(&mut engine, 10_001);
         assert_eq!(first[0].title, "Gate beam");
@@ -1841,6 +1982,7 @@ pub(super) mod tests {
 
     fn answered(threat: Option<Threat>, at: u64) -> Assessed {
         Assessed {
+            about: None,
             result: Assessment {
                 threat,
                 seen: "A *person*.".into(),
@@ -1967,7 +2109,173 @@ pub(super) mod tests {
         assert_eq!(next(Some(Threat::High))[0].1, LOUD);
         assert!(next(None).is_empty());
         let ended = end(&mut engine, at + 60);
-        assert!(ended[0].body.contains("Last assessment: High threat."));
+        assert!(
+            ended[0]
+                .body
+                .contains("Most serious assessment: High threat.")
+        );
+    }
+
+    fn look(
+        engine: &mut Engine,
+        cameras: &[&str],
+        person: Seen,
+        threat: Option<Threat>,
+        now: u64,
+    ) -> Vec<(String, u8)> {
+        let mut new = answered(threat, now);
+        new.result.sighting = threat.map(|_| sighting(person));
+        if let Some(threat) = threat {
+            new.result.title = format!("{} on {}", threat.name(), cameras.join(" and "));
+        }
+        new.about = Some(About {
+            cameras: cameras.iter().map(|camera| (*camera).into()).collect(),
+            requests: engine.open().unwrap().requests.len(),
+        });
+        engine.assessed("a", new, now);
+        engine.tick(now, &me());
+        let mut sent = deliver(engine, now);
+        sent.retain(|message| message.kind == Kind::Assessment);
+        sent.into_iter().map(|m| (m.title, m.priority)).collect()
+    }
+
+    fn beam_on_three(brief: Option<Brief>) -> Engine {
+        let mut engine = Engine {
+            ai: true,
+            brief,
+            ..Engine::default()
+        };
+        let asked = Request {
+            near: vec!["gate".into()],
+            reason: "Gate beam".into(),
+            ..request(1)
+        };
+        let cameras = ["gate", "yard", "drive"].map(String::from);
+        engine.request(&cameras, &asked, 1000, || "a".into());
+        take_shots(&mut engine, 1000);
+        engine.tick(1000, &me());
+        deliver(&mut engine, 1000);
+        engine
+    }
+
+    fn level_now(engine: &Engine) -> Option<Threat> {
+        engine.assessment().unwrap().threat
+    }
+
+    const FAR: [&str; 2] = ["yard", "drive"];
+
+    #[test]
+    fn an_empty_camera_does_not_take_back_what_another_shows() {
+        for brief in [None, Some(Brief { ai: true, ..BRIEF })] {
+            let mut engine = beam_on_three(brief);
+            let high = look(&mut engine, &["gate"], Seen::Yes, Some(Threat::High), 1010);
+            assert_eq!(high.len(), 1);
+            assert!(high[0].0.starts_with("High threat") && high[0].1 == LOUD);
+            for at in [1015, 1100] {
+                let empty = look(&mut engine, &FAR, Seen::No, Some(Threat::None), at);
+                assert!(empty.is_empty(), "{empty:?}");
+                assert_eq!(level_now(&engine), Some(Threat::High));
+                let same = look(
+                    &mut engine,
+                    &["gate"],
+                    Seen::Yes,
+                    Some(Threat::High),
+                    at + 5,
+                );
+                assert!(same.is_empty(), "{same:?}");
+            }
+            let text = serde_json::to_string(&engine.take_changed()).unwrap();
+            let resumed = Engine::resume(serde_json::from_str(&text).unwrap(), 1120);
+            assert_eq!(level_now(&resumed), Some(Threat::High));
+            let lower = look(&mut engine, &["gate"], Seen::No, Some(Threat::None), 1160);
+            assert_eq!(lower.len(), 1, "the same camera");
+            assert!(lower[0].0.starts_with("No threat") && lower[0].1 == SILENT);
+            assert_eq!(level_now(&engine), Some(Threat::None));
+        }
+    }
+
+    #[test]
+    fn a_threat_that_drops_to_what_another_camera_shows_says_that() {
+        let mut engine = beam_on_three(Some(Brief { ai: true, ..BRIEF }));
+        look(&mut engine, &FAR, Seen::Yes, Some(Threat::Medium), 1010);
+        let high = look(&mut engine, &["gate"], Seen::Yes, Some(Threat::High), 1015);
+        assert_eq!(high, [("High threat: high on gate".into(), LOUD)]);
+        let lower = look(&mut engine, &["gate"], Seen::No, Some(Threat::None), 1070);
+        let medium = "Medium threat: medium on yard and drive";
+        assert_eq!(lower, [(medium.into(), SILENT)]);
+        assert_eq!(level_now(&engine), Some(Threat::Medium));
+    }
+
+    #[test]
+    fn someone_on_another_camera_is_told_once_the_first_is_empty() {
+        let mut engine = watched(1000);
+        let high = look(
+            &mut engine,
+            &["front_door"],
+            Seen::Yes,
+            Some(Threat::High),
+            1010,
+        );
+        assert_eq!(high[0].1, LOUD);
+        let low =
+            |engine: &mut Engine, at| look(engine, &["yard"], Seen::Yes, Some(Threat::Low), at);
+        assert!(low(&mut engine, 1020).is_empty(), "the other is worse");
+        let empty = look(
+            &mut engine,
+            &["front_door"],
+            Seen::No,
+            Some(Threat::None),
+            1070,
+        );
+        assert!(empty.is_empty(), "not confirmed");
+        assert_eq!(level_now(&engine), Some(Threat::Low));
+        let low = low(&mut engine, 1080);
+        assert_eq!(low, [("Low threat: Alert at Front door".into(), SILENT)]);
+    }
+
+    #[test]
+    fn a_camera_that_could_not_be_assessed_is_not_called_safe() {
+        let mut engine = beam_on_three(None);
+        look(&mut engine, &["gate"], Seen::No, Some(Threat::None), 1010);
+        assert!(look(&mut engine, &FAR, Seen::No, None, 1015).is_empty());
+        look(&mut engine, &["gate"], Seen::No, Some(Threat::None), 1020);
+        assert_eq!(level_now(&engine), None, "the others are not known");
+        look(&mut engine, &["gate"], Seen::Yes, Some(Threat::High), 1030);
+        assert_eq!(level_now(&engine), Some(Threat::High));
+        look(&mut engine, &["gate"], Seen::No, None, 1040);
+        assert_eq!(level_now(&engine), None, "nor is the gate now");
+        for at in [1050, 1060] {
+            look(&mut engine, &FAR, Seen::No, None, at);
+            look(&mut engine, &["gate"], Seen::No, None, at);
+        }
+        assert_eq!(engine.open().unwrap().assessments.len(), 6);
+    }
+
+    #[test]
+    fn the_end_has_the_most_serious_confirmed_threat() {
+        for brief in [None, Some(BRIEF)] {
+            let mut engine = beam_on_three(brief);
+            look(
+                &mut engine,
+                &["gate"],
+                Seen::Yes,
+                Some(Threat::Medium),
+                1010,
+            );
+            look(&mut engine, &FAR, Seen::Unclear, Some(Threat::High), 1015);
+            look(&mut engine, &FAR, Seen::No, Some(Threat::None), 1060);
+            look(&mut engine, &["gate"], Seen::No, Some(Threat::None), 1070);
+            engine.tick(1400, &me());
+            let incident = &engine.take_ended()[0];
+            assert_eq!(incident.known_threat(), Some(Threat::Medium));
+            assert_eq!(incident.subject(), "Medium on gate");
+            let end = incident.messages.last().unwrap();
+            assert!(end.body.contains("Medium threat"), "{}", end.body);
+            if brief.is_some() {
+                assert_eq!(end.title, "Ended: medium on gate");
+            }
+            assert_eq!(level_now(&engine), Some(Threat::None), "it is over");
+        }
     }
 
     fn ask(engine: &mut Engine, reason: &str, camera: &str, now: u64) -> Vec<Outgoing> {
@@ -2373,7 +2681,11 @@ pub(super) mod tests {
         assert!(engine.open().is_none());
         let sent = deliver(&mut engine, 1140);
         assert_eq!(sent[0].priority, LOUD);
-        assert!(sent[1].body.contains("Last assessment: High threat."));
+        assert!(
+            sent[1]
+                .body
+                .contains("Most serious assessment: High threat.")
+        );
 
         let text = serde_json::to_string(&engine.take_changed()).unwrap();
         let mut engine = Engine::resume(serde_json::from_str(&text).unwrap(), 1150);

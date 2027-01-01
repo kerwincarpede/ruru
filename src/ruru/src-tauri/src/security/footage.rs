@@ -198,7 +198,8 @@ fn spans(incident: &Incident, before: u64, now: u64) -> Vec<Span> {
         } else {
             incident.ended.unwrap_or(now).max(began)
         };
-        let raised = review.alerted.filter(|at| (began..=ends).contains(at));
+        let raised =
+            (review.alert && (began..=ends).contains(&review.heard)).then_some(review.heard);
         all.push(Span {
             camera: review.camera.clone(),
             from: began.saturating_sub(before),
