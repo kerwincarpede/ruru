@@ -3,11 +3,15 @@ import { heard, lost } from "./reach";
 
 let browser: { onSignedOut: () => void } | null = null;
 
+const KEPT = 4;
+const kept = new Map<string, { stamp: string; text: string }>();
+
 export function connectBrowser(onSignedOut: () => void): void {
   browser = { onSignedOut };
 }
 
 export function resetBridge(): void {
+  kept.clear();
   browser = null;
 }
 
@@ -36,10 +40,10 @@ function unreachable(): Unreachable {
   return new Unreachable();
 }
 
-async function post(path: string, body: unknown): Promise<Response> {
+async function post(path: string, body: unknown, more: Record<string, string> = {}): Promise<Response> {
   let response: Response;
   try {
-    response = await fetch(`/api/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), keepalive: document.hidden });
+    response = await fetch(`/api/${path}`, { method: "POST", headers: { "Content-Type": "application/json", ...more }, body: JSON.stringify(body), keepalive: document.hidden });
   } catch {
     throw unreachable();
   }
@@ -52,6 +56,26 @@ export async function invoke<T>(command: string, args: InvokeArgs = {}, password
   if (!browser) return invokeTauri<T>(command, args);
   if (password !== undefined) return ask<T>(`confirmed/${command}`, { password, args });
   return ask<T>(`command/${command}`, args);
+}
+
+export async function invokeKept<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {
+  if (!browser) return invokeTauri<T>(command, args);
+  const key = `${command} ${JSON.stringify(args)}`;
+  const before = kept.get(key);
+  const response = await worked(await post(`command/${command}`, args, { "Ruru-Known": before?.stamp ?? "" }));
+  kept.delete(key);
+  if (response.status === 204 && before) {
+    kept.set(key, before);
+    return JSON.parse(before.text) as T;
+  }
+  const text = await (await checked(response)).text();
+  const stamp = response.headers.get("Ruru-Stamp");
+  if (stamp) kept.set(key, { stamp, text });
+  for (const old of kept.keys()) {
+    if (kept.size <= KEPT) break;
+    kept.delete(old);
+  }
+  return JSON.parse(text) as T;
 }
 
 const RETRIES_MS = [1000, 3000, 5000];
@@ -81,6 +105,7 @@ async function checked(response: Response): Promise<Response> {
   if (gone(response)) throw new Unreachable();
   if (response.ok) return response;
   if (response.status === 401) {
+    kept.clear();
     browser?.onSignedOut();
     throw new SignedOut();
   }
@@ -88,12 +113,16 @@ async function checked(response: Response): Promise<Response> {
   throw response.status === 410 ? new Gone(text) : new Error(text);
 }
 
-async function ask<T>(action: string, body: unknown = {}): Promise<T> {
-  let response = await post(action, body);
+async function worked(response: Response): Promise<Response> {
   while (response.status === 202) {
     const { work } = (await response.json()) as { work: string };
     response = await postAgain("work", { id: work });
   }
+  return response;
+}
+
+async function ask<T>(action: string, body: unknown = {}): Promise<T> {
+  const response = await worked(await post(action, body));
   return (await (await checked(response)).json()) as T;
 }
 
@@ -157,6 +186,7 @@ export async function signIn(password: string, keep: boolean): Promise<void> {
 }
 
 export async function signOut(): Promise<void> {
+  kept.clear();
   const response = await post("sign-out", {});
   if (!response.ok && response.status !== 401) throw new Error(await response.text());
 }

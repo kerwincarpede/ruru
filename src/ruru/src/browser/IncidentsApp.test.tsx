@@ -123,6 +123,7 @@ describe("an alert link", () => {
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Export"]);
     answers["command/respond_to_incident"] = () => ({ ...detail, response: "confirmed", responses: [{ response: "confirmed", at: started + 400, by: "Sam" }] });
     const concern = () => screen.getAllByRole("button", { name: "Real concern" })[0];
+    fireEvent.pointerDown(concern());
     fireEvent.click(concern());
     expect(concern()).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();

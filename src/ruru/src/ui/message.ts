@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useLayoutEffect, useSyncExternalStore } from "react";
 
 export const SHORT_MS = 2200;
 
@@ -15,13 +15,18 @@ let ids = 0;
 let until = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 const listeners = new Set<() => void>();
+let covers = 0;
+
+function tell(): void {
+  for (const listener of [...listeners]) listener();
+}
 
 function show(next: Shown | null, time = 0): void {
   clearTimeout(timer);
   shown = next;
   until = Date.now() + time;
   if (next) timer = setTimeout(pass, time);
-  for (const listener of [...listeners]) listener();
+  tell();
 }
 
 function pass(): void {
@@ -53,12 +58,22 @@ export function showMessage(text: string, undo?: () => void, time = SHORT_MS, sh
   show({ id: ids, text, short, action: undo ? { label: "Undo", run } : null }, time);
 }
 
-export function useMessage(): Shown | null {
-  return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    () => shown,
-  );
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+
+export function useMessage(): { shown: Shown | null; covered: boolean } {
+  return { shown: useSyncExternalStore(subscribe, () => shown), covered: useSyncExternalStore(subscribe, () => covers > 0) };
+}
+
+export function useCoverMessage(): void {
+  useLayoutEffect(() => {
+    covers += 1;
+    tell();
+    return () => {
+      covers -= 1;
+      tell();
+    };
+  }, []);
 }

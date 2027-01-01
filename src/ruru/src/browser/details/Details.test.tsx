@@ -284,7 +284,7 @@ describe("what the cameras recorded", () => {
     layout("low");
     await showScene();
     fireEvent.click(recorded().getByRole("button", { name: /^Play all 2\sclips$/ }));
-    expect(where()).toHaveTextContent("wall from 2");
+    expect(where()).toHaveTextContent("wall from Alert: Person, front_gate");
     fireEvent.click(recorded().getByRole("button", { name: "Stop" }));
     expect(where()).not.toHaveTextContent("wall");
     expect(recorded().getByRole("button", { name: /^Play all 2\sclips$/ })).toBeInTheDocument();

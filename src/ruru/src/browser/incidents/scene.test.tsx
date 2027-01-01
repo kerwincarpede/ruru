@@ -813,6 +813,90 @@ describe("a clip", () => {
     });
   });
 
+  describe("when the incident is updated meanwhile", () => {
+    const list = () => within(screen.getByRole("region", { name: "Clips" }));
+    const pressed = () => list().queryAllByRole("button", { pressed: true }).flatMap((button) => button.getAttribute("aria-label")?.split(", ")[1] ?? []);
+    const person = { at: now - 600, until: now - 580, camera: "gate", what: "Person" };
+    const dog = { at: now - 560, until: now - 540, camera: "yard", what: "Dog" };
+    const car = { at: now - 300, until: now - 290, camera: "street", what: "Car" };
+    const request = { at: now - 250, until: null, camera: "", what: "Request: Gate beam" };
+    const begin = async (events: IncidentDetail["events"]) => {
+      incidents = [{ ...gate, ended: null, events }];
+      await open();
+    };
+    const update = async (events: IncidentDetail["events"]) => {
+      incidents = [{ ...gate, ended: null, events }];
+      await pass(LIVE_MS + 100);
+    };
+    const what = () => document.querySelector(".clip-what")?.textContent;
+
+    it("keeps its own name, and its place in the list", async () => {
+      await begin([person, dog, car]);
+      fireEvent.click(list().getByRole("button", { name: /^Dog, Yard/ }));
+      const playing = await video("Yard");
+      await update([request, person, { ...dog, what: "Alert: Dog" }, car]);
+      expect(screen.getByLabelText("Clip from Yard")).toBe(playing);
+      expect(what()).toBe("2 / 3 Alert: Dog, Yard");
+      expect(pressed()).toEqual(["Yard"]);
+      press("Go on to the next clip");
+      fireEvent.ended(playing);
+      expect(await video("Street")).toBeInTheDocument();
+    });
+
+    it("plays on when it was the first", async () => {
+      await begin([person, dog]);
+      fireEvent.click(list().getByRole("button", { name: /^Person, Gate/ }));
+      const playing = await video("Gate");
+      await update([request, person, dog]);
+      expect(screen.getByLabelText("Clip from Gate")).toBe(playing);
+    });
+
+    it("plays on when the report joins its event to another, or leaves it out", async () => {
+      await begin([person, dog, car]);
+      fireEvent.click(list().getByRole("button", { name: /^Dog, Yard/ }));
+      const playing = await video("Yard");
+      await update([person, { ...dog, at: dog.at - 10, what: "Alert: Dog" }, car]);
+      expect(screen.getByLabelText("Clip from Yard")).toBe(playing);
+      expect(pressed()).toEqual(["Yard"]);
+      await update([person, car]);
+      expect(screen.getByLabelText("Clip from Yard")).toBe(playing);
+      expect(what()).toBe("Dog, Yard");
+      expect(pressed()).toEqual([]);
+      press("Go on to the next clip");
+      fireEvent.ended(playing);
+      expect(await video("Street")).toBeInTheDocument();
+    });
+
+    it("goes to the clip chosen on the wall, also one that is new", async () => {
+      playVideos(30);
+      await begin([person, dog]);
+      press(/^Play all/);
+      await pass(100);
+      await update([request, person, dog, car]);
+      expect(pressed()).toEqual(["Gate"]);
+      fireEvent.click(list().getByRole("button", { name: /^Dog, Yard/ }));
+      await pass(100);
+      expect(pressed()).toEqual(["Yard"]);
+      expect(screen.getByLabelText("Clip from Yard").closest("[hidden]")).toBeNull();
+      fireEvent.click(list().getByRole("button", { name: /^Car, Street/ }));
+      await pass(300);
+      expect(pressed()).toEqual(["Street"]);
+      expect(screen.getByLabelText("Clip from Street").closest("[hidden]")).toBeNull();
+    });
+
+    it("plays the clip that was asked for in the details", async () => {
+      await begin([person, dog]);
+      press("Details");
+      let answer = () => {};
+      clip = () => new Promise<Response>((resolve) => (answer = () => resolve(new Response(null, { status: 206 })))) as unknown as Response;
+      press(/^Play the clip from Yard/);
+      await update([request, person, dog]);
+      clip = () => new Response(null, { status: 206 });
+      await act(async () => answer());
+      expect(await video("Yard")).toBeInTheDocument();
+    });
+  });
+
   describe("with all of them on one wall", () => {
     const events = [
       { at: now - 600, until: now - 580, camera: "gate", what: "Person" },

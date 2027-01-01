@@ -1,11 +1,12 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
-import type { IncidentDetail } from "../../app/api";
+import type { IncidentDetail, IncidentEvent } from "../../app/api";
 import { fileReady, Gone, SignedOut } from "../../app/bridge";
 import { cameraLabel } from "../../app/frigate";
 import { exactClock } from "../../app/times";
 import { message } from "../../settings/securityText";
 import Button, { IconButton } from "../../ui/Button";
 import { useVisit } from "../history";
+import { placeOfClip } from "../incidentData";
 import { useKeys } from "../keys";
 import PlayBar from "./PlayBar";
 import { leadOf, partsAt, realAt, reelOf, tilesAt, timeAt, type Piece } from "./reel";
@@ -21,10 +22,10 @@ type Found = "ready" | { text: string; gone: boolean };
 
 interface ClipWallProps {
   detail: IncidentDetail;
-  start: { clip: number };
+  start: { clip: IncidentEvent };
   speed: number;
   onSpeed: (speed: number) => void;
-  onShown: (clips: number[]) => void;
+  onShown: (clips: IncidentEvent[]) => void;
   onClose: () => void;
 }
 
@@ -76,7 +77,7 @@ const Film = memo(function Film({ piece: { clip, key, address, camera }, keep, o
   return <video ref={video} src={address} aria-label={`Clip from ${cameraLabel(camera)}`} preload="auto" muted playsInline onError={() => onError(clip)} />;
 });
 
-export default function ClipWall({ detail, start, speed, onSpeed, onShown, onClose }: ClipWallProps) {
+function Wall({ detail, start, speed, onSpeed, onShown, onClose }: ClipWallProps) {
   const { report } = useVisit();
   const [{ events, reel }] = useState(() => ({ events: detail.events, reel: reelOf(detail) }));
   const { found, again, broken } = useFound(reel.pieces, onClose);
@@ -85,9 +86,10 @@ export default function ClipWall({ detail, start, speed, onSpeed, onShown, onClo
   const { time, playing, go, aim, seek, toggle, keep } = useWallClock({ reel, speed, bad: (clip) => failed(found[clip]) });
 
   useEffect(() => {
-    const span = reel.spans.find(({ clip }) => clip === start.clip);
+    const chosen = placeOfClip(events, start.clip);
+    const span = reel.spans.find(({ clip }) => clip === chosen);
     aim(() => (span ? timeAt(reel, span.from) : 0), false);
-  }, [reel, start, aim]);
+  }, [events, reel, start, aim]);
 
   useEffect(() => {
     if (report && playing) go(time, false);
@@ -96,7 +98,7 @@ export default function ClipWall({ detail, start, speed, onSpeed, onShown, onClo
   const shown = partsAt(reel, reel.spans, time)
     .map(({ clip }) => clip)
     .join(" ");
-  useEffect(() => onShown(shown.split(" ").map(Number)), [shown, onShown]);
+  useEffect(() => onShown(shown ? shown.split(" ").map((clip) => events[Number(clip)]) : []), [events, shown, onShown]);
 
   usePlayKeys({ now: time, length: reel.length, onToggle: toggle, onSeek: seek, on: !report });
   useKeys({ f: enlarge, Escape: larger ? enlarge : onClose }, { on: !report });
@@ -135,4 +137,11 @@ export default function ClipWall({ detail, start, speed, onSpeed, onShown, onClo
       </PlayBar>
     </div>
   );
+}
+
+export default function ClipWall(props: ClipWallProps) {
+  const { detail, start } = props;
+  const [kept, setKept] = useState({ detail, count: 0 });
+  if (kept.detail !== detail && placeOfClip(kept.detail.events, start.clip) < 0 && placeOfClip(detail.events, start.clip) >= 0) setKept({ detail, count: kept.count + 1 });
+  return <Wall key={kept.count} {...props} detail={kept.detail} />;
 }
