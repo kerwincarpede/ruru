@@ -36,7 +36,7 @@ pub struct Check {
     pub after: u64,
     pub more: Vec<Still>,
     pub past: bool,
-    begun: u64,
+    pub only_new: bool,
     sees_alert: bool,
 }
 
@@ -72,6 +72,7 @@ struct Watch {
     near: bool,
     more: Vec<Still>,
     past: bool,
+    only_new: bool,
     asked_late: bool,
     asked_past: bool,
 }
@@ -205,14 +206,13 @@ impl Checks {
             let old = |still: &Still| watch.begun >= still.shows + RECENT;
             found.last_minutes.into_iter().partition(old)
         };
-        late.retain(|still| still.saved >= watch.begun && now < still.shows + RECENT);
+        late.retain(|still| still.saved >= watch.begun);
         late.extend(found.lead_up);
-        let counts = |still: &Still| self.since.is_none_or(|since| still.shows >= since);
-        for (mut stills, past, asked) in [
+        for (stills, past, asked) in [
             (late, false, watch.asked_late),
             (past, true, watch.asked_past),
         ] {
-            stills.retain(counts);
+            let stills = self.usable(stills, past, now);
             if !asked && !stills.is_empty() {
                 return Some((stills, past));
             }
@@ -220,8 +220,19 @@ impl Checks {
         None
     }
 
+    fn usable(&self, mut stills: Vec<Still>, past: bool, now: u64) -> Vec<Still> {
+        stills.retain(|still| {
+            self.since.is_none_or(|since| still.shows > since)
+                && (past || now < still.shows + RECENT)
+        });
+        stills
+    }
+
     fn check(&self, subject: &Subject, alarm: bool, now: u64) -> Check {
         let watch = self.watches.get(subject);
+        let past = watch.is_some_and(|watch| watch.past);
+        let more = watch.map_or_else(Vec::new, |watch| watch.more.clone());
+        let more = self.usable(more, past, now);
         Check {
             incident: self.incident.clone(),
             subject: subject.clone(),
@@ -229,10 +240,10 @@ impl Checks {
             first: watch.is_none_or(|watch| watch.begun == 0),
             period: self.period,
             package: watch.and_then(|watch| watch.package_at(now)),
-            begun: watch.map_or(0, |watch| watch.begun),
+            only_new: watch.is_some_and(|watch| watch.only_new),
             after: 0,
-            more: watch.map_or_else(Vec::new, |watch| watch.more.clone()),
-            past: watch.is_some_and(|watch| watch.past),
+            past: past && !more.is_empty(),
+            more,
             sees_alert: false,
         }
     }
@@ -265,8 +276,11 @@ impl Checks {
         }
     }
 
-    pub fn answered(&mut self, check: &Check, confirmed: bool, now: u64) {
-        let counts = confirmed && self.counts(check, now);
+    pub fn answered(&mut self, check: &Check, stills: &[Still], confirmed: bool, now: u64) -> bool {
+        let confirmed = confirmed && self.is_current(check) && !check.past;
+        let since = self.since.unwrap_or_default();
+        let fresh = |still: &Still| still.shows >= since && now < still.shows + GIVE_UP;
+        let counts = confirmed && stills.iter().all(fresh);
         if let Some(watch) = self.watch(check) {
             watch.stage = Stage::Answered {
                 at: now,
@@ -275,14 +289,14 @@ impl Checks {
             watch.failing = None;
             watch.package = None;
             watch.seen = watch.begun;
+            watch.only_new = confirmed && !counts;
+            if watch.only_new {
+                watch.stage = Stage::Waiting;
+                watch.more.clear();
+            }
             watch.look_again();
         }
-    }
-
-    pub fn counts(&self, check: &Check, now: u64) -> bool {
-        self.is_current(check)
-            && !check.past
-            && (check.package.is_none() || now < check.begun + GIVE_UP)
+        counts
     }
 
     pub fn is_current(&self, check: &Check) -> bool {
@@ -355,6 +369,7 @@ impl Watch {
             near: false,
             more: Vec::new(),
             past: false,
+            only_new: false,
             asked_late: false,
             asked_past: false,
         }
@@ -502,12 +517,12 @@ mod tests {
         checks.begun(&check, 1000);
         assert_eq!(one(&checks, 1100), None, "one at a time");
         assert!(checks.busy(1100));
-        checks.answered(&check, false, 1008);
+        checks.answered(&check, &[], false, 1008);
         assert_eq!(one(&checks, 1012), None);
         let again = one(&checks, 1013).unwrap();
         assert!(!again.first, "with new pictures");
         checks.begun(&again, 1013);
-        checks.answered(&again, true, 1020);
+        checks.answered(&again, &[], true, 1020);
         assert_eq!(one(&checks, 1062), None);
         assert!(one(&checks, 1063).is_some(), "still there");
         let over = incident(Heard::End);
@@ -523,7 +538,7 @@ mod tests {
             let check = checks.due(&seen, 1000, |_| true).remove(0);
             checks.begun(&check, 1000);
             let at = 1000 + took;
-            checks.answered(&check, true, at);
+            checks.answered(&check, &[], true, at);
             assert!(checks.due(&seen, at + gap - 1, |_| true).is_empty());
             assert_eq!(checks.due(&seen, at + gap, |_| true).len(), 1);
             assert!(took > 50 || gap + took < CONFIRMED_FOR);
@@ -553,7 +568,7 @@ mod tests {
         assert!(last.package.is_none(), "it failed under way");
         checks.begun(&last, 1020);
         checks.start_afresh();
-        checks.answered(&last, true, 1030);
+        checks.answered(&last, &[], true, 1030);
         assert_eq!(checks.due(&seen, 1035, |_| true).len(), 1, "soon again");
     }
 
@@ -582,7 +597,7 @@ mod tests {
                 evidence: "the first alarm".into(),
             }));
             match end {
-                "answered" => checks.answered(&first, true, 1010),
+                "answered" => assert!(checks.answered(&first, &[], true, 1010)),
                 "failed" => checks.failed(&first, package, 1010),
                 _ => checks.dropped(),
             }
@@ -594,7 +609,7 @@ mod tests {
                 "{end}, {alarm}"
             );
             checks.begun(&second[0], 1010);
-            checks.answered(&second[0], false, 1020);
+            checks.answered(&second[0], &[], false, 1020);
             assert!(scans(&checks, 2000).is_empty(), "four, two looks");
         }
     }
@@ -617,10 +632,10 @@ mod tests {
         };
         engine.request(&cameras, &near, 1010, || "a".into());
         checks.scan(&cameras, &cameras, false);
-        checks.answered(&first, false, 1012);
+        checks.answered(&first, &[], false, 1012);
         let second = scan(&checks, &engine, 1013).unwrap();
         checks.begun(&second, 1013);
-        checks.answered(&second, false, 1020);
+        checks.answered(&second, &[], false, 1020);
         while let Some((id, shot)) = engine.next_shot(1021) {
             let still = Still {
                 token: format!("{:?}", shot.at),
@@ -641,7 +656,7 @@ mod tests {
         let check = checks.due(&seen, 1000, |_| false).remove(0);
         assert!(!check.alarm);
         checks.begun(&check, 1000);
-        checks.answered(&check, false, 1008);
+        checks.answered(&check, &[], false, 1008);
         assert!(checks.due(&seen, 1067, |_| false).is_empty());
         assert_eq!(checks.due(&seen, 1068, |_| false).len(), 1);
         assert_eq!(checks.due(&seen, 1013, |_| true).len(), 1, "then armed");
@@ -734,7 +749,7 @@ mod tests {
                 let due = checks.due(seen, at, |_| false);
                 for check in &due {
                     checks.begun(check, at);
-                    checks.answered(check, false, at + 9);
+                    checks.answered(check, &[], false, at + 9);
                 }
                 due.len()
             };
@@ -784,7 +799,7 @@ mod tests {
                 stills: vec![still("yard"), still("side")],
             };
             engine.assessed("a", answer, 1010);
-            checks.answered(&scan, false, 1010);
+            checks.answered(&scan, &[], false, 1010);
             engine.review(
                 event("r1", "yard", Heard::New, "person"),
                 heard,
@@ -795,7 +810,7 @@ mod tests {
             assert_eq!(due.len(), looks, "heard at {heard}");
             for check in due {
                 checks.begun(&check, 1080);
-                checks.answered(&check, false, 1090);
+                checks.answered(&check, &[], false, 1090);
             }
             let due = checks.due(engine.open().unwrap(), 2000, |_| false);
             assert!(due.is_empty(), "once");
@@ -860,7 +875,7 @@ mod tests {
                 .due(engine.open().unwrap(), 1003, |_| false)
                 .remove(0);
             checks.begun(&first, 1003);
-            checks.answered(&first, confirmed, 1010);
+            checks.answered(&first, &[], confirmed, 1010);
             assert!(
                 !late
                     || checks
@@ -872,7 +887,7 @@ mod tests {
             assert_eq!(due.len(), looks, "late: {late}, confirmed: {confirmed}");
             for check in &due {
                 checks.begun(check, 1012);
-                checks.answered(check, false, 1020);
+                checks.answered(check, &[], false, 1020);
             }
             let due = checks.due(engine.open().unwrap(), 1100, |_| false);
             assert!(due.is_empty(), "only once");
@@ -935,7 +950,7 @@ mod tests {
             );
             for check in &due {
                 checks.begun(check, 1003);
-                checks.answered(check, confirmed, 1010);
+                checks.answered(check, &[], confirmed, 1010);
             }
             assert!(checks.due(&seen, 1012, |_| false).is_empty());
             while let Some((id, shot)) = engine.next_shot(1015) {
@@ -951,7 +966,7 @@ mod tests {
             assert_eq!(subjects(&again), [&cameras[7..]]);
             checks.begun(&again[0], 1016);
             assert!(checks.due(&seen, 1017, |_| false).is_empty());
-            checks.answered(&again[0], false, 1020);
+            checks.answered(&again[0], &[], false, 1020);
             assert!(checks.due(&seen, 2000, |_| false).is_empty(), "only once");
         }
     }
@@ -972,7 +987,7 @@ mod tests {
         for check in &due {
             assert!(!check.alarm);
             checks.begun(check, 1003);
-            checks.answered(check, false, 1010);
+            checks.answered(check, &[], false, 1010);
         }
         assert!(checks.due(&asked, 2000, |_| false).is_empty());
         checks.scan(&cameras[..1], &[], true);

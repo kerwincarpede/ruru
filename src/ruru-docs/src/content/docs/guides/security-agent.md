@@ -184,7 +184,7 @@ While the alarm is on:
 
 - **Every alert about a person or vehicle** on those cameras is checked, even with **Incident analysis** off. An answer usually takes 6 to 9 seconds, and Ruru waits for a slow one.
 - **After "no" or "unclear"** it checks again 5 seconds later with new pictures, for as long as Frigate still sees something. After a confirmation it checks again within 45 seconds, sooner when the AI is slow, so that **Threat detected** stays on while someone is there.
-- **When the AI fails** it asks again with the same pictures after 5 seconds, then less often, for up to 10 minutes. After that it takes new pictures if Frigate still sees something. An answer about pictures older than that does not turn **Threat detected** on, also when a request asked for them.
+- **When the AI fails** it asks again with the same pictures after 5 seconds, then less often, for up to 10 minutes. After that it takes new pictures if Frigate still sees something. An answer about pictures older than that does not turn **Threat detected** on, also when a request asked for them. When an answer finds someone but comes too late for one of its pictures, Ruru checks again at once with only new ones.
 - **At most 60 checks an hour**, repeats included. They do not use up the 30 other assessments.
 - **When Ruru cannot check the cameras**, one message with sound says so, and why: the AI fails, Frigate gives no pictures, the pictures cannot be saved, or the hour's 60 checks are used up. It rings again only for another of these, or for another camera without pictures while the others work. One silent message says when Ruru can check again. After the 60 checks, that is once half of them are free.
 
