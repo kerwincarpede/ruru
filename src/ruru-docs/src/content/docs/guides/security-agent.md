@@ -295,7 +295,7 @@ Alarms such as a gate beam often go off without Frigate noticing. Publish a requ
 
 Name `cameras`, or one of Frigate's camera groups with `"group": "Front"`, but not both. `minutes` is from 1 to 60. `reason` is up to 200 characters and becomes the message's title. `near` is optional: the cameras that see what set the request off. The agent takes their pictures and asks the AI about them first. Each must be one of the request's cameras; one that is not is ignored, and turns **Agent fault** on until the next good request. Requests work with **Incident analysis** off. During an open incident, a request's cameras join it.
 
-Each request with a new reason sends its own message with sound, also during an open incident, and the AI's answer to it has the same title. When the same reason comes again in the same incident within 10 minutes of its last message, Ruru checks the cameras again but sends no new message for the request, so a beam that trips ten times sounds once. Give each thing that can go wrong a reason of its own.
+Each request with a new reason, or for a camera its last message was not about, sends its own message with sound, also during an open incident, and the AI's answer to it has the same title. When the same reason comes again for the same cameras in the same incident within 10 minutes of its last message, Ruru checks the cameras again but sends no new message for the request, so a beam that trips ten times sounds once. Give each thing that can go wrong a reason of its own.
 
 Publish without retain. The agent ignores retained and redelivered messages. A malformed request, or one for a camera or group Frigate does not have, is refused and turns **Agent fault** on until the next good request.
 

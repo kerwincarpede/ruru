@@ -489,9 +489,12 @@ impl Incident {
         brief::outside(&brief::list(&reasons))
     }
 
-    fn is_repeated(&self, reason: &str, now: u64) -> bool {
+    fn is_repeated(&self, reason: &str, cameras: &[String], now: u64) -> bool {
         self.requests.iter().any(|asked| {
-            asked.own_message && asked.reason == reason && now < asked.at + SAME_REASON
+            asked.own_message
+                && asked.reason == reason
+                && now < asked.at + SAME_REASON
+                && cameras.iter().all(|camera| asked.cameras.contains(camera))
         })
     }
 
@@ -1230,7 +1233,8 @@ impl Engine {
             near: near.clone(),
             lead_up: (lead > 0).then(|| now.saturating_sub(lead)),
             cameras: cameras.to_vec(),
-            own_message: request.minutes > 0 && !incident.is_repeated(&request.reason, now),
+            own_message: request.minutes > 0
+                && !incident.is_repeated(&request.reason, cameras, now),
             answered: false,
         };
         if asked.own_message {
@@ -2090,6 +2094,31 @@ pub(super) mod tests {
             engine.tick(1010, &me());
             assert_eq!(told(&deliver(&mut engine, 1010)), [(title, SILENT)]);
         }
+    }
+
+    #[test]
+    fn the_same_reason_at_another_camera_sounds() {
+        let mut engine = Engine::default();
+        for (camera, at, sounds) in [
+            ("yard", 1000, true),
+            ("garage", 1100, true),
+            ("yard", 1130, false),
+            ("garage", 1160, false),
+        ] {
+            let sent = ask(&mut engine, "Gate beam", camera, at);
+            let expected: &[(&str, u8)] = if sounds { &[("Gate beam", LOUD)] } else { &[] };
+            assert_eq!(told(&sent), expected, "{camera} at {at}");
+        }
+        let both = Request {
+            reason: "Gate beam".into(),
+            ..request(1)
+        };
+        engine.request(&["yard".into(), "hall".into()], &both, 1200, || "a".into());
+        take_shots(&mut engine, 1200);
+        engine.tick(1200, &me());
+        let sent = deliver(&mut engine, 1200);
+        assert_eq!(told(&sent), [("Gate beam", LOUD)], "the hall is new");
+        assert!(ask(&mut engine, "Gate beam", "hall", 1230).is_empty());
     }
 
     #[test]
