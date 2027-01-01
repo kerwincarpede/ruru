@@ -516,7 +516,7 @@ impl TrackItem {
         let joined = own || self.start_time as u64 >= alert.started().unwrap_or_default();
         let stays = is_person(&self.label) || self.data.max_severity.is_none();
         self.camera == alert.camera
-            && self.end_time.is_none()
+            && (self.end_time.is_none() || self.start_time as u64 >= since)
             && counts
             && (moved as u64 >= since || (joined && stays))
     }
@@ -540,18 +540,20 @@ pub async fn left(
     }
     let broken = |err: serde_json::Error| FrigateError::Parse(err.to_string());
     let cameras: Vec<&str> = earlier.iter().map(|alert| alert.camera.as_str()).collect();
-    let query = url::form_urlencoded::Serializer::new(String::new())
-        .append_pair("cameras", &cameras.join(","))
-        .append_pair("in_progress", "1")
-        .append_pair("include_thumbnails", "0")
-        .append_pair("limit", "500")
-        .finish();
-    let found = get(client, base, &format!("/api/events?{query}")).await?;
-    let found: Vec<serde_json::Value> = serde_json::from_str(&found).map_err(broken)?;
-    let tracked: Vec<TrackItem> = found
-        .into_iter()
-        .filter_map(|item| serde_json::from_value(item).ok())
-        .collect();
+    let mut tracked: Vec<TrackItem> = Vec::new();
+    let after = since.saturating_sub(1).to_string();
+    for (key, value) in [("in_progress", "1"), ("after", &after)] {
+        let query = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("cameras", &cameras.join(","))
+            .append_pair(key, value)
+            .append_pair("include_thumbnails", "0")
+            .append_pair("limit", "500")
+            .finish();
+        let found = get(client, base, &format!("/api/events?{query}")).await?;
+        let found: Vec<serde_json::Value> = serde_json::from_str(&found).map_err(broken)?;
+        let found = found.into_iter();
+        tracked.extend(found.filter_map(|item| serde_json::from_value::<TrackItem>(item).ok()));
+    }
     let mut left = BTreeSet::new();
     for alert in earlier {
         if alert.detections.is_empty() || tracked.iter().any(|item| item.is_in(alert, since)) {

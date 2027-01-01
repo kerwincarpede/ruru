@@ -4281,15 +4281,31 @@ mod tests {
         let going = going.clone();
         server(move |line| {
             let (alerts, tracked) = going.lock().unwrap().clone();
+            let extra = line.contains("/api/event");
+            if extra && tracked.contains(&json!("broken")) {
+                return b"starting".to_vec();
+            }
             let found = if line.contains("/api/review?") {
                 alerts
             } else if line.contains("/api/event_ids?") {
+                if line.contains("unknown") {
+                    return b"starting".to_vec();
+                }
                 let asked = line.split("ids=").nth(1).unwrap();
                 let known = asked.split_whitespace().next().unwrap().split("%2C");
                 let known = known.filter(|id| !id.contains("unsaved"));
                 known.map(|id| json!({ "id": id })).collect()
-            } else if line.contains("/api/events?") && line.contains("in_progress=1") {
-                tracked
+            } else if line.contains("/api/events?") {
+                let after = line.split("after=").nth(1);
+                let after = after.and_then(|rest| rest.split(['&', ' ']).next()?.parse().ok());
+                let after: f64 = after.unwrap_or_default();
+                let open = line.contains("in_progress=1");
+                let mut found = tracked;
+                found.retain(|one| {
+                    one["start_time"].as_f64().unwrap() > after
+                        && (!open || one["end_time"].is_null())
+                });
+                found
             } else {
                 Vec::new()
             };
@@ -4442,6 +4458,44 @@ mod tests {
         });
         assert!(look_again(&mut agent, &mut events).await);
         assert!(agent.engine.open().is_some(), "it began on guard");
+    }
+
+    #[tokio::test]
+    async fn without_an_ai_someone_who_came_and_went_between_two_looks_counts() {
+        let on = now() - 30;
+        let id = format!("{}.5-a", on - 30);
+        let gone = |id: &str, began: u64, severity: &str| {
+            let mut gone = tracked(id, "person", began, on + 12);
+            gone["end_time"] = (on + 13).into();
+            gone["data"]["max_severity"] = severity.into();
+            gone
+        };
+        let mut elsewhere = gone("other", on + 10, "alert");
+        elsewhere["camera"] = "yard".into();
+        for (what, track, counts) in [
+            ("a visitor", gone("visitor", on + 10, "alert"), true),
+            ("the owner", gone("owner", on - 30, "alert"), false),
+            (
+                "not in the alert zone",
+                gone("low", on + 10, "detection"),
+                false,
+            ),
+            ("another camera", elsewhere, false),
+        ] {
+            let dir = TestDir::new();
+            let going = Going::default();
+            going.lock().unwrap().0 = vec![open_alert(&id, on - 30, &["owner"])];
+            let (mut agent, mut events) = leaving(&going, false, &dir).await;
+            agent.remember(Memory {
+                analysis_since: Some(on),
+                ..agent.memory.clone()
+            });
+            assert!(look_again(&mut agent, &mut events).await);
+            assert!(agent.engine.open().is_none());
+            going.lock().unwrap().1 = vec![track];
+            assert!(look_again(&mut agent, &mut events).await);
+            assert_eq!(agent.engine.open().is_some(), counts, "{what}");
+        }
     }
 
     #[test]
