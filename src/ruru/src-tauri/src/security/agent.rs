@@ -2610,7 +2610,7 @@ async fn serve(files: Files) -> Result<bool, String> {
                 }
                 if replaced() {
                     agent.stop(&mut events).await;
-                    return Ok(std::path::Path::new("/usr/bin/ruru").exists());
+                    return Ok(setup::starts_again().await);
                 }
             }
             _ = stop.recv() => {

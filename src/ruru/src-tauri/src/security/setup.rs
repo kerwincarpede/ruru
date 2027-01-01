@@ -35,6 +35,7 @@ use crate::{
 
 const UNIT: &str = "ruru-security-agent.service";
 const PACKAGED: &str = "/usr/lib/systemd/user/ruru-security-agent.service";
+const UNPACKING: Duration = Duration::from_secs(3);
 const LIMITS: [&str; 8] = [
     "CPUQuota=50%",
     "CPUWeight=10",
@@ -50,6 +51,18 @@ const MAX_DAYS: u16 = 365;
 
 pub fn supported() -> bool {
     host_controls::installed() && Path::new(PACKAGED).is_file()
+}
+
+async fn packaged(program: &Path, unit: &Path, unpacking: Duration) -> bool {
+    let both = || program.is_file() && unit.is_file();
+    if both() {
+        tokio::time::sleep(unpacking).await;
+    }
+    both()
+}
+
+pub(super) async fn starts_again() -> bool {
+    packaged(Path::new("/usr/bin/ruru"), Path::new(PACKAGED), UNPACKING).await
 }
 
 fn status_path() -> Option<PathBuf> {
@@ -1174,5 +1187,21 @@ mod tests {
             assert_eq!(shown["report"]["reviewer"], reviewer);
             assert_eq!(shown["report"]["defaultReviewer"], "claude-opus-5-6");
         }
+    }
+
+    #[tokio::test]
+    async fn a_ruru_without_the_service_does_not_start_as_the_agent() {
+        let dir = TestDir::new();
+        let (program, unit) = (dir.0.join("ruru"), dir.0.join("agent.service"));
+        let soon = Duration::from_millis(50);
+        assert!(!packaged(&program, &unit, soon).await, "removed");
+        fs::write(&program, "").unwrap();
+        assert!(!packaged(&program, &unit, soon).await, "too old for it");
+        fs::write(&unit, "").unwrap();
+        assert!(packaged(&program, &unit, soon).await, "updated");
+        let (answer, ()) = tokio::join!(packaged(&program, &unit, soon), async {
+            fs::remove_file(&unit).unwrap();
+        });
+        assert!(!answer, "the service goes last");
     }
 }
