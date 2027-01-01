@@ -102,7 +102,7 @@ Frigate sometimes takes a shadow or a plant for a person. The AI looks for itsel
 
 People and cars passing in the street, parked vehicles, "no" and "unclear" are not confirmed. The threat level does not count: an ordinary visitor is confirmed with no threat.
 
-With an AI chosen, an incident that Frigate started sends its first message only once something is confirmed. It sounds when the threat is medium or high and is silent otherwise. After that, a message follows when the threat level of something confirmed changes, or for a new [request](#requests). An incident that is never confirmed sends no message and no report, but is saved, and you can open it [in a browser](/ruru/guides/remote-access/#look-at-incidents). Requests always send their messages and report. Without an AI, every alert is sent as soon as it comes, except one that [nobody is in any more](#what-happens-in-an-incident) when **Incident analysis** turns on.
+With an AI chosen, an incident that Frigate started sends its first message only once something is confirmed. It sounds when the threat is medium or high and is silent otherwise. After that, a message follows when the threat level of something confirmed changes, or for a new [request](#requests). With several cameras, the level is the highest of their newest answers, so an empty view on one does not take back what another shows. The message at the end, and [the list in a browser](/ruru/guides/remote-access/#look-at-incidents) when there is no report, give the most serious threat that was confirmed. An incident that is never confirmed sends no message and no report, but is saved, and you can open it [in a browser](/ruru/guides/remote-access/#look-at-incidents). Requests always send their messages and report. Without an AI, every alert is sent as soon as it comes, except one that [nobody is in any more](#what-happens-in-an-incident) when **Incident analysis** turns on.
 
 ### Tell it about your home
 
@@ -269,7 +269,7 @@ The Ruru device gains:
 | **Incident picture** | The newest picture from the incident. |
 | **Threat detected** | On for 60 seconds after the AI last confirmed a person or vehicle [while **Incident analysis** or the alarm is on](#check-the-cameras-for-your-alarm). Its attributes are `where`, `cameras`, `what` (`person` or `vehicle`), `title`, `why`, `when`, `threat`, `confidence` and `incident`, of the last confirmation. |
 | **Announcement** | An event with a [message to read out](#announce-an-incident) once the AI has looked at an incident. |
-| **Threat level** | `none`, `low`, `medium`, `high` or `not assessed`, for the newest incident. Its attributes are `incident`, `at`, `confidence`, `seen`, `why` and `model`. Treat `not assessed` as unknown, not as safe. |
+| **Threat level** | `none`, `low`, `medium`, `high` or `not assessed`, for the newest incident: the highest of the newest answers about its cameras. Its attributes are `incident`, `at`, `confidence`, `seen`, `why` and `model`. Treat `not assessed` as unknown, not as safe. |
 | **Assessments in the last hour** | How often the AI was asked, without the checks for the alarm. |
 | **Last report** | The newest report's threat level and title, or `none`. Its attributes are `id`, `title`, `from`, `to`, `threat`, `confidence`, `summary`, `cameras`, `response` and `report`, which is the report in Markdown, shortened when it is long. |
 | **Last report picture** | The picture that best shows what the report is about. |

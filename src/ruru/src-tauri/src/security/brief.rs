@@ -298,7 +298,7 @@ pub fn joined(incident: &Incident, new: &[String], since: u64, brief: Brief) -> 
         })
         .unwrap_or_default();
     let lead = format!("Now seen on {} at {}{after}.", on(new), at(since));
-    let threat = match incident.assessments.last().map(|last| &last.result) {
+    let threat = match incident.standing_answer().map(|answer| &answer.result) {
         Some(last) if last.threat.is_some() => format!("Still {}.", inside(last.level())),
         Some(_) => "The AI has not answered yet.".into(),
         None if brief.ai => "The AI has not answered yet.".into(),
@@ -333,14 +333,15 @@ fn period(level: &str, from: u64, to: u64, cameras: &[String]) -> String {
 
 pub fn ended(incident: &Incident, now: u64) -> Words {
     let last = incident.assessments.last().map(|last| &last.result);
+    let main = incident.main_answer().map(|main| &main.result);
     let known = incident.known_threat();
-    let prose = match last {
-        Some(last) if last.threat.is_some() => last.seen.clone(),
-        Some(last) if known.is_some() => {
+    let prose = match (last, main) {
+        (Some(last), Some(_)) if last.threat.is_none() => {
             format!("The last assessment failed: {}", inside(&last.why))
         }
-        Some(last) => last.why.clone(),
-        None => String::new(),
+        (_, Some(main)) => main.seen.clone(),
+        (Some(last), None) => last.why.clone(),
+        (None, None) => String::new(),
     };
     let to = incident.ended.unwrap_or(now);
     let lead = period(known_level(known), incident.started, to, &incident.cameras);

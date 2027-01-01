@@ -156,18 +156,18 @@ impl Saved {
     fn item(&self) -> IncidentItem {
         let (incident, report) = (self.incident.as_ref(), self.report.as_ref());
         let findings = report.and_then(Report::findings);
-        let last = incident.and_then(|incident| incident.assessments.last());
+        let main = incident.and_then(|incident| match incident.ended {
+            Some(_) => incident.main_answer(),
+            None => incident.standing_answer(),
+        });
         let threat = match findings {
             Some(findings) => Some(findings.threat),
-            None if report.is_some_and(|report| report.written.is_some()) => {
-                incident.and_then(Incident::known_threat)
-            }
-            None => last.and_then(|last| last.result.threat),
+            None => main.and_then(|main| main.result.threat),
         };
         let picture = report
             .filter(|_| findings.is_some())
             .and_then(Report::key_still)
-            .or_else(|| last.and_then(|last| last.stills.iter().rfind(|still| !still.close)))
+            .or_else(|| main.and_then(|main| main.stills.iter().rfind(|still| !still.close)))
             .or_else(|| incident.and_then(|incident| incident.stills.last()))
             .or_else(|| report.and_then(Report::key_still));
         let summary = findings.map(|findings| {
@@ -198,7 +198,7 @@ impl Saved {
             threat,
             picture: picture.map(|still| still.token.clone()),
             summary: summary
-                .or_else(|| last.map(|last| last.result.seen.clone()))
+                .or_else(|| main.map(|main| main.result.seen.clone()))
                 .unwrap_or_default(),
             response: self.responses().last().map(|last| last.response),
             doing: self.doing.clone(),
@@ -636,7 +636,7 @@ mod tests {
     use crate::security::{
         Assessment, Threat, What,
         frigate::{PastReview, ReviewEvent, Severity, Stage},
-        incident::{Assessed, Engine, tests::went_off},
+        incident::{About, Assessed, Engine, tests::went_off},
         live::Live,
         report::tests::{finished, incident, still},
         store::TestDir,
@@ -907,6 +907,48 @@ mod tests {
         assert_eq!(again[0].threat, Some(Threat::Low));
         assert_eq!(again[0].title, "Cat on the wall");
         assert_eq!(again[1], listed[1]);
+    }
+
+    #[test]
+    fn a_list_without_a_report_shows_the_most_serious_confirmed_threat() {
+        let dir = TestDir::new();
+        let (files, store, _) = saved(&dir);
+        let mut later = incident();
+        later.id = "2000-ab".into();
+        let answer = |person: &str, threat, title: &str, camera: &str, at| Assessed {
+            about: Some(About {
+                cameras: vec![camera.into()],
+                requests: 0,
+            }),
+            result: Assessment {
+                threat: Some(threat),
+                title: title.into(),
+                sighting: serde_json::from_value(serde_json::json!({
+                    "person": person, "person_where": "on_property",
+                    "vehicle": "no", "vehicle_where": "nowhere", "vehicle_moving": "no",
+                }))
+                .unwrap(),
+                ..Assessment::failed(at, String::new(), "AI".into())
+            },
+            evidence: String::new(),
+            stills: vec![still(camera, at)],
+        };
+        later.assessments = vec![
+            answer("yes", Threat::High, "man forces the door", "yard", 2001),
+            answer("no", Threat::None, "empty porch", "yard", 2060),
+        ];
+        for (ended, threat, title, shows) in [
+            (None, Threat::None, "Empty porch", 2060),
+            (Some(2200), Threat::High, "Man forces the door", 2001),
+        ] {
+            later.ended = ended;
+            store.save(&later).unwrap();
+            let listed = list(&files).unwrap();
+            let item = listed.iter().find(|item| item.id == later.id).unwrap();
+            assert_eq!(item.threat, Some(threat));
+            assert_eq!(item.title, title);
+            assert_eq!(item.picture, Some(still("yard", shows).token));
+        }
     }
 
     #[test]
