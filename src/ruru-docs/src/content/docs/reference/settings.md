@@ -49,7 +49,7 @@ What you set once is under **More**, in parts that you open one at a time. Each 
 | Setting | What it does |
 | --- | --- |
 | **Incident analysis** | Starts an incident when Frigate reports one. Turned off, only requests run, and checks for the alarm while it is on. Home Assistant's **Incident analysis** switch changes it too. |
-| **Start on** | Which of Frigate's reviews start an incident: **Alerts** (ticked by default), **Detections** or both. |
+| **Start on** | Which of Frigate's reviews start an incident: **Alerts** (ticked by default), which Frigate finds important, **Detections**, which are the rest, or both for everything. |
 | **Cameras** | **All cameras**, or the ones you tick. |
 
 **Home Assistant and the alarm:**

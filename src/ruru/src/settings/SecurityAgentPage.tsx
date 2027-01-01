@@ -279,7 +279,7 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
           <Ticks
             id="security-alerts"
             label="Start on"
-            hint="Alerts are what Frigate finds important. Detections are everything it sees."
+            hint="Alerts are what Frigate finds important. Detections are the rest. Tick both for everything."
             ticks={[
               { value: "alerts", label: "Alerts" },
               { value: "detections", label: "Detections" },
