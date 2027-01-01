@@ -221,6 +221,49 @@ describe("where a message sits", () => {
 });
 
 describe("a message with Undo", () => {
+  const offer = (undo = vi.fn()) => {
+    act(() => showMessage("Marked a real concern", undo, UNDO_MS));
+    return undo;
+  };
+  const button = () => screen.queryByRole("button", { name: "Undo" });
+
+  it("makes way for a question, and is back after it for the time it has left", () => {
+    const ask = (asking: boolean) => (
+      <>
+        <Message />
+        {asking && <Question title="Mark a high threat as fine?" yes="Yes, all fine" onYes={() => {}} onNo={() => {}} />}
+      </>
+    );
+    const { rerender } = render(ask(false));
+    const undo = offer();
+    rerender(ask(true));
+    expect(button()).not.toBeInTheDocument();
+    expect(document.querySelector(".message")).not.toBeInTheDocument();
+    act(() => void vi.advanceTimersByTime(4000));
+    rerender(ask(false));
+    fireEvent.click(button() as HTMLElement);
+    expect(undo).toHaveBeenCalledOnce();
+    offer();
+    rerender(ask(true));
+    act(() => void vi.advanceTimersByTime(UNDO_MS));
+    rerender(ask(false));
+    expect(button()).not.toBeInTheDocument();
+  });
+
+  it("makes way for a menu", () => {
+    render(
+      <>
+        <Message />
+        <Menu label="More" items={[{ label: "Export", icon: "download", onSelect: () => {} }]} />
+      </>,
+    );
+    offer();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(button()).not.toBeInTheDocument();
+    key("Escape");
+    expect(button()).toBeInTheDocument();
+  });
+
   it("goes with its page", () => {
     render(<Message />);
     act(() => showMessage("Marked all fine", vi.fn(), UNDO_MS));
