@@ -44,6 +44,10 @@ fn wrong(what: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, what)
 }
 
+fn damaged(what: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::UnexpectedEof, what)
+}
+
 struct Bytes<'a>(&'a [u8]);
 
 impl<'a> Bytes<'a> {
@@ -51,7 +55,7 @@ impl<'a> Bytes<'a> {
         let (now, rest) = self
             .0
             .split_at_checked(count)
-            .ok_or_else(|| wrong("The recording ends too early."))?;
+            .ok_or_else(|| damaged("The recording ends too early."))?;
         self.0 = rest;
         Ok(now)
     }
@@ -77,7 +81,7 @@ impl<'a> Bytes<'a> {
             1 => self.number(8)?.saturating_sub(16),
             size => size.saturating_sub(8),
         };
-        let body = usize::try_from(body).map_err(|_| wrong("The recording is damaged."))?;
+        let body = usize::try_from(body).map_err(|_| damaged("The recording is damaged."))?;
         Ok(Some((kind, Self(self.take(body)?))))
     }
 
@@ -283,7 +287,7 @@ fn next_box(file: &mut fs::File, at: u64, end: u64) -> io::Result<Option<([u8; 4
         size => (8, size),
     };
     if size < skip {
-        return Err(wrong("The recording is damaged."));
+        return Err(damaged("The recording is damaged."));
     }
     Ok(Some((kind, at + skip, size - skip)))
 }
@@ -309,12 +313,12 @@ impl Film {
                 match (&kind, &reader) {
                     (b"moov", _) => reader = Some(Reader::open(&Bytes(&bytes))?),
                     (_, Some(reader)) => reader.fragment(&Bytes(&bytes), at, &mut read)?,
-                    (_, None) => return Err(wrong("The recording is damaged.")),
+                    (_, None) => return Err(damaged("The recording is damaged.")),
                 }
             }
             at = body.saturating_add(size);
         }
-        let reader = reader.ok_or_else(|| wrong("The recording is damaged."))?;
+        let reader = reader.ok_or_else(|| damaged("The recording is damaged."))?;
         let first = read.frames.first().map_or(0, |frame| frame.3);
         let mut pauses = Vec::new();
         let mut frames = Vec::with_capacity(read.frames.len());
@@ -335,7 +339,7 @@ impl Film {
             });
         }
         if frames.is_empty() {
-            return Err(wrong("The recording is empty."));
+            return Err(damaged("The recording is empty."));
         }
         Ok(Self {
             file,
@@ -564,6 +568,10 @@ pub mod tests {
     }
 
     pub fn shoot(shoot: &Shoot) -> Vec<u8> {
+        shoot_times(shoot, u64::from)
+    }
+
+    pub fn shoot_times(shoot: &Shoot, shows: impl Fn(u32) -> u64) -> Vec<u8> {
         let Shoot { sets, wide, .. } = shoot;
         let long = |bytes: &[u8]| [&(bytes.len() as u16).to_be_bytes()[..], bytes].concat();
         let config = [
@@ -601,7 +609,7 @@ pub mod tests {
         .concat();
         for second in 0..shoot.seconds {
             let frames: Vec<Vec<u8>> = (0..10)
-                .map(|frame| format!("{}:{second}.{frame};", wide).into_bytes())
+                .map(|frame| format!("{wide}:{}.{frame};", shows(second)).into_bytes())
                 .collect();
             let time = second * 1000 + if second > 0 { shoot.pause } else { 0 };
             let sizes = frames.iter().map(|frame| frame.len() as u32);

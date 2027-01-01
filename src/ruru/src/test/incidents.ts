@@ -27,7 +27,7 @@ export function footage(pieces: [camera: string, from: number, to: number][], mo
     at += (to - from) * 1000;
     return piece;
   });
-  return { number: 1, length: at, pieces: all, triggers: [], more: false, cut: false, ...more };
+  return { number: 1, length: at, pieces: all, triggers: [], more: false, cut: false, missing: false, ...more };
 }
 
 export function incidentDetail(more: Partial<IncidentDetail> = {}): IncidentDetail {

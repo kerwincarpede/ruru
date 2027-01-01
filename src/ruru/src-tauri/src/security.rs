@@ -534,6 +534,8 @@ pub struct Footage {
     pub triggers: Vec<u64>,
     pub more: bool,
     pub cut: bool,
+    #[serde(default)]
+    pub missing: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

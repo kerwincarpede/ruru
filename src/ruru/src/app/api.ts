@@ -789,6 +789,7 @@ export interface Footage {
   triggers: number[];
   more: boolean;
   cut: boolean;
+  missing: boolean;
 }
 
 export interface IncidentDetail extends IncidentItem {

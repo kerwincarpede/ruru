@@ -610,12 +610,15 @@ pub async fn left(
 pub struct Recorded {
     pub from: f64,
     pub to: f64,
+    pub bytes: u64,
 }
 
 #[derive(Deserialize)]
 struct ApiSegment {
     start_time: f64,
     end_time: f64,
+    #[serde(default)]
+    segment_size: Option<f64>,
 }
 
 pub async fn segments(
@@ -636,6 +639,7 @@ pub async fn segments(
         .map(|one| Recorded {
             from: one.start_time,
             to: one.end_time,
+            bytes: (one.segment_size.unwrap_or_default() * 1024.0 * 1024.0) as u64,
         })
         .collect();
     segments.sort_by(|a, b| a.from.total_cmp(&b.from));

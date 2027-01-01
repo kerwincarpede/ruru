@@ -122,7 +122,7 @@ A camera is there only while Frigate tracks something on it, such as a person or
 - **Original** opens Frigate's own recording of the part you see, for as long as Frigate keeps it. While several cameras play, make one larger first.
 - **Pictures** shows the pictures instead, from the same moment, and **Footage** goes back.
 
-While an incident goes on, a longer version comes in when you pause, move, or reach the end. If the video is first ready while you look at the pictures, you stay with them until you choose **Footage**. **Cut short** means that the incident was longer than Ruru keeps. An incident without a video opens with its pictures.
+While an incident goes on, a longer version comes in when you pause, move, or reach the end. If the video is first ready while you look at the pictures, you stay with them until you choose **Footage**. **Cut short** means that the incident was longer than [Ruru keeps](/ruru/guides/security-agent/#one-video-of-each-incident), and **Parts missing** that Frigate could not send all of it. An incident without a video opens with its pictures.
 
 #### Skip the quiet parts
 
@@ -153,10 +153,10 @@ An incident from before Ruru kept videos, or from while remote access was off, h
 It works only while Frigate still has the recordings:
 
 - **No video: Frigate no longer has the recordings** means there is nothing left to make it from.
-- **Parts missing** means Frigate had only some of them, or a camera's recording could not be joined.
+- **Parts missing** means Frigate had only some of them, could not read one, or a camera's recording could not be joined.
 - **The video could not be made** means Frigate did not answer for a minute, or its recordings could not be used, such as ones in H.265.
 
-An incident that has a video has **Make video again** there. The old video plays on meanwhile, and stays when Frigate no longer has enough of the recordings for one as long.
+An incident that has a video has **Make video again** there. The old video plays on meanwhile, and stays when Frigate can no longer send everything that is in it.
 
 #### Look at the pictures
 

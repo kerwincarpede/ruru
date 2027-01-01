@@ -1238,9 +1238,10 @@ describe("the footage", () => {
   });
 
   it("fills the window where the browser cannot make it full screen, and says when it was cut short", async () => {
-    incidents = [{ ...filmed, footage: { ...film, cut: true } }];
+    incidents = [{ ...filmed, footage: { ...film, cut: true, missing: true } }];
     await watch();
     expect(screen.getByText("Cut short")).toBeInTheDocument();
+    expect(screen.getByText("Parts missing")).toBeInTheDocument();
     key("f");
     expect(screen.getByRole("group", { name: "Footage" })).toHaveClass("is-over");
     key("Escape");
