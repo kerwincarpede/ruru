@@ -1,4 +1,7 @@
-use std::{collections::BTreeMap, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    time::Duration,
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -498,6 +501,73 @@ pub async fn tracks(
     let path = format!("/api/events?{query}");
     let found = get(client, base, &path).await?;
     parse_tracks(&found, cameras, from, to, triggers)
+}
+
+impl TrackItem {
+    fn is_in(&self, alert: &ReviewEvent, since: u64) -> bool {
+        let own = alert.detections.contains(&self.id);
+        let counts = match self.data.max_severity {
+            Some(Severity::Alert) => true,
+            Some(Severity::Detection) => alert.severity == Severity::Detection,
+            None => own,
+        };
+        let path = self.data.path_data.iter().flatten();
+        let moved = path.map(|(_, at)| *at).fold(self.start_time, f64::max);
+        let joined = own || self.start_time as u64 >= alert.started().unwrap_or_default();
+        let stays = is_person(&self.label) || self.data.max_severity.is_none();
+        self.camera == alert.camera
+            && self.end_time.is_none()
+            && counts
+            && (moved as u64 >= since || (joined && stays))
+    }
+}
+
+#[derive(Deserialize)]
+struct Known {
+    id: String,
+}
+
+pub async fn left(
+    client: &reqwest::Client,
+    base: &str,
+    going_on: &[ReviewEvent],
+    since: u64,
+) -> Result<BTreeSet<String>, FrigateError> {
+    let earlier = |alert: &&ReviewEvent| alert.started().is_some_and(|began| began < since);
+    let earlier: Vec<&ReviewEvent> = going_on.iter().filter(earlier).collect();
+    if earlier.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    let broken = |err: serde_json::Error| FrigateError::Parse(err.to_string());
+    let cameras: Vec<&str> = earlier.iter().map(|alert| alert.camera.as_str()).collect();
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("cameras", &cameras.join(","))
+        .append_pair("in_progress", "1")
+        .append_pair("include_thumbnails", "0")
+        .append_pair("limit", "500")
+        .finish();
+    let found = get(client, base, &format!("/api/events?{query}")).await?;
+    let found: Vec<serde_json::Value> = serde_json::from_str(&found).map_err(broken)?;
+    let tracked: Vec<TrackItem> = found
+        .into_iter()
+        .filter_map(|item| serde_json::from_value(item).ok())
+        .collect();
+    let mut left = BTreeSet::new();
+    for alert in earlier {
+        if alert.detections.is_empty() || tracked.iter().any(|item| item.is_in(alert, since)) {
+            continue;
+        }
+        let ids = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("ids", &alert.detections.join(","))
+            .finish();
+        let known = get(client, base, &format!("/api/event_ids?{ids}")).await?;
+        let known: Vec<Known> = serde_json::from_str(&known).map_err(broken)?;
+        let is_known = |id: &String| known.iter().any(|one| one.id == *id);
+        if alert.detections.iter().all(is_known) {
+            left.insert(alert.id.clone());
+        }
+    }
+    Ok(left)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

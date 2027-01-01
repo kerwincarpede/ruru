@@ -1,4 +1,9 @@
-use std::{collections::BTreeMap, fs, sync::Arc, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    sync::Arc,
+    time::Duration,
+};
 
 use rumqttc::{
     AsyncClient, Event as MqttEvent, LastWill, Outgoing as Sent, Packet, Publish, QoS,
@@ -58,6 +63,7 @@ const CAUGHT_UP: u64 = 120;
 const CATCH_UP_RETRY: Duration = Duration::from_secs(2);
 const CATCH_UP_RETRY_MOST: Duration = Duration::from_secs(30);
 const CATCH_UP_QUIET_TRIES: u32 = 3;
+const LOOK_AGAIN: Duration = Duration::from_secs(5);
 
 pub enum Event {
     Home(u64, Heard),
@@ -71,7 +77,7 @@ pub enum Event {
     Checked(u64, Box<Checked>),
     Layout(u64, Result<Layout, String>),
     Review(String, bool),
-    GoingOn(u64, Result<Vec<ReviewEvent>, String>),
+    GoingOn(u64, Result<GoingOn, String>),
     History(String, Result<Vec<PastReview>, String>, Vec<Track>),
     Drafted(u64, Progress),
     Written(u64, Box<Written>),
@@ -148,10 +154,16 @@ struct Filming {
     task: JoinHandle<()>,
 }
 
+pub struct GoingOn {
+    alerts: Vec<ReviewEvent>,
+    left: BTreeSet<String>,
+}
+
 #[derive(Default)]
 struct CatchUp {
     due: Option<Instant>,
     failed: u32,
+    again: bool,
     asking: Option<(u64, JoinHandle<()>)>,
 }
 
@@ -168,6 +180,7 @@ impl CatchUp {
         Self {
             due: Some(Instant::now()),
             failed: 0,
+            again: false,
             asking: None,
         }
     }
@@ -1267,27 +1280,49 @@ impl Agent {
         self.generation += 1;
         let sequence = self.generation;
         let (http, events) = (self.http.clone(), self.events.clone());
+        let since = self.memory.analysis_since;
+        let since = since.filter(|_| !self.config.ai.chosen());
         let task = async_runtime::spawn(async move {
-            let found = frigate::going_on(&http, &base, now).await;
-            let found = found.map_err(|err| err.to_string());
+            let found = async {
+                let alerts = frigate::going_on(&http, &base, now).await?;
+                let left = match since {
+                    Some(since) => frigate::left(&http, &base, &alerts, since).await?,
+                    None => BTreeSet::new(),
+                };
+                Ok(GoingOn { alerts, left })
+            };
+            let found = found
+                .await
+                .map_err(|err: crate::frigate::FrigateError| err.to_string());
             let _ = events.send(Event::GoingOn(sequence, found));
         });
         self.catch_up.due = None;
         self.catch_up.asking = Some((sequence, task));
     }
 
-    fn caught_up(&mut self, result: Result<Vec<ReviewEvent>, String>) {
+    fn caught_up(&mut self, result: Result<GoingOn, String>) {
         self.catch_up.asking = None;
         let now = now();
         match result {
             Ok(found) => {
+                let reach = if self.catch_up.again {
+                    LOOK_AGAIN.as_secs()
+                } else {
+                    CAUGHT_UP
+                };
                 self.catch_up = CatchUp::default();
                 self.fault("alerts", None);
                 let since = self.on_guard_since().unwrap_or_default();
-                self.engine.since = since.max(now.saturating_sub(CAUGHT_UP));
-                for event in found {
+                self.engine.since = since.max(now.saturating_sub(reach));
+                for event in found.alerts {
                     self.engine.notice(&event, now);
-                    if self.takes(&event) {
+                    if !self.takes(&event) {
+                        continue;
+                    }
+                    if found.left.contains(&event.id) && !self.engine.knows_review(&event.id) {
+                        self.catch_up.due = Some(Instant::now() + LOOK_AGAIN);
+                        self.catch_up.again = true;
+                    } else {
                         self.engine.review(event, now, || Store::new_id(now));
                     }
                 }
@@ -3969,7 +4004,13 @@ mod tests {
     }
 
     fn answer_with(agent: &mut Agent, sequence: u64, found: &[ReviewEvent]) {
-        agent.handle(Event::GoingOn(sequence, Ok(found.to_vec())));
+        agent.handle(Event::GoingOn(
+            sequence,
+            Ok(GoingOn {
+                alerts: found.to_vec(),
+                left: BTreeSet::new(),
+            }),
+        ));
     }
 
     fn arm(agent: &mut Agent, state: &str) {
@@ -4217,6 +4258,190 @@ mod tests {
             .await;
             agent.abort();
         });
+    }
+
+    fn open_alert(id: &str, began: u64, detections: &[&str]) -> serde_json::Value {
+        json!({
+            "id": id, "camera": "gate", "start_time": began, "end_time": null,
+            "severity": "alert",
+            "data": { "objects": ["person"], "detections": detections },
+        })
+    }
+
+    fn tracked(id: &str, label: &str, began: u64, moved: u64) -> serde_json::Value {
+        json!({
+            "id": id, "camera": "gate", "label": label, "start_time": began, "end_time": null,
+            "data": { "max_severity": "alert", "path_data": [[[0.5, 0.5], moved]] },
+        })
+    }
+
+    type Going = Arc<std::sync::Mutex<(Vec<serde_json::Value>, Vec<serde_json::Value>)>>;
+
+    async fn frigate_with(going: &Going) -> (String, UnboundedReceiver<String>) {
+        let going = going.clone();
+        server(move |line| {
+            let (alerts, tracked) = going.lock().unwrap().clone();
+            let found = if line.contains("/api/review?") {
+                alerts
+            } else if line.contains("/api/event_ids?") {
+                let asked = line.split("ids=").nth(1).unwrap();
+                let known = asked.split_whitespace().next().unwrap().split("%2C");
+                let known = known.filter(|id| !id.contains("unsaved"));
+                known.map(|id| json!({ "id": id })).collect()
+            } else if line.contains("/api/events?") && line.contains("in_progress=1") {
+                tracked
+            } else {
+                Vec::new()
+            };
+            serde_json::Value::from(found).to_string().into_bytes()
+        })
+        .await
+    }
+
+    async fn look_again(agent: &mut Agent, events: &mut UnboundedReceiver<Event>) -> bool {
+        if agent.catch_up.due.is_none() {
+            return false;
+        }
+        agent.catch_up.due = Some(Instant::now());
+        agent.ask_what_goes_on(now());
+        loop {
+            let event = within("Frigate's answer", events.recv()).await;
+            let answer = matches!(event, Event::GoingOn(..));
+            agent.handle(event);
+            if answer {
+                return true;
+            }
+        }
+    }
+
+    async fn leaving(
+        going: &Going,
+        by_alarm: bool,
+        dir: &TestDir,
+    ) -> (Agent, UnboundedReceiver<Event>) {
+        let (base, _) = frigate_with(going).await;
+        let (mut agent, events) = guarding(dir);
+        agent.config.ai = crate::security::ai::Ai::default();
+        agent.config.frigate_url = Some(base);
+        agent.change_controls(|controls| controls.analysis = false);
+        if by_alarm {
+            arm(&mut agent, "armed_away");
+        }
+        agent.change_controls(|controls| controls.analysis = true);
+        (agent, events)
+    }
+
+    #[tokio::test]
+    async fn without_an_ai_an_alert_nobody_is_in_any_more_waits_for_someone() {
+        for by_alarm in [true, false] {
+            let dir = TestDir::new();
+            let began = now() - 60;
+            let id = format!("{began}.5-a");
+            let parked = tracked("car", "car", began - 90_000, began + 10);
+            let alerts = vec![open_alert(&id, began, &["owner", "car"])];
+            let going = Going::default();
+            *going.lock().unwrap() = (alerts.clone(), vec![parked.clone()]);
+            let (mut agent, mut events) = leaving(&going, by_alarm, &dir).await;
+            agent.remember(Memory {
+                analysis_since: Some(began + 20),
+                armed_since: agent.memory.armed_since.map(|_| began + 20),
+                ..agent.memory.clone()
+            });
+            for _ in 0..3 {
+                assert!(
+                    look_again(&mut agent, &mut events).await,
+                    "it keeps looking"
+                );
+                assert!(agent.engine.open().is_none(), "the owner has gone");
+            }
+            let wait = agent.catch_up.due.unwrap() - Instant::now();
+            assert!(wait > Duration::from_secs(3) && wait <= Duration::from_secs(5));
+
+            let thief = tracked("thief", "person", now(), now());
+            going.lock().unwrap().1 = vec![parked.clone(), thief];
+            assert!(look_again(&mut agent, &mut events).await);
+            let incident = agent.engine.open().expect("someone came");
+            assert_eq!(incident.cameras, ["gate"]);
+            assert!(incident.reviews[&id].started + 6 >= now(), "only just");
+            assert!(!look_again(&mut agent, &mut events).await, "it is taken");
+        }
+    }
+
+    #[tokio::test]
+    async fn without_an_ai_it_stops_looking_when_the_alert_ends_or_the_guard_does() {
+        let dir = TestDir::new();
+        let began = now() - 60;
+        let id = format!("{began}.5-a");
+        let going = Going::default();
+        going.lock().unwrap().0 = vec![open_alert(&id, began, &["owner"])];
+        let (mut agent, mut events) = leaving(&going, false, &dir).await;
+        assert!(look_again(&mut agent, &mut events).await);
+        agent.change_controls(|controls| controls.analysis = false);
+        agent.ask_what_goes_on(now());
+        assert!(agent.catch_up.due.is_none() && agent.catch_up.asking.is_none());
+
+        agent.change_controls(|controls| controls.analysis = true);
+        assert!(look_again(&mut agent, &mut events).await);
+        going.lock().unwrap().0.clear();
+        assert!(look_again(&mut agent, &mut events).await);
+        assert!(!look_again(&mut agent, &mut events).await, "it ended");
+        assert!(agent.engine.open().is_none());
+
+        going.lock().unwrap().0 = vec![open_alert(&id, began, &["owner"])];
+        agent.catch_up = CatchUp::now();
+        assert!(look_again(&mut agent, &mut events).await);
+        agent.input(alert(&id, "gate", "person"));
+        assert!(agent.engine.open().is_some(), "Frigate says there is more");
+    }
+
+    #[tokio::test]
+    async fn without_an_ai_an_open_alert_counts_when_someone_is_or_may_be_there() {
+        let now = now();
+        let (began, before) = (now - 60, now - 30);
+        let id = format!("{began}.5-a");
+        let person = tracked("there", "person", began, before);
+        let drives = tracked("car", "car", began - 90_000, now + 1);
+        let parks = tracked("car", "car", began, before);
+        let mut low = tracked("new", "person", now, now);
+        low["data"]["max_severity"] = "detection".into();
+        let statue = tracked("statue", "person", began - 90_000, began - 80_000);
+        for (what, detections, tracked, counts) in [
+            (
+                "someone who stays",
+                vec!["there"],
+                vec![person.clone()],
+                true,
+            ),
+            ("someone who joined", vec!["owner"], vec![person], true),
+            ("a car that drives", vec!["owner"], vec![drives], true),
+            ("a car that was parked", vec!["car"], vec![parks], false),
+            (
+                "someone past the alert zone",
+                vec!["owner"],
+                vec![low],
+                false,
+            ),
+            ("a statue", vec!["owner"], vec![statue], false),
+            ("not saved by Frigate", vec!["unsaved"], vec![], true),
+            ("no objects at all", vec![], vec![], true),
+        ] {
+            let dir = TestDir::new();
+            let going = Going::default();
+            *going.lock().unwrap() = (vec![open_alert(&id, began, &detections)], tracked);
+            let (mut agent, mut events) = leaving(&going, false, &dir).await;
+            assert!(look_again(&mut agent, &mut events).await);
+            assert_eq!(agent.engine.open().is_some(), counts, "{what}");
+        }
+        let dir = TestDir::new();
+        let going = Going::default();
+        going.lock().unwrap().0 = vec![open_alert(&id, began, &["gone"])];
+        let (mut agent, mut events) = leaving(&going, false, &dir).await;
+        agent.remember(Memory {
+            analysis_since: Some(began - 10),
+            ..agent.memory.clone()
+        });
+        assert!(look_again(&mut agent, &mut events).await);
+        assert!(agent.engine.open().is_some(), "it began on guard");
     }
 
     #[test]
