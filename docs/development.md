@@ -25,7 +25,8 @@ Ruru is built with Rust and [Tauri 2](https://tauri.app/), with a React + TypeSc
 
    ```sh
    sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
-     librsvg2-dev libxdo-dev libssl-dev patchelf build-essential curl wget file
+     librsvg2-dev libxdo-dev libssl-dev patchelf build-essential curl wget file \
+     gstreamer1.0-libav
    ```
 
 3. Install the frontend dependencies from the repository root, which is an npm workspace over `src/*`:
@@ -77,6 +78,7 @@ npm run tauri build
 ### Playback on Linux
 
 - **WebRTC:** WebKitGTK ships with it turned off, so Ruru turns it on for the main window at startup (`src-tauri/src/webview.rs`). Most distributions, Ubuntu and Debian among them, build WebKitGTK without it, so there tiles play over MSE.
+- **H.264 decoder:** WebKitGTK plays only what GStreamer can decode. The `.deb` and `.rpm` recommend the package with a decoder, in `tauri.linux.conf.json`. Never move it to `depends`: the updater runs `dpkg -i`, which fails when a dependency is missing. Fedora's `gstreamer1-plugin-libav` does not decode H.264, so the `.rpm` names `gstreamer1-plugin-openh264` for Fedora and `gstreamer-plugins-bad` for openSUSE. When the webview plays no codec at all, the wall shows the command from `src-tauri/src/decoder.rs`. GStreamer looks for plugins once, so Ruru must restart after the install.
 - **Never change `playbackRate`.** WebKitGTK does a flushing seek for it, which restarts the decoder and blanks or repeats frames.
 - **Late frames:** a hardware H.264 decoder holds each frame back until its picture buffer is full. The player reads that depth from the stream's init segment and stays far enough behind the newest frame.
 - **DMABuf sink off:** Ruru sets `WEBKIT_GST_DMABUF_SINK_DISABLED=1` before anything else starts, because that sink lets a hardware decoder reuse a frame that is still on screen ([WebKit bug 253807](https://bugs.webkit.org/show_bug.cgi?id=253807)). Set the variable yourself, such as to `0`, and Ruru leaves it alone.
@@ -233,6 +235,12 @@ Ordinary pull requests link the native app with `tauri build --no-bundle` and pr
 - a `package.json`, `package-lock.json`, `.cargo/` or `.gitattributes`
 
 A packaging build runs `tauri-action` and uploads the `.deb`, `.rpm` and `.AppImage` as one `ruru-installers` artifact.
+
+The AppImage finds GStreamer plugins only inside itself. Tauri's `bundleMediaFramework` copies every plugin that is installed on the build machine, so the Build job installs `gstreamer1.0-libav`, which has the H.264 decoder. The decoder also needs `libasound.so.2`, which linuxdeploy leaves out because most desktops have it, so `tauri.linux.conf.json` adds it. [`.github/scripts/check_playback.py`](../.github/scripts/check_playback.py) then starts the AppImage in an Ubuntu container without GStreamer, against a stand-in Frigate that sends a test pattern, and fails the job unless the pattern appears on the screen. A release publishes only after that. To run it yourself, with Docker and `ffmpeg` installed:
+
+```sh
+python3 .github/scripts/check_playback.py path/to/Ruru.AppImage
+```
 
 To force packaging for any branch, run the workflow by hand from **Actions** on GitHub, or:
 

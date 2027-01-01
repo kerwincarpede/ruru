@@ -2,6 +2,7 @@ use serde::Serialize;
 use tauri::Manager;
 
 mod attempts;
+mod decoder;
 mod display;
 mod frigate;
 pub mod host_controls;
@@ -62,6 +63,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             app_info,
+            decoder::decoder_command,
             update::fake_update,
             update::check_update,
             update::install_update,
