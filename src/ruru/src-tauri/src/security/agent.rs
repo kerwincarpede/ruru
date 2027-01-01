@@ -2057,6 +2057,7 @@ impl Agent {
             self.fault("ai", None);
             return;
         }
+        self.checks.since = self.on_guard_since();
         for check in self.due(now) {
             let started = if check.alarm {
                 self.start_alarm_check(check, now)
@@ -2175,9 +2176,16 @@ impl Agent {
                 (seen, own)
             }
             Subject::Scan { cameras, .. } => {
-                let earlier = assess::choose(&incident, |still| {
-                    cameras.contains(&still.camera) && since.is_none_or(|at| still.shows >= at)
-                });
+                let wanted = |still: &Still| {
+                    cameras.contains(&still.camera)
+                        && since.is_none_or(|at| still.shows >= at)
+                        && now < still.shows + RECENT
+                };
+                let earlier = if check.more.is_empty() {
+                    assess::choose(&incident, wanted)
+                } else {
+                    assess::choose_more(&incident, &check.more, wanted)
+                };
                 (Seen::default(), earlier)
             }
         };
@@ -3056,6 +3064,11 @@ mod tests {
             config.ai = home_config().ai;
             config.ai.url = ai;
             stand.files.save_config(&config).unwrap();
+            let memory = Memory {
+                analysis_since: Some(now() - 3600),
+                ..Memory::default()
+            };
+            stand.files.save_memory(&memory).unwrap();
             let agent = tokio::spawn(serve(stand.files.clone()));
             stand.hear("cameras/attributes", "\"near\"").await;
             stand.hear("availability", "online").await;
@@ -4108,6 +4121,54 @@ mod tests {
                 return (check, stills);
             }
         }
+    }
+
+    #[tokio::test]
+    async fn someone_from_long_before_a_request_is_told_but_detects_nobody() {
+        let dir = TestDir::new();
+        let (mut agent, mut events) = guarding(&dir);
+        let (base, _) = server(|_| JPEG.into()).await;
+        let answers = ["no", "yes"].map(|person| {
+            let answer = crate::security::testing::answer(person, "low").to_string();
+            json!({ "choices": [{ "message": { "content": answer } }] }).to_string()
+        });
+        let asked = std::cell::Cell::new(0);
+        let (ai, _) = server(move |_| {
+            asked.set(asked.get() + 1);
+            answers[usize::from(asked.get() > 1)].clone().into_bytes()
+        })
+        .await;
+        agent.config.frigate_url = Some(base);
+        agent.config.ai.url = ai;
+        agent.remember(Memory {
+            analysis_since: Some(now() - 7200),
+            ..agent.memory.clone()
+        });
+        agent.layout = Some(Layout {
+            cameras: vec!["gate".into()],
+            ..Layout::default()
+        });
+        let begun = now();
+        agent.request(&Request {
+            cameras: vec!["gate".into()],
+            minutes: 30,
+            ..request("Gate beam")
+        });
+        agent.save();
+        while agent.engine.open().unwrap().stills.len() < 4 {
+            agent.start_fetch();
+            let event = within("a picture", events.recv()).await;
+            agent.handle(event);
+        }
+        let oldest = |stills: &[Still]| stills.iter().map(|still| still.shows).min().unwrap();
+        let (_, first) = taken(&mut agent, &mut events, now()).await;
+        assert!(oldest(&first) + 540 > begun, "only what is recent");
+        let (_, second) = taken(&mut agent, &mut events, now()).await;
+        assert!(oldest(&second) + 1795 < begun, "once more, with the rest");
+        let incident = agent.engine.open().unwrap();
+        assert!(incident.confirmed, "it is told");
+        assert!(!detected(&agent, now()), "they left long ago");
+        assert!(agent.due(now() + 100).is_empty());
     }
 
     #[tokio::test]

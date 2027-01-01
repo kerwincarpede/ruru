@@ -11,6 +11,7 @@ use super::report::Report;
 use super::wire::Request;
 use super::{
     AlarmSensor, Assessment, StartedKind, Threat,
+    checks::RECENT,
     home::{Change, Home, remember},
     spoken::{self, Announcement, Spoken},
 };
@@ -86,6 +87,10 @@ impl Shot {
     fn is_retried(&self) -> bool {
         self.lead_up
             .is_some_and(|lead_up| lead_up.next + LEAD_UP_WAIT > lead_up.until)
+    }
+
+    fn is_recorded(&self) -> bool {
+        self.at.is_some() && self.lead_up.is_none() && self.closeup.is_none()
     }
 
     fn is_ready(&self, now: u64) -> bool {
@@ -224,6 +229,12 @@ impl Response {
     }
 }
 
+#[derive(Debug, Default)]
+pub struct Unasked {
+    pub lead_up: Vec<Still>,
+    pub last_minutes: Vec<Still>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Asked {
     pub at: u64,
@@ -242,6 +253,21 @@ pub struct Asked {
 }
 
 impl Asked {
+    fn looks_back(&self) -> impl Iterator<Item = u64> {
+        let window = u64::from(self.minutes) * 60;
+        let most = if window <= RECENT + 60 {
+            RECENT - 60
+        } else {
+            window
+        };
+        let back = if window == 0 { 0 } else { STILLS_A_LOOK - 1 };
+        let at = self.at;
+        (1..=back).map(move |step| {
+            let ago = window * step / (STILLS_A_LOOK - 1);
+            at.saturating_sub(ago.min(most))
+        })
+    }
+
     pub fn what(&self) -> String {
         if self.minutes == 0 {
             self.reason.clone()
@@ -551,6 +577,13 @@ impl Incident {
 
     pub fn pictures_are_in(&self, now: u64) -> bool {
         let looked = self.joined.values().copied().fold(self.last_look, u64::max);
+        let looked = self.requests.iter().fold(looked, |looked, asked| {
+            if asked.at > looked + PICTURE_WAIT {
+                asked.at
+            } else {
+                looked
+            }
+        });
         self.shots.iter().all(Shot::is_retried) || now >= looked + PICTURE_WAIT
     }
 
@@ -570,25 +603,34 @@ impl Incident {
         }
     }
 
-    pub fn has_new_lead_up(&self, cameras: &[String]) -> bool {
-        let waiting = |shot: &Shot| shot.lead_up.is_some() && cameras.contains(&shot.camera);
-        if self.shots.iter().any(waiting) {
-            return false;
-        }
-        let asked: HashSet<&str> = self
-            .assessments
-            .iter()
-            .flat_map(|assessed| &assessed.stills)
-            .map(|still| still.token.as_str())
-            .collect();
-        self.stills.iter().any(|still| {
-            cameras.contains(&still.camera)
-                && !asked.contains(still.token.as_str())
-                && self
-                    .requests
-                    .iter()
-                    .any(|asked| asked.lead_up == Some(still.shows))
+    pub fn is_from_before_a_request(&self, still: &Still) -> bool {
+        self.requests.iter().any(|asked| {
+            asked.cameras.contains(&still.camera) && asked.looks_back().any(|at| at == still.shows)
         })
+    }
+
+    pub fn unasked_pictures(&self, cameras: &[String], near: bool, until: u64) -> Unasked {
+        let awaited = |shot: &Shot| {
+            cameras.contains(&shot.camera) && (shot.is_recorded() || near && shot.lead_up.is_some())
+        };
+        if self.shots.iter().any(awaited) {
+            return Unasked::default();
+        }
+        let requests = self.requests.iter().filter(|asked| asked.at <= until);
+        let requests: Vec<&Asked> = requests.collect();
+        let mut unasked = Unasked::default();
+        for still in &self.stills {
+            if !cameras.contains(&still.camera) || self.is_asked(still) {
+                continue;
+            }
+            let back = |asked: &&Asked| asked.looks_back().any(|at| at == still.shows);
+            if near && requests.iter().any(|a| a.lead_up == Some(still.shows)) {
+                unasked.lead_up.push(still.clone());
+            } else if requests.iter().any(back) {
+                unasked.last_minutes.push(still.clone());
+            }
+        }
+        unasked
     }
 
     pub fn remember(&mut self, changes: Vec<Change>) -> bool {
@@ -1248,25 +1290,25 @@ impl Engine {
         if incident.reasons.last() != Some(&request.reason) && incident.reasons.len() < 32 {
             incident.reasons.push(request.reason.clone());
         }
-        let asked = Asked {
+        let mut asked = Asked {
             at: now,
             minutes: request.minutes,
             reason: request.reason.clone(),
             near: near.clone(),
             lead_up: (lead > 0).then(|| now.saturating_sub(lead)),
             cameras: cameras.to_vec(),
-            own_message: request.minutes > 0
-                && !incident.is_repeated(&request.reason, cameras, now),
+            own_message: false,
             answered: false,
         };
+        let back: Vec<u64> = asked.looks_back().collect();
+        asked.own_message =
+            request.minutes > 0 && !incident.is_repeated(&request.reason, cameras, now);
         if asked.own_message {
             incident.untold.push(asked.clone());
         }
         if incident.requests.len() < 32 || asked.own_message {
             incident.requests.push(asked);
         }
-        let window = u64::from(request.minutes) * 60;
-        let back = STILLS_A_LOOK - 1;
         for camera in nearest_first(cameras, &near) {
             incident.join(camera, now);
             if !incident.cameras.contains(camera) {
@@ -1274,17 +1316,12 @@ impl Engine {
             }
             incident.look(camera);
             incident.look_before(camera, now, lead, now);
-            if window == 0
-                || incident.shots.iter().any(|shot| {
-                    shot.at.is_some() && shot.lead_up.is_none() && shot.camera == *camera
-                })
-            {
+            let mut waiting = incident.shots.iter().filter(|shot| shot.is_recorded());
+            if waiting.any(|shot| shot.camera == *camera) {
                 continue;
             }
-            incident.shots.extend(
-                (1..=back)
-                    .map(|step| Shot::recorded(camera, now.saturating_sub(window * step / back))),
-            );
+            let shots = back.iter().map(|at| Shot::recorded(camera, *at));
+            incident.shots.extend(shots);
         }
     }
 
@@ -1686,7 +1723,7 @@ pub(super) mod tests {
             .filter(|shot| shot.camera == "front_door")
             .filter_map(|shot| shot.at)
             .collect();
-        assert_eq!(front, [9800, 9600, 9400]);
+        assert_eq!(front, [9800, 9600, 9520]);
         engine.tick(10_001, &me());
         let first = deliver(&mut engine, 10_001);
         assert_eq!(first[0].title, "Gate beam");

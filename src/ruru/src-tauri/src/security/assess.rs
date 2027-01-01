@@ -21,6 +21,7 @@ use crate::{host_controls::write_private, mqtt::discovery::camera_label};
 pub const AN_HOUR: usize = 30;
 pub const ALARM_AN_HOUR: usize = 60;
 const MAX_PICTURES: usize = 6;
+const MORE_PICTURES: usize = 12;
 const MAX_TEXT: usize = 4000;
 const MAX_ANSWER: usize = 600;
 pub const MAX_TITLE: usize = 70;
@@ -280,7 +281,7 @@ pub(super) fn local(at: u64, format: &str) -> String {
         .unwrap_or_default()
 }
 
-pub fn choose(incident: &Incident, wanted: impl Fn(&Still) -> bool) -> Vec<Still> {
+pub fn nearest(incident: &Incident, most: usize, wanted: impl Fn(&Still) -> bool) -> Vec<Still> {
     let asked = incident.requests.last().map_or(u64::MAX, |asked| asked.at);
     let mut nearest: Vec<&Still> = incident.stills.iter().filter(|s| wanted(s)).collect();
     nearest.sort_by_key(|still| still.shows.abs_diff(asked));
@@ -293,11 +294,33 @@ pub fn choose(incident: &Incident, wanted: impl Fn(&Still) -> bool) -> Vec<Still
         ranked.push((round, still));
     }
     ranked.sort_by_key(|(round, _)| *round);
-    let mut chosen: Vec<Still> = ranked
-        .into_iter()
-        .take(MAX_PICTURES)
-        .map(|(_, still)| still.clone())
-        .collect();
+    let ranked = ranked.into_iter().take(most);
+    let mut chosen: Vec<Still> = ranked.map(|(_, still)| still.clone()).collect();
+    chosen.sort_by_key(|still| still.shows);
+    chosen
+}
+
+pub fn choose(incident: &Incident, wanted: impl Fn(&Still) -> bool) -> Vec<Still> {
+    let before = |still: &Still| wanted(still) && incident.is_from_before_a_request(still);
+    let others = |still: &Still| wanted(still) && !incident.is_from_before_a_request(still);
+    let kept = nearest(incident, MAX_PICTURES / 2, before).len();
+    let mut chosen = nearest(incident, MAX_PICTURES - kept, others);
+    chosen.extend(nearest(incident, MAX_PICTURES - chosen.len(), before));
+    chosen.sort_by_key(|still| still.shows);
+    chosen
+}
+
+pub fn choose_more(
+    incident: &Incident,
+    more: &[Still],
+    wanted: impl Fn(&Still) -> bool,
+) -> Vec<Still> {
+    let new = |still: &Still| more.contains(still);
+    let mut chosen = nearest(incident, MORE_PICTURES, new);
+    let room = MAX_PICTURES.saturating_sub(chosen.len());
+    chosen.extend(nearest(incident, room, |still| {
+        wanted(still) && !new(still)
+    }));
     chosen.sort_by_key(|still| still.shows);
     chosen
 }
@@ -736,6 +759,28 @@ mod tests {
             ],
             "the nearest to the request"
         );
+    }
+
+    #[test]
+    fn a_request_s_pictures_of_the_last_minutes_have_a_place_of_their_own() {
+        let cameras = ["back", "door", "gate", "yard"].map(String::from);
+        let mut engine = crate::security::incident::Engine::default();
+        let asked = crate::security::wire::Request {
+            minutes: 5,
+            ..crate::security::testing::request("Gate beam")
+        };
+        engine.request(&cameras, &asked, 1000, || "a".into());
+        let incident = engine.get_mut("a").unwrap();
+        for camera in &cameras {
+            for at in [1000, 995, 900, 800, 700] {
+                incident.stills.push(still(camera, at));
+            }
+        }
+        let chosen = choose(engine.open().unwrap(), |_| true);
+        assert_eq!(chosen.len(), 6);
+        let back = chosen.iter().filter(|still| still.shows <= 900);
+        let back: std::collections::BTreeSet<_> = back.map(|still| &still.camera).collect();
+        assert_eq!(back.len(), 3, "of three cameras");
     }
 
     #[test]
