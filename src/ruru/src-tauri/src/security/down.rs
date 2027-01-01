@@ -48,15 +48,18 @@ impl Down {
         if room {
             self.troubles.remove(&Trouble::Limit);
         }
+        let mut forgotten = false;
         self.unseen.retain(|name, at| {
             let seen = |still: &Still| still.camera == *name && still.shows >= *at;
-            now < *at + FORGOTTEN && !stills.iter().any(seen)
+            let waits = !stills.iter().any(seen);
+            forgotten |= waits && now >= *at + FORGOTTEN;
+            waits && now < *at + FORGOTTEN
         });
         self.others_work = !self.unseen.is_empty();
         if self.unseen.is_empty() {
             self.troubles.remove(&Trouble::Pictures);
         }
-        self.troubles.is_empty()
+        self.troubles.is_empty() && !forgotten
     }
 }
 
@@ -99,7 +102,12 @@ mod tests {
         let mut down = Down::default();
         down.failed(Trouble::Pictures, &names(&["gate", "yard"]), 100);
         assert!(!down.checked(&[still("gate", 200)], true, 200));
-        assert!(down.checked(&[still("gate", 3700)], true, 3700));
+        assert!(
+            !down.checked(&[still("gate", 3700)], true, 3700),
+            "the yard gave nothing"
+        );
+        assert_eq!(down, Down::default());
+        assert!(down.failed(Trouble::Pictures, &names(&["yard"]), 3800));
     }
 
     #[test]
