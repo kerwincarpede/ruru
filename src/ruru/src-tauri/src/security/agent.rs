@@ -1183,7 +1183,7 @@ impl Agent {
                 self.fault("pictures", None);
                 let confirmed = assessed.result.confirmed();
                 self.checks.answered(check, confirmed, now);
-                if confirmed && self.on_guard() && self.checks.is_current(check) {
+                if confirmed && self.on_guard() && self.checks.counts(check, now) {
                     let cameras = shown_on(check, &assessed);
                     if self.guards(&cameras) {
                         self.threaten(check, &cameras, &assessed, now);
@@ -3996,6 +3996,32 @@ mod tests {
         assert!(agent.armed(), "the last known state counts after a restart");
         let (agent, _events) = guarding(&TestDir::new());
         assert!(!agent.armed(), "with none, it is not armed");
+    }
+
+    #[test]
+    fn a_late_answer_about_someone_who_left_ten_minutes_ago_detects_nobody() {
+        for (answer, detects) in [(595, true), (605, false)] {
+            let dir = TestDir::new();
+            let (mut agent, _events) = guarding(&dir);
+            agent.heard_home(alarm("armed_away"));
+            agent.input(alert("1.a", "gate", "person"));
+            let at = now();
+            let check = next_check(&mut agent, at);
+            let failed = Checked {
+                result: Err(Failure::Ai("It took too long.".into())),
+                package: Some(Arc::new(Package {
+                    stills: Vec::new(),
+                    evidence: String::new(),
+                })),
+            };
+            agent.checked(&check, failed, at + 5);
+            let again = next_check(&mut agent, at + 590);
+            assert!(again.package.is_some());
+            let late = at + answer;
+            agent.checked(&again, answered(super::super::Seen::Yes), late);
+            assert_eq!(detected(&agent, late), detects, "after {answer} seconds");
+            assert!(!agent.due(late + 5).is_empty() || detects, "looks again");
+        }
     }
 
     fn going_on(id: &str, camera: &str) -> ReviewEvent {

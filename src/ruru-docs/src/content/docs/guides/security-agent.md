@@ -91,7 +91,7 @@ Run Ollama on another computer. On the one that shows the wall, its work is outs
 - One question at a time, and at most 30 in any hour. Reports, the [second AI](#a-second-ai-checks-it)'s check of each, an [AI cut](/ruru/guides/remote-access/#let-an-ai-cut-the-video), **Test** and **Try on a past incident** count too. Settings and Home Assistant show the last hour's count. Checks for your alarm are [faster and counted apart](#check-the-cameras-for-your-alarm).
 - Home Assistant gets every result.
 
-When the AI fails, takes longer than 60 seconds, gives an answer Ruru cannot use, or the hour's limit is reached, the result is **Not assessed**, with the reason, in Home Assistant and in Ruru. It is never sent as a message. Ruru asks again a minute later with the same pictures, for up to 10 minutes. **Not assessed** never means it is safe.
+When the AI fails, takes longer than 60 seconds, gives an answer Ruru cannot use, or the hour's limit is reached, the result is **Not assessed**, with the reason, in Home Assistant and in Ruru. It is never sent as a message. Ruru asks again a minute later with the same pictures, for up to 10 minutes. If Frigate still sees something then, it takes new ones. **Not assessed** never means it is safe.
 
 ### What is confirmed
 
@@ -178,7 +178,7 @@ While the alarm is on:
 
 - **Every alert about a person or vehicle** on those cameras is checked, even with **Incident analysis** off. An answer usually takes 6 to 9 seconds, and Ruru waits for a slow one.
 - **After "no" or "unclear"** it checks again 5 seconds later with new pictures, for as long as Frigate still sees something. After a confirmation it checks again within 45 seconds, sooner when the AI is slow, so that **Threat detected** stays on while someone is there.
-- **When the AI fails** it asks again with the same pictures after 5 seconds, then less often, for up to 10 minutes. One message, with sound, says that the AI cannot check the cameras, and a silent one says when it answers again.
+- **When the AI fails** it asks again with the same pictures after 5 seconds, then less often, for up to 10 minutes. After that it takes new pictures if Frigate still sees something. An answer about pictures older than that does not turn **Threat detected** on. One message, with sound, says that the AI cannot check the cameras, and a silent one says when it answers again.
 - **At most 60 checks an hour**, repeats included. They do not use up the 30 other assessments.
 
 **Threat detected** stays on for 60 seconds after the last confirmation, and turns off at once when the alarm is turned off, or **Incident analysis** is turned off with the alarm off or not chosen. When the alarm or **Incident analysis** turns on, it takes a new confirmation, and pictures from before that do not count, so whoever was seen leaving does not set it off. Someone who is still in view does count. It is off after a restart, and unavailable without an AI chosen.

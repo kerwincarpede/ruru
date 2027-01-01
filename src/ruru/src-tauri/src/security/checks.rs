@@ -31,6 +31,7 @@ pub struct Check {
     pub first: bool,
     pub period: u64,
     pub package: Option<Arc<Package>>,
+    begun: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,7 +122,7 @@ impl Checks {
                 && (watch.is_due(now, false, *alarm)
                     || (watch.may_look_twice() && incident.has_new_lead_up(cameras)))
             {
-                let check = self.check(subject, *alarm);
+                let check = self.check(subject, *alarm, now);
                 due.push((*alarm, watch.begun, watch.order, check));
             }
         }
@@ -142,14 +143,14 @@ impl Checks {
             };
             if is_due {
                 let begun = watch.map_or(0, |watch| watch.begun);
-                due.push((alarm, begun, usize::MAX, self.check(&subject, alarm)));
+                due.push((alarm, begun, usize::MAX, self.check(&subject, alarm, now)));
             }
         }
         due.sort_by_key(|(alarm, begun, order, _)| (!alarm, *begun, *order));
         due.into_iter().map(|(.., check)| check).collect()
     }
 
-    fn check(&self, subject: &Subject, alarm: bool) -> Check {
+    fn check(&self, subject: &Subject, alarm: bool, now: u64) -> Check {
         let watch = self.watches.get(subject);
         Check {
             incident: self.incident.clone(),
@@ -157,7 +158,8 @@ impl Checks {
             alarm,
             first: watch.is_none_or(|watch| watch.begun == 0),
             period: self.period,
-            package: watch.and_then(|watch| watch.package.clone()),
+            package: watch.and_then(|watch| watch.package_at(now)),
+            begun: watch.map_or(0, |watch| watch.begun),
         }
     }
 
@@ -172,12 +174,18 @@ impl Checks {
         watch.stage = Stage::Asking;
         watch.asked = now;
         if check.package.is_none() {
+            let expired = watch.package.take().is_some() && now >= watch.begun + GIVE_UP;
+            if let Some((since, _)) = &mut watch.failing
+                && expired
+            {
+                *since = now;
+            }
             watch.begun = now;
         }
     }
 
     pub fn answered(&mut self, check: &Check, confirmed: bool, now: u64) {
-        let counts = confirmed && self.is_current(check);
+        let counts = confirmed && self.counts(check, now);
         if let Some(watch) = self.watch(check) {
             watch.stage = Stage::Answered {
                 at: now,
@@ -187,6 +195,10 @@ impl Checks {
             watch.package = None;
             watch.look_again();
         }
+    }
+
+    pub fn counts(&self, check: &Check, now: u64) -> bool {
+        self.is_current(check) && (check.package.is_none() || now < check.begun + GIVE_UP)
     }
 
     pub fn is_current(&self, check: &Check) -> bool {
@@ -264,6 +276,11 @@ impl Watch {
             near,
             ..Self::new()
         }
+    }
+
+    fn package_at(&self, now: u64) -> Option<Arc<Package>> {
+        let package = self.package.as_ref()?;
+        (now < self.begun + GIVE_UP).then(|| package.clone())
     }
 
     fn look_again(&mut self) {
@@ -479,6 +496,7 @@ mod tests {
                 alarm: false,
             },
             false,
+            1000,
         );
         checks.begun(&asked, 1000);
         checks.scan(&cameras, &[], false);
@@ -520,6 +538,50 @@ mod tests {
         assert!(checks.busy(1599), "late, but still worth an answer");
         assert!(!checks.busy(1600));
         assert!(checks.due(&over, 1600, |_| true).is_empty());
+    }
+
+    #[test]
+    fn pictures_of_ten_minutes_old_make_way_for_new_ones() {
+        let seen = incident(Heard::Update);
+        let over = incident(Heard::End);
+        let mut checks = following(&seen);
+        let shows = |at: u64| {
+            Some(Arc::new(Package {
+                stills: vec![Still {
+                    token: at.to_string(),
+                    camera: "gate".into(),
+                    shows: at,
+                    saved: at,
+                    close: false,
+                }],
+                evidence: String::new(),
+            }))
+        };
+        let first = checks.due(&seen, 1000, |_| true).remove(0);
+        checks.begun(&first, 1000);
+        checks.failed(&first, shows(1000), 1005);
+        let same = checks.due(&seen, 1599, |_| true).remove(0);
+        assert_eq!(same.package, shows(1000), "late, but still of use");
+        let new = checks.due(&seen, 1600, |_| true).remove(0);
+        assert_eq!(new.package, None, "whoever that was has left");
+        checks.begun(&new, 1600);
+        checks.failed(&new, shows(1600), 1605);
+        let again = checks.due(&over, 1700, |_| true).remove(0);
+        assert_eq!(again.package, shows(1600), "new pictures get ten minutes");
+        assert!(checks.busy(2199) && !checks.busy(2205));
+        assert!(checks.due(&over, 2205, |_| true).is_empty());
+    }
+
+    #[test]
+    fn a_frigate_without_pictures_is_not_asked_for_ever() {
+        let over = incident(Heard::End);
+        let mut checks = following(&over);
+        let check = checks.due(&over, 1000, |_| true).remove(0);
+        for at in (1000..1600).step_by(60) {
+            checks.begun(&check, at);
+            checks.failed(&check, None, at);
+        }
+        assert!(checks.due(&over, 1600, |_| true).is_empty() && !checks.busy(1600));
     }
 
     #[test]
