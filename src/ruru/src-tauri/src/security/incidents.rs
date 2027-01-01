@@ -893,6 +893,7 @@ mod tests {
         assert_eq!(listed[1].picture, key);
 
         later.assessments.push(Assessed {
+            about: None,
             result: Assessment {
                 threat: Some(Threat::Low),
                 title: "cat on the wall".into(),

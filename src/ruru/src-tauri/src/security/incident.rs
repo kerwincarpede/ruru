@@ -206,8 +206,16 @@ pub(super) struct Review {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct About {
+    pub cameras: Vec<String>,
+    pub requests: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Assessed {
     pub result: Assessment,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<About>,
     #[serde(default)]
     pub evidence: String,
     #[serde(default)]
@@ -1887,6 +1895,7 @@ pub(super) mod tests {
 
     fn answered(threat: Option<Threat>, at: u64) -> Assessed {
         Assessed {
+            about: None,
             result: Assessment {
                 threat,
                 seen: "A *person*.".into(),

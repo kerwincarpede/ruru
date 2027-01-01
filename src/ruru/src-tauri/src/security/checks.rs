@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, sync::Arc};
 
-use super::incident::{Incident, Still};
+use super::incident::{About, Incident, Still};
 
 pub const AGAIN: u64 = 5;
 const AGAIN_CONFIRMED: u64 = 45;
@@ -22,6 +22,7 @@ pub enum Subject {
 pub struct Package {
     pub stills: Vec<Still>,
     pub evidence: String,
+    pub requests: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,6 +46,16 @@ enum Stage {
     Asking,
     Answered { at: u64, confirmed: Option<u64> },
     Failed { at: u64, since: u64, times: u32 },
+}
+
+impl Check {
+    pub fn about(&self, requests: usize) -> About {
+        let cameras = match &self.subject {
+            Subject::Camera(camera) => vec![camera.clone()],
+            Subject::Scan { cameras, .. } => cameras.clone(),
+        };
+        About { cameras, requests }
+    }
 }
 
 #[derive(Debug)]
@@ -524,6 +535,7 @@ mod tests {
         let seen = incident(Heard::Update);
         let mut checks = following(&seen);
         let package = Arc::new(Package {
+            requests: 0,
             stills: Vec::new(),
             evidence: "old".into(),
         });
@@ -565,6 +577,7 @@ mod tests {
                 assert!(scans(&checks, at).is_empty(), "one at a time");
             }
             let package = Some(Arc::new(Package {
+                requests: 0,
                 stills: Vec::new(),
                 evidence: "the first alarm".into(),
             }));
@@ -640,6 +653,7 @@ mod tests {
         let mut checks = following(&over);
         let check = checks.due(&over, 1000, |_| true).remove(0);
         let package = Arc::new(Package {
+            requests: 0,
             stills: Vec::new(),
             evidence: "the same".into(),
         });
@@ -664,6 +678,7 @@ mod tests {
         let mut checks = following(&seen);
         let shows = |at: u64| {
             Some(Arc::new(Package {
+                requests: 0,
                 stills: vec![Still {
                     token: at.to_string(),
                     camera: "gate".into(),
@@ -763,6 +778,7 @@ mod tests {
                 close: false,
             };
             let answer = crate::security::incident::Assessed {
+                about: None,
                 result: crate::security::Assessment::failed(1010, String::new(), String::new()),
                 evidence: String::new(),
                 stills: vec![still("yard"), still("side")],

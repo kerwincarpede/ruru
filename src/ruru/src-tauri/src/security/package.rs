@@ -260,6 +260,7 @@ impl Taker {
         stills
             .retain(|still| fs::metadata(store.still_path(&check.incident, &still.token)).is_ok());
         Ok(Package {
+            requests: 0,
             stills,
             evidence: evidence(details),
         })

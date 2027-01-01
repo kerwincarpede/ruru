@@ -574,6 +574,7 @@ async fn ask_about(
         Err(err) => Err(format!("The saved pictures could not be read: {err}")),
     };
     Assessed {
+        about: None,
         result: result.unwrap_or_else(|why| Assessment::failed(now(), why, ai.label())),
         evidence,
         stills,

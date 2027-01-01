@@ -1176,6 +1176,7 @@ impl Agent {
             self.engine.add_stills(id, &package.stills);
         }
         let failed = |why: &str| Assessed {
+            about: Some(check.about(0)),
             result: Assessment::failed(now, why.into(), self.config.ai.label()),
             evidence: String::new(),
             stills: Vec::new(),
@@ -2194,6 +2195,7 @@ impl Agent {
             .as_ref()
             .map_or(0, |package| package.stills.len());
         let asked = check.clone();
+        let requests = incident.requests.len();
         let task = async_runtime::spawn(async move {
             let checked = async {
                 let package = match &asked.package {
@@ -2203,7 +2205,10 @@ impl Agent {
                             assess::evidence_with(&incident, super::now(), detected, home)
                         };
                         match taker.take(&asked, seen, earlier, evidence).await {
-                            Ok(package) => Arc::new(package),
+                            Ok(package) => Arc::new(Package {
+                                requests,
+                                ..package
+                            }),
                             Err(why) => {
                                 return Checked {
                                     result: Err(Failure::Pictures(why)),
@@ -2232,6 +2237,10 @@ impl Agent {
                 let (evidence, stills) = (package.evidence.clone(), package.stills.clone());
                 let id = &asked.incident;
                 let assessed = assess::look(ai, taker.files, texts, id, evidence, stills).await;
+                let assessed = Assessed {
+                    about: Some(asked.about(package.requests)),
+                    ..assessed
+                };
                 Checked {
                     result: if assessed.result.threat.is_some() {
                         Ok(assessed)
@@ -4006,6 +4015,7 @@ mod tests {
         });
         Checked {
             result: Ok(Assessed {
+                about: None,
                 result,
                 evidence: String::new(),
                 stills: Vec::new(),
@@ -4076,6 +4086,7 @@ mod tests {
             let failed = Checked {
                 result: Err(Failure::Ai("It took too long.".into())),
                 package: Some(Arc::new(Package {
+                    requests: 0,
                     stills: Vec::new(),
                     evidence: String::new(),
                 })),
@@ -4121,6 +4132,48 @@ mod tests {
                 return (check, stills);
             }
         }
+    }
+
+    #[tokio::test]
+    async fn a_request_during_a_look_is_read_out_after_its_own_look() {
+        let dir = TestDir::new();
+        let (mut agent, mut events) = guarding(&dir);
+        let (base, _) = server(|_| JPEG.into()).await;
+        let answer = crate::security::testing::answer("no", "none").to_string();
+        let answer = json!({ "choices": [{ "message": { "content": answer } }] }).to_string();
+        let (ai, _) = server(move |_| answer.clone().into_bytes()).await;
+        agent.config.frigate_url = Some(base);
+        agent.config.ai.url = ai;
+        agent.layout = Some(Layout {
+            cameras: vec!["gate".into()],
+            ..Layout::default()
+        });
+        let trips = |agent: &mut Agent, reason| {
+            agent.request(&Request {
+                cameras: vec!["gate".into()],
+                minutes: 1,
+                ..request(reason)
+            });
+        };
+        trips(&mut agent, "Gate beam");
+        agent.save();
+        let first = next_check(&mut agent, now() + 3);
+        agent.ask(first.clone(), None, now());
+        trips(&mut agent, "Kitchen window broken");
+        let mut said = Vec::new();
+        loop {
+            if let Event::Checked(_, checked) = within("the look", events.recv()).await {
+                agent.checked(&first, *checked, now());
+                break;
+            }
+        }
+        said.append(&mut agent.engine.announcements);
+        taken(&mut agent, &mut events, now() + 3).await;
+        said.append(&mut agent.engine.announcements);
+        let said: Vec<&str> = said.iter().map(|one| one.message.as_str()).collect();
+        assert_eq!(said.len(), 2, "{said:?}");
+        assert!(said[0].starts_with("Gate beam. No threat."), "{said:?}");
+        assert!(said[1].starts_with("Kitchen window broken. No threat."));
     }
 
     #[tokio::test]
@@ -5120,6 +5173,7 @@ mod tests {
         let failed = || Checked {
             result: Err(Failure::Ai("It timed out.".into())),
             package: Some(Arc::new(Package {
+                requests: 0,
                 stills: Vec::new(),
                 evidence: "the owner leaves".into(),
             })),

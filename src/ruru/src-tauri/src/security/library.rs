@@ -276,6 +276,7 @@ mod tests {
         incident
             .assessments
             .push(crate::security::incident::Assessed {
+                about: None,
                 result: Assessment {
                     threat: Some(Threat::Low),
                     title: "Cat on the wall".into(),
@@ -334,6 +335,7 @@ mod tests {
         incident
             .assessments
             .push(crate::security::incident::Assessed {
+                about: None,
                 result: Assessment {
                     threat: Some(Threat::Low),
                     title: "cat on the wall".into(),

@@ -441,6 +441,7 @@ mod tests {
 
     fn answer(threat: Option<Threat>) -> Assessed {
         Assessed {
+            about: None,
             result: Assessment {
                 threat,
                 confidence: threat.map(|_| Confidence::Medium),
