@@ -2242,7 +2242,8 @@ impl Agent {
         let (seen, earlier) = match &check.subject {
             Subject::Camera(camera) if check.only_new => {
                 let mut seen = seen_on(&incident, camera, check.after);
-                seen.moments.clear();
+                let missed = |at: u64| at > check.after && at + LATE <= now;
+                seen.moments.retain(|at| missed(*at));
                 (seen, Vec::new())
             }
             Subject::Scan { .. } if check.only_new => Default::default(),
@@ -4491,6 +4492,54 @@ mod tests {
         let (_, new) = taken(&mut agent, &mut events, late).await;
         assert!(oldest(&new) >= at, "no earlier picture");
         assert!(detected(&agent, now()), "still there");
+    }
+
+    #[tokio::test]
+    async fn an_alert_during_a_slow_answer_is_still_looked_at() {
+        let dir = TestDir::new();
+        let (mut agent, mut events) = guarding(&dir);
+        let (base, _) = server(|_| JPEG.into()).await;
+        let reply = crate::security::testing::answer("yes", "low").to_string();
+        let reply = json!({ "choices": [{ "message": { "content": reply } }] }).to_string();
+        let (ai, _) = server(move |_| reply.clone().into_bytes()).await;
+        agent.config.frigate_url = Some(base);
+        agent.config.ai.url = ai;
+        agent.heard_home(alarm("armed_away"));
+        let began = now() - 610;
+        agent.remember(Memory {
+            armed_since: Some(began - 60),
+            ..agent.memory.clone()
+        });
+        let id = || format!("{began}-ab");
+        let pass = |agent: &mut Agent, at: u64| {
+            for (stage, heard) in [(Stage::New, at + 1), (Stage::End, at + 30)] {
+                let event = ReviewEvent {
+                    stage,
+                    ..going_on(&format!("{at}.5-a"), "gate")
+                };
+                agent.engine.review(event, heard, id);
+            }
+        };
+        pass(&mut agent, began);
+        agent.save();
+        let check = next_check(&mut agent, began + 5);
+        pass(&mut agent, began + 400);
+        let mut slow = answered(super::super::Seen::Yes);
+        slow.result.as_mut().ok().unwrap().stills = vec![Still {
+            token: "t".into(),
+            camera: "gate".into(),
+            shows: began + 5,
+            saved: began + 5,
+            close: false,
+        }];
+        agent.checked(&check, slow, now());
+        assert!(!detected(&agent, now()), "too long ago");
+
+        let (_, stills) = taken(&mut agent, &mut events, now()).await;
+        let second = began + 400..began + 430;
+        assert!(stills.iter().any(|still| second.contains(&still.shows)));
+        assert!(oldest(&stills) >= second.start, "not the first alert");
+        assert!(detected(&agent, now()));
     }
 
     #[test]
