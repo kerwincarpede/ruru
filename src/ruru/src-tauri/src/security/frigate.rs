@@ -527,54 +527,83 @@ struct Known {
     id: String,
 }
 
+async fn events(
+    client: &reqwest::Client,
+    base: &str,
+    cameras: &[&str],
+    wanted: (&str, &str),
+) -> Result<Vec<TrackItem>, FrigateError> {
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("cameras", &cameras.join(","))
+        .append_pair(wanted.0, wanted.1)
+        .append_pair("include_thumbnails", "0")
+        .append_pair("limit", "500")
+        .finish();
+    let found = get(client, base, &format!("/api/events?{query}")).await?;
+    let found: Vec<serde_json::Value> =
+        serde_json::from_str(&found).map_err(|err| FrigateError::Parse(err.to_string()))?;
+    let found = found.into_iter();
+    Ok(found
+        .filter_map(|item| serde_json::from_value(item).ok())
+        .collect())
+}
+
+async fn all_known(
+    client: &reqwest::Client,
+    base: &str,
+    ids: &[String],
+) -> Result<bool, FrigateError> {
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("ids", &ids.join(","))
+        .finish();
+    let known = get(client, base, &format!("/api/event_ids?{query}")).await?;
+    let known: Vec<Known> =
+        serde_json::from_str(&known).map_err(|err| FrigateError::Parse(err.to_string()))?;
+    Ok(ids.iter().all(|id| known.iter().any(|one| one.id == *id)))
+}
+
 pub async fn left(
     client: &reqwest::Client,
     base: &str,
     going_on: &[ReviewEvent],
     since: u64,
     detections: bool,
-) -> Result<BTreeSet<String>, FrigateError> {
+) -> (BTreeSet<String>, Option<FrigateError>) {
     let earlier = |alert: &&ReviewEvent| alert.started().is_some_and(|began| began < since);
     let earlier: Vec<&ReviewEvent> = going_on.iter().filter(earlier).collect();
+    let (mut left, mut failed) = (BTreeSet::new(), None);
     if earlier.is_empty() {
-        return Ok(BTreeSet::new());
+        return (left, failed);
     }
-    let broken = |err: serde_json::Error| FrigateError::Parse(err.to_string());
     let cameras: Vec<&str> = earlier.iter().map(|alert| alert.camera.as_str()).collect();
-    let mut tracked: Vec<TrackItem> = Vec::new();
+    let mut tracked = Vec::new();
     let after = since.saturating_sub(1).to_string();
-    for (key, value) in [("in_progress", "1"), ("after", &after)] {
-        let query = url::form_urlencoded::Serializer::new(String::new())
-            .append_pair("cameras", &cameras.join(","))
-            .append_pair(key, value)
-            .append_pair("include_thumbnails", "0")
-            .append_pair("limit", "500")
-            .finish();
-        let found = get(client, base, &format!("/api/events?{query}")).await?;
-        let found: Vec<serde_json::Value> = serde_json::from_str(&found).map_err(broken)?;
-        let found = found.into_iter();
-        tracked.extend(found.filter_map(|item| serde_json::from_value::<TrackItem>(item).ok()));
+    for wanted in [("in_progress", "1"), ("after", &after)] {
+        match events(client, base, &cameras, wanted).await {
+            Ok(found) => tracked.extend(found),
+            Err(err) => failed = Some(err),
+        }
     }
-    let mut left = BTreeSet::new();
+    let is_unsure = failed.is_some();
     for alert in earlier {
-        if alert.detections.is_empty()
-            || tracked
-                .iter()
-                .any(|item| item.is_in(alert, since, detections))
-        {
+        let occupied = |item: &TrackItem| item.is_in(alert, since, detections);
+        if alert.detections.is_empty() || tracked.iter().any(occupied) {
             continue;
         }
-        let ids = url::form_urlencoded::Serializer::new(String::new())
-            .append_pair("ids", &alert.detections.join(","))
-            .finish();
-        let known = get(client, base, &format!("/api/event_ids?{ids}")).await?;
-        let known: Vec<Known> = serde_json::from_str(&known).map_err(broken)?;
-        let is_known = |id: &String| known.iter().any(|one| one.id == *id);
-        if alert.detections.iter().all(is_known) {
+        let gone = if is_unsure {
+            true
+        } else {
+            let known = all_known(client, base, &alert.detections).await;
+            known.unwrap_or_else(|err| {
+                failed = Some(err);
+                true
+            })
+        };
+        if gone {
             left.insert(alert.id.clone());
         }
     }
-    Ok(left)
+    (left, failed)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

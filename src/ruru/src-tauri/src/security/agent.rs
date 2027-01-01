@@ -157,6 +157,7 @@ struct Filming {
 pub struct GoingOn {
     alerts: Vec<ReviewEvent>,
     left: BTreeSet<String>,
+    unsure: Option<String>,
 }
 
 #[derive(Default)]
@@ -1286,11 +1287,15 @@ impl Agent {
         let task = async_runtime::spawn(async move {
             let found = async {
                 let alerts = frigate::going_on(&http, &base, now).await?;
-                let left = match since {
-                    Some(since) => frigate::left(&http, &base, &alerts, since, detections).await?,
-                    None => BTreeSet::new(),
+                let (left, unsure) = match since {
+                    Some(since) => frigate::left(&http, &base, &alerts, since, detections).await,
+                    None => (BTreeSet::new(), None),
                 };
-                Ok(GoingOn { alerts, left })
+                Ok(GoingOn {
+                    alerts,
+                    left,
+                    unsure: unsure.map(|err| err.to_string()),
+                })
             };
             let found = found
                 .await
@@ -1311,8 +1316,7 @@ impl Agent {
                 } else {
                     CAUGHT_UP
                 };
-                self.catch_up = CatchUp::default();
-                self.fault("alerts", None);
+                let mut waits = false;
                 let since = self.on_guard_since().unwrap_or_default();
                 self.engine.since = since.max(now.saturating_sub(reach));
                 for event in found.alerts {
@@ -1321,22 +1325,33 @@ impl Agent {
                         continue;
                     }
                     if found.left.contains(&event.id) && !self.engine.knows_review(&event.id) {
-                        self.catch_up.due = Some(Instant::now() + LOOK_AGAIN);
-                        self.catch_up.again = true;
+                        waits = true;
                     } else {
                         self.engine.review(event, now, || Store::new_id(now));
                     }
                 }
-            }
-            Err(err) => {
-                let wait = CATCH_UP_RETRY * 2u32.pow(self.catch_up.failed.min(5));
-                self.catch_up.due = Some(Instant::now() + wait.min(CATCH_UP_RETRY_MOST));
-                self.catch_up.failed = self.catch_up.failed.saturating_add(1);
-                if self.catch_up.failed >= CATCH_UP_QUIET_TRIES {
-                    let why = format!("Ruru does not know which alerts are still going on. {err}");
-                    self.fault("alerts", Some(why));
+                if let Some(err) = found.unsure.filter(|_| waits) {
+                    return self.try_later(&err);
+                }
+                self.catch_up = CatchUp::default();
+                self.fault("alerts", None);
+                if waits {
+                    self.catch_up.due = Some(Instant::now() + LOOK_AGAIN);
+                    self.catch_up.again = true;
                 }
             }
+            Err(err) => self.try_later(&err),
+        }
+    }
+
+    fn try_later(&mut self, err: &str) {
+        let wait = CATCH_UP_RETRY * 2u32.pow(self.catch_up.failed.min(5));
+        self.catch_up.due = Some(Instant::now() + wait.min(CATCH_UP_RETRY_MOST));
+        self.catch_up.failed = self.catch_up.failed.saturating_add(1);
+        self.catch_up.again = false;
+        if self.catch_up.failed >= CATCH_UP_QUIET_TRIES {
+            let why = format!("Ruru does not know which alerts are still going on. {err}");
+            self.fault("alerts", Some(why));
         }
     }
 
@@ -4010,6 +4025,7 @@ mod tests {
             Ok(GoingOn {
                 alerts: found.to_vec(),
                 left: BTreeSet::new(),
+                unsure: None,
             }),
         ));
     }
@@ -4513,6 +4529,36 @@ mod tests {
             agent.config.detections = detections;
             assert!(look_again(&mut agent, &mut events).await);
             assert_eq!(agent.engine.open().is_some(), detections);
+        }
+    }
+
+    #[tokio::test]
+    async fn without_an_ai_a_new_alert_is_taken_while_frigate_cannot_say_who_is_there() {
+        for (owner, broken) in [("owner", vec![json!("broken")]), ("unknown", vec![])] {
+            let dir = TestDir::new();
+            let began = now() - 60;
+            let going = Going::default();
+            let old = format!("{began}.5-a");
+            let (mut agent, mut events) = leaving(&going, false, &dir).await;
+            let new = format!("{}.5-b", now());
+            let mut alert = open_alert(&new, now(), &["thief"]);
+            alert["camera"] = "yard".into();
+            *going.lock().unwrap() = (vec![open_alert(&old, began, &[owner]), alert], broken);
+            for failed in 1..=3 {
+                assert!(look_again(&mut agent, &mut events).await);
+                let incident = agent.engine.open().expect("the new alert is taken");
+                assert_eq!(incident.cameras, ["yard"]);
+                assert_eq!(agent.catch_up.failed, failed);
+                let wait = agent.catch_up.due.unwrap() - Instant::now();
+                assert!(wait > Duration::from_secs(1) && wait <= CATCH_UP_RETRY_MOST);
+                assert_eq!(agent.faults.contains_key("alerts"), failed == 3);
+            }
+            going.lock().unwrap().1 = vec![tracked("thief", "person", now(), now())];
+            assert!(look_again(&mut agent, &mut events).await);
+            let incident = agent.engine.open().unwrap();
+            assert_eq!(incident.cameras, ["yard", "gate"]);
+            assert!(agent.catch_up.due.is_none());
+            assert!(!agent.faults.contains_key("alerts"));
         }
     }
 
