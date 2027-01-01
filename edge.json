@@ -1,26 +1,32 @@
 {
-  "version": "0.42.1",
-  "notes": "- Let Edge on Android install Ruru as an app",
-  "pub_date": "2026-12-30T16:54:11Z",
+  "version": "0.42.2",
+  "notes": "- Notice whoever is there when the alarm comes on, and play cameras on a new Ubuntu",
+  "pub_date": "2027-01-01T05:28:59Z",
   "platforms": {
     "linux-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3V1c2cvVTBtUFRLMFdwZDlLU3JpUDExM0N2aGxtdmhBLzloMjQ5WkdESy92RXZsMTYwSHI2d2ZmS1FNTEppaWZDZlFXT2ErWXFBN2k0QmxCK3dpNVFrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NjQ5NTg3CWZpbGU6UnVydV8wLjQyLjFfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjQyLjEKVkhuK05sRXNXSUhNL0cwY0dZbDY4SEhIRWwwaGhDUHhoVzFTczh2U09sN3NRa20vOUNmZTZ3KzlYSW4rQUw5V0RtQmkvM0FuSDVpcWVaMXdBa1NBRFE9PQo=",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.42.1/Ruru_0.42.1_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2k2aFlWOFoxelprRGl4NVNzQU5HT2t0aVR3UWhYa04rOUs5VktRcFBVQjJNWU9RcHp2Uzk4dHMzUi9UOVplS2lmeXBac09sUGhmOW5URDFvR2FVNVEwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NzgxMjU2CWZpbGU6UnVydV8wLjQyLjJfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjQyLjIKQVRUOWJOLzkyOG5NTzU3OURxWU9OVURvWFlERWNsQ1ZBNGFzS2dBZXRHbVJ5a3IzWXAydzBPdDR1eTBwRHcrRjE3MzNrZ1pXZVJJRk9jT2JRMjNGQ0E9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.42.2/Ruru_0.42.2_amd64.AppImage"
     },
     "linux-x86_64-appimage": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3V1c2cvVTBtUFRLMFdwZDlLU3JpUDExM0N2aGxtdmhBLzloMjQ5WkdESy92RXZsMTYwSHI2d2ZmS1FNTEppaWZDZlFXT2ErWXFBN2k0QmxCK3dpNVFrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NjQ5NTg3CWZpbGU6UnVydV8wLjQyLjFfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjQyLjEKVkhuK05sRXNXSUhNL0cwY0dZbDY4SEhIRWwwaGhDUHhoVzFTczh2U09sN3NRa20vOUNmZTZ3KzlYSW4rQUw5V0RtQmkvM0FuSDVpcWVaMXdBa1NBRFE9PQo=",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.42.1/Ruru_0.42.1_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2k2aFlWOFoxelprRGl4NVNzQU5HT2t0aVR3UWhYa04rOUs5VktRcFBVQjJNWU9RcHp2Uzk4dHMzUi9UOVplS2lmeXBac09sUGhmOW5URDFvR2FVNVEwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NzgxMjU2CWZpbGU6UnVydV8wLjQyLjJfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjQyLjIKQVRUOWJOLzkyOG5NTzU3OURxWU9OVURvWFlERWNsQ1ZBNGFzS2dBZXRHbVJ5a3IzWXAydzBPdDR1eTBwRHcrRjE3MzNrZ1pXZVJJRk9jT2JRMjNGQ0E9PQo=",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.42.2/Ruru_0.42.2_amd64.AppImage"
     },
     "linux-x86_64-deb": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK25tdHFhcFN4Tys3bzAxc25ZVVlkVjlwQTdCOU02cWhtZ0k3REJxOTNLcExpWHM1S1c5SGQxaUU1ZmZYbThmWkZzNHlETmJiUlBFWDFqTkxvNkw5OFFFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NjQ5NTg3CWZpbGU6UnVydV8wLjQyLjFfYW1kNjQuZGViCXZlcnNpb246MC40Mi4xCnNlS3dGQWxWVzdCd01FMnRoTnJ3NFVPcG1sMmNkalg3aDdDS0ttY1I1ZVlWZWhyRmtucHYwV0gyTndaWjJvZDVoQm85MzRVTGQyTm1jd09obTUxNENBPT0K",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.42.1/Ruru_0.42.1_amd64.deb"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2xaWGdnODgwN0FTR2RmdDVFdUJZRWNYbHFJd0NJaktBTHNTa3VWeTgwdVdzK3JiM0tKQ0NLOU1xZ2ZJaWxMc2RHdURxL04zK0tnOXFieTJnbGxJTWdvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NzgxMjU2CWZpbGU6UnVydV8wLjQyLjJfYW1kNjQuZGViCXZlcnNpb246MC40Mi4yCjM4c0d0dkdxWjdBRXdFYjhUR1BZOCtNM0thNEhCT3cvV1JxcVFlNXNjNHhMNTJ2bG1SYUFLYlNTY3gyTzBLK3A0dkJTc0FkdDZPSjl6YlRqUGM5OERnPT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.42.2/Ruru_0.42.2_amd64.deb"
     },
     "linux-x86_64-rpm": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK3ZnUE0wQTV4bEFLMUhCTzRta3dwMDJOd2ptcEVvN0dGTTlhVms4SkFHdnYyZlY0Z0NKUXAvU2UzY3dXVUpXeDBMVkU0YXdWemU1Q0RhNEJodTlyZFFBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NjQ5NTg3CWZpbGU6UnVydS0wLjQyLjEtMS54ODZfNjQucnBtCXZlcnNpb246MC40Mi4xCnBtbGpJQ2pTK1c4SHJLZG8xa0F3d0RURHdSZ3ZaMDJ2R2hUUTd2T0cxVk1wQloyRlBYSUpkZ3QwNWxFd3FiT0Y0a0tUMlJaY2JmeU03MXBycEE4MEJnPT0K",
-      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.42.1/Ruru-0.42.1-1.x86_64.rpm"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTK3FEU2FmTjdtK2hTTDVya0lrMjRFN0Z1U0tlanVlVWYzWTNPemM1Vko4NHZHSEU0c09FS29aQzF0MUthS1VZclZIZ1liWlkyaTVNY285Rk1KcUU2MTFQdnM2MmtucUFRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NzgxMjU2CWZpbGU6UnVydS0wLjQyLjItMS54ODZfNjQucnBtCXZlcnNpb246MC40Mi4yCjlabHdDUjRCTnF2Y21KZVUrZFl0OTVqK0hrbE4wRzRTK0ZlSWpXa3ZZV2xmK2dTUXpSTkJrMk9TZDlrU2VLTmZZTlJRYVkrT1Q0WG55OEJBT0JPVkFBPT0K",
+      "url": "https://github.com/kerwincarpede/ruru/releases/download/v0.42.2/Ruru-0.42.2-1.x86_64.rpm"
     }
   },
   "changes": [
+    {
+      "version": "0.42.2",
+      "items": [
+        "Notice whoever is there when the alarm comes on, and play cameras on a new Ubuntu"
+      ]
+    },
     {
       "version": "0.42.1",
       "items": [
@@ -323,14 +329,6 @@
       "version": "0.13.2",
       "items": [
         "Let host controls use Ruru's Home Assistant account"
-      ]
-    },
-    {
-      "version": "0.13.1",
-      "items": [
-        "Add Ruru host controls on Ubuntu",
-        "Reboot Ubuntu from Home Assistant",
-        "Show the owl instead of hours-old pictures while cameras reconnect"
       ]
     }
   ]
