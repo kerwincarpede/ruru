@@ -4177,6 +4177,91 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn two_requests_with_late_pictures_are_each_looked_at_told_and_read_out_once() {
+        let dir = TestDir::new();
+        let (mut agent, mut events) = guarding(&dir);
+        let (base, _) = server(|_| JPEG.into()).await;
+        let answers = [("yes", "high"), ("no", "none")].map(|(person, threat)| {
+            let answer = crate::security::testing::answer(person, threat).to_string();
+            json!({ "choices": [{ "message": { "content": answer } }] }).to_string()
+        });
+        let asked = std::cell::Cell::new(0);
+        let (ai, _) = server(move |_| {
+            asked.set(asked.get() + 1);
+            answers[usize::from(asked.get() > 1)].clone().into_bytes()
+        })
+        .await;
+        agent.config.frigate_url = Some(base);
+        agent.config.ai.url = ai;
+        agent.remember(Memory {
+            analysis_since: Some(now() - 7200),
+            ..agent.memory.clone()
+        });
+        let cameras = ["gate", "yard"].map(String::from).to_vec();
+        agent.layout = Some(Layout {
+            cameras: cameras.clone(),
+            ..Layout::default()
+        });
+        let trips = |agent: &mut Agent, reason| {
+            agent.request(&Request {
+                cameras: cameras.clone(),
+                near: vec!["gate".into()],
+                minutes: 5,
+                ..request(reason)
+            });
+            agent.save();
+        };
+        trips(&mut agent, "Gate beam");
+        let first = next_check(&mut agent, now() + 3);
+        agent.ask(first.clone(), None, now());
+        trips(&mut agent, "Window");
+        loop {
+            if let Event::Checked(_, checked) = within("the look", events.recv()).await {
+                agent.checked(&first, *checked, now());
+                break;
+            }
+        }
+        assert!(detected(&agent, now()));
+        let level = |agent: &Agent| agent.engine.assessment().unwrap().threat;
+        assert_eq!(level(&agent), Some(crate::security::Threat::High));
+        let mut looks = vec![first.about(0).cameras];
+        let later = now() + 3;
+        while !agent.due(later).is_empty() {
+            let (check, _) = taken(&mut agent, &mut events, later).await;
+            looks.push(check.about(0).cameras);
+        }
+        looks.sort();
+        assert_eq!(looks, [["gate"], ["gate"], ["yard"]]);
+        assert_eq!(
+            level(&agent),
+            Some(crate::security::Threat::None),
+            "the gate is empty now"
+        );
+
+        while agent.engine.next_shot(now()).is_some() {
+            agent.start_fetch();
+            let event = within("a picture", events.recv()).await;
+            agent.handle(event);
+        }
+        let mut late = Vec::new();
+        while !agent.due(later).is_empty() {
+            let (check, stills) = taken(&mut agent, &mut events, later).await;
+            assert!(stills.iter().any(|still| still.shows + 200 < now()));
+            late.push(check.about(0).cameras);
+        }
+        late.sort();
+        assert_eq!(late, [["gate"], ["yard"]], "once more each");
+        let said = agent.engine.announcements.iter();
+        let said: Vec<_> = said.map(|one| one.message.as_str()).collect();
+        assert_eq!(said.len(), 2, "{said:?}");
+        assert!(said[0].starts_with("Gate beam. High threat."), "{said:?}");
+        assert!(said[1].starts_with("Window. No threat."), "{said:?}");
+        let mut ended = agent.engine.open().unwrap().clone();
+        ended.ended = Some(now());
+        assert_eq!(ended.known_threat(), Some(crate::security::Threat::High));
+    }
+
+    #[tokio::test]
     async fn someone_from_long_before_a_request_is_told_but_detects_nobody() {
         let dir = TestDir::new();
         let (mut agent, mut events) = guarding(&dir);
