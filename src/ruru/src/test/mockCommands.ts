@@ -85,3 +85,5 @@ export function mockCommands(handlers: CommandHandlers): CommandCall[] {
   }, { shouldMockEvents: true });
   return calls;
 }
+
+export const changes = (calls: CommandCall[]) => calls.filter(({ cmd }) => cmd !== "get_settings");

@@ -38,6 +38,17 @@ describe("RemoteAccessPage", () => {
     await waitFor(() => expect(calls[calls.length - 1]).toMatchObject({ cmd: "save_remote_access", payload: { input: { password: null } } }));
   });
 
+  it("saves only what was changed here over what was changed somewhere else", async () => {
+    let now = on;
+    const calls = mockCommands({ remote_access: () => now, save_remote_access: () => now });
+    render(<RemoteAccessPage />);
+    await screen.findByLabelText("Port");
+    now = { ...on, address: "https://new.example.net", proxy: "10.0.3.9" };
+    type("Port", "9000");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls[calls.length - 1]).toEqual({ cmd: "save_remote_access", payload: { input: { enabled: true, address: "https://new.example.net", port: 9000, proxy: "10.0.3.9", password: null } } }));
+  });
+
   it("refuses a port that is not one, before saving", async () => {
     const calls = mockCommands({ remote_access: () => on });
     render(<RemoteAccessPage />);

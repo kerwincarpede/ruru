@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CAMERAS_RETRY_MS } from "./useAdmin";
+import { CAMERAS_RETRY_MS, SETTINGS_MS } from "./useAdmin";
 import BrowserApp from "./BrowserApp";
 import { RETRY_MS } from "./Lone";
 import { DEFAULT_MQTT_SETTINGS, DEFAULT_WALL_OPTIONS, type Device, type HostControlsStatus, type People, type PersonInput, type RemoteAccess, type SecurityAgent, type Settings } from "../app/api";
@@ -351,6 +351,34 @@ describe("the pages", () => {
     const before = asked();
     await act(() => vi.advanceTimersByTimeAsync(CAMERAS_RETRY_MS * 3));
     expect(asked()).toBe(before);
+  });
+
+  it("follows a change made somewhere else on an open page, but not where something was changed here", async () => {
+    at("/settings/appearance");
+    vi.useFakeTimers();
+    render(<BrowserApp />);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    fireEvent.click(screen.getByRole("switch", { name: "Show stream info" }));
+    answers["command/get_settings"] = () => ({ ...settings, wall: { ...settings.wall, dynamicWall: true } });
+    await act(() => vi.advanceTimersByTimeAsync(SETTINGS_MS));
+    expect(screen.getByRole("switch", { name: "Dynamic wall" })).toBeChecked();
+    expect(screen.getByRole("switch", { name: "Show stream info" })).toBeChecked();
+    expect(screen.getByText("Dynamic wall on")).toBeInTheDocument();
+  });
+
+  it("never lets an answer from before a save undo it", async () => {
+    vi.useFakeTimers();
+    answers["command/save_frigate_url"] = () => ({ ...settings, frigateUrl: "http://new:5000" });
+    render(<BrowserApp />);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    let late = () => {};
+    answers["command/get_settings"] = () => new Promise((resolve) => (late = () => resolve(settings)));
+    await act(() => vi.advanceTimersByTimeAsync(SETTINGS_MS));
+    fireEvent.change(screen.getByLabelText("Frigate URL"), { target: { value: "http://new:5000" } });
+    press("Save");
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    await act(async () => late());
+    expect(screen.getByLabelText("Frigate URL")).toHaveValue("http://new:5000");
   });
 
   it("clears a saved MQTT password from its field", async () => {

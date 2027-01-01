@@ -89,6 +89,17 @@ describe("Settings, People", () => {
     expect(calls).toContainEqual({ cmd: "save_person", payload: { input: { id: "s", name: "Samira", access: "admin", gotify: { url: "https://new.local", token: "secret" } } } });
   });
 
+  it("saves only what was changed here over what was changed somewhere else", async () => {
+    let now = everyone;
+    const { calls } = await open(everyone, { people: () => now, save_person: () => now });
+    press("Sam");
+    press("Edit Sam");
+    now = { ...everyone, people: [owner, { ...sam, access: "admin", gotifyUrl: "https://new.local" }] };
+    type("Name", "Samira");
+    press("Save");
+    await waitFor(() => expect(calls).toContainEqual({ cmd: "save_person", payload: { input: { id: "s", name: "Samira", access: "admin", gotify: { url: "https://new.local", token: null } } } }));
+  });
+
   it("says why a test or a save failed", async () => {
     await open(everyone, {
       test_person_gotify: () => {

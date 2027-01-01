@@ -9,9 +9,11 @@ Open **Settings** from the gear at the top right, with `Ctrl+,`, or by right-cli
 
 The pages are in a list beside the open one. On a phone, in a browser, the list comes first. Once you change something, a bar at the bottom offers **Save**. Beside it, **Cancel** closes Settings without saving, and **Discard** in a browser puts the page back as it was. Ruru asks before you leave a page with changes you didn't save.
 
+**Save** changes only what you changed on the page. What someone else, a browser or Home Assistant changed in the meantime stays. If you both changed the same setting, the last **Save** wins. Settings that belong together, such as a server and its account, are saved as one, so Ruru can ask for a password again when the server was changed somewhere else.
+
 ## Security agent
 
-Only in Ubuntu's `.deb`. See [Security agent](/ruru/guides/security-agent/). **Save** saves everything on the page.
+Only in Ubuntu's `.deb`. See [Security agent](/ruru/guides/security-agent/). **Save** saves your changes in every part of the page.
 
 **Turn on the security agent** runs the service that sends a picture and updates during an incident. It is off until you turn it on.
 

@@ -186,7 +186,7 @@ The file holds one camera's stretches after another's, so the browser does not p
 
 **Play all** in the browser puts an incident's clips on one clock. `reel.ts` lays them out: which camera plays what and when, without time that no clip covers and without the same recording twice. `ClipWall.tsx` holds the clock while a camera loads or falls behind, for at most 15 seconds, so nothing is skipped and the cameras stay together.
 
-A saved change reaches the wall as the `settings-changed` event, and a layout as `layout-changed`. `replace_layout` takes the layout the browser started from and saves nothing when the wall has another one by now, so nobody's move on the wall is undone.
+A saved change reaches the wall as the `settings-changed` event, and a layout as `layout-changed`. `replace_layout` takes the layout the browser started from and saves nothing when the wall has another one by now, so nobody's move on the wall is undone. A settings page with several fields keeps only what was edited (`settings/edits.ts`): it follows newer settings for the rest, reads them once more just before it saves, and treats fields that belong together as one.
 
 An alert link ends in `#` and a code, which is an HMAC of the person and the incident under the link key. Browsers send nothing after the `#`, so no proxy logs it. The agent and the wall both work the code out, so neither keeps a list, and a new remote access password makes a new key. The page sends the code once and gets a cookie for that incident alone, apart from the session cookie, so an alert link never signs anyone out. That cookie lasts 2 days, so opened alerts do not pile up in the `Cookie` header. `server.rs` checks the access again on every command, file and `/changes`.
 

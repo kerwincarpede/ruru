@@ -182,6 +182,51 @@ describe("SecurityAgentPage", () => {
     expect(last(calls).payload).toMatchObject({ input: { analysis: false, cameras: [] } });
   });
 
+  it("saves only what was changed here over what was changed somewhere else", async () => {
+    const before = { ...on, home: { ...on.home, url: "http://ha.local:8123", tokenSaved: true, alarm: "alarm_control_panel.home" } };
+    const newest: SecurityAgent = {
+      ...before,
+      before: 20,
+      aiProvider: "openai",
+      aiModel: "eyes-1",
+      aiKeySaved: true,
+      home: { ...before.home, cameras: ["garage"] },
+      report: { ...before.report, mailHost: "mail.local", mailPort: 465 },
+    };
+    let now: SecurityAgent = before;
+    const { calls, onClose } = await open(before, { security_agent: () => now, save_security_agent: () => newest });
+    now = newest;
+    type("Days to keep", "60");
+    click("button", "Save");
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(last(calls).payload).toMatchObject({
+      input: {
+        before: 20,
+        ai: { provider: "openai", model: "eyes-1", key: null },
+        home: { url: "http://ha.local:8123", token: null, alarm: "alarm_control_panel.home", cameras: ["garage"] },
+        report: { keepDays: 60, mail: { host: "mail.local", port: 465, password: null } },
+      },
+    });
+  });
+
+  it("shows what was changed somewhere else, and keeps what was typed and tested here", async () => {
+    vi.useFakeTimers();
+    let now: SecurityAgent = withAi;
+    mockCommands({ security_agent: () => now, security_past_incidents: () => [], security_reports: () => [], test_security_ai: () => ({ at: 1000, threat: "none", confidence: "high", seen: "A drawn house", why: "", model: "eyes-2" }) });
+    render(<SecurityAgentPage cameras={["garage"]} />);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    type("Model", "eyes-2");
+    now = { ...withAi, before: 20 };
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    expect(screen.getByLabelText("Seconds before the trigger")).toHaveValue("20");
+    expect(screen.getByLabelText("Model")).toHaveValue("eyes-2");
+    click("button", "Test the AI");
+    await act(() => vi.advanceTimersByTimeAsync(6000));
+    expect(screen.getByText("The AI answered")).toBeInTheDocument();
+    expect(screen.getByText("Unsaved: Looks while it happens")).toBeInTheDocument();
+    vi.useRealTimers();
+  });
+
   it("shows how the service is doing", async () => {
     await open({ ...on, connected: false, message: "The broker at ha.local:1883 did not answer." });
     expect(screen.getByRole("status")).toHaveTextContent("Security agent is connecting…");

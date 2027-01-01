@@ -1,6 +1,7 @@
 import type { SecurityAgent, SecurityInput } from "../app/api";
 import { cameraLabel } from "../app/frigate";
 import { aiInput, providerName, savedDraft, type AiChoice, type AiDraft } from "./aiDraft";
+import { onto, same, type Edits } from "./edits";
 import { homeInput, savedHomeDraft, type HomeDraft } from "./homeDraft";
 import { modelProblem } from "./models";
 import { reportInput, savedReportDraft, wholeNumber, type ReportDraft } from "./reportDraft";
@@ -57,6 +58,61 @@ export function draftOf(saved: SecurityAgent): SecurityDraft {
     home: savedHomeDraft(saved.home),
   };
 }
+
+function partsOf({ everyCamera, chosen, ai, report, home, ...rest }: SecurityDraft) {
+  const { instructions, normal, ...live } = ai;
+  const { ai: own, instructions: reportInstructions, mail, review, reviewer, ...delivery } = report;
+  const { from, to, ...account } = mail;
+  const { url, token, entities, alarm } = home;
+  return {
+    ...rest,
+    watched: { everyCamera, chosen },
+    live,
+    instructions,
+    normal,
+    own,
+    reportInstructions,
+    ...delivery,
+    account,
+    from,
+    to,
+    second: { review, reviewer },
+    signIn: { url, token },
+    entities,
+    alarm,
+    guarded: { everyCamera: home.everyCamera, chosen: home.chosen },
+  };
+}
+
+function draftFrom({ watched, live, instructions, normal, own, reportInstructions, gotify, homeAssistant, email, keepDays, account, from, to, second, signIn, entities, alarm, guarded, ...rest }: ReturnType<typeof partsOf>): SecurityDraft {
+  return {
+    ...rest,
+    ...watched,
+    ai: { ...live, instructions, normal },
+    report: { ai: own, instructions: reportInstructions, gotify, homeAssistant, email, mail: { ...account, from, to }, keepDays, ...second },
+    home: { ...signIn, entities, alarm, ...guarded },
+  };
+}
+
+function unchangedParts(next: SecurityDraft, before: SecurityDraft): SecurityDraft {
+  const { ai, report, home } = before;
+  return { ...next, ai: same(next.ai, ai) ? ai : next.ai, report: same(next.report, report) ? report : next.report, home: same(next.home, home) ? home : next.home };
+}
+
+export function ontoSaved({ draft, from }: Edits<SecurityDraft>, saved: SecurityDraft): Edits<SecurityDraft> {
+  const newest = partsOf(saved);
+  const next = onto({ draft: partsOf(draft), from: partsOf(from) }, newest);
+  const writer = (next.draft.own ?? next.draft.live).provider;
+  if (writer !== reportProvider(draft)) {
+    const known = writer === reportProvider(saved) ? newest.second : { review: false, reviewer: "" };
+    next.draft.second = next.from.second = known;
+  } else if (writer !== reportProvider(saved)) {
+    next.draft.second = partsOf(draft).second;
+  }
+  return { draft: unchangedParts(draftFrom(next.draft), draft), from: draftFrom(next.from) };
+}
+
+export const settingsOf = (agent: SecurityAgent) => JSON.stringify([draftOf(agent), agent.aiKeySaved, agent.report.aiKeySaved, agent.report.mailPasswordSaved, agent.home.tokenSaved, agent.defaultInstructions, agent.defaultNormal, agent.report.defaultInstructions, agent.report.defaultReviewer]);
 
 export function inputOf({ everyCamera, chosen, before, ai, report, home, ...rest }: SecurityDraft): SecurityInput {
   return { ...rest, cameras: everyCamera ? [] : chosen, before: beforeOf(before) ?? 0, ai: aiInput(ai), instructions: ai.instructions, normal: ai.normal, report: reportInput(report), home: homeInput(home) };

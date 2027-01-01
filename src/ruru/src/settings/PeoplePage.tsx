@@ -173,7 +173,7 @@ export default function PeoplePage({ remote = false, onPeople, onSignedOut }: Pe
           </div>
         )}
       </div>
-      {open?.what === "edit" && <PersonDialog person={open.person} alerts={found?.alerts ?? false} remote={remote} onSaved={changed} onClose={close} />}
+      {open?.what === "edit" && <PersonDialog person={everyone.find(({ id }) => id === open.person?.id) ?? open.person} alerts={found?.alerts ?? false} remote={remote} onSaved={changed} onClose={close} />}
       {adding && (
         <PasswordDialog title={`Add a device for ${adding.name}`} action="Continue" onConfirm={(password) => add(adding, password)} onClose={close}>
           The device can then open Ruru as {adding.name} without a password.
