@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import SettingsDialog from "./SettingsDialog";
 import { DEFAULT_MQTT_SETTINGS, DEFAULT_WALL_OPTIONS, type Settings } from "../app/api";
 import { CHECK_UPDATES_AGAIN } from "../app/updates";
-import { mockCommands } from "../test/mockCommands";
+import { changes, mockCommands } from "../test/mockCommands";
 
 const empty: Settings = { frigateUrl: null, fullScreen: false, wall: DEFAULT_WALL_OPTIONS, updateChannel: "stable", autoUpdate: false, mqtt: DEFAULT_MQTT_SETTINGS, layouts: {}, dynamicWalls: {} };
 
@@ -224,6 +224,18 @@ describe("SettingsDialog Security agent page", () => {
   });
 });
 
+describe("SettingsDialog Frigate page", () => {
+  it("follows an address saved somewhere else until one is typed here", () => {
+    const { field, onChannelSaved } = open({ ...empty, frigateUrl: "http://old:5000" });
+    act(() => onChannelSaved({ ...empty, frigateUrl: "http://new:5000" }));
+    expect(field).toHaveValue("http://new:5000");
+    expect(screen.queryByText("Unsaved changes")).not.toBeInTheDocument();
+    fireEvent.change(field, { target: { value: "http://mine:5000" } });
+    act(() => onChannelSaved({ ...empty, frigateUrl: "http://newer:5000" }));
+    expect(field).toHaveValue("http://mine:5000");
+  });
+});
+
 describe("SettingsDialog Appearance page", () => {
   function openAppearance(settings = empty) {
     const opened = open(settings);
@@ -232,8 +244,9 @@ describe("SettingsDialog Appearance page", () => {
   }
 
   it("saves highlighting and tile details without saving the MQTT connection", async () => {
-    const calls = mockCommands({ save_wall_options: () => null });
-    const { onWallSaved, onClose } = openAppearance({ ...empty, wall: { ...empty.wall, fitToWindow: false } });
+    const before = { ...empty, wall: { ...empty.wall, fitToWindow: false } };
+    const calls = mockCommands({ get_settings: () => before, save_wall_options: () => null });
+    const { onWallSaved, onClose } = openAppearance(before);
     const activity = screen.getByRole("switch", { name: "Show activity" });
     const style = screen.getByLabelText("Activity style");
     expect(activity).toBeChecked();
@@ -251,12 +264,13 @@ describe("SettingsDialog Appearance page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
     const options = { ...empty.wall, fitToWindow: false, activity: false, activityStyle: "corners", mainWhenEnlarged: false, streamInfo: true };
-    expect(calls).toEqual([{ cmd: "save_wall_options", payload: { options } }]);
+    expect(changes(calls)).toEqual([{ cmd: "save_wall_options", payload: { options } }]);
     expect(onWallSaved).toHaveBeenCalledWith(options);
   });
 
   it("shows a save error and keeps the draft for retry", async () => {
     mockCommands({
+      get_settings: () => empty,
       save_wall_options: () => {
         throw "The settings could not be saved: disk full";
       },

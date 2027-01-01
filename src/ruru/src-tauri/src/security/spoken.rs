@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -15,6 +17,14 @@ pub struct Spoken {
     threat: Threat,
     confirmed: bool,
     asked: usize,
+    #[serde(default)]
+    told: BTreeSet<usize>,
+}
+
+impl Spoken {
+    fn has_told(&self, request: usize) -> bool {
+        request < self.asked || self.told.contains(&request)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,7 +51,7 @@ fn went_off(incident: &Incident, asked: &Asked) -> String {
     if asked.minutes > 0 {
         return format!("{}.", asked.reason.trim_end_matches('.'));
     }
-    let alarm = incident.alarms.last();
+    let alarm = incident.alarms.iter().rfind(|alarm| alarm.at == asked.at);
     let mut names: Vec<String> = alarm
         .into_iter()
         .flat_map(|alarm| &alarm.sensors)
@@ -57,11 +67,34 @@ fn went_off(incident: &Incident, asked: &Asked) -> String {
     format!("{} set off the alarm.", list(&names))
 }
 
-fn place(incident: &Incident, new: &Assessed) -> String {
-    match &new.result.camera {
-        Some(camera) => on(std::slice::from_ref(camera)),
-        None => on(&incident.cameras),
+fn looked_at(incident: &Incident, new: &Assessed) -> Vec<usize> {
+    let covers = |index: usize, asked: &Asked| {
+        new.about.as_ref().is_none_or(|about| {
+            index < about.requests && asked.cameras.iter().any(|c| about.cameras.contains(c))
+        })
+    };
+    let requests = incident.requests.iter().enumerate();
+    requests
+        .filter(|(index, asked)| covers(*index, asked))
+        .map(|(index, _)| index)
+        .collect()
+}
+
+fn causes(incident: &Incident, requests: &[usize]) -> String {
+    let mut asked: Vec<&Asked> = requests.iter().map(|i| &incident.requests[*i]).collect();
+    asked.sort_by_key(|asked| asked.minutes > 0);
+    let mut causes: Vec<String> = Vec::new();
+    for asked in asked {
+        let cause = went_off(incident, asked);
+        if !causes.contains(&cause) {
+            causes.push(cause);
+        }
     }
+    if causes.len() > NAMED {
+        let more = causes.split_off(NAMED).len();
+        causes.push(format!("{more} more."));
+    }
+    causes.join(" ")
 }
 
 fn what(new: &Assessed) -> Option<String> {
@@ -85,30 +118,30 @@ pub fn announce(
     let result = &new.result;
     let threat = result.threat?;
     let confirmed = result.confirmed();
-    let asked = incident.requests.len();
-    if !confirmed && threat == Threat::None && asked == 0 {
+    let before = incident.spoken.as_ref();
+    let mut untold = looked_at(incident, new);
+    untold.retain(|request| before.is_none_or(|before| !before.has_told(*request)));
+    if !confirmed && threat == Threat::None && untold.is_empty() {
         return None;
     }
-    let before = incident.spoken.as_ref();
-    let cause = incident
-        .requests
-        .last()
-        .filter(|_| before.is_none_or(|before| asked > before.asked));
     let more = before.is_none_or(|before| {
-        threat > before.threat || (confirmed && !before.confirmed) || cause.is_some()
+        threat > before.threat || (confirmed && !before.confirmed) || !untold.is_empty()
     });
+    let mut told = before.map_or_else(BTreeSet::new, |before| before.told.clone());
+    told.extend(&untold);
     let spoken = Spoken {
         threat: before.map_or(threat, |before| before.threat.max(threat)),
         confirmed: confirmed || before.is_some_and(|before| before.confirmed),
-        asked,
+        asked: before.map_or(0, |before| before.asked),
+        told,
     };
     if !more {
         return Some((spoken, None));
     }
-    let lead = match (cause, before) {
-        (Some(asked), _) => went_off(incident, asked),
-        (None, None) => format!("Seen on {}.", place(incident, new)),
-        (None, Some(_)) => format!("Update from {}.", place(incident, new)),
+    let lead = match before {
+        _ if !untold.is_empty() => causes(incident, &untold),
+        None => format!("Seen on {}.", on(new.place(incident))),
+        Some(_) => format!("Update from {}.", on(new.place(incident))),
     };
     let sure = match result.confidence {
         Some(Confidence::Low) => ", not very sure",
@@ -139,7 +172,7 @@ mod tests {
     use super::*;
     use crate::security::{
         Assessment, Place, Seen, Sighting,
-        incident::{Alarm, Engine, tests::went_off as alarm},
+        incident::{About, Alarm, Engine, tests::went_off as alarm},
         testing::request,
     };
 
@@ -159,6 +192,7 @@ mod tests {
             }
         };
         Assessed {
+            about: None,
             result: Assessment {
                 threat: Some(threat),
                 confidence: Some(Confidence::Medium),
@@ -169,6 +203,17 @@ mod tests {
             },
             evidence: String::new(),
             stills: Vec::new(),
+        }
+    }
+
+    fn looked(new: Assessed, cameras: &[&str], requests: usize) -> Assessed {
+        let about = About {
+            cameras: cameras.iter().map(|camera| (*camera).into()).collect(),
+            requests,
+        };
+        Assessed {
+            about: Some(about),
+            ..new
         }
     }
 
@@ -187,6 +232,12 @@ mod tests {
             incident.requests.clear();
             incident.alarms.clear();
             house
+        }
+
+        fn asked(&mut self, camera: &str, reason: &str, now: u64) {
+            let cameras = [camera.to_string()];
+            self.0
+                .request(&cameras, &request(reason), now, || "a".into());
         }
 
         fn says(&mut self, new: Assessed, now: u64) -> Option<String> {
@@ -262,6 +313,89 @@ mod tests {
         engine.request(&["yard".into()], &request("Doorbell."), 1000, || "a".into());
         let said = House(engine).says(answer(Seen::No, Threat::None), 1008);
         assert!(said.unwrap().starts_with("Doorbell. No threat"));
+    }
+
+    #[test]
+    fn an_answer_is_read_out_with_the_requests_it_was_about() {
+        let nobody = |requests| looked(answer(Seen::No, Threat::None), &["gate"], requests);
+        let mut house = House(Engine::default());
+        house.asked("gate", "Gate beam", 1000);
+        house.asked("gate", "Kitchen window broken", 1012);
+        let first = house.says(nobody(1), 1021).unwrap();
+        assert!(first.starts_with("Gate beam. No threat."), "{first}");
+        assert_eq!(house.says(nobody(1), 1030), None, "nothing new");
+        let second = house.says(nobody(2), 1040).unwrap();
+        assert!(second.starts_with("Kitchen window broken. No threat."));
+        assert_eq!(house.says(nobody(2), 1100), None);
+
+        let mut house = House(Engine::default());
+        house.asked("gate", "Gate beam", 1000);
+        house.asked("gate", "Kitchen window broken", 1012);
+        let both = house.says(nobody(2), 1040).unwrap();
+        assert!(both.starts_with("Gate beam. Kitchen window broken. No threat."));
+        assert_eq!(house.says(nobody(1), 1041), None, "the first came last");
+    }
+
+    #[test]
+    fn an_alarm_and_a_request_are_both_read_out_whichever_was_first() {
+        let window = || alarm(1000, &["Kitchen window"]);
+        let nobody = || looked(answer(Seen::No, Threat::None), &["main_gate"], 2);
+        let expected = "Kitchen window set off the alarm. Gate beam. No threat.";
+        let mut house = House::alarm(window());
+        house.asked("main_gate", "Gate beam", 1005);
+        assert!(house.says(nobody(), 1010).unwrap().starts_with(expected));
+        let mut house = House(Engine::default());
+        house.asked("main_gate", "Gate beam", 995);
+        house
+            .0
+            .alarm(&["main_gate".into()], window(), || "a".into());
+        assert!(house.says(nobody(), 1010).unwrap().starts_with(expected));
+    }
+
+    #[test]
+    fn no_threat_is_not_said_about_a_camera_nobody_looked_at() {
+        let mut house = House(Engine::default());
+        house.asked("yard", "Yard beam", 1000);
+        let gate = looked(answer(Seen::No, Threat::None), &["gate"], 1);
+        assert_eq!(house.says(gate, 1005), None);
+        let gate = looked(answer(Seen::Yes, Threat::High), &["gate"], 1);
+        let said = house.says(gate, 1010).unwrap();
+        assert!(!said.contains("Yard beam"), "{said}");
+        let yard = looked(answer(Seen::No, Threat::None), &["yard"], 1);
+        let said = house.says(yard, 1020).unwrap();
+        assert!(said.starts_with("Yard beam. No threat."), "{said}");
+    }
+
+    #[test]
+    fn only_the_camera_the_ai_looked_at_is_named() {
+        let mut house = House::camera();
+        house.0.get_mut("a").unwrap().cameras.push("yard".into());
+        let yard = looked(answer(Seen::Yes, Threat::High), &["yard"], 0);
+        let said = house.says(yard, 1010).unwrap();
+        assert!(said.starts_with("Seen on Yard. High threat."), "{said}");
+    }
+
+    #[test]
+    fn many_requests_are_read_out_once_each_and_at_most_three() {
+        let mut house = House(Engine::default());
+        for (at, reason) in ["A", "B", "A", "C", "D", "E"].iter().enumerate() {
+            house.asked("gate", reason, 1000 + at as u64);
+        }
+        let new = looked(answer(Seen::No, Threat::None), &["gate"], 6);
+        let said = house.says(new, 1010).unwrap();
+        assert!(said.starts_with("A. B. C. 2 more. No threat."), "{said}");
+    }
+
+    #[test]
+    fn what_an_earlier_version_read_out_is_not_read_out_again() {
+        let mut house = House(Engine::default());
+        house.asked("gate", "Gate beam", 1000);
+        let old = json!({ "threat": "none", "confirmed": false, "asked": 1 });
+        house.0.get_mut("a").unwrap().spoken = serde_json::from_value(old).unwrap();
+        house.asked("gate", "Window", 1030);
+        let new = looked(answer(Seen::No, Threat::None), &["gate"], 2);
+        let said = house.says(new, 1040).unwrap();
+        assert!(said.starts_with("Window. No threat."), "{said}");
     }
 
     #[test]

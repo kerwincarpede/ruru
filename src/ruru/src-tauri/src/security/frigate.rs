@@ -135,6 +135,15 @@ fn labels(data: SegmentData) -> Vec<String> {
 pub struct Layout {
     pub cameras: Vec<String>,
     pub groups: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    pub known: Vec<String>,
+}
+
+impl Layout {
+    pub fn lacks(&self, chosen: &[String]) -> Vec<String> {
+        let gone = |name: &&String| !self.known.is_empty() && !self.known.contains(name);
+        chosen.iter().filter(gone).cloned().collect()
+    }
 }
 
 #[derive(Deserialize)]
@@ -176,6 +185,7 @@ struct Config {
 fn parse_layout(text: &str) -> Result<Layout, FrigateError> {
     let config: Config =
         serde_json::from_str(text).map_err(|err| FrigateError::Parse(err.to_string()))?;
+    let known = config.cameras.keys().cloned().collect();
     let cameras: Vec<String> = config
         .cameras
         .into_iter()
@@ -198,7 +208,11 @@ fn parse_layout(text: &str) -> Result<Layout, FrigateError> {
         .filter(|(_, members)| !members.is_empty())
         .take(64)
         .collect();
-    Ok(Layout { cameras, groups })
+    Ok(Layout {
+        cameras,
+        groups,
+        known,
+    })
 }
 
 pub async fn layout(client: &reqwest::Client, base: &str) -> Result<Layout, FrigateError> {
@@ -610,12 +624,15 @@ pub async fn left(
 pub struct Recorded {
     pub from: f64,
     pub to: f64,
+    pub bytes: u64,
 }
 
 #[derive(Deserialize)]
 struct ApiSegment {
     start_time: f64,
     end_time: f64,
+    #[serde(default)]
+    segment_size: Option<f64>,
 }
 
 pub async fn segments(
@@ -636,6 +653,7 @@ pub async fn segments(
         .map(|one| Recorded {
             from: one.start_time,
             to: one.end_time,
+            bytes: (one.segment_size.unwrap_or_default() * 1024.0 * 1024.0) as u64,
         })
         .collect();
     segments.sort_by(|a, b| a.from.total_cmp(&b.from));
@@ -992,6 +1010,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(layout.cameras, ["front_door", "yard"]);
+        assert_eq!(layout.known, ["front_door", "old", "yard"]);
         assert_eq!(layout.groups.len(), 2);
         assert_eq!(layout.groups["Front"], ["front_door"]);
         assert_eq!(layout.groups["Solo"], ["yard"]);

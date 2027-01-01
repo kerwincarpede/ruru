@@ -1,8 +1,9 @@
 import type { IncidentDetail, IncidentEvent, IncidentItem } from "../../app/api";
 import type { IconName } from "../../ui/Icon";
 import { live } from "../checks";
+import { during } from "../incidentData";
 import { pictureKey } from "./pictures";
-import { during, momentsOf, spanOf, type Moment, type Place, type Shot } from "./place";
+import { momentsOf, spanOf, type Moment, type Place, type Shot } from "./place";
 
 const NEAR = 3;
 const MARGIN = 8;

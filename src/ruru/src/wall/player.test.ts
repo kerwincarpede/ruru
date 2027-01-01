@@ -452,6 +452,53 @@ describe("Go2rtcPlayer", () => {
     player.stop();
   });
 
+  it.each(["video:H265, audio:AAC => video:H264", "H265, AAC => H264"])("gives up on a stream that go2rtc refuses for its codec, after asking over MSE too: %s", (codecs) => {
+    vi.stubGlobal("RTCPeerConnection", FakePeer);
+    vi.stubGlobal("MediaSource", FakeMediaSource);
+    const player = make();
+    player.start();
+    FakeSocket.all[0].message(JSON.stringify({ type: "error", value: `webrtc/offer: streams: codecs not matched: ${codecs}` }));
+    expect(states).not.toContain("failed");
+    expect(FakeSocket.all[1].url).toContain("/live/mse/");
+    FakeSocket.all[1].message(JSON.stringify({ type: "error", value: `mse: streams: codecs not matched: ${codecs}` }));
+    expect(states[states.length - 1]).toBe("failed");
+    expect(isUndecodable("https://frigate.test", "garage_sub")).toBe(true);
+    vi.advanceTimersByTime(RETRY_MAX_MS * 2);
+    expect(FakeSocket.all).toHaveLength(2);
+  });
+
+  it.each([
+    "mse: streams: dial tcp 192.0.2.7:554: i/o timeout",
+    "mse: streams: wrong response on DESCRIBE",
+    "mse: streams: unknown error",
+    "mse: streams: codecs not matched: audio:PCMA => video:H264",
+    "mse: streams: codecs not matched: PCMA => H264",
+  ])("tries again after an error that can pass: %s", (value) => {
+    vi.stubGlobal("MediaSource", FakeMediaSource);
+    make().start();
+    FakeSocket.all[0].message(JSON.stringify({ type: "error", value }));
+    expect(states[states.length - 1]).toBe("retrying");
+    expect(isUndecodable("https://frigate.test", "garage_sub")).toBe(false);
+    vi.advanceTimersByTime(retryDelay(0));
+    expect(FakeSocket.all).toHaveLength(2);
+  });
+
+  it.each([
+    ["NotSupportedError", "failed"],
+    ["InvalidStateError", "retrying"],
+  ])("answers a %s for the stream's type with %s", (name, state) => {
+    vi.stubGlobal("MediaSource", class extends FakeMediaSource {
+      addSourceBuffer(): FakeBuffer {
+        throw new DOMException("no", name);
+      }
+    });
+    make().start();
+    FakeMediaSource.last?.open();
+    FakeSocket.all[0].message(JSON.stringify({ type: "mse", value: 'video/mp4; codecs="hvc1.1.6.L153.B0"' }));
+    expect(states[states.length - 1]).toBe(state);
+    expect(isUndecodable("https://frigate.test", "garage_sub")).toBe(state === "failed");
+  });
+
   it("starts counting decode errors again after a frame shows", () => {
     vi.stubGlobal("MediaSource", FakeMediaSource);
     const element = video();

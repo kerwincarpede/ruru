@@ -68,7 +68,7 @@ The **Display** switch turns the computer's screen off and on, such as from an a
 | X11 | `xset dpms force off` and `xset dpms force on`. | `xset`, from the `x11-xserver-utils` package on Debian and Ubuntu, and an X server with DPMS. |
 | Wayland | `wlopm --off '*'` and `wlopm --on '*'`. | `wlopm`, from the `wlopm` package, and a wlroots compositor that can turn its outputs off, such as labwc or Sway. |
 
-Ruru checks when it connects. Where the tool is missing, or the compositor can't turn its outputs off, such as KDE on Wayland, or GNOME without host controls, the switch is not offered and Ruru says why in its log. Install the tool, then restart Ruru or save **Settings → Home Assistant** again, to get the switch. Whether cage can turn its outputs off is not yet verified.
+Ruru checks when it connects. Where the tool is missing, or the compositor can't turn its outputs off, such as KDE on Wayland, or GNOME without host controls, the switch is not offered and Ruru says why in its log. Install the tool, then restart Ruru to get the switch. Whether cage can turn its outputs off is not yet verified.
 
 Without Ubuntu host controls, the switch shows what Ruru last did. Touching the mouse or keyboard may wake the screen without the switch knowing, so it can show off while the screen is on. Turn it on, or off and on again, to match.
 
@@ -151,6 +151,8 @@ Approval grants only the standard Ubuntu reboot action to that account. It leave
 The button becomes unavailable during reboot. It returns when you sign in and the agent reconnects. Ruru starts at graphical sign-in even if it was stopped in Home Assistant before the reboot. On a slow first sign-in the **Ruru** switch can stay unavailable for up to two minutes while the desktop finishes starting. Set up automatic sign-in in Ubuntu if the wall should return without local input.
 
 Turn off **Enable host reboot** to stop accepting MQTT reboot commands and remove **Reboot host** when the broker is reachable. Keep the reboot ACL in place until the button disappears from Home Assistant. If cleanup fails, Ruru retries when the host agent reconnects. The local administrator’s approval is saved separately so Ruru can reuse it. To revoke it, an administrator can delete `/etc/polkit-1/rules.d/90-ruru-reboot-<desktop UID>.rules`. The desktop account’s UID is shown by `id -u`. This also applies if you remove the package.
+
+If you remove the package, the host agent turns the display on and stops within a few seconds, and Home Assistant shows its entities as unavailable. After an update it starts again on the new version by itself.
 
 ## Streams
 

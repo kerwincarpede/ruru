@@ -21,6 +21,7 @@ use crate::{host_controls::write_private, mqtt::discovery::camera_label};
 pub const AN_HOUR: usize = 30;
 pub const ALARM_AN_HOUR: usize = 60;
 const MAX_PICTURES: usize = 6;
+const MORE_PICTURES: usize = 12;
 const MAX_TEXT: usize = 4000;
 const MAX_ANSWER: usize = 600;
 pub const MAX_TITLE: usize = 70;
@@ -280,7 +281,7 @@ pub(super) fn local(at: u64, format: &str) -> String {
         .unwrap_or_default()
 }
 
-pub fn choose(incident: &Incident, wanted: impl Fn(&Still) -> bool) -> Vec<Still> {
+pub fn nearest(incident: &Incident, most: usize, wanted: impl Fn(&Still) -> bool) -> Vec<Still> {
     let asked = incident.requests.last().map_or(u64::MAX, |asked| asked.at);
     let mut nearest: Vec<&Still> = incident.stills.iter().filter(|s| wanted(s)).collect();
     nearest.sort_by_key(|still| still.shows.abs_diff(asked));
@@ -293,11 +294,33 @@ pub fn choose(incident: &Incident, wanted: impl Fn(&Still) -> bool) -> Vec<Still
         ranked.push((round, still));
     }
     ranked.sort_by_key(|(round, _)| *round);
-    let mut chosen: Vec<Still> = ranked
-        .into_iter()
-        .take(MAX_PICTURES)
-        .map(|(_, still)| still.clone())
-        .collect();
+    let ranked = ranked.into_iter().take(most);
+    let mut chosen: Vec<Still> = ranked.map(|(_, still)| still.clone()).collect();
+    chosen.sort_by_key(|still| still.shows);
+    chosen
+}
+
+pub fn choose(incident: &Incident, wanted: impl Fn(&Still) -> bool) -> Vec<Still> {
+    let before = |still: &Still| wanted(still) && incident.is_from_before_a_request(still);
+    let others = |still: &Still| wanted(still) && !incident.is_from_before_a_request(still);
+    let kept = nearest(incident, MAX_PICTURES / 2, before).len();
+    let mut chosen = nearest(incident, MAX_PICTURES - kept, others);
+    chosen.extend(nearest(incident, MAX_PICTURES - chosen.len(), before));
+    chosen.sort_by_key(|still| still.shows);
+    chosen
+}
+
+pub fn choose_more(
+    incident: &Incident,
+    more: &[Still],
+    wanted: impl Fn(&Still) -> bool,
+) -> Vec<Still> {
+    let new = |still: &Still| more.contains(still);
+    let mut chosen = nearest(incident, MORE_PICTURES, new);
+    let room = MAX_PICTURES.saturating_sub(chosen.len());
+    chosen.extend(nearest(incident, room, |still| {
+        wanted(still) && !new(still)
+    }));
     chosen.sort_by_key(|still| still.shows);
     chosen
 }
@@ -374,6 +397,12 @@ impl Drop for Turn {
 }
 
 #[derive(Debug, PartialEq, Eq)]
+pub enum Uncounted {
+    Full(String),
+    Failed(String),
+}
+
+#[derive(Debug, PartialEq, Eq)]
 pub enum Refused {
     Busy,
     Spent(String),
@@ -417,25 +446,41 @@ fn uncounted(err: &io::Error) -> String {
 }
 
 fn count_one(files: &Files, now: u64) -> Result<(), String> {
-    count_in(&files.usage(), now, AN_HOUR, "assessments")
+    count_in(&files.usage(), now, AN_HOUR, "assessments").map_err(|refused| match refused {
+        Uncounted::Full(why) | Uncounted::Failed(why) => why,
+    })
 }
+
+const ALARM_CHECKS: &str = "alarm checks";
 
 static COUNTING: Mutex<()> = Mutex::new(());
 
-pub fn count_alarm_check(files: &Files, now: u64) -> Result<(), String> {
+pub fn count_alarm_check(files: &Files, now: u64) -> Result<(), Uncounted> {
     let _one_at_a_time = COUNTING.lock().unwrap_or_else(PoisonError::into_inner);
-    count_in(&files.alarm_usage(), now, ALARM_AN_HOUR, "alarm checks")
+    count_in(&files.alarm_usage(), now, ALARM_AN_HOUR, ALARM_CHECKS)
 }
 
 pub fn alarm_count(files: &Files, now: u64) -> usize {
     times(&files.alarm_usage(), now).map_or(0, |times| times.len())
 }
 
-fn count_in(path: &Path, now: u64, most: usize, what: &str) -> Result<(), String> {
-    let failed = |err: io::Error| uncounted(&err);
+pub fn has_room_for_alarm_checks(files: &Files, now: u64) -> bool {
+    alarm_count(files, now) <= ALARM_AN_HOUR / 2
+}
+
+pub fn no_alarm_checks_left() -> String {
+    full(ALARM_AN_HOUR, ALARM_CHECKS)
+}
+
+fn full(most: usize, what: &str) -> String {
+    format!("The limit of {most} {what} an hour is reached.")
+}
+
+fn count_in(path: &Path, now: u64, most: usize, what: &str) -> Result<(), Uncounted> {
+    let failed = |err: io::Error| Uncounted::Failed(uncounted(&err));
     let mut times = times(path, now).map_err(failed)?;
     if times.len() >= most {
-        return Err(format!("The limit of {most} {what} an hour is reached."));
+        return Err(Uncounted::Full(full(most, what)));
     }
     times.push(now);
     let bytes = serde_json::to_vec(&times).map_err(|err| failed(err.into()))?;
@@ -551,6 +596,7 @@ async fn ask_about(
         Err(err) => Err(format!("The saved pictures could not be read: {err}")),
     };
     Assessed {
+        about: None,
         result: result.unwrap_or_else(|why| Assessment::failed(now(), why, ai.label())),
         evidence,
         stills,
@@ -682,7 +728,7 @@ mod tests {
             count_alarm_check(&files, 10_000 + step).unwrap();
         }
         let refused = count_alarm_check(&files, 10_060).unwrap_err();
-        assert!(refused.contains("60 alarm checks"));
+        assert!(matches!(refused, Uncounted::Full(why) if why.contains("60 alarm checks")));
         assert_eq!(
             (count(&files, 10_060), alarm_count(&files, 10_060)),
             (1, 60)
@@ -736,6 +782,28 @@ mod tests {
             ],
             "the nearest to the request"
         );
+    }
+
+    #[test]
+    fn a_request_s_pictures_of_the_last_minutes_have_a_place_of_their_own() {
+        let cameras = ["back", "door", "gate", "yard"].map(String::from);
+        let mut engine = crate::security::incident::Engine::default();
+        let asked = crate::security::wire::Request {
+            minutes: 5,
+            ..crate::security::testing::request("Gate beam")
+        };
+        engine.request(&cameras, &asked, 1000, || "a".into());
+        let incident = engine.get_mut("a").unwrap();
+        for camera in &cameras {
+            for at in [1000, 995, 900, 800, 700] {
+                incident.stills.push(still(camera, at));
+            }
+        }
+        let chosen = choose(engine.open().unwrap(), |_| true);
+        assert_eq!(chosen.len(), 6);
+        let back = chosen.iter().filter(|still| still.shows <= 900);
+        let back: std::collections::BTreeSet<_> = back.map(|still| &still.camera).collect();
+        assert_eq!(back.len(), 3, "of three cameras");
     }
 
     #[test]

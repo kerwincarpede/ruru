@@ -163,6 +163,10 @@ impl People {
         self.problem.is_none()
     }
 
+    pub fn problem(&self) -> Option<&str> {
+        self.problem.as_deref()
+    }
+
     pub fn all(&self) -> &[Person] {
         &self.list
     }
@@ -382,6 +386,12 @@ pub mod tests {
         let mut people = load(&dir);
         assert!(!people.saved());
         assert_eq!(people.all().len(), 1, "the owner alone");
+        assert!(
+            people
+                .problem()
+                .unwrap()
+                .contains("people.json is not valid")
+        );
         assert!(people.set(input(None, "Sam", Access::Admin)).is_err());
         assert_eq!(fs::read_to_string(dir.0.join(FILE)).unwrap(), "nonsense");
     }

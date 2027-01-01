@@ -9,9 +9,11 @@ Open **Settings** from the gear at the top right, with `Ctrl+,`, or by right-cli
 
 The pages are in a list beside the open one. On a phone, in a browser, the list comes first. Once you change something, a bar at the bottom offers **Save**. Beside it, **Cancel** closes Settings without saving, and **Discard** in a browser puts the page back as it was. Ruru asks before you leave a page with changes you didn't save.
 
+**Save** changes only what you changed on the page. What someone else, a browser or Home Assistant changed in the meantime stays. If you both changed the same setting, the last **Save** wins. Settings that belong together, such as a server and its account, are saved as one, so Ruru can ask for a password again when the server was changed somewhere else.
+
 ## Security agent
 
-Only in Ubuntu's `.deb`. See [Security agent](/ruru/guides/security-agent/). **Save** saves everything on the page.
+Only in Ubuntu's `.deb`. See [Security agent](/ruru/guides/security-agent/). **Save** saves your changes in every part of the page.
 
 **Turn on the security agent** runs the service that sends a picture and updates during an incident. It is off until you turn it on.
 
@@ -47,7 +49,7 @@ What you set once is under **More**, in parts that you open one at a time. Each 
 | Setting | What it does |
 | --- | --- |
 | **Incident analysis** | Starts an incident when Frigate reports one. Turned off, only requests run, and checks for the alarm while it is on. Home Assistant's **Incident analysis** switch changes it too. |
-| **Start on** | Which of Frigate's reviews start an incident: **Alerts** (ticked by default), **Detections** or both. |
+| **Start on** | Which of Frigate's reviews start an incident: **Alerts** (ticked by default), which Frigate finds important, **Detections**, which are the rest, or both for everything. |
 | **Cameras** | **All cameras**, or the ones you tick. |
 
 **Home Assistant and the alarm:**
@@ -187,7 +189,7 @@ These are set on the wall itself and remembered for next time:
 
 ## Where settings are kept
 
-Ruru saves everything but the people and the security agent's settings in `settings.json` in its config folder, `~/.config/com.kerwincarpede.ruru/`.
+Ruru saves everything but the people and the security agent's settings in `settings.json` in its config folder, `~/.config/com.kerwincarpede.ruru/`. Only your desktop account can read the file. Quit Ruru before you change it. If Ruru [can't read it](/ruru/reference/troubleshooting/#ruru-says-it-cant-read-its-settings) afterwards, it says so and leaves the file alone.
 
 The MQTT broker password is kept in your computer's keychain, through the Secret Service (such as GNOME Keyring). When there is no keychain Ruru can use, including a locked one that would ask for its password, the password goes in `settings.json`, and **Settings → Home Assistant** says so.
 

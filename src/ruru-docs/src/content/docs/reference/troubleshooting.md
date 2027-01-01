@@ -29,6 +29,15 @@ Ruru can't read the cameras from the Frigate address in Settings. It keeps tryin
 
 Choose **Settings** to fix the address and follow [Test connection fails](#test-connection-fails), or **Try again** once Frigate is back.
 
+## Ruru says it can't read its settings
+
+`settings.json` is damaged, is empty or can't be opened. Ruru shows where the file is and what is wrong with it, and changes nothing in it. The security agent goes on with its own settings, and browsers stay signed in, though remote access is off until the file is right.
+
+- **To keep your settings**, quit Ruru, correct the file or put back a good copy, then start Ruru again. If a newer Ruru saved the file, install that version.
+- **To set Ruru up again**, choose **Start with new settings**. The old file stays in the same folder as `settings-old.json`, or `settings-old-2.json` and so on if there is one already. It can hold your broker password, so delete it when you no longer need it.
+
+When `people.json` can't be read, **Settings → People** says why. Alerts wait until you put it right in the same way.
+
 ## A camera is missing
 
 Ruru shows the cameras Frigate has. Check that the camera is in Frigate's config, then switch to another window and back to Ruru: it reads the camera list again when its window comes back into focus.
@@ -49,7 +58,7 @@ Ruru found no H.264 decoder, so no camera can play. The installers bring one, bu
 
 ## A tile says **Can't play this stream**
 
-The stream's video doesn't play on this computer, often because of its codec. If the camera has a second stream, Ruru plays that instead and says so. It tries the stream again after 10 minutes. Otherwise, set the camera to send H.264.
+The stream's video doesn't play on this computer, often because of its codec. If the camera has a second stream, Ruru plays that instead and says so. When neither plays, the tile keeps this message. Ruru tries the stream again after 10 minutes. To fix it, set the camera to send H.264.
 
 ## The wall lags or drops frames
 
@@ -71,7 +80,7 @@ Ruru plays video through GStreamer, which decodes on the graphics card only with
 
 ## Home Assistant's entities keep flipping
 
-If the **Streams** switch, **Version** or **Update** in Home Assistant keep changing back and forth, two copies of Ruru are sharing one device id. Both connect to the broker under the same name, so each keeps pushing the other off. Opening Ruru again on the same computer only brings the running copy to the front, so look for a copy on another computer whose `settings.json` was copied, such as from a cloned SD card. On that computer, quit Ruru, delete `deviceId` under `mqtt` in [`settings.json`](/ruru/reference/settings/#where-settings-are-kept), then start Ruru and choose **Save** in **Settings → Home Assistant**. Ruru makes a new device id, and that computer shows up in Home Assistant as a device of its own.
+If the **Streams** switch, **Version** or **Update** in Home Assistant keep changing back and forth, two copies of Ruru are sharing one device id. Both connect to the broker under the same name, so each keeps pushing the other off. Opening Ruru again on the same computer only brings the running copy to the front, so look for a copy on another computer whose `settings.json` was copied, such as from a cloned SD card. On that computer, quit Ruru, delete the `deviceId` line under `mqtt` in [`settings.json`](/ruru/reference/settings/#where-settings-are-kept), then start Ruru. It makes a new device id, and that computer shows up in Home Assistant as a device of its own.
 
 ## Someone gets no alerts
 

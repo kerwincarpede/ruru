@@ -63,13 +63,13 @@ function Told({ shown }: { shown: Shown }) {
 }
 
 export default function Message() {
-  const shown = useMessage();
+  const { shown, covered } = useMessage();
   return (
     <>
       <p className="visually-hidden" role="status">
         {shown?.text}
       </p>
-      {shown && <Told key={shown.id} shown={shown} />}
+      {shown && !covered && <Told key={shown.id} shown={shown} />}
     </>
   );
 }

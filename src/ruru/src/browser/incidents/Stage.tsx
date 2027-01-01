@@ -6,7 +6,7 @@ import { showMessage } from "../../ui/message";
 import Name from "../../ui/Name";
 import { rang } from "../cause";
 import { useVisit } from "../history";
-import { clipsAhead, clipsOf } from "../incidentData";
+import { clipsAfter, clipsAhead, clipsOf } from "../incidentData";
 import { useKeys } from "../keys";
 import Clip from "./Clip";
 import ClipWall from "./ClipWall";
@@ -32,34 +32,37 @@ function useFailed(key: string | null): boolean {
 }
 
 function Clips() {
-  const { clip, detail, through, wall, footage } = usePlace();
+  const { clip, played, detail, through, wall, footage } = usePlace();
+  const store = usePlaceStore();
   const { showClip, goThrough, showWall, tellWall, tellWatched } = usePlaceActions();
   const [speed, setSpeed] = useState(1);
   const clips = useMemo(() => (detail ? clipsOf(detail) : []), [detail]);
   const alarms = useMemo(() => (detail ? detail.alarms.map(({ at }) => at) : []), [detail]);
-  const ahead = useMemo(() => (detail && through && clip !== null ? clipsAhead(detail, clip) : []), [detail, through, clip]);
-  const place = clip === null ? -1 : clips.indexOf(clip);
-  const next = place < 0 ? undefined : clips[place + 1];
+  const ahead = useMemo(() => (detail && through && played ? clipsAhead(detail, played) : []), [detail, through, played]);
+  const follows = detail !== null && played !== null && clipsAfter(detail, played).length > 0;
   const close = useCallback(() => showClip(null), [showClip]);
-  const goOn = useMemo(() => (next === undefined ? null : () => showClip(next)), [next, showClip]);
+  const next = useCallback(() => {
+    const { detail: shown, played: last } = store.now();
+    if (shown && last) showClip(shown.events[clipsAfter(shown, last)[0]] ?? null);
+  }, [store, showClip]);
   const closeWall = useCallback(() => showWall(null), [showWall]);
   if (detail && wall) return <ClipWall key={detail.id} detail={detail} start={wall.start} speed={speed} onSpeed={setSpeed} onShown={tellWall} onClose={closeWall} />;
   if (detail?.footage && footage) return <Footage key={detail.id} id={detail.id} footage={detail.footage} edit={detail.edit} video={detail.ended === null ? null : detail.video} alarms={alarms} start={footage.start} speed={speed} onSpeed={setSpeed} onShown={tellWatched} />;
-  const event = clip === null ? undefined : detail?.events[clip];
-  if (!detail || !event || place < 0) return null;
+  if (!detail || clip === null || !played) return null;
   return (
     <Clip
-      key={`${detail.id} ${clip}`}
+      key={`${detail.id} ${played.at} ${played.until} ${played.camera}`}
       id={detail.id}
-      event={event}
+      event={played}
+      what={detail.events[clip]?.what ?? played.what}
       ended={detail.ended}
-      count={{ place, of: clips.length }}
+      count={{ place: clips.indexOf(clip), of: clips.length }}
       through={through}
       speed={speed}
       onSpeed={setSpeed}
       ahead={ahead}
       onThrough={goThrough}
-      onNext={goOn}
+      onNext={follows ? next : null}
       onClose={close}
     />
   );
@@ -144,8 +147,8 @@ export default function Stage() {
         </div>
       )}
       {named && !empty && moment && <div className="stage-pill is-time number">{exactClock(moment.at)}</div>}
-      {seen && event !== null && (
-        <button type="button" className="stage-pill is-seen" aria-label={`Watch the clip: ${seen.what}`} title="Watch the clip" onClick={() => actions.showClip(event)}>
+      {seen && (
+        <button type="button" className="stage-pill is-seen" aria-label={`Watch the clip: ${seen.what}`} title="Watch the clip" onClick={() => actions.showClip(seen)}>
           <Icon name="play" />
           <span>{seen.what}</span>
         </button>

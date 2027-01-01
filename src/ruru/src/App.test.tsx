@@ -97,6 +97,42 @@ describe("App", () => {
     expect(calls).toContainEqual({ cmd: "set_update_channel", payload: { channel: "edge" } });
   });
 
+  it("says why the settings can’t be read, and starts over only when asked", async () => {
+    const why = "/home/me/settings.json is not valid: key must be a string at line 3 column 5";
+    const calls = backend({
+      get_settings: () => {
+        throw why;
+      },
+      start_over_settings: () => empty,
+    });
+    render(<App />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(`Ruru can’t read its settings${why}`);
+    expect(screen.queryByRole("button", { name: "Connect to Frigate" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Start with new settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(calls.map(({ cmd }) => cmd)).not.toContain("start_over_settings");
+    fireEvent.click(screen.getByRole("button", { name: "Start with new settings" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Start with new settings" }));
+    expect(await screen.findByRole("button", { name: "Connect to Frigate" })).toBeInTheDocument();
+  });
+
+  it("says when the layout can’t be saved, until a later one is", async () => {
+    let full = true;
+    wall({
+      save_layout: () => {
+        if (full) throw "The settings could not be saved: No space left on device";
+        return null;
+      },
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit layout" }));
+    fireEvent.click(screen.getByRole("button", { name: "Hide Maingate" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The new layout is not saved, so it is gone when Ruru restarts. The settings could not be saved: No space left on device");
+    full = false;
+    fireEvent.click(screen.getByRole("button", { name: "Show Maingate" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  });
+
   it("leaves the footer empty when app_info fails", async () => {
     const calls = backend({
       app_info: () => {
@@ -109,7 +145,7 @@ describe("App", () => {
     render(<App />);
     await waitFor(() => expect(calls).toHaveLength(2));
     expect(screen.getByRole("contentinfo", { name: "About Ruru" })).toBeEmptyDOMElement();
-    expect(await screen.findByRole("button", { name: "Connect to Frigate" })).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("backend unavailable");
   });
 
   it("checks for an update once at startup and shows no prompt without one", async () => {

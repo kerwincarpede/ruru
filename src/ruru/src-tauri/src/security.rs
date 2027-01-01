@@ -13,6 +13,8 @@ mod config;
 #[cfg(target_os = "linux")]
 mod diagram;
 #[cfg(target_os = "linux")]
+mod down;
+#[cfg(target_os = "linux")]
 mod edit;
 #[cfg(target_os = "linux")]
 mod film;
@@ -534,6 +536,8 @@ pub struct Footage {
     pub triggers: Vec<u64>,
     pub more: bool,
     pub cut: bool,
+    #[serde(default)]
+    pub missing: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -573,6 +577,7 @@ pub struct SecurityAgent {
     message: Option<String>,
     analysis: bool,
     cameras: Vec<String>,
+    gone: Vec<String>,
     alerts: bool,
     detections: bool,
     before: u8,
@@ -701,7 +706,10 @@ pub async fn save_security_agent(
     {
         let remote = remote.hold().await;
         let link_key = remote.link_key();
-        let settings = crate::settings::lock(&store).current().clone();
+        let settings = crate::settings::lock(&store)
+            .read()
+            .map_err(|err| err.to_string())?
+            .clone();
         blocking(move |files| {
             setup::save(&files, &settings, link_key, input)?;
             setup::describe(&files)
@@ -944,6 +952,15 @@ pub async fn follow(settings: crate::settings::Settings) {
     }
     #[cfg(not(target_os = "linux"))]
     let _ = settings;
+}
+
+pub async fn follow_frigate(url: Option<String>) {
+    #[cfg(target_os = "linux")]
+    if let Err(err) = blocking(move |files| setup::follow_frigate(&files, url)).await {
+        eprintln!("Ruru: the security agent keeps its old Frigate address: {err}");
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = url;
 }
 
 pub async fn follow_remote(remote: crate::settings::RemoteSettings, link_key: String) {

@@ -17,12 +17,15 @@ use crate::remote::{Clip, Missing, clip_address, fetch_clip};
 const AFTER: u64 = 5;
 const AFTER_A_TRIGGER: u64 = 30;
 const LONGEST: u64 = 5 * 60;
+const PART: f64 = 60.0;
+const LAG: u64 = 2 * 60;
 const MOST_SECONDS: u64 = 20 * 60;
 const MOST_BYTES: u64 = 1024 * 1024 * 1024;
 const LATE: u64 = 90;
 const TOGETHER: f64 = 1.0;
 const SLIVER: f64 = 1.0;
-const INSIDE: f64 = 0.05;
+const WHOLE_SECOND: f64 = 0.99;
+const SHORT: f64 = 2.0;
 const FEWEST: f64 = 20.0;
 const FEWEST_AT_FIRST: f64 = 8.0;
 const GROWTH: u64 = 4;
@@ -31,8 +34,8 @@ const AGAIN_FAILED: u64 = 15;
 const GIVE_UP: u64 = 15 * 60;
 const PATIENCE: u64 = 60;
 const LITTLE: f64 = 5.0;
-const SAME: u64 = 1000;
-const DRIFT: u64 = 500;
+const SAME: f64 = 1.0;
+const DRIFT: u64 = 1000;
 
 #[derive(Debug, Clone, PartialEq)]
 struct Stretch {
@@ -44,6 +47,25 @@ struct Stretch {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+struct Moment {
+    camera: String,
+    from: f64,
+    to: f64,
+    weight: u8,
+}
+
+const ALERT: u8 = 1;
+const TRIGGER: u8 = 2;
+
+struct Span {
+    camera: String,
+    from: u64,
+    to: u64,
+    over: bool,
+    moments: Vec<(u64, u8)>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct Ask {
     camera: String,
     from: f64,
@@ -51,13 +73,26 @@ pub struct Ask {
     over: bool,
     limit: f64,
     fewest: f64,
+    weight: u8,
+    seconds: f64,
+    bytes: u64,
+    saved: Option<Vec<Recorded>>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 enum Pick {
     Wait,
     Gone(f64),
-    Take(f64, f64),
+    Full,
+    Take(Cut),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Cut {
+    from: f64,
+    to: f64,
+    exact: bool,
+    segments: Vec<Recorded>,
 }
 
 struct Take {
@@ -82,8 +117,15 @@ pub struct Join {
 }
 
 pub enum Done {
-    Taken { from: f64, to: f64, film: Film },
+    Listed(Vec<Recorded>),
+    Taken {
+        from: f64,
+        to: f64,
+        until: f64,
+        film: Film,
+    },
     Wait,
+    Full,
     Gone(f64),
     Refused(String),
     Failed(String),
@@ -94,11 +136,15 @@ pub enum Done {
 struct Job {
     id: String,
     stretches: Vec<Stretch>,
+    moments: Vec<Moment>,
     triggers: Vec<u64>,
     ended: Option<u64>,
     began: u64,
     takes: Vec<Take>,
     gone: Vec<(String, f64, f64)>,
+    unfit: Vec<(String, f64, f64)>,
+    full: bool,
+    saved: BTreeMap<String, Vec<Recorded>>,
     refused: BTreeSet<String>,
     rest: BTreeMap<String, u64>,
     footage: Footage,
@@ -125,26 +171,24 @@ fn thousandths(seconds: f64) -> u64 {
     (seconds * 1000.0).round().max(0.0) as u64
 }
 
+fn on_clock<'a>(
+    pieces: &'a [FootagePiece],
+    camera: &'a str,
+) -> impl Iterator<Item = (f64, f64)> + 'a {
+    let seconds = |time: u64| time as f64 / 1000.0;
+    let same = pieces.iter().filter(move |piece| piece.camera == camera);
+    same.map(move |piece| (seconds(piece.from), seconds(piece.to)))
+}
+
 fn goes_on(before: &FootagePiece, after: &FootagePiece) -> bool {
     let expected = before.from + (after.at - before.at);
     before.camera == after.camera && after.from.abs_diff(expected) <= DRIFT
 }
 
-fn stretches(incident: &Incident, before: u64, now: u64) -> Vec<Stretch> {
-    let mut all: Vec<Stretch> = Vec::new();
-    let mut add = |camera: &String, began: u64, ends: u64, over: bool| {
-        let from = began.saturating_sub(before);
-        let to = ends.clamp(from, from + LONGEST);
-        all.push(Stretch {
-            camera: camera.clone(),
-            from: real(from),
-            to: real(to),
-            over: over || to < ends,
-            cut: to < ends,
-        });
-    };
+fn spans(incident: &Incident, before: u64, now: u64) -> Vec<Span> {
+    let mut all: Vec<Span> = Vec::new();
     for review in incident.reviews.values() {
-        let began = if review.started == 0 {
+        let began = if review.started + LAG < incident.started {
             incident.started
         } else {
             review.started
@@ -154,12 +198,32 @@ fn stretches(incident: &Incident, before: u64, now: u64) -> Vec<Stretch> {
         } else {
             incident.ended.unwrap_or(now).max(began)
         };
-        let over = review.ended || incident.ended.is_some();
-        add(&review.camera, began, ends, over);
+        let raised =
+            (review.alert && (began..=ends).contains(&review.heard)).then_some(review.heard);
+        all.push(Span {
+            camera: review.camera.clone(),
+            from: began.saturating_sub(before),
+            to: ends,
+            over: review.ended || incident.ended.is_some(),
+            moments: [began]
+                .into_iter()
+                .chain(raised)
+                .map(|at| (at, ALERT))
+                .collect(),
+        });
     }
+    let mut look = |camera: &String, at: u64| {
+        all.push(Span {
+            camera: camera.clone(),
+            from: at.saturating_sub(before),
+            to: at + AFTER_A_TRIGGER,
+            over: true,
+            moments: Vec::new(),
+        });
+    };
     for asked in &incident.requests {
         for camera in &asked.near {
-            add(camera, asked.at, asked.at + AFTER_A_TRIGGER, true);
+            look(camera, asked.at);
         }
     }
     let nothing = incident.reviews.is_empty() && incident.near().is_empty();
@@ -168,61 +232,195 @@ fn stretches(incident: &Incident, before: u64, now: u64) -> Vec<Stretch> {
         && nothing
     {
         for camera in &incident.cameras {
-            add(camera, asked.at, asked.at + AFTER_A_TRIGGER, true);
+            look(camera, asked.at);
         }
     }
-    all.sort_by(|a, b| {
-        let camera = a.camera.cmp(&b.camera);
-        camera.then(a.from.total_cmp(&b.from))
-    });
-    let mut merged: Vec<Stretch> = Vec::new();
-    for one in all {
+    all.sort_by(|a, b| a.camera.cmp(&b.camera).then(a.from.cmp(&b.from)));
+    let mut merged: Vec<Span> = Vec::new();
+    for mut one in all {
         match merged.last_mut() {
-            Some(last) if last.camera == one.camera && one.from <= last.to + TOGETHER => {
+            Some(last)
+                if last.camera == one.camera && real(one.from) <= real(last.to) + TOGETHER =>
+            {
                 if one.to > last.to {
-                    (last.to, last.over, last.cut) = (one.to, one.over, one.cut);
+                    (last.to, last.over) = (one.to, one.over);
                 }
+                last.moments.append(&mut one.moments);
             }
             _ => merged.push(one),
         }
     }
-    merged.sort_by(|a, b| a.from.total_cmp(&b.from));
+    for span in &mut merged {
+        let asked = incident.requests.iter().map(|asked| asked.at);
+        let during = asked.filter(|at| (span.from..=span.to).contains(at));
+        span.moments.extend(during.map(|at| (at, TRIGGER)));
+        span.moments.sort_unstable();
+    }
     merged
+}
+
+fn plan(incident: &Incident, before: u64, now: u64) -> (Vec<Stretch>, Vec<Moment>) {
+    let (mut stretches, mut moments) = (Vec::new(), Vec::new());
+    for span in spans(incident, before, now) {
+        let mut runs = vec![(span.from, span.to.min(span.from + LONGEST))];
+        for (at, weight) in &span.moments {
+            let after = if *weight == TRIGGER {
+                AFTER_A_TRIGGER
+            } else {
+                AFTER
+            };
+            let from = at.saturating_sub(before).max(span.from);
+            let to = (at + after).min(span.to);
+            let kept = runs.last().map_or(span.from, |run| run.1);
+            if to > kept {
+                let from = from.max(kept);
+                runs.push((from, span.to.min(from + LONGEST)));
+            }
+            moments.push(Moment {
+                camera: span.camera.clone(),
+                from: real(from),
+                to: real(to),
+                weight: *weight,
+            });
+        }
+        for (place, (from, to)) in runs.iter().enumerate() {
+            let next = runs.get(place + 1).map_or(span.to, |run| run.0);
+            stretches.push(Stretch {
+                camera: span.camera.clone(),
+                from: real(*from),
+                to: real(*to),
+                over: span.over || *to < span.to,
+                cut: *to < next,
+            });
+        }
+    }
+    stretches.sort_by(|a, b| a.from.total_cmp(&b.from));
+    moments.sort_by(|a, b| b.weight.cmp(&a.weight).then(a.from.total_cmp(&b.from)));
+    (stretches, moments)
+}
+
+fn holes(from: f64, to: f64, mut known: Vec<(f64, f64)>) -> Vec<(f64, f64, f64)> {
+    known.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut holes = Vec::new();
+    let mut at = from;
+    for (starts, ends) in known.into_iter().chain([(f64::INFINITY, f64::INFINITY)]) {
+        if starts > at + SLIVER && to > at + SLIVER {
+            holes.push((at, to.min(starts), starts));
+        }
+        at = at.max(ends);
+    }
+    holes
+}
+
+fn shared(a: (f64, f64), b: (f64, f64)) -> f64 {
+    (a.1.min(b.1) - a.0.max(b.0)).max(0.0)
 }
 
 fn pick(saved: &[Recorded], ask: &Ask, now: u64) -> Pick {
     let late = real(now) > ask.to + real(LATE);
-    let mut runs: Vec<Recorded> = Vec::new();
+    let mut segments: Vec<Recorded> = Vec::new();
+    let mut ends = f64::NEG_INFINITY;
+    let mut broken = false;
     for one in saved.iter().filter(|one| one.to > ask.from + SLIVER) {
-        match runs.last_mut() {
-            Some(run) if one.from <= run.to + TOGETHER => run.to = run.to.max(one.to),
-            _ => runs.push(*one),
+        if !segments.is_empty() && one.from > ends + TOGETHER {
+            broken = true;
+            break;
         }
+        ends = ends.max(one.to);
+        segments.push(*one);
     }
-    let first = runs.first().filter(|run| run.from < ask.to);
-    let Some(run) = first else {
-        let missing = late || !runs.is_empty();
+    let Some(first) = segments.first().filter(|one| one.from < ask.to) else {
+        let missing = late || !segments.is_empty();
         return if missing {
             Pick::Gone(ask.to)
         } else {
             Pick::Wait
         };
     };
-    if run.from > ask.from + TOGETHER {
-        return Pick::Gone(run.from);
+    if first.from > ask.from + TOGETHER {
+        return Pick::Gone(first.from);
     }
-    let holding = saved
-        .iter()
-        .find(|one| one.from < ask.to && one.to >= ask.to);
-    let end = holding
-        .filter(|_| ask.over)
-        .map_or(run.to, |one| one.to.min(run.to));
+    let holding = segments.iter().find(|one| one.to >= ask.to);
+    let end = holding.filter(|_| ask.over).map_or(ends, |one| one.to);
     let end = end.min(ask.limit);
     let whole = ask.over && end >= ask.to;
-    if whole || late || runs.len() > 1 || end - ask.from >= ask.fewest {
-        Pick::Take(ask.from.max(run.from), end)
-    } else {
-        Pick::Wait
+    if !(whole || late || broken || end - ask.from >= ask.fewest) {
+        return Pick::Wait;
+    }
+    let exact = ask.from < first.from + WHOLE_SECOND;
+    let from = ask.from.max(first.from);
+    let (mut to, mut bytes, mut count) = (from, 0, 0);
+    for one in &segments {
+        let until = if one.to > end {
+            one.from + (end - one.from).floor()
+        } else {
+            one.to
+        };
+        bytes += one.bytes;
+        if until <= to || to - from >= PART {
+            break;
+        }
+        if until - from > ask.seconds || bytes > ask.bytes {
+            if count == 0 {
+                return Pick::Full;
+            }
+            break;
+        }
+        (to, count) = (until, count + 1);
+    }
+    if count == 0 {
+        return Pick::Gone(end);
+    }
+    segments.truncate(count);
+    Pick::Take(Cut {
+        from,
+        to,
+        exact,
+        segments,
+    })
+}
+
+impl Cut {
+    fn begins(&self) -> f64 {
+        if self.exact {
+            self.segments[0].from + WHOLE_SECOND
+        } else {
+            self.from
+        }
+    }
+
+    fn lasts(&self, place: usize) -> f64 {
+        let one = self.segments[place];
+        let from = if place == 0 && !self.exact {
+            self.from
+        } else {
+            one.from
+        };
+        one.to.min(self.to.max(from)) - from
+    }
+
+    fn is_short(&self, film: f64) -> bool {
+        let whole: f64 = (0..self.segments.len())
+            .map(|place| self.lasts(place))
+            .sum();
+        film + SHORT < whole
+    }
+
+    fn until(&self, film: f64) -> f64 {
+        let mut at = 0.0;
+        for (place, one) in self.segments.iter().enumerate() {
+            let lasts = self.lasts(place);
+            if film + SLIVER < at + lasts {
+                let clean = place > 0 && film <= at + SLIVER;
+                return if clean {
+                    self.segments[place - 1].to
+                } else {
+                    one.to
+                };
+            }
+            at += lasts;
+        }
+        self.to
     }
 }
 
@@ -231,11 +429,15 @@ impl Job {
         Self {
             id: id.into(),
             stretches: Vec::new(),
+            moments: Vec::new(),
             triggers: Vec::new(),
             ended: None,
             began: now,
             takes: Vec::new(),
             gone: Vec::new(),
+            unfit: Vec::new(),
+            full: false,
+            saved: BTreeMap::new(),
             refused: BTreeSet::new(),
             rest: BTreeMap::new(),
             first: footage.number,
@@ -247,77 +449,100 @@ impl Job {
     }
 
     fn see(&mut self, incident: &Incident, before: u64, now: u64) {
-        self.stretches = stretches(incident, before, now);
+        (self.stretches, self.moments) = plan(incident, before, now);
         self.triggers = incident.requests.iter().map(|asked| asked.at).collect();
         self.ended = incident.ended;
     }
 
-    fn plays(&self) -> u64 {
-        let ticks: u64 = self.takes.iter().map(|take| take.film.plays()).sum();
-        ticks / u64::from(SCALE)
+    fn plays(&self) -> f64 {
+        self.takes.iter().map(|take| ticks(take.film.plays())).sum()
     }
 
-    fn is_full(&self) -> bool {
-        let size: u64 = self.takes.iter().map(|take| take.film.size()).sum();
-        self.plays() >= MOST_SECONDS || size >= MOST_BYTES
+    fn size(&self) -> u64 {
+        self.takes.iter().map(|take| take.film.size()).sum()
     }
 
-    fn missing(&self, stretch: &Stretch) -> Option<(f64, f64, f64)> {
+    fn known<'a>(&'a self, camera: &'a str) -> impl Iterator<Item = (f64, f64)> + 'a {
         let taken = self
             .takes
             .iter()
             .map(|take| (&take.camera, take.asked, take.to));
-        let gone = self
-            .gone
-            .iter()
-            .map(|(camera, from, to)| (camera, *from, *to));
-        let mut known: Vec<(f64, f64)> = taken
-            .chain(gone)
-            .filter(|(camera, ..)| **camera == stretch.camera)
+        let gone = self.gone.iter().chain(&self.unfit);
+        taken
+            .chain(gone.map(|(camera, from, to)| (camera, *from, *to)))
+            .filter(move |(name, ..)| *name == camera)
             .map(|(_, from, to)| (from, to))
-            .collect();
-        known.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut from = stretch.from;
-        for (starts, ends) in known {
-            if starts > from + SLIVER {
-                return (stretch.to > from + SLIVER)
-                    .then(|| (from, stretch.to.min(starts), starts));
-            }
-            from = from.max(ends);
-        }
-        (stretch.to > from + SLIVER).then_some((from, stretch.to, f64::INFINITY))
+    }
+
+    fn missing(&self, stretch: &Stretch) -> Vec<(f64, f64, f64)> {
+        holes(
+            stretch.from,
+            stretch.to,
+            self.known(&stretch.camera).collect(),
+        )
     }
 
     fn is_cut(&self) -> bool {
-        self.is_full() && !self.lacking().is_empty()
-            || self.stretches.iter().any(|stretch| stretch.cut)
+        self.full || self.stretches.iter().any(|stretch| stretch.cut)
     }
 
     fn wanted(&self) -> Vec<Ask> {
-        if self.is_full() {
-            Vec::new()
-        } else {
-            self.lacking()
+        let first = self.takes.is_empty();
+        let ask = |stretch: &Stretch, from: f64, to: f64, limit: f64, weight: u8| Ask {
+            camera: stretch.camera.clone(),
+            from,
+            to,
+            over: stretch.over || to < stretch.to,
+            limit,
+            fewest: if first { FEWEST_AT_FIRST } else { FEWEST },
+            weight,
+            seconds: real(MOST_SECONDS) - self.plays(),
+            bytes: MOST_BYTES.saturating_sub(self.size()),
+            saved: None,
+        };
+        let able = |stretch: &&Stretch| !self.refused.contains(&stretch.camera);
+        let stretches = || self.stretches.iter().filter(able);
+        if !self.full {
+            return stretches()
+                .filter_map(|stretch| {
+                    let (from, to, limit) = *self.missing(stretch).first()?;
+                    Some(ask(stretch, from, to, limit, 0))
+                })
+                .collect();
         }
+        let mut wanted = Vec::new();
+        for moment in &self.moments {
+            for stretch in stretches().filter(|stretch| stretch.camera == moment.camera) {
+                for (from, to, limit) in self.missing(stretch) {
+                    let (from, to) = (from.max(moment.from), to.min(moment.to));
+                    if to > from + SLIVER {
+                        wanted.push(ask(stretch, from, to, limit, moment.weight));
+                    }
+                }
+            }
+        }
+        wanted
     }
 
-    fn lacking(&self) -> Vec<Ask> {
-        let first = self.takes.is_empty();
-        self.stretches
-            .iter()
-            .filter(|stretch| !self.refused.contains(&stretch.camera))
-            .filter_map(|stretch| {
-                let (from, to, limit) = self.missing(stretch)?;
-                Some(Ask {
-                    camera: stretch.camera.clone(),
-                    from,
-                    to,
-                    over: stretch.over || to < stretch.to,
-                    limit,
-                    fewest: if first { FEWEST_AT_FIRST } else { FEWEST },
-                })
-            })
-            .collect()
+    fn weight(&self, take: &Take) -> u8 {
+        let span = (take.from, take.to);
+        let held = self.moments.iter().filter(|moment| {
+            moment.camera == take.camera && shared(span, (moment.from, moment.to)) > 0.0
+        });
+        held.map(|moment| moment.weight).max().unwrap_or(0)
+    }
+
+    fn make_room(&mut self, weight: u8) -> bool {
+        let lighter = self.takes.iter().enumerate();
+        let lighter = lighter
+            .map(|(place, take)| (place, self.weight(take), take.from))
+            .filter(|(_, held, _)| *held < weight);
+        let least = lighter.min_by(|a, b| a.1.cmp(&b.1).then(b.2.total_cmp(&a.2)));
+        let Some((place, ..)) = least else {
+            return false;
+        };
+        self.takes.remove(place);
+        true
     }
 
     fn is_given_up(&self, now: u64) -> bool {
@@ -329,7 +554,7 @@ impl Job {
     }
 
     fn end(&self) -> Option<Video> {
-        let lacking = !self.is_full() && !self.lacking().is_empty();
+        let lacking = !self.wanted().is_empty();
         let unread = self.lost || lacking || !self.refused.is_empty();
         if self.footage.number == 0 {
             return Some(if unread { Video::Failed } else { Video::Gone });
@@ -337,16 +562,29 @@ impl Job {
         if self.footage.number == self.first {
             return Some(Video::Kept);
         }
-        (unread || self.missed() > LITTLE).then_some(Video::Partial)
+        (unread || self.misses_parts(&self.footage.pieces)).then_some(Video::Partial)
     }
 
-    fn missed(&self) -> f64 {
-        self.gone.iter().map(|(_, from, to)| to - from).sum()
+    fn misses_parts(&self, pieces: &[FootagePiece]) -> bool {
+        let missed: f64 = if self.full {
+            self.gone.iter().map(|(_, from, to)| to - from).sum()
+        } else {
+            let able = |stretch: &&Stretch| !self.refused.contains(&stretch.camera);
+            let stretches = self.stretches.iter().filter(able);
+            stretches
+                .flat_map(|stretch| {
+                    let known = on_clock(pieces, &stretch.camera).collect();
+                    holes(stretch.from, stretch.to, known)
+                })
+                .map(|(from, to, _)| to - from)
+                .sum()
+        };
+        missed > LITTLE
     }
 
     fn is_whole(&self) -> bool {
         let read = self.wanted().is_empty() && self.refused.is_empty();
-        self.ended.is_some() && read && self.missed() <= LITTLE
+        self.ended.is_some() && read && !self.full && !self.misses_parts(&self.pieces().0)
     }
 
     fn replaces(&self) -> bool {
@@ -362,9 +600,36 @@ impl Job {
         self.ended.is_some() && (self.lost || self.is_settled(now) && !(left && self.replaces()))
     }
 
+    fn covers(&self, pieces: &[FootagePiece]) -> [f64; 3] {
+        let covered = |camera: &str, from: f64, to: f64| {
+            let missed = holes(from, to, on_clock(pieces, camera).collect());
+            to - from - missed.iter().map(|(from, to, _)| to - from).sum::<f64>()
+        };
+        let moments = |weight: u8| {
+            let moments = self.moments.iter().filter(|moment| moment.weight == weight);
+            moments
+                .map(|moment| covered(&moment.camera, moment.from, moment.to))
+                .sum()
+        };
+        let stretches = self.stretches.iter();
+        let all = stretches
+            .map(|stretch| covered(&stretch.camera, stretch.from, stretch.to))
+            .sum();
+        [moments(TRIGGER), moments(ALERT), all]
+    }
+
     fn is_better(&self) -> bool {
-        let plays: u64 = self.takes.iter().map(|take| take.film.plays()).sum();
-        thousandths(ticks(plays)) + SAME >= self.footage.length
+        let (new, old) = (
+            self.covers(&self.pieces().0),
+            self.covers(&self.footage.pieces),
+        );
+        let first = if self.full { 0 } else { 2 };
+        for (new, old) in new.iter().zip(old).skip(first) {
+            if (new - old).abs() > SAME {
+                return *new > old;
+            }
+        }
+        true
     }
 
     fn sort(&mut self) {
@@ -393,20 +658,24 @@ impl Job {
             takes.map(|take| take.film.plays()).sum()
         };
         let (old, new) = (seconds(true), seconds(false));
-        if new > 0 && self.replaces() && (new >= old / GROWTH || self.is_settled(now)) {
+        let growth = if self.ended.is_some() { 1 } else { GROWTH };
+        if new > 0 && self.replaces() && (new >= old / growth || self.is_settled(now)) {
             return Some(Work::Join(self.join(now)));
         }
         if self.is_given_up(now) {
             return None;
         }
-        self.wanted()
+        let mut ask = self
+            .wanted()
             .into_iter()
-            .find(|ask| self.rest.get(&ask.camera).is_none_or(|until| now >= *until))
-            .map(Work::Look)
+            .find(|ask| self.rest.get(&ask.camera).is_none_or(|until| now >= *until))?;
+        let saved = self.saved.remove(&ask.camera);
+        ask.saved =
+            saved.filter(|saved| !matches!(pick(saved, &ask, now), Pick::Wait | Pick::Gone(_)));
+        Some(Work::Look(ask))
     }
 
-    fn join(&mut self, now: u64) -> Join {
-        self.sort();
+    fn pieces(&self) -> (Vec<FootagePiece>, u64) {
         let mut pieces: Vec<FootagePiece> = Vec::new();
         let mut at = 0.0;
         for take in &self.takes {
@@ -426,6 +695,13 @@ impl Job {
             }
             at += ticks(take.film.plays());
         }
+        (pieces, thousandths(at))
+    }
+
+    fn join(&mut self, now: u64) -> Join {
+        self.sort();
+        let (pieces, length) = self.pieces();
+        let more = self.ended.is_none() || !self.is_settled(now);
         let starts = self.takes.iter().map(|take| take.from);
         let ends = self.takes.iter().map(|take| take.to);
         let span = (
@@ -441,10 +717,11 @@ impl Job {
                 .collect(),
             footage: Footage {
                 number: self.footage.number + 1,
-                length: thousandths(at),
+                length,
+                missing: !more && self.misses_parts(&pieces),
                 pieces,
                 triggers: self.triggers.clone(),
-                more: self.ended.is_none() || !self.is_settled(now),
+                more,
                 cut: self.is_cut(),
             },
             span,
@@ -455,15 +732,43 @@ impl Job {
         if ask.is_some() {
             self.failing = matches!(done, Done::Failed(_)).then(|| self.failing.unwrap_or(now));
         }
+        if let Some(ask) = ask
+            && let Some(saved) = &ask.saved
+        {
+            self.saved.insert(ask.camera.clone(), saved.clone());
+        }
         match (ask, done) {
-            (Some(ask), Done::Taken { from, to, film }) => self.takes.push(Take {
-                camera: ask.camera.clone(),
-                asked: ask.from.min(from),
-                from,
-                to,
-                film,
-                joined: false,
-            }),
+            (Some(ask), Done::Listed(saved)) => {
+                self.saved.insert(ask.camera.clone(), saved);
+            }
+            (
+                Some(ask),
+                Done::Taken {
+                    from,
+                    to,
+                    until,
+                    film,
+                },
+            ) => {
+                if until > to {
+                    self.gone.push((ask.camera.clone(), to, until));
+                }
+                self.takes.push(Take {
+                    camera: ask.camera.clone(),
+                    asked: ask.from.min(from),
+                    from,
+                    to,
+                    film,
+                    joined: false,
+                });
+            }
+            (Some(ask), Done::Full) => {
+                if !self.full {
+                    self.full = true;
+                } else if !self.make_room(ask.weight) {
+                    self.unfit.push((ask.camera.clone(), ask.from, ask.to));
+                }
+            }
             (Some(ask), Done::Wait) => {
                 self.rest.insert(ask.camera.clone(), now + AGAIN);
             }
@@ -554,6 +859,7 @@ impl Reels {
                 let footage = Footage {
                     more: false,
                     cut: job.is_cut(),
+                    missing: job.misses_parts(&job.footage.pieces),
                     ..job.footage
                 };
                 (job.id, footage)
@@ -576,40 +882,78 @@ async fn blocking<T: Send + 'static>(
 }
 
 pub async fn look(client: &reqwest::Client, base: &str, ask: &Ask, to: PathBuf) -> Done {
-    let saved = match frigate::segments(client, base, &ask.camera, ask.from, ask.to).await {
-        Ok(saved) => saved,
-        Err(err) => return Done::Failed(err.to_string()),
+    let Some(saved) = &ask.saved else {
+        return match frigate::segments(client, base, &ask.camera, ask.from, ask.to).await {
+            Ok(saved) => match pick(&saved, ask, now()) {
+                Pick::Wait => Done::Wait,
+                Pick::Gone(until) => Done::Gone(until),
+                Pick::Full | Pick::Take(_) => Done::Listed(saved),
+            },
+            Err(err) => Done::Failed(err.to_string()),
+        };
     };
-    let (from, until) = match pick(&saved, ask, now()) {
+    let mut cut = match pick(saved, ask, now()) {
         Pick::Wait => return Done::Wait,
         Pick::Gone(until) => return Done::Gone(until),
-        Pick::Take(from, until) => (from, until),
+        Pick::Full => return Done::Full,
+        Pick::Take(cut) => cut,
     };
-    let begins = if saved.iter().any(|one| (one.from - from).abs() < INSIDE) {
-        from + INSIDE
-    } else {
-        from
-    };
-    let url = match clip_address(base, &ask.camera, begins, until) {
-        Ok(url) => url,
-        Err(why) => return Done::Failed(why),
-    };
+    loop {
+        let url = match clip_address(base, &ask.camera, cut.begins(), cut.to) {
+            Ok(url) => url,
+            Err(why) => return Done::Failed(why),
+        };
+        let film = match film(client, url, to.clone()).await {
+            Ok(film) => film,
+            Err(Unread::Gone) => return Done::Gone(cut.segments[0].to.min(ask.limit)),
+            Err(Unread::Failed(why)) => return Done::Failed(why),
+            Err(Unread::Refused(why)) => return Done::Refused(why),
+        };
+        let lasts = ticks(film.lasts());
+        let short = cut.is_short(lasts);
+        if short && !cut.exact {
+            (cut.from, cut.exact) = (cut.segments[0].from, true);
+            continue;
+        }
+        if film.size() > ask.bytes {
+            return Done::Full;
+        }
+        let from = if cut.exact { cut.from } else { cut.to - lasts };
+        let until = if short { cut.until(lasts) } else { cut.to };
+        let to = if short {
+            until.min(from + lasts)
+        } else {
+            cut.to
+        };
+        return Done::Taken {
+            from,
+            to,
+            until,
+            film,
+        };
+    }
+}
+
+enum Unread {
+    Gone,
+    Failed(String),
+    Refused(String),
+}
+
+async fn film(client: &reqwest::Client, url: url::Url, to: PathBuf) -> Result<Film, Unread> {
     let clip: Arc<Clip> = match fetch_clip(client, url, to).await {
         Ok(clip) => Arc::new(clip),
-        Err(Missing::Gone) => return Done::Gone(until),
-        Err(Missing::Failed(why)) => return Done::Failed(why),
+        Err(Missing::Gone) => return Err(Unread::Gone),
+        Err(Missing::Failed(why)) => return Err(Unread::Failed(why)),
     };
-    let read = blocking(move || {
-        let named = |err| format!("Footage from a camera cannot be joined: {err}");
-        Film::read(clip).map_err(named)
-    });
-    match read.await {
-        Ok(film) => Done::Taken {
-            from: until - ticks(film.lasts()),
-            to: until,
-            film,
-        },
-        Err(why) => Done::Refused(why),
+    let read = tokio::task::spawn_blocking(move || Film::read(clip)).await;
+    match read {
+        Ok(Ok(film)) => Ok(film),
+        Ok(Err(err)) if err.kind() == std::io::ErrorKind::UnexpectedEof => Err(Unread::Gone),
+        Ok(Err(err)) => Err(Unread::Refused(format!(
+            "Footage from a camera cannot be joined: {err}"
+        ))),
+        Err(err) => Err(Unread::Failed(err.to_string())),
     }
 }
 
@@ -671,7 +1015,7 @@ pub mod tests {
 
     use super::*;
     use crate::security::{
-        film::tests::{Shoot, saved, shoot},
+        film::tests::{Shoot, saved, shoot, shoot_times},
         frigate::{ReviewEvent, Severity, Stage},
         incident::Engine,
         store::TestDir,
@@ -705,7 +1049,7 @@ pub mod tests {
         format!("{at}.5-{camera}")
     }
 
-    fn spans(all: &[Stretch]) -> Vec<(&str, i64, i64, bool)> {
+    fn seen(all: &[Stretch]) -> Vec<(&str, i64, i64, bool)> {
         let after = |time: f64| time as i64 - AT as i64;
         all.iter()
             .map(|one| {
@@ -745,16 +1089,16 @@ pub mod tests {
             );
         });
         assert_eq!(
-            spans(&stretches(&going, 5, AT + 40)),
+            seen(&plan(&going, 5, AT + 40).0),
             [("gate", -5, 40, false), ("yard", 3, 35, true)]
         );
         assert_eq!(
-            spans(&stretches(&going, 0, AT + 900))[0],
+            seen(&plan(&going, 0, AT + 900).0)[0],
             ("gate", 0, 300, true),
             "one camera does not fill the whole video"
         );
-        assert!(stretches(&going, 0, AT + 900)[0].cut);
-        assert!(!stretches(&going, 0, AT + 40)[0].cut);
+        assert!(plan(&going, 0, AT + 900).0[0].cut);
+        assert!(!plan(&going, 0, AT + 40).0[0].cut);
     }
 
     #[test]
@@ -762,17 +1106,14 @@ pub mod tests {
         let cameras = ["gate".to_string(), "yard".to_string()];
         let mut beam = request("Beam");
         let mut asked = incident(|engine| engine.request(&cameras, &beam, AT, id));
-        assert_eq!(stretches(&asked, 5, AT + 60), [], "events may still come");
+        assert_eq!(plan(&asked, 5, AT + 60).0, [], "events may still come");
         asked.ended = Some(AT + 90);
-        let all = stretches(&asked, 5, AT + 100);
-        assert_eq!(
-            spans(&all),
-            [("gate", -5, 30, true), ("yard", -5, 30, true)]
-        );
+        let all = plan(&asked, 5, AT + 100).0;
+        assert_eq!(seen(&all), [("gate", -5, 30, true), ("yard", -5, 30, true)]);
         beam.near = vec!["yard".into()];
         let near = incident(|engine| engine.request(&cameras, &beam, AT, id));
-        let all = stretches(&near, 5, AT + 1);
-        assert_eq!(spans(&all), [("yard", -5, 30, true)]);
+        let all = plan(&near, 5, AT + 1).0;
+        assert_eq!(seen(&all), [("yard", -5, 30, true)]);
     }
 
     fn recorded(all: &[(u64, u64)]) -> Vec<Recorded> {
@@ -781,6 +1122,7 @@ pub mod tests {
             .map(|(from, to)| Recorded {
                 from: real(*from),
                 to: real(*to),
+                bytes: 1000,
             })
             .collect()
     }
@@ -795,34 +1137,60 @@ pub mod tests {
             over,
             limit: f64::INFINITY,
             fewest: FEWEST,
+            weight: 0,
+            seconds: real(MOST_SECONDS),
+            bytes: MOST_BYTES,
+            saved: None,
         };
-        let picked = |all: &[(u64, u64)], ask: &Ask, now| pick(&recorded(all), ask, AT + now);
+        let picked = |all: &[(u64, u64)], ask: &Ask, now| match pick(&recorded(all), ask, AT + now)
+        {
+            Pick::Take(cut) => Ok((cut.from, cut.to)),
+            other => Err(other),
+        };
         let going = ask(5, 40, false);
-        assert_eq!(picked(&[], &going, 40), Pick::Wait);
-        assert_eq!(picked(&[(0, 10), (10, 20)], &going, 40), Pick::Wait);
+        assert_eq!(picked(&[], &going, 40), Err(Pick::Wait));
+        assert_eq!(picked(&[(0, 10), (10, 20)], &going, 40), Err(Pick::Wait));
         let more = [(0, 10), (10, 20), (20, 30)];
-        assert_eq!(picked(&more, &going, 40), Pick::Take(at(5), at(30)));
+        assert_eq!(picked(&more, &going, 40), Ok((at(5), at(30))));
         let over = ask(5, 25, true);
-        assert_eq!(picked(&more, &over, 30), Pick::Take(at(5), at(30)));
+        assert_eq!(picked(&more, &over, 30), Ok((at(5), at(30))));
         assert_eq!(
             picked(&more[..2], &over, 30),
-            Pick::Wait,
+            Err(Pick::Wait),
             "the end is coming"
         );
         assert_eq!(
             picked(&more[..2], &over, 200),
-            Pick::Take(at(5), at(20)),
+            Ok((at(5), at(20))),
             "the end never came"
         );
-        assert_eq!(picked(&[], &over, 200), Pick::Gone(at(25)));
+        assert_eq!(picked(&[], &over, 200), Err(Pick::Gone(at(25))));
         let gap = [(0, 10), (30, 40)];
-        assert_eq!(picked(&gap, &going, 41), Pick::Take(at(5), at(10)));
-        assert_eq!(picked(&gap, &ask(10, 40, false), 41), Pick::Gone(at(30)));
+        assert_eq!(picked(&gap, &going, 41), Ok((at(5), at(10))));
+        assert_eq!(
+            picked(&gap, &ask(10, 40, false), 41),
+            Err(Pick::Gone(at(30)))
+        );
+        let long: Vec<_> = (0..30).map(|ten| (ten * 10, ten * 10 + 10)).collect();
+        let whole = ask(5, 285, true);
+        assert_eq!(picked(&long, &whole, 300), Ok((at(5), at(70))), "a part");
+        let tight = |seconds, bytes| Ask {
+            seconds,
+            bytes,
+            ..whole.clone()
+        };
+        let little = tight(36.0, MOST_BYTES);
+        assert_eq!(picked(&long, &little, 300), Ok((at(5), at(40))));
+        let small = tight(real(MOST_SECONDS), 2500);
+        assert_eq!(picked(&long, &small, 300), Ok((at(5), at(20))));
+        for none in [tight(4.0, MOST_BYTES), tight(600.0, 999)] {
+            assert_eq!(picked(&long, &none, 300), Err(Pick::Full));
+        }
         let before = Ask {
             limit: at(25),
             ..over
         };
-        assert_eq!(picked(&more, &before, 41), Pick::Take(at(5), at(25)));
+        assert_eq!(picked(&more, &before, 41), Ok((at(5), at(25))));
     }
 
     const GATE: Shoot = Shoot {
@@ -838,6 +1206,7 @@ pub mod tests {
         Done::Taken {
             from: ask.from,
             to,
+            until: to,
             film,
         }
     }
@@ -937,12 +1306,17 @@ pub mod tests {
         store.save(&long).unwrap();
         let mut reels = Reels::default();
         reels.follow(&long, 0, AT + 4500, &store);
-        for _ in 0..4 {
+        for left in (0..4).rev() {
             let ask = reels.jobs[0].wanted().remove(0);
             assert_eq!(ask.to - ask.from, real(LONGEST));
+            assert_eq!(ask.seconds, real(left + 1) * 300.0);
             reels.done(&long.id, Some(&ask), taken(&dir, &ask, 300), AT + 4500);
         }
-        assert!(reels.jobs[0].is_full());
+        let ask = reels.jobs[0].wanted().remove(0);
+        assert_eq!(ask.seconds, 0.0);
+        for _ in 0..2 {
+            reels.done(&long.id, Some(&ask), Done::Full, AT + 4500);
+        }
         let Some((_, Work::Join(join))) = reels.next(AT + 4500) else {
             panic!("what fits is joined");
         };
@@ -1009,7 +1383,7 @@ pub mod tests {
                 shoot(&Shoot {
                     sets: if gate { b"gate" } else { b"the yard" },
                     wide: if gate { 160 } else { 320 },
-                    seconds: (time(to) - time(from)).round() as u32,
+                    seconds: (time(to) - time(from)).ceil() as u32,
                     pause: 0,
                 })
             }
@@ -1091,16 +1465,27 @@ pub mod tests {
         assert_eq!(video, Some(Video::Failed));
         assert!((PATIENCE..GIVE_UP / 2).contains(&took), "{took}");
 
-        let had = |length| Footage {
+        let had = |from: u64, to: u64| Footage {
             number: 3,
-            length,
+            length: (to - from) * 2000,
+            pieces: ["gate", "yard"]
+                .map(|camera| FootagePiece {
+                    camera: camera.into(),
+                    from: from * 1000,
+                    to: to * 1000,
+                    at: 0,
+                    tracked: None,
+                })
+                .into(),
             ..Footage::default()
         };
-        store.list_footage(&old.id, &had(60_000)).unwrap();
+        store.list_footage(&old.id, &had(AT, AT + 30)).unwrap();
         assert_eq!(answer(&one).0, Some(Video::Kept), "it would lose a part");
         assert_eq!(answer(&gone).0, Some(Video::Kept));
         assert_eq!(answer(&take).0, None, "made again");
-        store.list_footage(&old.id, &had(900_000)).unwrap();
+        store
+            .list_footage(&old.id, &had(AT - 400, AT + 50))
+            .unwrap();
         assert_eq!(answer(&take).0, None, "all there is, though shorter");
 
         let mut reels = Reels::default();
@@ -1199,5 +1584,331 @@ pub mod tests {
         make(&mut empty, &gone, &store, &dir).await;
         assert_eq!(empty.finished(now()), []);
         assert_eq!(store.footage(&ended.id).unwrap(), second, "nothing is lost");
+    }
+
+    #[derive(Clone, Copy)]
+    struct Saved {
+        from: u64,
+        to: u64,
+        good: bool,
+    }
+
+    fn tens(from: u64, to: u64) -> Vec<Saved> {
+        let good = |ten: u64| Saved {
+            from: ten * 10,
+            to: ten * 10 + 10,
+            good: true,
+        };
+        (from / 10..to / 10).map(good).collect()
+    }
+
+    async fn frigate_with(saved: Vec<Saved>) -> (String, UnboundedReceiver<String>) {
+        server(move |line| {
+            let time = |text: &str| text.parse::<f64>().unwrap() - real(AT);
+            if let Some((_, query)) = line.split_once("/recordings?after=") {
+                let (after, before) = query.split_once("&before=").unwrap();
+                let before = before.split(' ').next().unwrap();
+                let (after, before) = (time(after), time(before));
+                let found = saved
+                    .iter()
+                    .filter(|one| real(one.to) >= after && real(one.from) <= before);
+                let found: Vec<_> = found
+                    .map(|one| {
+                        serde_json::json!({
+                            "start_time": AT + one.from,
+                            "end_time": AT + one.to,
+                            "segment_size": 1.0,
+                        })
+                    })
+                    .collect();
+                return serde_json::to_vec(&found).unwrap();
+            }
+            if line.contains("/api/events?") {
+                return b"[]".to_vec();
+            }
+            let parts: Vec<&str> = line.split('/').collect();
+            let (from, to) = (time(parts[4]), time(parts[6]));
+            let mut shows = Vec::new();
+            let held = |one: &&Saved| real(one.to) >= from && real(one.from) <= to;
+            for one in saved.iter().filter(held) {
+                if !one.good {
+                    break;
+                }
+                let skip = (from - real(one.from)).max(0.0) as u64;
+                let stop = (to - real(one.from)).min(real(one.to - one.from)) as u64;
+                shows.extend((skip..stop).map(|second| AT + one.from + second));
+            }
+            if shows.is_empty() {
+                return Vec::new();
+            }
+            let seconds = shows.len() as u32;
+            shoot_times(&Shoot { seconds, ..GATE }, |second| shows[second as usize])
+        })
+        .await
+    }
+
+    fn clock_is_right(store: &Store, id: &str, footage: &Footage) {
+        let movie = std::fs::read(store.footage_path(id, footage.number)).unwrap();
+        let movie = String::from_utf8_lossy(&movie);
+        let shown: Vec<u64> = movie
+            .split("160:")
+            .skip(1)
+            .map(|frame| frame.split_once('.').unwrap().0.parse().unwrap())
+            .collect();
+        assert_eq!(shown.len() as u64 * 100, footage.length);
+        for (place, shows) in shown.iter().enumerate() {
+            let at = place as u64 * 100;
+            let piece = footage.pieces.iter().rfind(|piece| piece.at <= at);
+            let piece = piece.unwrap();
+            assert_eq!((piece.from + at - piece.at) / 1000, *shows, "at {at}");
+        }
+    }
+
+    fn kept(footage: &Footage) -> Vec<(u64, u64)> {
+        let after = |time: u64| time / 1000 - AT;
+        let pieces = footage.pieces.iter();
+        pieces
+            .map(|piece| (after(piece.from), after(piece.to)))
+            .collect()
+    }
+
+    fn alert(engine: &mut Engine, from: u64, to: u64) {
+        let name = named("gate", AT + from);
+        engine.review(review(&name, "gate", Stage::New), AT + from, id);
+        engine.review(review(&name, "gate", Stage::End), AT + to, id);
+    }
+
+    fn over(at: u64, fill: impl FnOnce(&mut Engine)) -> Incident {
+        let mut incident = incident(fill);
+        incident.ended = Some(AT + at);
+        incident
+    }
+
+    async fn filmed(
+        store: &Store,
+        dir: &TestDir,
+        incident: &Incident,
+        saved: Vec<Saved>,
+    ) -> (Option<Video>, Vec<String>) {
+        store.save(incident).unwrap();
+        let (base, mut asked) = frigate_with(saved).await;
+        let mut reels = Reels::default();
+        reels.ask(incident, 5, now(), store);
+        make(&mut reels, &base, store, dir).await;
+        let (_, answer) = reels.answers(now()).remove(0);
+        for (id, footage) in reels.finished(now()) {
+            store.list_footage(&id, &footage).unwrap();
+        }
+        let mut lines = Vec::new();
+        while let Ok(line) = asked.try_recv() {
+            lines.push(line.lines().next().unwrap().to_string());
+        }
+        (answer, lines)
+    }
+
+    fn without(mut all: Vec<Saved>, bad: &[usize]) -> Vec<Saved> {
+        for place in bad {
+            all[*place].good = false;
+        }
+        all
+    }
+
+    #[tokio::test]
+    async fn a_recording_frigate_cannot_send_is_left_out_and_the_rest_is_in_its_place() {
+        let one = over(160, |engine| alert(engine, 55, 145));
+        for (bad, expected) in [
+            (vec![5], vec![(60, 150)]),
+            (vec![9], vec![(50, 90), (100, 150)]),
+            (vec![14], vec![(50, 140)]),
+            (vec![6, 7, 11], vec![(50, 60), (80, 110), (120, 150)]),
+        ] {
+            let dir = TestDir::new();
+            let store = Store::open(dir.0.clone()).unwrap();
+            let (answer, asked) = filmed(&store, &dir, &one, without(tens(0, 200), &bad)).await;
+            let footage = store.footage(&one.id).unwrap();
+            assert_eq!(kept(&footage), expected, "{bad:?}");
+            clock_is_right(&store, &one.id, &footage);
+            assert_eq!(answer, Some(Video::Partial));
+            assert!(asked.len() < 14, "{asked:#?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_video_says_when_a_part_is_missing() {
+        let one = over(160, |engine| alert(engine, 55, 145));
+        for (bad, missing) in [(vec![], false), (vec![9], true)] {
+            let dir = TestDir::new();
+            let store = Store::open(dir.0.clone()).unwrap();
+            filmed(&store, &dir, &one, without(tens(0, 200), &bad)).await;
+            let footage = store.footage(&one.id).unwrap();
+            assert_eq!((footage.missing, footage.more), (missing, false));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_whole_video_is_not_replaced_by_one_with_a_part_missing() {
+        let dir = TestDir::new();
+        let store = Store::open(dir.0.clone()).unwrap();
+        let one = over(160, |engine| alert(engine, 55, 145));
+        let (answer, asked) = filmed(&store, &dir, &one, tens(0, 200)).await;
+        assert_eq!(answer, None);
+        assert_eq!(asked.len(), 5, "one list, two parts, two looks at events");
+        let whole = store.footage(&one.id).unwrap();
+        assert_eq!(kept(&whole), [(50, 150)]);
+        clock_is_right(&store, &one.id, &whole);
+        for bad in [vec![5], vec![9], vec![14], (5..15).collect()] {
+            let (answer, _) = filmed(&store, &dir, &one, without(tens(0, 200), &bad)).await;
+            assert_eq!(answer, Some(Video::Kept), "{bad:?}");
+            assert_eq!(store.footage(&one.id).unwrap(), whole);
+        }
+        let (answer, _) = filmed(&store, &dir, &one, tens(0, 200)).await;
+        assert_eq!(answer, None);
+        assert!(store.footage(&one.id).unwrap().number > whole.number);
+    }
+
+    #[tokio::test]
+    async fn the_moment_of_the_alert_or_alarm_is_in_the_video_of_a_busy_camera() {
+        let raised = over(560, |engine| {
+            let name = named("gate", AT + 40);
+            engine.review(review(&name, "gate", Stage::Update), AT + 460, id);
+            engine.review(review(&name, "gate", Stage::End), AT + 540, id);
+        });
+        let alarmed = over(600, |engine| {
+            let name = named("gate", AT + 40);
+            engine.review(review(&name, "gate", Stage::New), AT + 40, id);
+            engine.request(&["gate".into()], &request("Beam"), AT + 460, id);
+            engine.review(review(&name, "gate", Stage::End), AT + 580, id);
+        });
+        let followed = over(600, |engine| {
+            let event = |stage, severity| ReviewEvent {
+                severity,
+                ..review(&named("gate", AT + 40), "gate", stage)
+            };
+            engine.review(event(Stage::New, Severity::Detection), AT + 40, id);
+            engine.review(event(Stage::Update, Severity::Alert), AT + 460, id);
+            engine.review(event(Stage::End, Severity::Alert), AT + 580, id);
+        });
+        let late = over(300, |engine| {
+            let name = named("gate", AT + 40);
+            engine.review(review(&name, "gate", Stage::Update), AT + 140, id);
+            engine.review(review(&name, "gate", Stage::End), AT + 180, id);
+        });
+        for (one, expected, cut) in [
+            (late, vec![(30, 190)], false),
+            (raised, vec![(450, 550)], false),
+            (alarmed, vec![(30, 340), (450, 590)], true),
+            (followed, vec![(30, 340), (450, 590)], true),
+        ] {
+            let dir = TestDir::new();
+            let store = Store::open(dir.0.clone()).unwrap();
+            let (answer, _) = filmed(&store, &dir, &one, tens(0, 700)).await;
+            let footage = store.footage(&one.id).unwrap();
+            let near = |kept: Vec<(u64, u64)>| -> Vec<(u64, u64)> {
+                let ten = |(from, to): (u64, u64)| (from / 10 * 10, to);
+                kept.into_iter().map(ten).collect()
+            };
+            assert_eq!(near(kept(&footage)), expected);
+            assert_eq!((answer, footage.cut), (None, cut));
+            clock_is_right(&store, &one.id, &footage);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_long_incident_is_asked_for_in_parts_within_the_limits() {
+        let dir = TestDir::new();
+        let store = Store::open(dir.0.clone()).unwrap();
+        let long = over(3200, |engine| {
+            for turn in 0..10 {
+                alert(engine, 30 + turn * 320, 300 + turn * 320);
+            }
+            engine.request(&["gate".into()], &request("Beam"), AT + 3100, id);
+        });
+        let (_, asked) = filmed(&store, &dir, &long, tens(0, 3300)).await;
+        let footage = store.footage(&long.id).unwrap();
+        assert!(footage.cut && !footage.missing && !footage.more);
+        assert!(footage.length <= MOST_SECONDS * 1000, "{}", footage.length);
+        assert!(footage.length > (MOST_SECONDS - 90) * 1000);
+        let kept = kept(&footage);
+        assert!(
+            kept.iter().any(|(from, to)| *from <= 3095 && *to >= 3130),
+            "{kept:?}"
+        );
+        for turn in 0..10 {
+            let at = 30 + turn * 320;
+            assert!(
+                kept.iter().any(|(from, to)| *from <= at && *to > at),
+                "{at}"
+            );
+        }
+        clock_is_right(&store, &long.id, &footage);
+        let clips = asked.iter().filter(|line| line.contains("/clip.mp4"));
+        for clip in clips {
+            let parts: Vec<&str> = clip.split('/').collect();
+            let time = |text: &str| text.parse::<f64>().unwrap();
+            assert!(time(parts[6]) - time(parts[4]) <= PART + 10.0, "{clip}");
+        }
+
+        let busy = over(620, |engine| {
+            for turn in 0..5 {
+                alert(engine, 30 + turn * 120, 145 + turn * 120);
+            }
+        });
+        let (_, asked) = filmed(&store, &dir, &busy, tens(0, 700)).await;
+        let footage = store.footage(&busy.id).unwrap();
+        assert!(footage.cut, "one camera has at most 5 minutes at a time");
+        let lists = asked.iter().filter(|line| line.contains("/recordings?"));
+        assert!(lists.count() <= 2);
+    }
+
+    #[tokio::test]
+    async fn a_restart_keeps_the_end_when_the_old_video_has_seconds_twice() {
+        let dir = TestDir::new();
+        let store = Store::open(dir.0.clone()).unwrap();
+        let one = over(160, |engine| alert(engine, 55, 145));
+        store.save(&one).unwrap();
+        let twice = |from: u64, to: u64, at: u64| FootagePiece {
+            camera: "gate".into(),
+            from: (AT + from) * 1000,
+            to: (AT + to) * 1000,
+            at: at * 1000,
+            tracked: None,
+        };
+        let old = Footage {
+            number: 8,
+            length: 170_000,
+            pieces: vec![twice(50, 120, 0), twice(20, 120, 70)],
+            more: true,
+            ..Footage::default()
+        };
+        store.list_footage(&one.id, &old).unwrap();
+        let (base, _asked) = frigate_with(tens(0, 200)).await;
+        let mut reels = Reels::default();
+        reels.follow(&one, 5, now(), &store);
+        make(&mut reels, &base, &store, &dir).await;
+        assert_eq!(kept(&store.footage(&one.id).unwrap()), [(50, 150)]);
+    }
+
+    #[test]
+    fn a_part_does_not_bring_the_end_of_the_recording_before_it() {
+        let saved =
+            [(193.0, 203.6), (203.0, 213.4)].map(|(from, to)| Recorded { from, to, bytes: 0 });
+        let ask = Ask {
+            camera: "gate".into(),
+            from: 203.6,
+            to: 213.0,
+            over: true,
+            limit: f64::INFINITY,
+            fewest: FEWEST,
+            weight: 0,
+            seconds: 60.0,
+            bytes: MOST_BYTES,
+            saved: None,
+        };
+        let Pick::Take(cut) = pick(&saved, &ask, 300) else {
+            panic!("it is saved");
+        };
+        assert_eq!((cut.from, cut.to), (203.6, 213.4));
+        let after = cut.begins() - saved[1].from;
+        assert!(cut.begins() > saved[0].to && after < 1.0, "{after}");
     }
 }

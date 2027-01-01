@@ -69,6 +69,7 @@ pub fn run() {
             update::install_update,
             update::set_auto_update,
             settings::get_settings,
+            settings::start_over_settings,
             settings::save_frigate_url,
             settings::set_full_screen,
             settings::save_layout,

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CHANGES_RETRY_MS, connectBrowser, fileReady, Gone, inBrowser, invoke, onIncidentChange, openSession, resetBridge, signIn, signInWithCode, signOut, SignedOut, Unreachable } from "./bridge";
+import { getSettings } from "./api";
+import { CHANGES_RETRY_MS, connectBrowser, fileReady, Gone, inBrowser, invoke, invokeKept, onIncidentChange, openSession, resetBridge, signIn, signInWithCode, signOut, SignedOut, Unreachable } from "./bridge";
 import { mockCommands } from "../test/mockCommands";
 
 const answer = (body: string, status = 200) => new Response(body, { status });
@@ -32,6 +33,50 @@ describe("the bridge in a browser", () => {
     const [path, init] = fetching.mock.calls[0];
     expect(path).toBe("/api/command/save_frigate_url");
     expect(init).toMatchObject({ method: "POST", body: '{"url":"http://f"}' });
+  });
+
+  describe("for something it asks for again and again", () => {
+    const stamped = (body: string | null, stamp: string, status = 200) => new Response(body, { status, headers: { "Ruru-Stamp": stamp } });
+    const sent = () => fetching.mock.calls.map(([, init]) => new Headers(init?.headers).get("Ruru-Known"));
+
+    it("says which answer it has, and uses that when nothing changed", async () => {
+      fetching.mockResolvedValueOnce(stamped("[1]", "one")).mockResolvedValueOnce(stamped(null, "one", 204)).mockResolvedValueOnce(stamped("[2]", "two")).mockResolvedValueOnce(stamped(null, "two", 204));
+      const answers = [];
+      for (let turn = 0; turn < 4; turn += 1) answers.push(await invokeKept("security_incidents"));
+      expect(answers).toEqual([[1], [1], [2], [2]]);
+      expect(sent()).toEqual(["", "one", "one", "two"]);
+    });
+
+    it("asks for the settings in the same way", async () => {
+      fetching.mockResolvedValueOnce(stamped('{"fullScreen":true}', "one")).mockResolvedValueOnce(stamped(null, "one", 204));
+      expect([await getSettings(), await getSettings()]).toEqual([{ fullScreen: true }, { fullScreen: true }]);
+      expect(sent()).toEqual(["", "one"]);
+    });
+
+    it("keeps the answers about each incident apart, and only a few", async () => {
+      fetching.mockImplementation(async (_, init) => stamped(init?.body as string, `of ${init?.body}`));
+      for (const id of ["a", "b", "a", "c", "d", "e", "a", "b"]) expect(await invokeKept("security_incident", { id })).toEqual({ id });
+      expect(sent()).toEqual(["", "", 'of {"id":"a"}', "", "", "", 'of {"id":"a"}', ""]);
+    });
+
+    it("works with a Ruru that gives no stamps, and when an answer takes long", async () => {
+      fetching.mockImplementation(async () => answer("[1]"));
+      await invokeKept("security_incidents");
+      expect(await invokeKept("security_incidents")).toEqual([1]);
+      fetching.mockReset();
+      fetching.mockResolvedValueOnce(answer('{"work":"a"}', 202)).mockResolvedValueOnce(answer("[2]")).mockResolvedValueOnce(answer("[3]"));
+      expect(await invokeKept("security_incidents")).toEqual([2]);
+      expect(await invokeKept("security_incidents")).toEqual([3]);
+      expect(sent()).toEqual(["", null, ""]);
+    });
+
+    it("forgets them with the sign-in", async () => {
+      fetching.mockResolvedValueOnce(stamped("[1]", "one")).mockResolvedValueOnce(answer("Sign in first.", 401)).mockResolvedValueOnce(stamped("[1]", "one"));
+      await invokeKept("security_incidents");
+      await expect(invokeKept("security_incidents")).rejects.toThrow(SignedOut);
+      await invokeKept("security_incidents");
+      expect(sent()).toEqual(["", "one", ""]);
+    });
   });
 
   it("asks for a file's first byte to learn whether it is there", async () => {

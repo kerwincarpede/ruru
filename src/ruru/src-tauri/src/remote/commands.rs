@@ -289,7 +289,7 @@ pub async fn run(app: &AppHandle, request: Request, visitor: &Visitor) -> Result
 async fn answer(app: &AppHandle, request: Request, visitor: &Visitor) -> Result<Value, String> {
     match request {
         Request::AppInfo => json(crate::app_info(app.clone())),
-        Request::GetSettings => json(settings::get_settings(app.state())),
+        Request::GetSettings => json(settings::get_settings(app.state())?),
         Request::TestFrigate { url } => json(frigate::test_frigate(url).await?),
         Request::FrigateCameras { url } => json(frigate::frigate_cameras(url).await?),
         Request::SaveFrigateUrl { url } => {

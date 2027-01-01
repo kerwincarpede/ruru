@@ -1200,6 +1200,7 @@ pub mod tests {
         open.ended = None;
         for at in [100, 1100] {
             open.assessments.push(super::super::incident::Assessed {
+                about: None,
                 result: Assessment::failed(at, "why".into(), String::new()),
                 evidence: String::new(),
                 stills: Vec::new(),

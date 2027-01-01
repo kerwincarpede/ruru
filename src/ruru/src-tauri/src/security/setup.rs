@@ -15,7 +15,9 @@ use super::{
     ai::{self, Ai},
     assess::{self, Texts},
     config::{Config, Connection, Files, MAX_BEFORE, MAX_MINUTES, Recent},
-    edit, gotify,
+    edit,
+    frigate::Layout,
+    gotify,
     home::{self, Home},
     incidents, library, links,
     mail::{self, Mail},
@@ -33,6 +35,7 @@ use crate::{
 
 const UNIT: &str = "ruru-security-agent.service";
 const PACKAGED: &str = "/usr/lib/systemd/user/ruru-security-agent.service";
+const UNPACKING: Duration = Duration::from_secs(3);
 const LIMITS: [&str; 8] = [
     "CPUQuota=50%",
     "CPUWeight=10",
@@ -48,6 +51,18 @@ const MAX_DAYS: u16 = 365;
 
 pub fn supported() -> bool {
     host_controls::installed() && Path::new(PACKAGED).is_file()
+}
+
+async fn packaged(program: &Path, unit: &Path, unpacking: Duration) -> bool {
+    let both = || program.is_file() && unit.is_file();
+    if both() {
+        tokio::time::sleep(unpacking).await;
+    }
+    both()
+}
+
+pub(super) async fn starts_again() -> bool {
+    packaged(Path::new("/usr/bin/ruru"), Path::new(PACKAGED), UNPACKING).await
 }
 
 fn status_path() -> Option<PathBuf> {
@@ -124,6 +139,10 @@ pub fn describe(files: &Files) -> Result<SecurityAgent, String> {
     };
     let texts = config.texts();
     let report = describe_reports(files, &config);
+    let gone = layout(files)
+        .filter(|_| active)
+        .map(|layout| layout.lacks(&[&config.cameras[..], &config.home.cameras].concat()))
+        .unwrap_or_default();
     Ok(SecurityAgent {
         supported,
         enabled: config.enabled,
@@ -131,6 +150,7 @@ pub fn describe(files: &Files) -> Result<SecurityAgent, String> {
         connected: status.connected,
         message,
         analysis: controls.analysis,
+        gone,
         cameras: config.cameras,
         alerts: config.alerts,
         detections: config.detections,
@@ -159,11 +179,14 @@ pub fn describe(files: &Files) -> Result<SecurityAgent, String> {
     })
 }
 
+fn layout(files: &Files) -> Option<Layout> {
+    let bytes = fs::read(files.layout()).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
 fn describe_reports(files: &Files, config: &Config) -> ReportSettings {
     let controls = files.controls().unwrap_or_default();
-    let layout = fs::read(files.layout())
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok());
+    let layout = layout(files);
     let reports = config.reports.clone();
     let ai = reports.ai.clone().unwrap_or_default();
     ReportSettings {
@@ -371,6 +394,19 @@ pub fn follow(files: &Files, settings: &Settings) -> Result<(), String> {
     }
     config.connection = connection(&settings.mqtt)?;
     config.frigate_url = settings.frigate_url.clone();
+    files.save_config(&config)
+}
+
+pub fn follow_frigate(files: &Files, url: Option<String>) -> Result<(), String> {
+    if !files.exists() {
+        return Ok(());
+    }
+    let _lock = files.lock()?;
+    let mut config = files.config()?;
+    if !config.enabled {
+        return Ok(());
+    }
+    config.frigate_url = url;
     files.save_config(&config)
 }
 
@@ -1049,6 +1085,10 @@ mod tests {
         let config = files.config().unwrap();
         assert_eq!(config.frigate_url.as_deref(), Some("http://frigate:5000"));
         assert_eq!(config.connection.unwrap().host, "broker");
+        follow_frigate(&files, Some("http://other:5000".into())).unwrap();
+        let config = files.config().unwrap();
+        assert_eq!(config.frigate_url.as_deref(), Some("http://other:5000"));
+        assert_eq!(config.connection.unwrap().host, "broker");
         settings.mqtt.enabled = false;
         follow(&files, &settings).unwrap();
         assert!(files.config().unwrap().connection.is_none());
@@ -1147,5 +1187,21 @@ mod tests {
             assert_eq!(shown["report"]["reviewer"], reviewer);
             assert_eq!(shown["report"]["defaultReviewer"], "claude-opus-5-6");
         }
+    }
+
+    #[tokio::test]
+    async fn a_ruru_without_the_service_does_not_start_as_the_agent() {
+        let dir = TestDir::new();
+        let (program, unit) = (dir.0.join("ruru"), dir.0.join("agent.service"));
+        let soon = Duration::from_millis(50);
+        assert!(!packaged(&program, &unit, soon).await, "removed");
+        fs::write(&program, "").unwrap();
+        assert!(!packaged(&program, &unit, soon).await, "too old for it");
+        fs::write(&unit, "").unwrap();
+        assert!(packaged(&program, &unit, soon).await, "updated");
+        let (answer, ()) = tokio::join!(packaged(&program, &unit, soon), async {
+            fs::remove_file(&unit).unwrap();
+        });
+        assert!(!answer, "the service goes last");
     }
 }

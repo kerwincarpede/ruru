@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import type { ButtonKind } from "./buttonClass";
 import { IconButton } from "./Button";
 import Icon, { type IconName } from "./Icon";
+import { useCoverMessage } from "./message";
 
 const EDGE = 8;
 const GAP = 6;
@@ -26,6 +27,7 @@ interface MenuProps {
 
 function List({ id, items, from, onClose }: { id: string; items: MenuItem[]; from: HTMLElement; onClose: () => void }) {
   const box = useRef<HTMLDivElement>(null);
+  useCoverMessage();
   useLayoutEffect(() => {
     const menu = box.current;
     if (!menu) return;

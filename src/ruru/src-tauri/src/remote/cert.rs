@@ -43,9 +43,17 @@ pub fn write_private(path: &Path, text: &str) -> io::Result<()> {
 }
 
 pub fn replace_private(path: &Path, text: &str) -> io::Result<()> {
+    use io::Write;
     let fresh = path.with_extension("new");
-    write_private(&fresh, text)?;
-    fs::rename(&fresh, path)
+    let mut file = private_file(&fresh)?;
+    let replaced = file
+        .write_all(text.as_bytes())
+        .and_then(|()| file.sync_all())
+        .and_then(|()| fs::rename(&fresh, path));
+    if replaced.is_err() {
+        let _ = fs::remove_file(&fresh);
+    }
+    replaced
 }
 
 pub fn private_file(path: &Path) -> io::Result<fs::File> {

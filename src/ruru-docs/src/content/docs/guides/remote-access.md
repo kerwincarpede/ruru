@@ -7,6 +7,10 @@ sidebar:
 
 Ruru often runs on a wall display without a keyboard. Remote access opens its settings, the wall's layout and the security agent's incidents in a browser on another computer or your phone. It is off until you turn it on.
 
+:::note
+Remote access needs Ruru 0.18.0 or newer, and **Settings → People** 0.24.0 or newer. Find your version in **Settings → Updates**. A newer one can be on the [Edge channel](/ruru/get-started/updates/#stable-and-edge) before it is Stable.
+:::
+
 In the browser, **Home** says whether everything is well, **Wall** arranges the cameras, and **Settings** has every page of Ruru's settings. The wall follows a saved change at once. With Ubuntu's `.deb`, the settings include the [security agent](/ruru/guides/security-agent/) and [host controls](/ruru/guides/home-assistant/#ubuntu-host-controls), **Incidents** shows what the agent saved, and **Activity** plays it back step by step. The browser never shows your cameras live.
 
 ## Before you start
@@ -35,6 +39,7 @@ Copy the certificate to a file Caddy can read, such as `/etc/caddy/trust/ruru.pe
 
 ```text
 ruru.example.net {
+	encode zstd gzip
 	reverse_proxy https://192.168.1.20:8791 {
 		header_up Host {host}
 		transport http {
@@ -43,6 +48,12 @@ ruru.example.net {
 		}
 	}
 }
+```
+
+`tls_trust_pool` needs Caddy 2.8 or newer; `caddy version` shows yours. With an older one, such as the 2.6.2 that Ubuntu installs, use this line in its place:
+
+```text
+tls_trusted_ca_certs /etc/caddy/trust/ruru.pem
 ```
 
 The certificate is always for the name `ruru.internal`, whatever your address is. It keeps the connection between Caddy and Ruru encrypted, so your passwords never cross your network in the clear. Copy only `certificate.pem`; `key.pem` beside it is private and stays where it is.
@@ -122,7 +133,7 @@ A camera is there only while Frigate tracks something on it, such as a person or
 - **Original** opens Frigate's own recording of the part you see, for as long as Frigate keeps it. While several cameras play, make one larger first.
 - **Pictures** shows the pictures instead, from the same moment, and **Footage** goes back.
 
-While an incident goes on, a longer version comes in when you pause, move, or reach the end. If the video is first ready while you look at the pictures, you stay with them until you choose **Footage**. **Cut short** means that the incident was longer than Ruru keeps. An incident without a video opens with its pictures.
+While an incident goes on, a longer version comes in when you pause, move, or reach the end. If the video is first ready while you look at the pictures, you stay with them until you choose **Footage**. **Cut short** means that the incident was longer than [Ruru keeps](/ruru/guides/security-agent/#one-video-of-each-incident), and **Parts missing** that Frigate could not send all of it. An incident without a video opens with its pictures.
 
 #### Skip the quiet parts
 
@@ -153,10 +164,10 @@ An incident from before Ruru kept videos, or from while remote access was off, h
 It works only while Frigate still has the recordings:
 
 - **No video: Frigate no longer has the recordings** means there is nothing left to make it from.
-- **Parts missing** means Frigate had only some of them, or a camera's recording could not be joined.
+- **Parts missing** means Frigate had only some of them, could not read one, or a camera's recording could not be joined.
 - **The video could not be made** means Frigate did not answer for a minute, or its recordings could not be used, such as ones in H.265.
 
-An incident that has a video has **Make video again** there. The old video plays on meanwhile, and stays when Frigate no longer has enough of the recordings for one as long.
+An incident that has a video has **Make video again** there. The old video plays on meanwhile, and stays when Frigate can no longer send everything that is in it.
 
 #### Look at the pictures
 
@@ -202,7 +213,7 @@ An answer is saved with the incident, like a [response](/ruru/guides/security-ag
 
 On a computer, drag the left edge of **Details** to make it wider or narrower, or choose the edge and press `←` or `→`. Double-click it to go back to the usual width. Your browser remembers the width, and whether **Details** was open, for the next time you visit.
 
-**A clip** is Frigate's recording of an event, from 5 seconds before it to 5 seconds after, and at most 5 minutes. A long one takes a moment to start. The button beside the time changes the speed, and the one after it goes on to the next clip when this one ends. Ruru then gets the next two from Frigate while you watch, so they start sooner. A clip that cannot be played is skipped. Frigate needs up to a minute to save what it records, so you may have to try a new one again. Frigate deletes recordings after the days you set there, and the button then says **No longer kept**.
+**A clip** is Frigate's recording of an event, from 5 seconds before it to 5 seconds after, and at most 5 minutes. A long one takes a moment to start. The button beside the time changes the speed, and the one after it goes on to the next clip when this one ends. Ruru then gets the next two from Frigate while you watch, so they start sooner. A clip that cannot be played is skipped. Frigate needs up to a minute to save what it records, so the end of a new one can be missing. Open it again after a minute to get all of it. Frigate deletes recordings after the days you set there, and the button then says **No longer kept**.
 
 **More**, the three dots, has:
 

@@ -2,16 +2,19 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest";
 import SettingsDialog from "./SettingsDialog";
 import { DEFAULT_MQTT_SETTINGS, DEFAULT_WALL_OPTIONS, type MqttSettings, type Settings } from "../app/api";
-import { mockCommands } from "../test/mockCommands";
+import { changes, mockCommands, type CommandHandlers } from "../test/mockCommands";
 
 const empty: Settings = { frigateUrl: null, fullScreen: false, wall: DEFAULT_WALL_OPTIONS, updateChannel: "stable", autoUpdate: false, mqtt: DEFAULT_MQTT_SETTINGS, layouts: {}, dynamicWalls: {} };
+
+const withMqtt = (mqtt: Partial<MqttSettings>): Settings => ({ ...empty, mqtt: { ...DEFAULT_MQTT_SETTINGS, ...mqtt } });
+const backend = (mqtt: Partial<MqttSettings>, handlers: CommandHandlers) => mockCommands({ get_settings: () => withMqtt(mqtt), ...handlers });
 
 function openHomeAssistant(mqtt: Partial<MqttSettings> = {}) {
   const onMqttSaved = vi.fn();
   const onClose = vi.fn();
-  render(
+  const page = (now: Partial<MqttSettings>) => (
     <SettingsDialog
-      settings={{ ...empty, mqtt: { ...DEFAULT_MQTT_SETTINGS, ...mqtt } }}
+      settings={withMqtt(now)}
       info={null}
       onSaved={vi.fn()}
       onChannelSaved={vi.fn()}
@@ -20,10 +23,11 @@ function openHomeAssistant(mqtt: Partial<MqttSettings> = {}) {
       onWallSaved={vi.fn()}
       onUpdate={vi.fn()}
       onClose={onClose}
-    />,
+    />
   );
+  const { rerender } = render(page(mqtt));
   fireEvent.click(screen.getByRole("button", { name: "Home Assistant" }));
-  return { onMqttSaved, onClose };
+  return { onMqttSaved, onClose, changedElsewhere: (now: Partial<MqttSettings>) => rerender(page(now)) };
 }
 
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -110,14 +114,14 @@ describe("SettingsDialog Home Assistant page", () => {
 
   it("keeps a saved password unless a new one is typed", async () => {
     const saved: Settings = { ...empty, mqtt: { ...DEFAULT_MQTT_SETTINGS, enabled: true, host: "ha.local", username: "ruru", deviceId: "0123456789ab", passwordStorage: "keychain" } };
-    const calls = mockCommands({ save_mqtt: () => saved });
+    const calls = backend({ host: "ha.local", username: "ruru", passwordStorage: "keychain" }, { save_mqtt: () => saved });
     const { onMqttSaved, onClose } = openHomeAssistant({ host: "ha.local", username: "ruru", passwordStorage: "keychain" });
     expect(screen.getByLabelText("Password")).toHaveAttribute("placeholder", "Saved");
     fireEvent.click(screen.getByRole("switch", { name: "Connect to Home Assistant" }));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onMqttSaved).toHaveBeenCalledWith(saved));
     expect(onClose).toHaveBeenCalled();
-    expect(calls).toEqual([
+    expect(changes(calls)).toEqual([
       {
         cmd: "save_mqtt",
         payload: {
@@ -129,7 +133,7 @@ describe("SettingsDialog Home Assistant page", () => {
   });
 
   it("keeps the saved password when a typed one is cleared again", async () => {
-    const calls = mockCommands({ save_mqtt: () => empty });
+    const calls = backend({ host: "ha.local", username: "ruru", passwordStorage: "keychain" }, { save_mqtt: () => empty });
     openHomeAssistant({ host: "ha.local", username: "ruru", passwordStorage: "keychain" });
     type("Password", "typo");
     type("Password", "");
@@ -137,8 +141,8 @@ describe("SettingsDialog Home Assistant page", () => {
     expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
     type("Username", "wall");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(calls).toHaveLength(1));
-    expect(calls[0].payload).toMatchObject({ password: null });
+    await waitFor(() => expect(changes(calls)).toHaveLength(1));
+    expect(changes(calls)[0].payload).toMatchObject({ password: null });
   });
 
   it("says the keychain holds a saved password", () => {
@@ -152,7 +156,7 @@ describe("SettingsDialog Home Assistant page", () => {
   });
 
   it("needs a broker to save a connection that is on, and shows a failed save", async () => {
-    mockCommands({
+    backend({}, {
       save_mqtt: () => {
         throw "Enter a discovery prefix without spaces, + or #.";
       },
@@ -175,5 +179,37 @@ describe("SettingsDialog Home Assistant page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Enter a port from 1 to 65535.");
     expect(calls).toEqual([]);
+  });
+
+  const before = { enabled: true, host: "old.local", username: "ruru", passwordStorage: "keychain" } as const;
+  const after = { ...before, host: "new.local", port: 8883, tls: true };
+
+  it("follows a broker saved somewhere else, and saves it with what was changed here", async () => {
+    const calls = backend({ ...after, username: "wall" }, { save_mqtt: () => empty });
+    const { changedElsewhere } = openHomeAssistant(before);
+    changedElsewhere(after);
+    expect(screen.getByLabelText("Broker")).toHaveValue("new.local");
+    expect(screen.queryByText("Unsaved changes")).not.toBeInTheDocument();
+    type("Frigate prefix", "cameras");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(changes(calls)).toHaveLength(1));
+    expect(changes(calls)[0].payload).toEqual({
+      input: { enabled: true, host: "new.local", port: 8883, tls: true, username: "wall", discoveryPrefix: "homeassistant", frigatePrefix: "cameras" },
+      password: null,
+    });
+  });
+
+  it("never sends the saved password of one broker to another", async () => {
+    const calls = backend(after, { save_mqtt: () => empty });
+    openHomeAssistant(before);
+    type("Username", "wall");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Enter the password again.");
+    expect(screen.getByLabelText("Password")).toHaveFocus();
+    expect(changes(calls)).toEqual([]);
+    type("Password", "secret");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(changes(calls)).toHaveLength(1));
+    expect(changes(calls)[0].payload).toMatchObject({ input: { host: "old.local", port: 1883, tls: false, username: "wall" }, password: "secret" });
   });
 });

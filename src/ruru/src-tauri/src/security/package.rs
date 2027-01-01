@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 
 use super::{
-    checks::{Check, Package, Subject, is_person, is_vehicle},
+    checks::{Check, Package, RECENT, Subject, is_person, is_vehicle},
     config::Files,
     frigate::{self, Area, Detection},
     incident::Still,
@@ -25,6 +25,7 @@ const SCAN_GAP: Duration = Duration::from_secs(2);
 #[derive(Debug, Clone, Default)]
 pub struct Seen {
     pub started: u64,
+    pub moments: Vec<u64>,
     pub detections: Vec<String>,
 }
 
@@ -127,8 +128,16 @@ impl Taker {
         }
     }
 
-    async fn earlier(&self, camera: &str, at: u64) -> Option<(u64, Vec<u8>)> {
-        if self.before == 0 || self.since.is_some_and(|since| at < since) {
+    async fn earlier(&self, camera: &str, started: u64) -> Option<(u64, Vec<u8>)> {
+        if self.before == 0 {
+            return None;
+        }
+        self.recorded(camera, started.saturating_sub(self.before))
+            .await
+    }
+
+    async fn recorded(&self, camera: &str, at: u64) -> Option<(u64, Vec<u8>)> {
+        if self.since.is_some_and(|since| at <= since) || now() >= at + RECENT {
             return None;
         }
         timeout(EARLIER_WAIT, self.frame(camera, Some(at)))
@@ -173,8 +182,12 @@ impl Taker {
             sleep_until(begun + APART * step).await;
             self.frame(camera, None).await
         }));
-        let before = self.earlier(camera, seen.started.saturating_sub(self.before));
-        let (frames, before, found) = tokio::join!(frames, before, self.placed(&seen.detections));
+        let before = self.earlier(camera, seen.started);
+        let moments = join_all(seen.moments.iter().map(|at| self.recorded(camera, *at)));
+        let (frames, before, moments, found) =
+            tokio::join!(frames, before, moments, self.placed(&seen.detections));
+        let before = before.into_iter().chain(moments.into_iter().flatten());
+        let before = before.collect();
         let details = found.iter().map(described).collect();
         let area = main_one(&found, first);
         let camera = camera.to_string();
@@ -227,6 +240,7 @@ impl Taker {
             return Err("The incident was deleted.".into());
         }
         let saved = now();
+        let late = !earlier.is_empty();
         let mut stills = earlier;
         for picture in taken {
             let token = store
@@ -240,9 +254,13 @@ impl Taker {
                 close: picture.close,
             });
         }
+        if late {
+            stills.sort_by_key(|still| still.shows);
+        }
         stills
             .retain(|still| fs::metadata(store.still_path(&check.incident, &still.token)).is_ok());
         Ok(Package {
+            requests: 0,
             stills,
             evidence: evidence(details),
         })
@@ -251,7 +269,7 @@ impl Taker {
 
 fn pack(
     camera: &str,
-    before: Option<(u64, Vec<u8>)>,
+    before: Vec<(u64, Vec<u8>)>,
     frames: Vec<Option<(u64, Vec<u8>)>>,
     area: Option<Area>,
 ) -> Vec<Taken> {
@@ -261,7 +279,7 @@ fn pack(
         .and_then(Option::as_ref)
         .or_else(|| frames.iter().flatten().next())
         .cloned();
-    if let Some((at, jpeg)) = before {
+    for (at, jpeg) in before {
         let place = area.and_then(|area| close(camera, at, &jpeg, area));
         out.push(whole(camera, at, jpeg));
         out.extend(place);
@@ -307,7 +325,7 @@ mod tests {
 
     #[test]
     fn a_package_has_the_view_before_and_after_and_close_ups() {
-        let before = Some((996, PICTURE.to_vec()));
+        let before = vec![(996, PICTURE.to_vec())];
         let kinds = |taken: &[Taken]| -> Vec<(u64, bool)> {
             taken.iter().map(|one| (one.at, one.close)).collect()
         };
@@ -317,12 +335,12 @@ mod tests {
             kinds(&all)[..4],
             [(996, false), (996, true), (1001, false), (1000, true)]
         );
-        let late = pack("gate", None, frames(8), Some(AREA));
+        let late = pack("gate", Vec::new(), frames(8), Some(AREA));
         assert_eq!(late.len(), 9, "a missing earlier picture is left out");
         let mut some = frames(8);
         some[2] = None;
-        assert_eq!(pack("gate", None, some, Some(AREA)).len(), 8);
-        let unplaced = pack("gate", None, frames(8), None);
+        assert_eq!(pack("gate", Vec::new(), some, Some(AREA)).len(), 8);
+        let unplaced = pack("gate", Vec::new(), frames(8), None);
         assert!(unplaced.len() == 4 && unplaced.iter().all(|one| !one.close));
     }
 

@@ -11,7 +11,7 @@ class FakeSocket {
   binaryType = "blob";
   closed = false;
   onopen: (() => void) | null = null;
-  onmessage: (() => void) | null = null;
+  onmessage: ((event: { data: unknown }) => void) | null = null;
   onclose: (() => void) | null = null;
   constructor(public url: string) {
     FakeSocket.all.push(this);
@@ -55,6 +55,11 @@ function withPicture(video: HTMLVideoElement) {
   Object.defineProperty(video, "videoWidth", { configurable: true, value: 640 });
   Object.defineProperty(video, "videoHeight", { configurable: true, value: 360 });
 }
+
+const refuse = (stream: string) => act(() => {
+  const socket = FakeSocket.all.findLast((each) => !each.closed && new URL(each.url).searchParams.get("src") === stream);
+  socket?.onmessage?.({ data: JSON.stringify({ type: "error", value: "mse: streams: codecs not matched: video:H265 => video:H264" }) });
+});
 
 const fire = (target: EventTarget, type: string) => act(() => {
   target.dispatchEvent(new Event(type));
@@ -104,6 +109,34 @@ describe("Tile", () => {
     fire(video, "error");
     expect(screen.getByRole("figure")).toHaveTextContent("Cam · Can't play this stream");
     expect(FakeSocket.open()).toEqual([]);
+  });
+
+  it("shows the other stream when Frigate has the chosen one only in a codec that can't play here", () => {
+    const { rerender } = render(<Tile base={base} camera={camera} live />);
+    fire(videoFor("cam_sub"), "playing");
+    rerender(<Tile base={base} camera={camera} choice="main" live />);
+    expect(FakeSocket.open()).toEqual(["cam_sub", "cam"]);
+    refuse("cam");
+    expect(FakeSocket.open()).toEqual(["cam_sub"]);
+    expect(screen.getByRole("figure")).toHaveClass("is-playing");
+    expect(screen.getByText("Main stream can't play · showing sub stream")).toBeInTheDocument();
+  });
+
+  it("says when neither stream can play, without calling the camera lost", () => {
+    const onReconnecting = vi.fn();
+    const onProblem = vi.fn();
+    render(<Tile base={base} camera={camera} choice="main" live onReconnecting={onReconnecting} onProblem={onProblem} />);
+    refuse("cam");
+    expect(FakeSocket.open()).toEqual(["cam_sub"]);
+    refuse("cam_sub");
+    refuse("cam");
+    expect(FakeSocket.open()).toEqual([]);
+    expect(screen.getByRole("figure")).toHaveTextContent("Cam · Can't play this stream");
+    expect(screen.queryByText(/showing (main|sub) stream/)).toBeNull();
+    act(() => vi.advanceTimersByTime(PROBLEM_AFTER_MS * 2));
+    expect(FakeSocket.open()).toEqual([]);
+    expect(onReconnecting).not.toHaveBeenCalledWith(true);
+    expect(onProblem).toHaveBeenLastCalledWith(true, false);
   });
 
   it("keeps showing the current stream until the new one shows a frame, then retires it briefly", () => {

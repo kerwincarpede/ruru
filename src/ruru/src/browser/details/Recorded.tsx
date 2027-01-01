@@ -6,7 +6,7 @@ import { exactClock, lasting } from "../../app/times";
 import { message } from "../../settings/securityText";
 import Icon from "../../ui/Icon";
 import { announce } from "../announce";
-import { clipAddress, clipsOf, playOf } from "../incidentData";
+import { clipAddress, clipsOf, eventKeys, playOf } from "../incidentData";
 import PlayAll from "../incidents/PlayAll";
 import { usePlaceActions, usePlacePart } from "../incidents/usePlace";
 import { useLayout } from "../layout";
@@ -41,7 +41,7 @@ function Clip({ detail, index, onShown }: Omit<RowProps, "on">) {
       () => {
         setState("ready");
         visit(event.at, event.camera);
-        showClip(index);
+        showClip(event);
         onShown();
       },
       (failure: unknown) => {
@@ -102,6 +102,7 @@ export default function Recorded({ detail, onShown }: { detail: IncidentDetail; 
   const { layout } = useLayout();
   if (detail.events.length === 0) return null;
   const order = detail.events.map((_, index) => index).sort((a, b) => detail.events[a].at - detail.events[b].at);
+  const keys = eventKeys(detail.events);
   const alone = layout === "low" && clipsOf(detail).length > 1;
   return (
     <section className="details-part is-recorded">
@@ -112,7 +113,7 @@ export default function Recorded({ detail, onShown }: { detail: IncidentDetail; 
         </h3>
         {alone && <PlayAll detail={detail} onShown={onShown} />}
       </div>
-      <Fold as="ul" most={MOST} more={`Show all ${order.length}`} rows={order.map((index) => <Row key={`${detail.events[index].at} ${detail.events[index].camera} ${index}`} detail={detail} index={index} on={index === now} onShown={onShown} />)} />
+      <Fold as="ul" most={MOST} more={`Show all ${order.length}`} rows={order.map((index) => <Row key={keys[index]} detail={detail} index={index} on={index === now} onShown={onShown} />)} />
     </section>
   );
 }

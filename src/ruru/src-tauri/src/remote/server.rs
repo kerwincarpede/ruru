@@ -29,6 +29,7 @@ use super::{
     auth::{self, Held, Sessions},
     browser,
     files::{self, Contents, File, Wanted},
+    places::{Place, Places},
 };
 use crate::people::{self, Access as May, OWNER, Person, SharedPeople};
 
@@ -37,7 +38,9 @@ const LINK_COOKIE: &str = "__Host-ruru-link-";
 const LINK_COOKIE_LIFE: u64 = 2 * 24 * 60 * 60;
 pub const DEVICE: &str = "/device";
 const MAX_BODY: usize = 64 * 1024;
-const CONNECTIONS: usize = 64;
+const CONNECTIONS: usize = if cfg!(test) { 32 } else { 320 };
+const STRANGERS: usize = if cfg!(test) { 24 } else { 256 };
+const WAIT: Duration = Duration::from_secs(8);
 const FOLLOWERS: usize = 16;
 const LOOK_EVERY: Duration = Duration::from_millis(300);
 const QUIET: Duration = Duration::from_secs(15);
@@ -46,9 +49,16 @@ const LINK_CHECK: Duration = if cfg!(test) {
 } else {
     Duration::from_secs(15)
 };
-const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+const FIRST_REQUEST: Duration = if cfg!(test) {
+    Duration::from_secs(2)
+} else {
+    Duration::from_secs(10)
+};
 const IDLE_TIMEOUT: Duration = Duration::from_secs(180);
 const BODY_TIMEOUT: Duration = Duration::from_secs(30);
+const STRANGERS_BODY_TIMEOUT: Duration = Duration::from_secs(10);
+const KNOWN: header::HeaderName = header::HeaderName::from_static("ruru-known");
+const STAMP: header::HeaderName = header::HeaderName::from_static("ruru-stamp");
 const CROSS_ORIGIN: header::HeaderName =
     header::HeaderName::from_static("cross-origin-resource-policy");
 const PATIENCE: Duration = if cfg!(test) {
@@ -185,6 +195,16 @@ impl<B> Shared<B> {
     }
 }
 
+impl<B> Shared<B> {
+    fn knows(&self, headers: &HeaderMap) -> bool {
+        let signed_in = self
+            .sessions()
+            .person(token(headers).unwrap_or_default(), auth::now());
+        signed_in.is_some_and(|person| self.person(&person).is_some())
+            || links(headers).any(|(incident, code)| self.link_of(incident, code).is_some())
+    }
+}
+
 impl<B: Backend> Shared<B> {
     async fn linked(&self, incident: &str, code: &str) -> Option<Visitor> {
         let person = self.link_of(incident, code)?;
@@ -230,7 +250,7 @@ pub async fn serve<B: Backend>(
     backend: B,
 ) {
     let acceptor = TlsAcceptor::from(tls);
-    let slots = Arc::new(Semaphore::new(CONNECTIONS));
+    let places = Places::new(CONNECTIONS, STRANGERS);
     let shared = Arc::new(Shared {
         access,
         backend,
@@ -253,25 +273,33 @@ pub async fn serve<B: Backend>(
         if peer.ip().to_canonical() != shared.access.proxy {
             continue;
         }
-        let Ok(slot) = slots.clone().try_acquire_owned() else {
-            continue;
-        };
+        let place = Arc::new(places.arrive(WAIT + FIRST_REQUEST));
         let (acceptor, shared) = (acceptor.clone(), shared.clone());
         connections.spawn(async move {
-            let _slot = slot;
-            connection(stream, acceptor, shared).await;
+            tokio::select! {
+                () = place.over() => {}
+                () = connection(stream, acceptor, shared, place.clone()) => {}
+            }
         });
     }
 }
 
-async fn connection<B: Backend>(stream: TcpStream, acceptor: TlsAcceptor, shared: Arc<Shared<B>>) {
-    let handshake = tokio::time::timeout(HANDSHAKE_TIMEOUT, acceptor.accept(stream));
-    let Ok(Ok(stream)) = handshake.await else {
+async fn connection<B: Backend>(
+    stream: TcpStream,
+    acceptor: TlsAcceptor,
+    shared: Arc<Shared<B>>,
+    place: Arc<Place>,
+) {
+    let Some(_slot) = place.slot(WAIT).await else {
+        return;
+    };
+    place.stranger(FIRST_REQUEST);
+    let Ok(stream) = acceptor.accept(stream).await else {
         return;
     };
     let service = service_fn(move |request| {
-        let shared = shared.clone();
-        async move { Ok::<_, Infallible>(respond(&shared, request).await) }
+        let (shared, place) = (shared.clone(), place.clone());
+        async move { Ok::<_, Infallible>(respond(&shared, &place, request).await) }
     });
     let _ = hyper::server::conn::http1::Builder::new()
         .timer(TokioTimer::new())
@@ -320,6 +348,23 @@ fn ok(value: &Value) -> Answer {
     answer(StatusCode::OK, "application/json", value.to_string())
 }
 
+fn ok_unless_known(value: &Value, known: Option<&HeaderValue>) -> Answer {
+    let Some(known) = known else {
+        return ok(value);
+    };
+    let text = value.to_string();
+    let stamp = auth::key(&text);
+    let mut answer = if known.as_bytes() == stamp.as_bytes() {
+        answer(StatusCode::NO_CONTENT, "application/json", Bytes::new())
+    } else {
+        answer(StatusCode::OK, "application/json", text)
+    };
+    if let Ok(stamp) = HeaderValue::from_str(&stamp) {
+        answer.headers_mut().insert(STAMP, stamp);
+    }
+    answer
+}
+
 fn cookie(name: &str, value: &str, seconds: u64) -> Option<HeaderValue> {
     HeaderValue::from_str(&format!(
         "{name}={value}; Path=/; Max-Age={seconds}; Secure; HttpOnly; SameSite=Strict"
@@ -352,9 +397,20 @@ fn asked_host(headers: &HeaderMap) -> Option<&str> {
     }
 }
 
-async fn respond<B: Backend>(shared: &Arc<Shared<B>>, request: Request<Incoming>) -> Answer {
+async fn respond<B: Backend>(
+    shared: &Arc<Shared<B>>,
+    place: &Place,
+    request: Request<Incoming>,
+) -> Answer {
     let (request, body) = request.into_parts();
-    let mut answer = match read(body).await {
+    let patience = if shared.knows(&request.headers) {
+        place.known();
+        BODY_TIMEOUT
+    } else {
+        place.stranger(IDLE_TIMEOUT);
+        STRANGERS_BODY_TIMEOUT
+    };
+    let mut answer = match read(body, patience).await {
         Ok(body) => route(shared, &request, &body).await,
         Err((status, text)) => {
             let mut refused = message(status, text);
@@ -378,9 +434,9 @@ async fn respond<B: Backend>(shared: &Arc<Shared<B>>, request: Request<Incoming>
     answer
 }
 
-async fn read(body: Incoming) -> Result<Bytes, (StatusCode, &'static str)> {
+async fn read(body: Incoming, patience: Duration) -> Result<Bytes, (StatusCode, &'static str)> {
     let body = Limited::new(body, MAX_BODY).collect();
-    match tokio::time::timeout(BODY_TIMEOUT, body).await {
+    match tokio::time::timeout(patience, body).await {
         Ok(Ok(body)) => Ok(body.to_bytes()),
         Ok(Err(_)) => Err((StatusCode::PAYLOAD_TOO_LARGE, "The request is too large.")),
         Err(_) => Err((StatusCode::REQUEST_TIMEOUT, "The request took too long.")),
@@ -434,7 +490,7 @@ async fn route<B: Backend>(shared: &Arc<Shared<B>>, request: &Parts, body: &[u8]
             return message(StatusCode::UNAUTHORIZED, SIGN_IN);
         };
         return match args {
-            Some(args) => command(shared, name, args, visitor, false).await,
+            Some(args) => command(shared, name, args, visitor, false, headers.get(KNOWN)).await,
             None => message(StatusCode::BAD_REQUEST, NOT_VALID),
         };
     }
@@ -448,7 +504,7 @@ async fn route<B: Backend>(shared: &Arc<Shared<B>>, request: &Parts, body: &[u8]
         };
         let work = shared.asked_again(&id, &visitors);
         return match work {
-            Some((visitor, work)) => wait(shared, work, visitor, Some(id)).await,
+            Some((visitor, work)) => wait(shared, work, visitor, Some(id), None).await,
             None => message(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "Ruru lost track of this. Check whether it was done before you try again.",
@@ -469,7 +525,7 @@ async fn route<B: Backend>(shared: &Arc<Shared<B>>, request: &Parts, body: &[u8]
         if let Some(refusal) = check_password(shared, password, StatusCode::FORBIDDEN).await {
             return refusal;
         }
-        return command(shared, name, args, visitor, true).await;
+        return command(shared, name, args, visitor, true, None).await;
     }
     if action == "sign-out" {
         let closed = shared.sessions().close(token, auth::now());
@@ -549,6 +605,7 @@ async fn command<B: Backend>(
     args: Value,
     visitor: Visitor,
     confirmed: bool,
+    known: Option<&HeaderValue>,
 ) -> Answer {
     let (backend, name, whose) = (shared.clone(), name.to_string(), visitor.clone());
     let (done, work) = watch::channel(None);
@@ -556,7 +613,7 @@ async fn command<B: Backend>(
         let result = backend.backend.run(&name, args, visitor, confirmed).await;
         done.send_replace(Some(result));
     });
-    wait(shared, work, whose, None).await
+    wait(shared, work, whose, None, known).await
 }
 
 async fn wait<B>(
@@ -564,6 +621,7 @@ async fn wait<B>(
     mut work: Work,
     visitor: Visitor,
     id: Option<String>,
+    known: Option<&HeaderValue>,
 ) -> Answer {
     let done = tokio::time::timeout(PATIENCE, work.wait_for(Option::is_some))
         .await
@@ -576,7 +634,7 @@ async fn wait<B>(
         Err(_) => None,
     };
     match result {
-        Some(Ok(value)) => ok(&value),
+        Some(Ok(value)) => ok_unless_known(&value, known),
         Some(Err(err)) => refused(err, "This can only be done on Ruru’s computer."),
         None => match id.map_or_else(auth::random_id, Ok) {
             Ok(id) => {
@@ -1412,6 +1470,89 @@ mod tests {
         assert!(answer.contains("connection: close"), "{answer}");
     }
 
+    async fn say(stream: &mut (impl AsyncWrite + Unpin), words: &str) {
+        stream.write_all(words.as_bytes()).await.unwrap();
+        stream.flush().await.unwrap();
+    }
+
+    async fn hold(
+        server: &Running,
+        cookie: &str,
+        count: usize,
+    ) -> Vec<impl AsyncRead + AsyncWrite + Unpin + use<>> {
+        let mut held = Vec::new();
+        for _ in 0..count {
+            let mut stream = connect(server).await;
+            let head = format!(
+                "GET {PICTURE} HTTP/1.1\r\nHost: ruru.example.net\r\nCookie: {cookie}\r\n\r\n"
+            );
+            say(&mut stream, &head).await;
+            let answer = read_answer(&mut stream).await.unwrap();
+            assert!(answer.starts_with("http/1.1 200"), "{answer}");
+            held.push(stream);
+        }
+        held
+    }
+
+    #[tokio::test]
+    async fn pictures_asked_for_while_every_place_is_taken_wait_for_one() {
+        let server = start("127.0.0.1").await;
+        let cookie = server.cookie().await;
+        let mut held = hold(&server, &cookie, CONNECTIONS - 1).await;
+        let mut asked = JoinSet::new();
+        for _ in 0..8 {
+            let request = server
+                .client
+                .get(server.url(PICTURE))
+                .header("Host", "ruru.example.net")
+                .header("Cookie", &cookie);
+            asked.spawn(async move { request.send().await.map(|answer| answer.status().as_u16()) });
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        held.truncate(CONNECTIONS / 2);
+        while let Some(answer) = asked.join_next().await {
+            assert_eq!(answer.unwrap().unwrap(), 200);
+        }
+    }
+
+    #[tokio::test]
+    async fn silent_and_slow_strangers_keep_nobody_out() {
+        let server = start("127.0.0.1").await;
+        let sam = server.add("Sam", May::Incidents);
+        let (cookie, code) = (server.cookie().await, server.code(&sam, "1000-ab"));
+        let working = hold(&server, &cookie, 1).await.pop();
+        let mut strangers = Vec::new();
+        let mut halves = Vec::new();
+        for turn in 0..CONNECTIONS {
+            if turn % 2 == 0 {
+                let silent = TcpStream::connect(("127.0.0.1", server.port)).await;
+                strangers.push(silent.unwrap());
+            } else {
+                let mut slow = connect(&server).await;
+                let head = format!(
+                    "POST /api/sign-in HTTP/1.1\r\nHost: ruru.example.net\r\nOrigin: {ORIGIN}\r\nContent-Length: 50\r\n\r\n{{"
+                );
+                say(&mut slow, &head).await;
+                halves.push(slow);
+            }
+        }
+        server.client.get(server.url("/")).send().await.unwrap();
+        for _ in 0..3 {
+            let mut fresh = hold(&server, &cookie, 1).await;
+            assert_eq!(fresh.len(), 1);
+            fresh.clear();
+            let opened = server.open("", "1000-ab", Some(&code)).await;
+            assert_eq!(opened.status(), 200);
+        }
+        let mut working = working.unwrap();
+        say(
+            &mut working,
+            "GET / HTTP/1.1\r\nHost: ruru.example.net\r\n\r\n",
+        )
+        .await;
+        assert!(read_answer(&mut working).await.is_ok(), "it was signed in");
+    }
+
     const INCIDENT: &str = "/api/command/security_incident";
 
     #[tokio::test]
@@ -1732,6 +1873,64 @@ mod tests {
         assert_eq!(ask(&cookie, PASSWORD).await.status(), 429);
         let echo = server.ask(&cookie, "/api/command/echo", &args).await;
         assert_eq!(echo.status(), 200);
+    }
+
+    #[tokio::test]
+    async fn an_answer_the_page_already_has_is_not_sent_again() {
+        let server = start("127.0.0.1").await;
+        let sam = server.add("Sam", May::Incidents);
+        let (owner, person) = (server.cookie().await, server.device(&sam).await);
+        let code = server.code(&sam, "1000-ab");
+        let link = set_cookie(&server.open("", "1000-ab", Some(&code)).await);
+        let about = json!({ "id": "1000-ab" });
+        let ask = async |cookie: &str, path: &str, body: &Value, known: &str| {
+            let request = server.post(path, body).header("Cookie", cookie);
+            request.header("Ruru-Known", known).send().await.unwrap()
+        };
+        for cookie in [&owner, &person, &link] {
+            let first = ask(cookie, INCIDENT, &about, "").await;
+            let stamp = first.headers()["ruru-stamp"].to_str().unwrap().to_string();
+            read(first).await;
+            let same = ask(cookie, INCIDENT, &about, &stamp).await;
+            assert_eq!(same.status(), 204);
+            assert_eq!(same.headers()["ruru-stamp"], stamp.as_str());
+            assert!(same.bytes().await.unwrap().is_empty());
+        }
+        let echo = "/api/command/echo";
+        let before = ask(&owner, echo, &json!({ "doing": null }), "").await;
+        let stamp = before.headers()["ruru-stamp"].to_str().unwrap().to_string();
+        let changed = ask(&owner, echo, &json!({ "doing": "looking" }), &stamp).await;
+        assert_eq!(read(changed).await, json!({ "doing": "looking" }));
+
+        let plain = server.ask(&owner, INCIDENT, &about).await;
+        assert!(plain.headers().get("ruru-stamp").is_none(), "an older page");
+        for (cookie, status) in [(&link, 403), (&String::new(), 401)] {
+            let list = ask(
+                cookie,
+                "/api/command/security_incidents",
+                &json!({}),
+                &stamp,
+            )
+            .await;
+            assert_eq!(list.status(), status);
+            assert!(list.headers().get("ruru-stamp").is_none());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_silent_stranger_is_sent_away_and_a_signed_in_browser_is_not() {
+        let server = start("127.0.0.1").await;
+        let cookie = server.cookie().await;
+        let mut browser = hold(&server, &cookie, 1).await.pop().unwrap();
+        let mut silent = connect(&server).await;
+        let left = tokio::time::timeout(FIRST_REQUEST * 3, silent.read_u8()).await;
+        assert!(left.expect("it stayed").is_err());
+        say(
+            &mut browser,
+            "GET / HTTP/1.1\r\nHost: ruru.example.net\r\n\r\n",
+        )
+        .await;
+        assert!(read_answer(&mut browser).await.is_ok());
     }
 
     #[tokio::test]

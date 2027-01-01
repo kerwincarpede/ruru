@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { remoteAccess, saveRemoteAccess, type RemoteAccess, type RemoteAccessInput } from "../app/api";
 import Button from "../ui/Button";
+import { onto, same, unedited, type Edits } from "./edits";
 import PasswordDialog from "./PasswordDialog";
 import { FieldRow, Group, Note, Row, Standing, SwitchRow, Wrong } from "./rows";
 import { message } from "./securityText";
@@ -30,6 +31,10 @@ interface Draft {
 
 const draftOf = (saved: RemoteAccess): Draft => ({ enabled: saved.enabled, address: saved.address, port: String(saved.port), proxy: saved.proxy, password: "" });
 
+const portOf = ({ port }: Draft) => (/^\d+$/.test(port.trim()) ? Number(port.trim()) : 0);
+
+const inputOf = (draft: Draft): RemoteAccessInput => ({ ...draft, port: portOf(draft), password: draft.password || null });
+
 const WARNING = "With a wrong address, port or proxy, no browser can open Ruru, and you can only put it right on Ruru’s computer.";
 
 interface RemoteAccessPageProps {
@@ -53,7 +58,8 @@ export default function RemoteAccessPage({ remote = false }: RemoteAccessPagePro
   const [confirming, setConfirming] = useState<RemoteAccessInput | null>(null);
   const [notice, setNotice] = useState<ReactNode>(null);
   const [saved, setSaved] = useState<RemoteAccess | null>(null);
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const [edits, setEdits] = useState<Edits<Draft> | null>(null);
+  const draft = edits?.draft ?? null;
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const form = useRef<HTMLFormElement>(null);
@@ -67,7 +73,7 @@ export default function RemoteAccessPage({ remote = false }: RemoteAccessPagePro
       (now) => {
         if (!current) return;
         setSaved(now);
-        setDraft(draftOf(now));
+        setEdits(unedited(draftOf(now)));
       },
       (failure: unknown) => {
         if (current) setProblem({ field: null, message: message(failure) });
@@ -79,35 +85,36 @@ export default function RemoteAccessPage({ remote = false }: RemoteAccessPagePro
   }, [attempt]);
 
   const change = (next: Partial<Draft>) => {
-    setDraft((now) => now && { ...now, ...next });
+    setEdits((now) => now && { ...now, draft: { ...now.draft, ...next } });
     setProblem(null);
     setNotice(null);
   };
 
-  const store = async (input: RemoteAccessInput, password?: string) => {
+  const store = async (edits: Edits<Draft>, password?: string) => {
+    const input = inputOf(onto(edits, draftOf(await remoteAccess())).draft);
     const now = await saveRemoteAccess(input, password);
     if (remote && saved) setNotice(outcome(saved, now, input.password !== null));
     setSaved(now);
-    setDraft(draftOf(now));
+    setEdits(unedited(draftOf(now)));
   };
 
   const save = async () => {
-    if (!draft) return;
-    const port = /^\d+$/.test(draft.port.trim()) ? Number(draft.port.trim()) : 0;
+    if (!edits) return;
+    const input = inputOf(edits.draft);
+    const { port } = input;
     if (port < 1024 || port > 65535) return setProblem({ field: "remote-port", message: "Enter a port from 1024 to 65535." });
     setProblem(null);
-    const input = { enabled: draft.enabled, address: draft.address, port, proxy: draft.proxy, password: draft.password || null };
     if (remote) return setConfirming(input);
     setSaving(true);
     try {
-      await store(input);
+      await store(edits);
     } catch (failure) {
       setProblem(problemFrom(message(failure)));
     }
     setSaving(false);
   };
 
-  const unsaved = draft !== null && saved !== null && JSON.stringify(draft) !== JSON.stringify(draftOf(saved));
+  const unsaved = draft !== null && saved !== null && !same(draft, draftOf(saved));
   const wrong = (field: string) => (problem?.field === field ? problem.message : null);
   const moves = confirming && saved && (confirming.address.trim() !== saved.address || confirming.port !== saved.port || confirming.proxy.trim() !== saved.proxy);
   return (
@@ -121,7 +128,7 @@ export default function RemoteAccessPage({ remote = false }: RemoteAccessPagePro
       offered={saved !== null && saved.enabled && !saved.running}
       remote={remote}
       onDiscard={() => {
-        setDraft(saved && draftOf(saved));
+        setEdits(saved && unedited(draftOf(saved)));
         setProblem(null);
       }}
     >
@@ -210,7 +217,7 @@ export default function RemoteAccessPage({ remote = false }: RemoteAccessPagePro
           action={confirming.enabled ? "Save" : "Turn off"}
           onConfirm={async (password) => {
             try {
-              await store(confirming, password);
+              if (edits) await store(edits, password);
             } catch (failure) {
               const found = problemFrom(message(failure));
               if (!found.field) throw failure;

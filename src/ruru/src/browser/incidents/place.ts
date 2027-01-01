@@ -1,10 +1,10 @@
 import type { Cite, IncidentDetail, IncidentEvent, IncidentItem } from "../../app/api";
 import { live, ofKind, type Kind } from "../checks";
+import { during, findClip } from "../incidentData";
 import { covers, spotOn, type Spot } from "./footage";
 
 export const PLAY_MS = 900;
 
-const NEAR = 3;
 const JUST = 0.06;
 
 export interface Shot {
@@ -26,7 +26,7 @@ export interface Choice {
 }
 
 export interface PlayedWall {
-  start: { clip: number };
+  start: { clip: IncidentEvent };
   on: number[];
 }
 
@@ -54,6 +54,7 @@ export interface Place {
   following: boolean;
   playing: boolean;
   clip: number | null;
+  played: IncidentEvent | null;
   through: boolean;
   wall: PlayedWall | null;
   footage: Watched | null;
@@ -64,7 +65,7 @@ export interface Target {
   at?: number;
   camera?: string;
   play?: boolean;
-  clip?: number;
+  clip?: IncidentEvent;
 }
 
 export interface PlaceActions {
@@ -78,10 +79,10 @@ export interface PlaceActions {
   follow: () => void;
   play: () => void;
   pause: () => void;
-  showClip: (event: number | null, through?: boolean) => void;
+  showClip: (event: IncidentEvent | null, through?: boolean) => void;
   goThrough: (on: boolean) => void;
-  showWall: (from: number | null) => void;
-  tellWall: (on: number[]) => void;
+  showWall: (from: IncidentEvent | null) => void;
+  tellWall: (on: IncidentEvent[]) => void;
   watch: (start?: Spot) => void;
   awaitVideo: (id: string) => void;
   tellWatched: (now: Spot) => void;
@@ -98,10 +99,6 @@ function citedIn({ report }: IncidentDetail): Set<string> {
   if (!report) return new Set();
   const said = [...(report.diagram?.steps ?? []), ...report.summary, ...report.observations, ...report.conclusions];
   return new Set(said.flatMap(({ cites }) => picturesIn(cites)));
-}
-
-export function during({ at, until, camera }: IncidentEvent, shot: { camera: string; at: number }): boolean {
-  return camera === shot.camera && shot.at >= at - NEAR && shot.at <= (until ?? Infinity) + NEAR;
 }
 
 export function momentsOf(item: IncidentItem, detail: IncidentDetail | null): Moment[] {
@@ -153,9 +150,9 @@ function startOf(item: IncidentItem, moments: Moment[]): number {
 interface State extends Choice {
   kind: Kind;
   playing: boolean;
-  clip: number | null;
+  clip: IncidentEvent | null;
   through: boolean;
-  wall: PlayedWall | null;
+  wall: { start: PlayedWall["start"]; on: IncidentEvent[] } | null;
   watching: boolean;
   returning: boolean;
   start: Spot | null;
@@ -188,6 +185,7 @@ export function createPlace({ detailOf, moved, panel = false }: Outside) {
     const moment = moments[index] ?? null;
     const shot = moment && (moment.shots.find(({ camera }) => camera === state.camera) ?? moment.best);
     const going = item !== null && live(item);
+    const events = known?.events ?? [];
     const footage = known?.footage && state.watching && state.clip === null && state.wall === null ? { start: state.start, now: state.watched } : null;
     return {
       incidents,
@@ -207,9 +205,10 @@ export function createPlace({ detailOf, moved, panel = false }: Outside) {
       live: going,
       following: going && state.at === null,
       playing: state.playing && !footage,
-      clip: state.clip,
+      clip: state.clip && findClip(events, state.clip),
+      played: state.clip,
       through: state.through,
-      wall: state.wall,
+      wall: state.wall && { start: state.wall.start, on: state.wall.on.map((clip) => findClip(events, clip)) },
       footage,
       panel: state.panel,
     };
@@ -351,8 +350,7 @@ export function createPlace({ detailOf, moved, panel = false }: Outside) {
     },
     now: () => shown,
     see: (next: IncidentItem[]) => {
-      const known = new Set(items.map(({ id }) => id));
-      for (const item of next) if (!known.has(item.id) && ofKind(state.kind, item)) passed.add(item.id);
+      for (const item of next) if (ofKind(state.kind, item)) passed.add(item.id);
       items = next;
       refresh();
     },

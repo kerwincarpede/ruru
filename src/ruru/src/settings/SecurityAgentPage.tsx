@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { cameraLabel } from "../app/frigate";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { tickLabel } from "./goneCamera";
 import { saveSecurityAgent, securityAgent, type ReportItem, type SecurityAgent } from "../app/api";
 import { aiGets, reportAiGets, reviewerGets, type AiDraft } from "./aiDraft";
+import { useEdits } from "./edits";
 import Fold from "./Fold";
 import type { ReportDraft } from "./reportDraft";
 import { homeNow } from "./homeDraft";
@@ -9,7 +10,7 @@ import { FieldRow, Group, Note, Row, Standing, SwitchRow, Ticks, Wrong } from ".
 import toggled from "./toggled";
 import { LiveAi, ReportAi } from "./SecurityAi";
 import SecurityDelivery from "./SecurityDelivery";
-import { changed, deliveryNow, draftOf, FOLDS, inputOf, PARTS, problemFrom, problemWith, reportProvider, savedNow, sentNow, toldNow, unsavedParts, watchNow, type FoldPart, type Part, type Problem, type SecurityDraft } from "./securityDraft";
+import { changed, deliveryNow, draftOf, FOLDS, inputOf, ontoSaved, PARTS, problemFrom, problemWith, reportProvider, savedNow, sentNow, settingsOf, toldNow, unsavedParts, watchNow, type FoldPart, type Part, type Problem, type SecurityDraft } from "./securityDraft";
 import SecurityHome from "./SecurityHome";
 import SecurityReports from "./SecurityReports";
 import { message } from "./securityText";
@@ -36,6 +37,7 @@ export default function SecurityAgentPage({ cameras, onClose, onSaved, onStatus,
   const [agent, setAgent] = useState<SecurityAgent | null>(null);
   const [saved, setSaved] = useState<SecurityAgent | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [saves, setSaves] = useState(0);
   const statusCallback = useRef(onStatus);
   useEffect(() => {
     statusCallback.current = onStatus;
@@ -49,12 +51,12 @@ export default function SecurityAgentPage({ cameras, onClose, onSaved, onStatus,
         (next) => {
           setAgent(next);
           statusCallback.current?.(next);
-          setSaved((current) => current ?? next);
+          setSaved((current) => (current && settingsOf(current) === settingsOf(next) ? current : next));
           setLoadError(null);
         },
         (error) => setLoadError(message(error)),
       ),
-    [],
+    [saves],
   );
 
   if (!agent || !saved) {
@@ -67,6 +69,7 @@ export default function SecurityAgentPage({ cameras, onClose, onSaved, onStatus,
   const store = (next: SecurityAgent) => {
     setAgent(next);
     setSaved(next);
+    setSaves((now) => now + 1);
     onSaved?.(next);
   };
   return <SecurityAgentForm agent={agent} saved={saved} cameras={cameras} onClose={onClose} onSaved={store} remote={remote} />;
@@ -116,7 +119,8 @@ function useOpenPart(remote: boolean) {
 }
 
 function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = false }: SecurityAgentPageProps & { agent: SecurityAgent; saved: SecurityAgent }) {
-  const [draft, setDraft] = useState(() => draftOf(saved));
+  const edits = useEdits(useMemo(() => draftOf(saved), [saved]), ontoSaved);
+  const { draft } = edits;
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const mailTest = useConnectionTest(() => setProblem(null));
@@ -126,7 +130,7 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
   const form = useRef<HTMLFormElement>(null);
 
   const change = (part: Partial<SecurityDraft>) => {
-    setDraft((now) => changed(now, part, saved.report.defaultReviewer));
+    edits.change((now) => changed(now, part, saved.report.defaultReviewer));
     setProblem(null);
   };
   const changeAi = (part: Partial<AiDraft>) => change({ ai: { ...draft.ai, ...part } });
@@ -154,10 +158,15 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
     setSaving(true);
     setProblem(null);
     try {
-      const next = await saveSecurityAgent(inputOf(draft));
-      setDraft((now) => (now === draft ? draftOf(next) : now));
-      onSaved?.(next);
-      onClose?.();
+      const newest = edits.onto(draftOf(await securityAgent())).draft;
+      const mixed = problemWith(newest);
+      if (mixed) point(mixed);
+      else {
+        const next = await saveSecurityAgent(inputOf(newest));
+        edits.settle(newest);
+        onSaved?.(next);
+        onClose?.();
+      }
     } catch (error) {
       point(problemFrom(message(error), draft, saved));
     }
@@ -190,7 +199,7 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
       onDiscard={
         remote
           ? () => {
-              setDraft(draftOf(saved));
+              edits.discard();
               setProblem(null);
               mailTest.reset();
               setDiscards((now) => now + 1);
@@ -263,14 +272,14 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
           <SwitchRow
             id="security-analysis"
             label="Incident analysis"
-            hint="Starts an incident when Frigate reports one. Turned off, only requests run."
+            hint="Starts an incident when Frigate reports one. Turned off, only requests run, and checks for the alarm while it is on."
             checked={analysis}
             onChange={(next) => change({ analysis: next === agent.analysis ? null : next })}
           />
           <Ticks
             id="security-alerts"
             label="Start on"
-            hint="Alerts are what Frigate finds important. Detections are everything it sees."
+            hint="Alerts are what Frigate finds important. Detections are the rest. Tick both for everything."
             ticks={[
               { value: "alerts", label: "Alerts" },
               { value: "detections", label: "Detections" },
@@ -283,7 +292,7 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
             id="security-every-camera"
             label="Cameras"
             every={{ label: "All cameras", checked: everyCamera, onChange: (next) => change({ everyCamera: next }) }}
-            ticks={choices.map((camera) => ({ value: camera, label: cameraLabel(camera) }))}
+            ticks={choices.map((camera) => ({ value: camera, label: tickLabel(camera, agent.gone) }))}
             chosen={chosen}
             wrong={wrong("security-every-camera")}
             onToggle={(camera, on) => change({ chosen: toggled(chosen, camera, on) })}
@@ -314,11 +323,11 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
           <dl className="settings-sent">
             <dt>Home Assistant</dt>
             <dd>
-              The newest picture, the incident’s cameras, objects and reasons, the AI’s assessment, whether a threat is detected, any fault{report.homeAssistant && ", and the last report with one picture"}, through
+              The newest picture, the incident’s cameras, objects and reasons, the sensor that set off the alarm, the AI’s assessment, whether a threat is detected, a short message to read out, any fault{report.homeAssistant && ", and the last report with one picture"}, through
               your MQTT broker. Ruru only reads the entities you choose there, and never controls anything.
             </dd>
             <dt>Gotify</dt>
-            <dd>The cameras, objects, reason, AI’s assessment{report.gotify && " and report"}, to each person’s server, with links to pictures when a link address is set.</dd>
+            <dd>The cameras, objects, reason, sensor that set off the alarm, AI’s assessment{report.gotify && " and report"}, to each person’s server, with links to pictures when a link address is set.</dd>
             <dt>Email</dt>
             <dd>{report.email ? "Each report with its pictures, through your mail server to the addresses you entered." : "Nothing."}</dd>
             <dt>AI</dt>
@@ -331,7 +340,7 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
             <dt>Second AI</dt>
             <dd>{report.review && writer !== "none" ? reviewerGets(writer) : "Nothing. No second AI checks the reports."}</dd>
             <dt>{remote ? "Ruru’s computer" : "This computer"}</dt>
-            <dd>Every incident with its pictures, assessments and report, for the days you keep them, in files only your desktop account can read.</dd>
+            <dd>Every incident with its pictures, assessments and report, and one video of it while remote access is on, for the days you keep them, in files only your desktop account can read.</dd>
           </dl>
         </Fold>
       </Group>

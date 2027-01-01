@@ -118,6 +118,7 @@ mod tests {
             incident.ended = Some(1200);
             incident.assessments = vec![
                 Assessed {
+                    about: None,
                     result: Assessment {
                         threat: Some(Threat::High),
                         ..Assessment::failed(1010, "It was dark.".into(), "Old".into())
@@ -126,6 +127,7 @@ mod tests {
                     stills: vec![still],
                 },
                 Assessed {
+                    about: None,
                     result: Assessment::failed(1100, "No answer.".into(), "Old".into()),
                     evidence: String::new(),
                     stills: Vec::new(),

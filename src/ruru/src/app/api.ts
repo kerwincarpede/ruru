@@ -1,5 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
-import { invoke } from "./bridge";
+import { invoke, invokeKept } from "./bridge";
 import type { Camera, FrigateStatus } from "./frigate";
 
 export interface AppInfo {
@@ -92,7 +92,11 @@ export interface Settings {
 }
 
 export function getSettings(): Promise<Settings> {
-  return invoke<Settings>("get_settings");
+  return invokeKept<Settings>("get_settings");
+}
+
+export function startOverSettings(): Promise<Settings> {
+  return invoke<Settings>("start_over_settings");
 }
 
 export function saveFrigateUrl(url: string): Promise<Settings> {
@@ -262,6 +266,7 @@ export interface Person {
 export interface People {
   remote: boolean;
   alerts: boolean;
+  problem?: string | null;
   people: Person[];
 }
 
@@ -574,6 +579,7 @@ export interface SecurityAgent {
   message: string | null;
   analysis: boolean;
   cameras: string[];
+  gone: string[];
   alerts: boolean;
   detections: boolean;
   before: number;
@@ -789,6 +795,7 @@ export interface Footage {
   triggers: number[];
   more: boolean;
   cut: boolean;
+  missing: boolean;
 }
 
 export interface IncidentDetail extends IncidentItem {
@@ -818,11 +825,11 @@ export interface AiCut {
 export type Video = "making" | "partial" | "gone" | "failed" | "kept";
 
 export function securityIncidents(): Promise<IncidentItem[]> {
-  return invoke<IncidentItem[]>("security_incidents");
+  return invokeKept<IncidentItem[]>("security_incidents");
 }
 
 export function securityIncident(id: string): Promise<IncidentDetail> {
-  return invoke<IncidentDetail>("security_incident", { id });
+  return invokeKept<IncidentDetail>("security_incident", { id });
 }
 
 export function makeIncidentVideo(id: string): Promise<IncidentDetail> {

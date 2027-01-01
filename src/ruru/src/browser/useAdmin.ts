@@ -2,12 +2,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { appInfo, frigateCameras, getSettings, hostControlsStatus, people as readPeople, securityAgent, type AppInfo, type HostControlsStatus, type People, type SecurityAgent, type Settings } from "../app/api";
 import { SignedOut } from "../app/bridge";
 import type { Camera } from "../app/frigate";
+import { poll } from "../settings/poll";
 import { message } from "../settings/securityText";
 import type { Page } from "./address";
 import type { Visit } from "./history";
 import type { Failure } from "./Lone";
 
 export const CAMERAS_RETRY_MS = 10_000;
+export const SETTINGS_MS = 3000;
 
 type Change = (settings: Settings) => Settings;
 
@@ -51,6 +53,7 @@ export function useAdmin({ page, over, path }: Visit): Admin {
   const [look, setLook] = useState(0);
   const [services, setServices] = useState<Services>({});
   const missed = useRef<Change[]>([]);
+  const changes = useRef(0);
   const open = over?.kind === "settings" ? path : null;
   const [asked, setAsked] = useState({ page, open, read: 1, opened: 1 });
   if (asked.page !== page || asked.open !== open) {
@@ -80,6 +83,20 @@ export function useAdmin({ page, over, path }: Visit): Admin {
       current = false;
     };
   }, [read]);
+
+  const settingsShown = open !== null && known === read;
+  useEffect(() => {
+    if (!settingsShown) return;
+    return poll(
+      async () => ({ at: changes.current, settings: await getSettings() }),
+      SETTINGS_MS,
+      ({ at, settings }) => {
+        if (at !== changes.current) return;
+        setLoaded((now) => (now && JSON.stringify(now.settings) !== JSON.stringify(settings) ? { ...now, settings } : now));
+      },
+      () => {},
+    );
+  }, [settingsShown]);
 
   useEffect(() => {
     if (!url) return;
@@ -128,6 +145,7 @@ export function useAdmin({ page, over, path }: Visit): Admin {
   }, [listed, agent, open, told]);
 
   const changed = (next: Change, done?: (now: Loaded) => Partial<Loaded>) => {
+    changes.current += 1;
     missed.current.push(next);
     setLoaded((now) => now && { ...now, settings: next(now.settings), ...(now.read === known ? done?.(now) : undefined) });
   };

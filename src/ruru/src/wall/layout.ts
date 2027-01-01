@@ -1,6 +1,7 @@
 import type { SavedLayout, TilePlacement } from "../app/api";
 
 export const COLUMNS = 24;
+export const MOST_ROWS = 48;
 export const ROW_RATIO = 9 / 16;
 export const GAP = 4;
 

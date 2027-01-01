@@ -24,6 +24,7 @@ use crate::mqtt::{
 
 const QOS: QoS = QoS::AtLeastOnce;
 const REBOOT_RETRY: Duration = Duration::from_secs(5);
+const UNPACKING: Duration = Duration::from_secs(3);
 
 struct Wire<'a> {
     topics: &'a Topics,
@@ -428,7 +429,7 @@ pub(super) fn run() -> Result<(), String> {
         let broker = config.broker();
         let mut attempt = 0;
         let mut state = State::default();
-        while setup::enabled() {
+        while setup::enabled() && !system::program_deleted() {
             if let Err(error) = finish_reboot_cleanup(&broker, &wire).await {
                 eprintln!("Ruru host reboot cleanup is pending: {error}");
             }
@@ -436,14 +437,55 @@ pub(super) fn run() -> Result<(), String> {
             if let Err(error) = result {
                 setup::write_status(false, false, Some(&error));
                 eprintln!("Ruru host controls: {error}");
-                tokio::time::sleep(client::backoff(attempt)).await;
+                pause(client::backoff(attempt), system::program_deleted).await;
                 attempt = attempt.saturating_add(1);
             } else {
                 setup::write_status(false, false, None);
             }
         }
+        if system::program_deleted() {
+            return leave(&mut state, setup::packaged, || super::mutter::set(true)).await;
+        }
         Ok(())
     })
+}
+
+async fn pause(time: Duration, stop: impl Fn() -> bool) {
+    let end = tokio::time::Instant::now() + time;
+    while !stop() && tokio::time::Instant::now() < end {
+        tokio::time::sleep_until(end.min(tokio::time::Instant::now() + Duration::from_secs(1)))
+            .await;
+    }
+}
+
+async fn leave(
+    state: &mut State,
+    packaged: impl Fn() -> bool,
+    wake_display: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    if let Some((Action::Display(_), job)) = state.pending.take() {
+        let _ = job.await;
+    }
+    if packaged() {
+        tokio::time::sleep(UNPACKING).await;
+    }
+    if packaged() {
+        return Err("Ruru was updated. The host agent starts again on the new version.".into());
+    }
+    if let Err(error) = wake_display() {
+        eprintln!("Ruru host controls: {error}");
+    }
+    Ok(())
+}
+
+async fn say_offline(
+    wire: &Wire<'_>,
+    client: &AsyncClient,
+    events: &mut EventLoop,
+) -> Result<(), String> {
+    send(client, vec![wire.message("availability", "offline")])?;
+    disconnect(client, events).await;
+    Ok(())
 }
 
 async fn session(
@@ -488,12 +530,14 @@ async fn session(
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
     loop {
-        let next = incoming(&mut events);
-        tokio::pin!(next);
+        let mut next = Box::pin(incoming(&mut events));
         let event = loop {
             tokio::select! {
-                event = &mut next => break event?,
+                event = &mut next => break Some(event?),
                 _ = ticker.tick() => {
+                    if system::program_deleted() {
+                        break None;
+                    }
                     if !setup::enabled() || reboot::read_setting()? != reboot_setting {
                         return Ok(());
                     }
@@ -502,6 +546,10 @@ async fn session(
                     setup::write_status(true, reboot_enabled, state.error(reboot_enabled));
                 }
             }
+        };
+        drop(next);
+        let Some(event) = event else {
+            return say_offline(wire, &client, &mut events).await;
         };
         if let Event::Incoming(Packet::Publish(publish)) = event {
             if publish.topic.as_ref() == wire.topics.home_assistant_status().as_bytes()
@@ -1207,5 +1255,96 @@ mod tests {
                 assert_eq!(attributes["error"].as_str(), diagnostic);
             }
         }
+    }
+
+    async fn packets(listener: tokio::net::TcpListener) -> Vec<(u8, Vec<u8>)> {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut seen = Vec::new();
+        while let Ok(kind) = stream.read_u8().await {
+            let length = stream.read_u8().await.unwrap();
+            assert!(length < 128);
+            let mut body = vec![0; length.into()];
+            stream.read_exact(&mut body).await.unwrap();
+            if kind >> 4 == 1 {
+                stream.write_all(&[0x20, 3, 0, 0, 0]).await.unwrap();
+            } else {
+                seen.push((kind, body));
+            }
+        }
+        seen
+    }
+
+    #[tokio::test]
+    async fn a_removed_agent_says_it_is_offline_before_it_disconnects() {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let broker = Broker {
+            host: "127.0.0.1".into(),
+            port: listener.local_addr().unwrap().port(),
+            tls: false,
+            username: String::new(),
+            password: None,
+        };
+        let seen = tokio::spawn(packets(listener));
+        let topics = Topics::new("wall", "homeassistant");
+        let device = device();
+        let wire = Wire {
+            topics: &topics,
+            device: &device,
+        };
+        let (client, mut events) = connection(&broker, "test".into(), None).unwrap();
+        say_offline(&wire, &client, &mut events).await.unwrap();
+        drop(events);
+        let seen = seen.await.unwrap();
+        assert_eq!(seen.len(), 2);
+        let (publish, body) = &seen[0];
+        assert_eq!(*publish, 0x33, "a retained message, at least once");
+        let text = String::from_utf8_lossy(body);
+        assert!(text.contains("ruru/wall/agent/availability"));
+        assert!(text.ends_with("offline"));
+        assert_eq!(seen[1].0 >> 4, 14);
+    }
+
+    #[tokio::test]
+    async fn an_update_starts_the_agent_again_and_a_removal_turns_the_display_on() {
+        use std::cell::Cell;
+        let woken = Cell::new(false);
+        let wake = || {
+            woken.set(true);
+            Err("The display did not answer.".into())
+        };
+        assert!(
+            leave(&mut State::default(), || true, wake).await.is_err(),
+            "only a failure makes systemd start the service again"
+        );
+        assert!(!woken.get());
+
+        let checks = Cell::new(0);
+        let older_version = || {
+            checks.set(checks.get() + 1);
+            checks.get() == 1
+        };
+        for packaged in [&(|| false) as &dyn Fn() -> bool, &older_version] {
+            woken.set(false);
+            assert_eq!(leave(&mut State::default(), packaged, wake).await, Ok(()));
+            assert!(woken.get());
+        }
+        let unit = include_str!("../../host-controls/ruru-host-agent.service");
+        assert!(unit.lines().any(|line| line == "Restart=on-failure"));
+    }
+
+    #[tokio::test]
+    async fn waiting_for_the_broker_ends_once_the_program_is_gone() {
+        let started = tokio::time::Instant::now();
+        pause(Duration::from_secs(60), || {
+            started.elapsed() >= Duration::from_millis(500)
+        })
+        .await;
+        assert!(started.elapsed() < Duration::from_secs(20));
+        let started = tokio::time::Instant::now();
+        pause(Duration::from_millis(100), || false).await;
+        assert!(started.elapsed() >= Duration::from_millis(100));
     }
 }

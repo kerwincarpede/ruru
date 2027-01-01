@@ -1,12 +1,14 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_DYNAMIC_WALL, DEFAULT_MQTT_SETTINGS, DEFAULT_WALL_OPTIONS, type DynamicWall, type Settings } from "../app/api";
-import { mockCommands } from "../test/mockCommands";
+import { changes, mockCommands, type CommandHandlers } from "../test/mockCommands";
 import AppearancePage from "./AppearancePage";
 
 const SERVER = "http://frigate:5000";
 const ten = ["maingate", "garage", "yard", "drive", "porch", "side", "back", "shed", "pool", "gate"];
 const settings: Settings = { frigateUrl: SERVER, fullScreen: false, wall: DEFAULT_WALL_OPTIONS, updateChannel: "stable", autoUpdate: false, mqtt: { ...DEFAULT_MQTT_SETTINGS, enabled: true }, layouts: {}, dynamicWalls: {} };
+
+const backend = (handlers: CommandHandlers) => mockCommands({ get_settings: () => settings, ...handlers });
 
 function page({ cameras = ten, objects = [] as string[], dynamic = DEFAULT_DYNAMIC_WALL, server = SERVER as string | null, dynamicWall = false } = {}) {
   const onSaved = vi.fn();
@@ -50,7 +52,7 @@ describe("AppearancePage Dynamic wall", () => {
 
   it("saves the toggle, hero slots and priority cameras together in one command", async () => {
     const saved: Settings = { ...settings, wall: { ...DEFAULT_WALL_OPTIONS, dynamicWall: true } };
-    const calls = mockCommands({ save_dynamic_wall: () => saved });
+    const calls = backend({ save_dynamic_wall: () => saved });
     const { onDynamicSaved, onSaved, onClose } = page();
     fireEvent.click(screen.getByRole("switch", { name: "Dynamic wall" }));
     fireEvent.change(screen.getByLabelText("First hero slot"), { target: { value: "yard" } });
@@ -64,14 +66,14 @@ describe("AppearancePage Dynamic wall", () => {
     fireEvent.click(save);
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
     const dynamic: DynamicWall = { heroSlots: ["yard", "drive"], priorityCameras: ["maingate"], ignoredObjects: [] };
-    expect(calls).toEqual([{ cmd: "save_dynamic_wall", payload: { options: { ...DEFAULT_WALL_OPTIONS, dynamicWall: true }, server: SERVER, dynamic } }]);
+    expect(changes(calls)).toEqual([{ cmd: "save_dynamic_wall", payload: { options: { ...DEFAULT_WALL_OPTIONS, dynamicWall: true }, server: SERVER, dynamic } }]);
     expect(onDynamicSaved).toHaveBeenCalledWith(saved);
     expect(onSaved).not.toHaveBeenCalled();
   });
 
   it("leaves out unticked hero objects and still offers one Frigate no longer tracks", async () => {
     const saved: Settings = { ...settings, wall: { ...DEFAULT_WALL_OPTIONS, dynamicWall: true } };
-    const calls = mockCommands({ save_dynamic_wall: () => saved });
+    const calls = backend({ get_settings: () => ({ ...saved, dynamicWalls: { [SERVER]: { ...DEFAULT_DYNAMIC_WALL, ignoredObjects: ["cat"] } } }), save_dynamic_wall: () => saved });
     const { onClose } = page({ dynamicWall: true, objects: ["car", "dog", "person"], dynamic: { ...DEFAULT_DYNAMIC_WALL, ignoredObjects: ["cat"] } });
     const group = screen.getByRole("group", { name: "Hero objects" });
     const box = (name: string) => within(group).getByRole("checkbox", { name });
@@ -83,7 +85,7 @@ describe("AppearancePage Dynamic wall", () => {
     fireEvent.click(box("Cat"));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-    expect(calls[0].payload).toMatchObject({ dynamic: { ignoredObjects: ["dog"] } });
+    expect(changes(calls)[0].payload).toMatchObject({ dynamic: { ignoredObjects: ["dog"] } });
   });
 
   it("offers no hero objects until Frigate tracks some", () => {
@@ -92,7 +94,8 @@ describe("AppearancePage Dynamic wall", () => {
   });
 
   it("follows a change from Home Assistant until the toggle is changed here", async () => {
-    const calls = mockCommands({ save_dynamic_wall: () => settings });
+    const switched: Settings = { ...settings, wall: { ...DEFAULT_WALL_OPTIONS, dynamicWall: true } };
+    const calls = backend({ get_settings: () => switched, save_dynamic_wall: () => settings });
     const props = { mqttEnabled: true, server: SERVER, dynamic: DEFAULT_DYNAMIC_WALL, cameras: ten, objects: [], layout: undefined, wallSize: { width: 1920, height: 1080 }, onSaved: vi.fn(), onDynamicSaved: vi.fn(), onClose: vi.fn() };
     const { rerender } = render(<AppearancePage {...props} wall={DEFAULT_WALL_OPTIONS} />);
     const toggle = screen.getByRole("switch", { name: "Dynamic wall" });
@@ -104,7 +107,39 @@ describe("AppearancePage Dynamic wall", () => {
     rerender(<AppearancePage {...props} wall={{ ...DEFAULT_WALL_OPTIONS, dynamicWall: true }} />);
     expect(toggle).not.toBeChecked();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(calls).toEqual([{ cmd: "save_dynamic_wall", payload: { options: DEFAULT_WALL_OPTIONS, server: SERVER, dynamic: DEFAULT_DYNAMIC_WALL } }]));
+    await waitFor(() => expect(changes(calls)).toEqual([{ cmd: "save_dynamic_wall", payload: { options: DEFAULT_WALL_OPTIONS, server: SERVER, dynamic: DEFAULT_DYNAMIC_WALL } }]));
+  });
+
+  it("saves only what was changed here over what was changed somewhere else", async () => {
+    const choices: DynamicWall = { heroSlots: ["yard", "drive"], priorityCameras: ["garage"], ignoredObjects: ["cat"] };
+    const newest: Settings = { ...settings, wall: { ...DEFAULT_WALL_OPTIONS, dynamicWall: true, lockRatio: false }, dynamicWalls: { [SERVER]: choices } };
+    const calls = backend({ get_settings: () => newest, save_wall_options: () => null, save_dynamic_wall: () => settings });
+    const { onSaved } = page();
+    fireEvent.click(screen.getByRole("switch", { name: "Show stream info" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const options = { ...newest.wall, streamInfo: true };
+    await waitFor(() => expect(changes(calls)).toEqual([{ cmd: "save_wall_options", payload: { options } }]));
+    expect(onSaved).toHaveBeenCalledWith(options);
+  });
+
+  it("keeps the other choices for the Dynamic wall when one is changed here", async () => {
+    const mine: DynamicWall = { heroSlots: [], priorityCameras: [], ignoredObjects: [] };
+    const newest: Settings = { ...settings, wall: { ...DEFAULT_WALL_OPTIONS, dynamicWall: true }, dynamicWalls: { [SERVER]: { ...mine, heroSlots: ["yard", "drive"] } } };
+    const calls = backend({ get_settings: () => newest, save_dynamic_wall: () => settings });
+    page({ dynamicWall: true, dynamic: mine });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Garage" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(changes(calls)[0]?.payload).toMatchObject({ dynamic: { heroSlots: ["yard", "drive"], priorityCameras: ["garage"] } }));
+  });
+
+  it("drops choices made for another Frigate server", () => {
+    const props = { wall: { ...DEFAULT_WALL_OPTIONS, dynamicWall: true }, mqttEnabled: true, dynamic: DEFAULT_DYNAMIC_WALL, cameras: ten, objects: [], layout: undefined, wallSize: { width: 1920, height: 1080 }, onSaved: vi.fn(), onDynamicSaved: vi.fn() };
+    const { rerender } = render(<AppearancePage {...props} server={SERVER} />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Garage" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Show stream info" }));
+    rerender(<AppearancePage {...props} server="http://other:5000" />);
+    expect(screen.getByRole("checkbox", { name: "Garage" })).not.toBeChecked();
+    expect(screen.getByRole("switch", { name: "Show stream info" })).toBeChecked();
   });
 
   it("never draws a camera twice when both slots pick it", () => {
@@ -118,7 +153,8 @@ describe("AppearancePage Dynamic wall", () => {
   });
 
   it("changes nothing when the save fails", async () => {
-    mockCommands({
+    backend({
+      get_settings: () => ({ ...settings, wall: { ...DEFAULT_WALL_OPTIONS, dynamicWall: true }, dynamicWalls: { [SERVER]: { ...DEFAULT_DYNAMIC_WALL, priorityCameras: ["garage"] } } }),
       save_dynamic_wall: () => {
         throw "The settings could not be saved: disk full";
       },
@@ -145,7 +181,7 @@ describe("AppearancePage Dynamic wall", () => {
   });
 
   it("still lets you save turning Dynamic wall off after picking only one hero slot, and shows SaveBar for an incomplete slot choice", async () => {
-    const calls = mockCommands({ save_dynamic_wall: () => settings });
+    const calls = backend({ get_settings: () => ({ ...settings, wall: { ...DEFAULT_WALL_OPTIONS, dynamicWall: true } }), save_dynamic_wall: () => settings });
     const { onClose } = page({ dynamicWall: true, dynamic: { heroSlots: [], priorityCameras: [], ignoredObjects: [] } });
     fireEvent.change(screen.getByLabelText("First hero slot"), { target: { value: "yard" } });
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
@@ -154,11 +190,11 @@ describe("AppearancePage Dynamic wall", () => {
     expect(save).toBeEnabled();
     fireEvent.click(save);
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-    expect(calls[0].payload).toMatchObject({ options: { dynamicWall: false }, dynamic: { heroSlots: [] } });
+    expect(changes(calls)[0].payload).toMatchObject({ options: { dynamicWall: false }, dynamic: { heroSlots: [] } });
   });
 
   it("clears a save error as soon as a setting changes", async () => {
-    mockCommands({
+    backend({
       save_wall_options: () => {
         throw "The settings could not be saved: disk full";
       },

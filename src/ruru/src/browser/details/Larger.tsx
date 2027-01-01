@@ -5,6 +5,7 @@ import type { IncidentDetail } from "../../app/api";
 import { cameraLabel } from "../../app/frigate";
 import { exactClock } from "../../app/times";
 import Button, { IconButton } from "../../ui/Button";
+import { useCoverMessage } from "../../ui/message";
 import { useModal } from "../../ui/useModal";
 import { pictureAddress } from "../incidentData";
 import { useHands } from "./useHands";
@@ -27,6 +28,7 @@ export default function Larger({ detail, token, onTurn, onClose, onGo }: LargerP
   const place = Math.max(0, pictures.findIndex((picture) => picture.token === token));
   const picture = pictures[place];
   const box = useModal<HTMLDivElement>(onClose);
+  useCoverMessage();
   const area = useRef<HTMLDivElement>(null);
   const turn = (by: -1 | 1) => {
     const next = pictures[place + by];

@@ -4,7 +4,7 @@ import { cameraLabel } from "../../app/frigate";
 import { clock, exactClock } from "../../app/times";
 import Icon from "../../ui/Icon";
 import Name from "../../ui/Name";
-import { clipLength, clipsOf } from "../incidentData";
+import { clipLength, clipsOf, eventKeys } from "../incidentData";
 import { iconFor, pictureOf } from "./moments";
 import { pictureKey } from "./pictures";
 import PlayAll from "./PlayAll";
@@ -25,6 +25,7 @@ function List({ detail, clips }: { detail: IncidentDetail; clips: number[] }) {
     if (first !== null) list.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [first]);
   const across = clips.length <= ONE_ROW ? clips.length : Math.ceil(clips.length / 2);
+  const keys = eventKeys(detail.events);
   return (
     <div ref={list} className="clips-list" style={{ "--clips-across": across } as CSSProperties}>
       {clips.map((index) => {
@@ -34,13 +35,13 @@ function List({ detail, clips }: { detail: IncidentDetail; clips: number[] }) {
         const picture = pictureOf(detail, event);
         const on = shown === index || (wall?.on.includes(index) ?? false);
         const press = () => {
-          if (wall) return showWall(index);
+          if (wall) return showWall(event);
           if (shown === index) return showClip(null);
           visit(at, camera);
-          showClip(index, through);
+          showClip(event, through);
         };
         return (
-          <button key={`${at} ${camera} ${index}`} type="button" aria-pressed={on} aria-label={`${what}, ${cameraLabel(camera)}, ${exactClock(at)}`} title={`${what}, ${cameraLabel(camera)}`} onClick={press}>
+          <button key={keys[index]} type="button" aria-pressed={on} aria-label={`${what}, ${cameraLabel(camera)}, ${exactClock(at)}`} title={`${what}, ${cameraLabel(camera)}`} onClick={press}>
             <span className="clips-picture">
               {picture ? <Still picture={pictureKey(detail.id, picture)} /> : <Icon name={iconFor(what)} />}
               <span className="clips-play">

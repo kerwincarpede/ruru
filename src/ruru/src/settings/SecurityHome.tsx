@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { testSecurityHome, type HomeEntity, type HomeSettings, type SecurityAgent } from "../app/api";
-import { cameraLabel } from "../app/frigate";
+import { tickLabel } from "./goneCamera";
 import { found, homeInput, isAlarm, lacks, offered, tokenKept, type HomeDraft } from "./homeDraft";
 import { CheckRow, FieldRow, Note, Row, SelectRow, Ticks } from "./rows";
 import toggled from "./toggled";
@@ -116,7 +116,7 @@ export default function SecurityHome({ agent, saved, home, noAi, cameras, onHome
               id="home-every-camera"
               label="Alarm cameras"
               every={{ label: "All cameras", checked: home.everyCamera, onChange: (everyCamera) => onHome({ everyCamera }) }}
-              ticks={choices.map((camera) => ({ value: camera, label: cameraLabel(camera) }))}
+              ticks={choices.map((camera) => ({ value: camera, label: tickLabel(camera, agent.gone) }))}
               chosen={home.chosen}
               wrong={wrong("home-every-camera")}
               onToggle={(camera, on) => onHome({ chosen: toggled(home.chosen, camera, on) })}

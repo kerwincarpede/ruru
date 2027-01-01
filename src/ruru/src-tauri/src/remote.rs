@@ -5,6 +5,7 @@ mod clips;
 mod commands;
 mod files;
 pub(crate) mod people;
+mod places;
 pub(crate) mod server;
 mod status;
 
@@ -284,7 +285,13 @@ async fn restart(app: &AppHandle, running: &mut Running) {
         let _ = task.await;
     }
     running.error = None;
-    let remote = saved(app);
+    let remote = settings::lock(&app.state::<SharedSettings>())
+        .current()
+        .remote
+        .clone();
+    let Some(remote) = remote else {
+        return;
+    };
     if !remote.enabled {
         running.sessions = None;
         security::follow_remote(remote, String::new()).await;
