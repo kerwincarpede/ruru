@@ -102,7 +102,7 @@ Frigate sometimes takes a shadow or a plant for a person. The AI looks for itsel
 
 People and cars passing in the street, parked vehicles, "no" and "unclear" are not confirmed. The threat level does not count: an ordinary visitor is confirmed with no threat.
 
-With an AI chosen, an incident that Frigate started sends its first message only once something is confirmed. It sounds when the threat is medium or high and is silent otherwise. After that, a message follows when the threat level of something confirmed changes. An incident that is never confirmed sends no message and no report, but is saved, and you can open it [in a browser](/ruru/guides/remote-access/#look-at-incidents). Requests always send their messages and report. Without an AI, every alert is sent as soon as it comes.
+With an AI chosen, an incident that Frigate started sends its first message only once something is confirmed. It sounds when the threat is medium or high and is silent otherwise. After that, a message follows when the threat level of something confirmed changes, or for a new [request](#requests). An incident that is never confirmed sends no message and no report, but is saved, and you can open it [in a browser](/ruru/guides/remote-access/#look-at-incidents). Requests always send their messages and report. Without an AI, every alert is sent as soon as it comes.
 
 ### Tell it about your home
 
@@ -294,6 +294,8 @@ Alarms such as a gate beam often go off without Frigate noticing. Publish a requ
 ```
 
 Name `cameras`, or one of Frigate's camera groups with `"group": "Front"`, but not both. `minutes` is from 1 to 60. `reason` is up to 200 characters and becomes the message's title. `near` is optional: the cameras that see what set the request off. The agent takes their pictures and asks the AI about them first. Each must be one of the request's cameras; one that is not is ignored, and turns **Agent fault** on until the next good request. Requests work with **Incident analysis** off. During an open incident, a request's cameras join it.
+
+Each request with a new reason sends its own message with sound, also during an open incident, and the AI's answer to it has the same title. When the same reason comes again in the same incident within 10 minutes of its last message, Ruru checks the cameras again but sends no new message for the request, so a beam that trips ten times sounds once. Give each thing that can go wrong a reason of its own.
 
 Publish without retain. The agent ignores retained and redelivered messages. A malformed request, or one for a camera or group Frigate does not have, is refused and turns **Agent fault** on until the next good request.
 

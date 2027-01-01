@@ -1,7 +1,7 @@
 use super::{
     Confidence, Threat,
     assess::{level, local},
-    incident::{ALARM, Alarm, Assessed, Incident, Still},
+    incident::{ALARM, Alarm, Asked, Assessed, Incident, Still, nearest_first},
     report::Report,
 };
 use crate::mqtt::discovery::camera_label;
@@ -207,12 +207,27 @@ pub fn start(incident: &Incident, brief: Brief, alone: bool) -> Words {
     let picture = first
         .and_then(|camera| incident.stills.iter().find(|s| s.camera == *camera))
         .or(incident.stills.first());
-    let next = match (picture, brief.ai) {
+    let next = next(picture, brief.ai);
+    words(facts(incident), body(&lead, "", &[others, next]), picture)
+}
+
+fn next(picture: Option<&Still>, ai: bool) -> &'static str {
+    match (picture, ai) {
         (None, _) => "There is no picture yet.",
         (_, true) => "Ruru is checking the pictures.",
         (_, false) => "Open it to see the pictures.",
+    }
+}
+
+pub fn requested(incident: &Incident, asked: &Asked, ai: bool) -> Words {
+    let newest = |camera: &String| {
+        let stills = incident.stills.iter().filter(|s| s.camera == *camera);
+        stills.max_by_key(|still| still.shows)
     };
-    words(facts(incident), body(&lead, "", &[others, next]), picture)
+    let picture = nearest_first(&asked.cameras, &asked.near).find_map(newest);
+    let lead = format!("Came in at {} for {}.", at(asked.at), on(&asked.cameras));
+    let body = body(&lead, "", &[next(picture, ai)]);
+    words(outside(&asked.reason), body, picture)
 }
 
 pub fn went_off(alarm: &Alarm) -> (String, String) {
@@ -240,7 +255,7 @@ pub fn alarm(alarm: &Alarm, ai: bool, picture: Option<&Still>) -> Words {
     words(title, body(&lead, "", &[next]), picture)
 }
 
-pub fn assessed(incident: &Incident, new: &Assessed) -> Words {
+pub fn assessed(incident: &Incident, new: &Assessed, answers: Option<&str>) -> Words {
     let result = &new.result;
     let newest = |stills: &[Still]| stills.iter().max_by_key(|still| still.shows).cloned();
     let picture = newest(&new.stills).or_else(|| newest(&incident.stills));
@@ -257,10 +272,10 @@ pub fn assessed(incident: &Incident, new: &Assessed) -> Words {
         }
         None => (&result.why, "This does not mean it is safe."),
     };
-    let name = if result.title.is_empty() {
-        incident.subject()
-    } else {
-        result.title.clone()
+    let name = match answers {
+        _ if !result.title.is_empty() => result.title.clone(),
+        Some(reason) => reason.into(),
+        None => incident.subject(),
     };
     words(
         format!("{}: {}", result.level(), inside(&name)),
@@ -467,7 +482,7 @@ mod tests {
 
     #[test]
     fn a_changed_threat_gives_the_cameras_time_and_confidence() {
-        let words = assessed(&incident(), &answer(Some(Threat::High)));
+        let words = assessed(&incident(), &answer(Some(Threat::High)), None);
         check(&words);
         assert_eq!(words.title, "High threat: person climbed the front gate");
         assert_eq!(
@@ -479,7 +494,7 @@ mod tests {
         );
         let mut failed = answer(None);
         failed.result.title.clear();
-        let words = assessed(&incident(), &failed);
+        let words = assessed(&incident(), &failed, None);
         check(&words);
         assert_eq!(
             words.title,
@@ -583,7 +598,7 @@ mod tests {
         for answer in [long, unbroken] {
             incident.assessments.push(answer.clone());
             check(&start(&incident, BRIEF, true));
-            check(&assessed(&incident, &answer));
+            check(&assessed(&incident, &answer, Some(&incident.reasons[0])));
             check(&joined(&incident, &incident.cameras[1..], 1100, BRIEF));
             check(&ended(&incident, 1200));
             check(&ended_with(&incident, &report));
