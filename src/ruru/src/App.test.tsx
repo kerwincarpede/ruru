@@ -1033,6 +1033,21 @@ describe("App streams", () => {
     }
   });
 
+  it("says how to get a decoder when this computer can play no video, instead of reconnecting", async () => {
+    vi.stubGlobal("RTCPeerConnection", undefined);
+    vi.stubGlobal("MediaSource", Object.assign(class extends EventTarget {}, { isTypeSupported: () => false }));
+    const calls = wall({ decoder_command: () => "sudo apt install gstreamer1.0-libav" });
+    render(<App />);
+    const notice = await screen.findByRole("status", { name: "This computer can't play the video" });
+    await waitFor(() => expect(notice).toHaveTextContent("sudo apt install gstreamer1.0-libav"));
+    expect(screen.queryByRole("status", { name: "Connecting to your cameras" })).not.toBeInTheDocument();
+    expect(screen.getByRole("figure", { name: "Garage" })).not.toHaveClass("is-reconnecting");
+    expect(calls).toContainEqual({ cmd: "report_tile_problem", payload: { camera: "garage", problem: true, playing: false } });
+    fireEvent.contextMenu(screen.getByRole("main"));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Stop streams" }));
+    expect(screen.queryByRole("status", { name: "This computer can't play the video" })).not.toBeInTheDocument();
+  });
+
   it("stops and starts every stream from the wall's menu", async () => {
     wall();
     render(<App />);

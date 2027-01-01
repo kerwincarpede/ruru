@@ -46,6 +46,7 @@ Gotify cannot store pictures, so its messages link to them on this computer. The
 ## What happens in an incident
 
 - **It starts** when Frigate reports an alert on a camera you chose, or when a [request](#requests) arrives. Tick **Detections** to start on those too. There is one incident at a time.
+- **An alert that is already going on** counts too. When **Incident analysis** or your alarm turns on, and when the agent, the broker or Frigate is back after being away, Ruru asks Frigate which alerts are still open and starts on those, with new pictures. It keeps asking until Frigate answers, and **Agent fault** turns on when that takes more than a few seconds. An alert that began more than 12 hours ago is left alone. Without an AI, an alert from before **Incident analysis** turned on counts only once someone is there, so your own alert as you leave does not sound. That is a person Frigate still tracks in it, anything still there that has moved since, or anyone or anything that came after that, even if it has left again. With **Detections** ticked, what Frigate calls a detection counts too. Ruru looks again every 5 seconds until someone is there or the alert ends. If Frigate saves neither recordings nor snapshots for that camera, Ruru cannot tell and the alert counts.
 - **The first alert** goes to Gotify at priority 8, which sounds, with a picture from each camera, up to four. It waits up to 3 seconds for them, then goes with the ones it has. With an AI, that is only so for a [request](#requests): an alert from Frigate sends nothing until the AI [confirms](#what-is-confirmed) it. **Incident picture** in Home Assistant shows the same picture.
 - **The seconds before** count too. When a camera joins, the agent takes a picture from Frigate's recording 5 seconds before the trigger, or the **Seconds before the trigger** you set. Frigate saves its recordings a little late, so the agent keeps trying for half a minute.
 - **Other cameras join** the open incident. Gotify gets a silent update, at most once a minute, naming the cameras that joined, with their pictures. Pictures that missed an earlier message come in the next update. While Frigate still sees something, the agent takes a new picture of those cameras each minute.
@@ -101,7 +102,7 @@ Frigate sometimes takes a shadow or a plant for a person. The AI looks for itsel
 
 People and cars passing in the street, parked vehicles, "no" and "unclear" are not confirmed. The threat level does not count: an ordinary visitor is confirmed with no threat.
 
-With an AI chosen, an incident that Frigate started sends its first message only once something is confirmed. It sounds when the threat is medium or high and is silent otherwise. After that, a message follows when the threat level of something confirmed changes. An incident that is never confirmed sends no message and no report, but is saved, and you can open it [in a browser](/ruru/guides/remote-access/#look-at-incidents). Requests always send their messages and report. Without an AI, every alert is sent as soon as it comes.
+With an AI chosen, an incident that Frigate started sends its first message only once something is confirmed. It sounds when the threat is medium or high and is silent otherwise. After that, a message follows when the threat level of something confirmed changes, or for a new [request](#requests). An incident that is never confirmed sends no message and no report, but is saved, and you can open it [in a browser](/ruru/guides/remote-access/#look-at-incidents). Requests always send their messages and report. Without an AI, every alert is sent as soon as it comes, except one that [nobody is in any more](#what-happens-in-an-incident) when **Incident analysis** turns on.
 
 ### Tell it about your home
 
@@ -180,9 +181,11 @@ While the alarm is on:
 - **When the AI fails** it asks again with the same pictures after 5 seconds, then less often, for up to 10 minutes. One message, with sound, says that the AI cannot check the cameras, and a silent one says when it answers again.
 - **At most 60 checks an hour**, repeats included. They do not use up the 30 other assessments.
 
-**Threat detected** stays on for 60 seconds after the last confirmation, and turns off at once when the alarm is turned off, or **Incident analysis** is turned off with the alarm off or not chosen. When the alarm turns on, it takes a new confirmation. It is off after a restart, and unavailable without an AI chosen.
+**Threat detected** stays on for 60 seconds after the last confirmation, and turns off at once when the alarm is turned off, or **Incident analysis** is turned off with the alarm off or not chosen. When the alarm or **Incident analysis** turns on, it takes a new confirmation, and pictures from before that do not count, so whoever was seen leaving does not set it off. Someone who is still in view does count. It is off after a restart, and unavailable without an AI chosen.
 
 The alarm is on in any armed mode, during the entry delay and while it is going off, but not in the time you have to leave. While Home Assistant cannot be reached, also after a restart, the last state Ruru saw counts. If it never saw one, the alarm counts as off.
+
+**If you rename or replace your alarm in Home Assistant**, choose it again in Ruru. Until then Ruru does not know when it is on. When Home Assistant answers but has not had the chosen alarm for 3 minutes, **Agent fault** and the page say so, and the alarm counts as off. **Test** says it at once. When the alarm is there but has been unavailable or unknown for 3 minutes, **Agent fault** and the page say that too, and the last state still counts.
 
 **When another sensor sets the alarm off**, Ruru sends a message at once with sound, also without an AI, and has the AI look at all the alarm cameras. If **Threat detected** was on when the alarm went off, or when its entry delay began, the alarm is Ruru's own and starts nothing new, unless Ruru knows that [another sensor](#which-sensor-set-off-the-alarm) set it off, also together with **Threat detected**. Ruru knows its own sensor by the end of its entity ID, `_threat_detected`, so keep that when you rename it. When another sensor takes over during the entry delay, or Ruru was not connected and cannot tell that it is still the same delay, it counts as another sensor's. It also warns about an alarm it finds still going off after it was not connected, unless it is the one it already told you about. When Home Assistant restarts during an alarm, you can get that message twice.
 
@@ -270,7 +273,7 @@ The Ruru device gains:
 | **Assessments in the last hour** | How often the AI was asked, without the checks for the alarm. |
 | **Last report** | The newest report's threat level and title, or `none`. Its attributes are `id`, `title`, `from`, `to`, `threat`, `confidence`, `summary`, `cameras`, `response` and `report`, which is the report in Markdown, shortened when it is long. |
 | **Last report picture** | The picture that best shows what the report is about. |
-| **Agent fault** | On while something is wrong, such as Frigate, Gotify, Home Assistant or the AI not answering, or Home Assistant refusing the token. Its `message` attribute says what, and whose Gotify it is. |
+| **Agent fault** | On while something is wrong, such as Frigate, Gotify, Home Assistant or the AI not answering, Home Assistant refusing the token, or no longer having your alarm. Its `message` attribute says what, and whose Gotify it is. |
 
 ### Announce an incident
 
@@ -291,6 +294,8 @@ Alarms such as a gate beam often go off without Frigate noticing. Publish a requ
 ```
 
 Name `cameras`, or one of Frigate's camera groups with `"group": "Front"`, but not both. `minutes` is from 1 to 60. `reason` is up to 200 characters and becomes the message's title. `near` is optional: the cameras that see what set the request off. The agent takes their pictures and asks the AI about them first. Each must be one of the request's cameras; one that is not is ignored, and turns **Agent fault** on until the next good request. Requests work with **Incident analysis** off. During an open incident, a request's cameras join it.
+
+Each request with a new reason, or for a camera its last message was not about, sends its own message with sound, also during an open incident, and the AI's answer to it has the same title. When the same reason comes again for the same cameras in the same incident within 10 minutes of its last message, Ruru checks the cameras again but sends no new message for the request, so a beam that trips ten times sounds once. Give each thing that can go wrong a reason of its own.
 
 Publish without retain. The agent ignores retained and redelivered messages. A malformed request, or one for a camera or group Frigate does not have, is refused and turns **Agent fault** on until the next good request.
 
@@ -420,6 +425,7 @@ With the Mosquitto broker add-on, a Home Assistant user can read and write every
 
 ```text
 topic read frigate/reviews
+topic read frigate/available
 topic read homeassistant/status
 topic read ruru/<device id>/security/request
 topic read ruru/<device id>/security/response
@@ -427,6 +433,8 @@ topic read ruru/<device id>/security/command/+
 topic write ruru/<device id>/security/#
 topic write homeassistant/+/<device id>/+/config
 ```
+
+Without `frigate/available` the agent still works, but does not notice that Frigate is back after a restart.
 
 Home Assistant needs to read `ruru/<device id>/security/#` and write the request, response and command topics. Anyone who can write them can start incidents and message your phone. If your broker limits message sizes, allow 2 MB for pictures.
 

@@ -20,6 +20,8 @@ pub const ALARM: &str = "The alarm went off";
 const MAX_ALARMS: usize = 32;
 pub const QUIET: u64 = 120;
 const UPDATE_GAP: u64 = 60;
+const SAME_REASON: u64 = 10 * 60;
+const NAMED: usize = 3;
 const LOOK_GAP: u64 = 60;
 const PICTURE_WAIT: u64 = 3;
 pub const STILLS_A_LOOK: u64 = 4;
@@ -192,6 +194,8 @@ pub(super) struct Review {
     pub heard: u64,
     #[serde(default)]
     pub detections: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    let_go: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -227,6 +231,12 @@ pub struct Asked {
     pub near: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lead_up: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cameras: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    own_message: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    answered: bool,
 }
 
 impl Asked {
@@ -257,6 +267,8 @@ pub struct Incident {
     pub reasons: Vec<String>,
     #[serde(default)]
     pub requests: Vec<Asked>,
+    #[serde(default)]
+    untold: Vec<Asked>,
     #[serde(default)]
     pub alarms: Vec<Alarm>,
     #[serde(default)]
@@ -327,6 +339,7 @@ impl Incident {
             last_look: now,
             reasons: Vec::new(),
             requests: Vec::new(),
+            untold: Vec::new(),
             alarms: Vec::new(),
             opened_by: None,
             cameras: Vec::new(),
@@ -351,6 +364,14 @@ impl Incident {
 
     pub fn is_open(&self) -> bool {
         self.ended.is_none()
+    }
+
+    fn over(&self) -> impl Iterator<Item = String> {
+        let over = |review: &Review| review.ended && !review.let_go;
+        self.reviews
+            .iter()
+            .filter(move |(_, review)| over(review))
+            .map(|(id, _)| id.clone())
     }
 
     fn unsettled(&self) -> bool {
@@ -448,7 +469,59 @@ impl Incident {
             .rev()
             .map(|assessed| &assessed.result.title)
             .find(|title| !title.is_empty())
-            .map_or_else(|| brief::facts(self), |title| brief::outside(title))
+            .map_or_else(|| self.causes(), |title| brief::outside(title))
+    }
+
+    fn causes(&self) -> String {
+        let mut reasons: Vec<String> = Vec::new();
+        for reason in &self.reasons {
+            if !reasons.contains(reason) {
+                reasons.push(reason.clone());
+            }
+        }
+        if reasons.len() < 2 {
+            return brief::facts(self);
+        }
+        if reasons.len() > NAMED {
+            let more = reasons.split_off(NAMED).len();
+            reasons.push(format!("{more} more"));
+        }
+        brief::outside(&brief::list(&reasons))
+    }
+
+    fn is_repeated(&self, reason: &str, cameras: &[String], now: u64) -> bool {
+        self.requests.iter().any(|asked| {
+            asked.own_message
+                && asked.reason == reason
+                && now < asked.at + SAME_REASON
+                && cameras.iter().all(|camera| asked.cameras.contains(camera))
+        })
+    }
+
+    fn requests_on(&self, cameras: &[&str], at: u64) -> Vec<usize> {
+        let covers = |asked: &Asked| {
+            let unknown = asked.cameras.is_empty() || cameras.is_empty();
+            unknown || asked.cameras.iter().any(|c| cameras.contains(&c.as_str()))
+        };
+        let requests = self.requests.iter().enumerate();
+        requests
+            .filter(|(_, asked)| asked.at <= at && covers(asked))
+            .map(|(index, _)| index)
+            .collect()
+    }
+
+    fn requests_answered(&self, new: &Assessed) -> Vec<usize> {
+        let cameras: Vec<&str> = match &new.result.camera {
+            Some(camera) => vec![camera],
+            None => new.stills.iter().map(|s| s.camera.as_str()).collect(),
+        };
+        let newest = new.stills.iter().map(|still| still.shows).max();
+        self.requests_on(&cameras, newest.unwrap_or(new.result.at))
+    }
+
+    fn headline_of(&self, requests: &[usize]) -> String {
+        let last = requests.last();
+        last.map_or_else(|| self.headline(), |at| self.requests[*at].reason.clone())
     }
 
     pub fn is_told(&self) -> bool {
@@ -572,8 +645,48 @@ impl Incident {
             }
             body.push_str(&format!("More pictures: {}.", plain(&names(&late))));
         }
-        let pictures = self.pictures(&[joined, late].concat());
-        self.write(Kind::Update, self.headline(), body, pictures, now);
+        let cameras = [joined, late].concat();
+        let pictures = self.pictures(&cameras);
+        let names: Vec<&str> = cameras.iter().map(String::as_str).collect();
+        let title = self.headline_of(&self.requests_on(&names, now));
+        self.write(Kind::Update, title, body, pictures, now);
+    }
+
+    fn write_request(&mut self, asked: &Asked, brief: Option<Brief>, now: u64) {
+        let announced = self.announced;
+        if let Some(brief) = brief {
+            let words = brief::requested(self, asked, brief.ai);
+            self.write_brief(Kind::First, words, now);
+        } else {
+            let body = format!("{}Cameras: {}.", self.seen(), plain(&names(&asked.cameras)));
+            let near_first: Vec<String> = nearest_first(&asked.cameras, &asked.near)
+                .cloned()
+                .collect();
+            let pictures = self.pictures(&near_first);
+            self.write(Kind::First, asked.reason.clone(), body, pictures, now);
+        }
+        let joined = &self.cameras[announced..];
+        if joined.iter().any(|camera| !asked.cameras.contains(camera)) {
+            self.announced = announced;
+        }
+    }
+
+    fn write_requests(&mut self, now: u64, brief: Option<Brief>) -> bool {
+        let mut changed = false;
+        while let Some(asked) = self.untold.first() {
+            let waiting = asked.cameras.iter().any(|camera| {
+                let new = |still: &Still| still.camera == *camera && still.shows >= asked.at;
+                let coming = |shot: &Shot| shot.at.is_none() && shot.camera == *camera;
+                self.shots.iter().any(coming) && !self.stills.iter().any(new)
+            });
+            if waiting && now < asked.at + PICTURE_WAIT {
+                break;
+            }
+            let asked = self.untold.remove(0);
+            self.write_request(&asked, brief, now);
+            changed = true;
+        }
+        changed
     }
 
     fn write_end(&mut self, now: u64) {
@@ -586,7 +699,12 @@ impl Incident {
             plain(&names(&self.cameras))
         );
         let pictures = self.pictures(&self.cameras);
-        let title = format!("Ended: {}", self.headline());
+        let what = if self.reasons.is_empty() {
+            self.headline()
+        } else {
+            self.causes()
+        };
+        let title = format!("Ended: {what}");
         self.write(Kind::End, title, body, pictures, now);
     }
 
@@ -615,17 +733,28 @@ impl Incident {
         let newly = confirmed && !self.confirmed;
         self.confirmed |= confirmed;
         let threat = new.result.threat;
+        let requests = self.requests_answered(&new);
+        let waiting = |index: &usize| {
+            let asked = &self.requests[*index];
+            asked.own_message && !asked.answered
+        };
+        let answered: Vec<usize> = requests.iter().copied().filter(waiting).collect();
+        let answers = !answered.is_empty();
         if threat.is_some()
             && (confirmed || !self.requests.is_empty())
-            && (newly || self.told != threat)
+            && (newly || self.told != threat || answers)
         {
-            let loud = threat >= Some(Threat::Medium) && (newly || self.told < threat);
+            let loud = threat >= Some(Threat::Medium) && (newly || self.told < threat || answers);
             self.told = threat;
+            for index in &requests {
+                self.requests[*index].answered = true;
+            }
+            let headline = self.headline_of(if answers { &answered } else { &requests });
             if brief {
-                let words = brief::assessed(self, &new);
+                let words = brief::assessed(self, &new, answers.then_some(headline.as_str()));
                 self.write_brief(Kind::Assessment, words, now);
             } else {
-                self.write_assessment(&new.result, now);
+                self.write_assessment(&new.result, &headline, now);
             }
             if loud && let Some(message) = self.messages.last_mut() {
                 message.priority = LOUD;
@@ -634,7 +763,7 @@ impl Incident {
         self.assessments.push(new);
     }
 
-    fn write_assessment(&mut self, result: &Assessment, now: u64) {
+    fn write_assessment(&mut self, result: &Assessment, headline: &str, now: u64) {
         let mut body = String::new();
         for text in [&result.seen, &result.why] {
             if !text.is_empty() {
@@ -645,7 +774,7 @@ impl Incident {
             body.push_str(&format!("Confidence: {}. ", confidence.name()));
         }
         body.push_str(&format!("Cameras: {}.", plain(&names(&self.cameras))));
-        let title = format!("{}: {}", result.level(), self.headline());
+        let title = format!("{}: {headline}", result.level());
         let mut first = self.cameras[self.announced..].to_vec();
         first.extend(self.late_pictures());
         let rest = self.cameras.iter().filter(|name| !first.contains(name));
@@ -713,8 +842,12 @@ impl Incident {
                 }
                 None => self.write_first(now),
             }
+            if !self.untold.is_empty() {
+                self.untold.remove(0);
+            }
             changed = true;
         }
+        changed |= self.write_requests(now, brief);
         let last = self.messages.last().and_then(|message| message.settled);
         if let Some(last) = last
             && self.is_told()
@@ -796,6 +929,7 @@ pub struct Engine {
     pub holding: bool,
     pub ai: bool,
     pub before: u64,
+    pub since: u64,
     going_on: BTreeMap<String, (String, u64)>,
 }
 
@@ -814,12 +948,11 @@ impl Engine {
                     engine.changed.insert(incident.id.clone());
                 }
             }
+            engine.finished.extend(incident.over());
             engine.latest = Some((incident.id.clone(), incident.is_open()));
             engine.assessment = incident.assessments.last().map(|a| a.result.clone());
             if incident.is_open() || incident.unsettled() {
                 engine.incidents.push(incident);
-            } else {
-                engine.finished.extend(incident.reviews.into_keys());
             }
         }
         engine
@@ -973,11 +1106,6 @@ impl Engine {
             .filter(|incident| changed.contains(&incident.id))
             .cloned()
             .collect();
-        for incident in &self.incidents {
-            if !incident.is_open() {
-                self.finished.extend(incident.reviews.keys().cloned());
-            }
-        }
         self.incidents
             .retain(|incident| incident.is_open() || incident.unsettled());
         out
@@ -1004,7 +1132,8 @@ impl Engine {
             .retain(|_, (_, heard)| now < *heard + REVIEW_LIFE);
         if event.stage == Stage::End {
             self.going_on.remove(&event.id);
-        } else {
+            self.finished.insert(event.id.clone());
+        } else if !self.finished.contains(&event.id) {
             self.going_on
                 .insert(event.id.clone(), (event.camera.clone(), now));
         }
@@ -1031,31 +1160,28 @@ impl Engine {
     }
 
     pub fn review(&mut self, event: ReviewEvent, now: u64, id: impl FnOnce() -> String) {
-        let known = self
-            .open()
-            .is_some_and(|incident| incident.reviews.contains_key(&event.id));
         let ended = event.stage == Stage::End;
-        if !known
-            && (ended
-                || self.finished.contains(&event.id)
-                || self
-                    .incidents
-                    .iter()
-                    .any(|incident| incident.reviews.contains_key(&event.id)))
-        {
+        if ended {
+            self.finished.insert(event.id.clone());
+            if !self.knows_review(&event.id) {
+                return;
+            }
+        } else if self.finished.contains(&event.id) {
             return;
         }
-        let lead = self.before;
+        let (lead, since) = (self.before, self.since);
         let incident = self.opened(StartedKind::Camera, now, id);
         incident.last_activity = now;
         incident.severity = incident.severity.max(Some(event.severity));
-        let before = incident.reviews.get(&event.id);
+        let before = incident
+            .reviews
+            .get(&event.id)
+            .filter(|review| ended || !review.let_go);
         let heard = before.map_or(now, |review| review.heard);
         let alert = event.severity == Severity::Alert || before.is_some_and(|review| review.alert);
         let started = before
             .map(|review| review.started)
-            .or_else(|| event.started())
-            .unwrap_or(now);
+            .unwrap_or_else(|| event.started().unwrap_or(now).max(since).min(now));
         for object in event.objects.iter().cloned() {
             if incident.objects.len() < 16 {
                 incident.objects.insert(object);
@@ -1076,6 +1202,7 @@ impl Engine {
                 alert,
                 heard,
                 detections: event.detections,
+                let_go: false,
             },
         );
     }
@@ -1099,14 +1226,22 @@ impl Engine {
         if incident.reasons.last() != Some(&request.reason) && incident.reasons.len() < 32 {
             incident.reasons.push(request.reason.clone());
         }
-        if incident.requests.len() < 32 {
-            incident.requests.push(Asked {
-                at: now,
-                minutes: request.minutes,
-                reason: request.reason.clone(),
-                near: near.clone(),
-                lead_up: (lead > 0).then(|| now.saturating_sub(lead)),
-            });
+        let asked = Asked {
+            at: now,
+            minutes: request.minutes,
+            reason: request.reason.clone(),
+            near: near.clone(),
+            lead_up: (lead > 0).then(|| now.saturating_sub(lead)),
+            cameras: cameras.to_vec(),
+            own_message: request.minutes > 0
+                && !incident.is_repeated(&request.reason, cameras, now),
+            answered: false,
+        };
+        if asked.own_message {
+            incident.untold.push(asked.clone());
+        }
+        if incident.requests.len() < 32 || asked.own_message {
+            incident.requests.push(asked);
         }
         let window = u64::from(request.minutes) * 60;
         let back = STILLS_A_LOOK - 1;
@@ -1143,6 +1278,7 @@ impl Engine {
             for review in incident.reviews.values_mut() {
                 if !review.ended && !keep(review) {
                     review.ended = true;
+                    review.let_go = true;
                     incident.last_activity = now;
                 }
             }
@@ -1246,6 +1382,10 @@ impl Engine {
     }
 
     pub fn review_checked(&mut self, review: &str, ended: bool, now: u64) {
+        if ended {
+            self.going_on.remove(review);
+            self.finished.insert(review.into());
+        }
         let Some(id) = self.open().map(|incident| incident.id.clone()) else {
             return;
         };
@@ -1815,6 +1955,221 @@ pub(super) mod tests {
         assert!(next(None).is_empty());
         let ended = end(&mut engine, at + 60);
         assert!(ended[0].body.contains("Last assessment: High threat."));
+    }
+
+    fn ask(engine: &mut Engine, reason: &str, camera: &str, now: u64) -> Vec<Outgoing> {
+        let asked = Request {
+            reason: reason.into(),
+            ..request(1)
+        };
+        engine.request(&[camera.into()], &asked, now, || "a".into());
+        take_shots(engine, now);
+        engine.tick(now, &me());
+        deliver(engine, now)
+    }
+
+    fn told(sent: &[Outgoing]) -> Vec<(&str, u8)> {
+        let told = sent.iter();
+        told.map(|message| (message.title.as_str(), message.priority))
+            .collect()
+    }
+
+    #[test]
+    fn a_request_with_a_new_reason_sounds_during_an_open_incident() {
+        for ai in [true, false] {
+            for brief in [None, Some(Brief { ai, ..BRIEF })] {
+                let mut engine = Engine {
+                    ai,
+                    brief,
+                    ..Engine::default()
+                };
+                let beam = ask(&mut engine, "Gate beam", "yard", 1000);
+                assert_eq!(told(&beam), [("Gate beam", LOUD)]);
+                let window = ask(&mut engine, "Kitchen window broken", "yard", 1030);
+                assert_eq!(told(&window), [("Kitchen window broken", LOUD)]);
+                assert_eq!(window[0].pictures, ["yard-1030"], "a new picture");
+                let other = ask(&mut engine, "Panic button", "hall", 1035);
+                assert_eq!(told(&other), [("Panic button", LOUD)]);
+                assert_eq!(other[0].pictures, ["hall-1035"]);
+                assert_eq!(engine.open().unwrap().id, "a");
+                engine.tick(1094, &me());
+                assert!(deliver(&mut engine, 1094).is_empty(), "nothing is left");
+                engine.tick(1200, &me());
+                let end = deliver(&mut engine, 1500);
+                assert!(end[0].title.to_lowercase().contains("panic button"));
+            }
+        }
+    }
+
+    #[test]
+    fn an_answer_has_the_reason_of_its_own_request() {
+        let mut engine = Engine {
+            ai: true,
+            ..Engine::default()
+        };
+        let answer = |engine: &mut Engine, camera: &str, shows: u64, threat| {
+            let mut new = answered(Some(threat), shows + 9);
+            new.stills = vec![still(camera, shows)];
+            engine.assessed("a", new, shows + 9);
+            engine.tick(shows + 9, &me());
+            let sent = deliver(engine, shows + 9);
+            sent.into_iter()
+                .map(|message| (message.title, message.priority))
+                .collect::<Vec<_>>()
+        };
+        let one = |title: &str, priority| vec![(title.to_string(), priority)];
+        ask(&mut engine, "Gate beam", "yard", 1000);
+        let sent = answer(&mut engine, "yard", 1001, Threat::None);
+        assert_eq!(sent, one("No threat: Gate beam", SILENT));
+        ask(&mut engine, "Panic button", "hall", 1020);
+        ask(&mut engine, "Panic button", "hall", 1021);
+        let sent = answer(&mut engine, "yard", 1012, Threat::Low);
+        assert_eq!(sent, one("Low threat: Gate beam", SILENT), "a late one");
+        let sent = answer(&mut engine, "hall", 1022, Threat::Low);
+        assert_eq!(sent, one("Low threat: Panic button", SILENT), "its own");
+        assert!(answer(&mut engine, "hall", 1030, Threat::Low).is_empty());
+        let sent = answer(&mut engine, "hall", 1040, Threat::High);
+        assert_eq!(sent, one("High threat: Panic button", LOUD));
+    }
+
+    #[test]
+    fn requests_are_each_answered_also_out_of_order() {
+        for brief in [None, Some(Brief { ai: true, ..BRIEF })] {
+            let mut engine = Engine {
+                ai: true,
+                brief,
+                ..Engine::default()
+            };
+            ask(&mut engine, "Gate beam", "yard", 1000);
+            ask(&mut engine, "Kitchen window broken", "hall", 1002);
+            let text = serde_json::to_string(&engine.take_changed()).unwrap();
+            let mut engine = Engine {
+                ai: true,
+                brief,
+                ..Engine::resume(serde_json::from_str(&text).unwrap(), 1003)
+            };
+            let mut answer = |camera: &str, shows: u64, threat| {
+                let mut new = answered(Some(threat), shows + 9);
+                new.stills = vec![still(camera, shows)];
+                engine.assessed("a", new, 1020);
+                engine.tick(1020, &me());
+                let sent = deliver(&mut engine, 1020);
+                let sent = sent.into_iter().map(|m| (m.title, m.priority));
+                sent.collect::<Vec<_>>()
+            };
+            let hall = answer("hall", 1003, Threat::Medium);
+            assert_eq!(hall.len(), 1);
+            assert!(hall[0].0.to_lowercase().contains("kitchen window"));
+            let yard = answer("yard", 1001, Threat::Medium);
+            assert_eq!(yard.len(), 1, "the earlier request has its answer");
+            assert!(yard[0].0.to_lowercase().contains("gate beam"));
+            assert_eq!(yard[0].1, LOUD);
+            assert!(answer("yard", 1004, Threat::Medium).is_empty());
+            assert!(answer("hall", 1005, Threat::Medium).is_empty());
+        }
+    }
+
+    #[test]
+    fn an_answer_names_the_request_that_waits_for_it() {
+        let mut engine = Engine {
+            ai: true,
+            ..Engine::default()
+        };
+        ask(&mut engine, "Gate beam", "yard", 1000);
+        let panic = Request {
+            reason: "Panic button".into(),
+            ..request(1)
+        };
+        engine.request(&["yard".into(), "hall".into()], &panic, 1002, || "a".into());
+        take_shots(&mut engine, 1002);
+        engine.tick(1002, &me());
+        deliver(&mut engine, 1002);
+        for (camera, title) in [
+            ("hall", "No threat: Panic button"),
+            ("yard", "No threat: Gate beam"),
+        ] {
+            let mut new = answered(Some(Threat::None), 1010);
+            new.stills = vec![still(camera, 1003)];
+            engine.assessed("a", new, 1010);
+            engine.tick(1010, &me());
+            assert_eq!(told(&deliver(&mut engine, 1010)), [(title, SILENT)]);
+        }
+    }
+
+    #[test]
+    fn the_same_reason_at_another_camera_sounds() {
+        let mut engine = Engine::default();
+        for (camera, at, sounds) in [
+            ("yard", 1000, true),
+            ("garage", 1100, true),
+            ("yard", 1130, false),
+            ("garage", 1160, false),
+        ] {
+            let sent = ask(&mut engine, "Gate beam", camera, at);
+            let expected: &[(&str, u8)] = if sounds { &[("Gate beam", LOUD)] } else { &[] };
+            assert_eq!(told(&sent), expected, "{camera} at {at}");
+        }
+        let both = Request {
+            reason: "Gate beam".into(),
+            ..request(1)
+        };
+        engine.request(&["yard".into(), "hall".into()], &both, 1200, || "a".into());
+        take_shots(&mut engine, 1200);
+        engine.tick(1200, &me());
+        let sent = deliver(&mut engine, 1200);
+        assert_eq!(told(&sent), [("Gate beam", LOUD)], "the hall is new");
+        assert!(ask(&mut engine, "Gate beam", "hall", 1230).is_empty());
+    }
+
+    #[test]
+    fn the_same_reason_sends_one_message_in_ten_minutes() {
+        let mut engine = Engine::default();
+        let mut sent = Vec::new();
+        for at in (1000..2260).step_by(30) {
+            let reason = if at == 1300 {
+                "Panic button"
+            } else {
+                "Gate beam"
+            };
+            let new = ask(&mut engine, reason, "yard", at);
+            sent.extend(new.into_iter().map(|message| (at, message.title)));
+        }
+        let times: Vec<_> = sent.iter().map(|(at, _)| *at).collect();
+        assert_eq!(times, [1000, 1300, 1600, 2200]);
+        assert_eq!(sent[1].1, "Panic button");
+        assert_eq!(engine.open().unwrap().id, "a", "all in one incident");
+    }
+
+    #[test]
+    fn a_request_sounds_after_a_silent_visitor_and_keeps_other_cameras_for_later() {
+        let mut engine = watched(1000);
+        let visitor = assess(&mut engine, Seen::Yes, Some(Threat::None), 1010);
+        assert_eq!(visitor[0].priority, SILENT);
+        engine.review(event("r2", "garage", Stage::New), 1020, || "b".into());
+        let panic = ask(&mut engine, "Panic button", "hall", 1021);
+        assert_eq!(told(&panic), [("Panic button", LOUD)]);
+        engine.tick(1081, &me());
+        let update = deliver(&mut engine, 1081);
+        assert!(update[0].body.contains("Now also at: Garage"));
+    }
+
+    #[test]
+    fn two_requests_at_once_each_send_their_message_also_after_a_restart() {
+        let mut engine = Engine::default();
+        for reason in ["Gate beam", "Panic button"] {
+            let asked = Request {
+                reason: reason.into(),
+                ..request(1)
+            };
+            engine.request(&["yard".into()], &asked, 1000, || "a".into());
+        }
+        let text = serde_json::to_string(&engine.take_changed()).unwrap();
+        let mut engine = Engine::resume(serde_json::from_str(&text).unwrap(), 1002);
+        engine.tick(1002, &me());
+        assert!(deliver(&mut engine, 1002).is_empty(), "their pictures");
+        engine.tick(1003, &me());
+        let sent = deliver(&mut engine, 1003);
+        assert_eq!(told(&sent), [("Gate beam", LOUD), ("Panic button", LOUD)]);
     }
 
     #[test]

@@ -6,6 +6,7 @@ import type { Activity, AiInput, Assessment, DeviceLink, DynamicWall, GotifyInpu
 
 type Commands = {
   app_info: () => AppInfo;
+  decoder_command: () => string | null;
   fake_update: () => string | null;
   check_update: () => string | null;
   install_update: () => null;

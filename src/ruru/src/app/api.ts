@@ -12,6 +12,10 @@ export function appInfo(): Promise<AppInfo> {
   return invoke<AppInfo>("app_info");
 }
 
+export function decoderCommand(): Promise<string | null> {
+  return invoke<string | null>("decoder_command");
+}
+
 export interface TilePlacement {
   camera: string;
   x: number;

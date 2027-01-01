@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { testSecurityHome, type HomeEntity, type HomeSettings, type SecurityAgent } from "../app/api";
 import { cameraLabel } from "../app/frigate";
-import { homeInput, isAlarm, offered, tokenKept, type HomeDraft } from "./homeDraft";
+import { found, homeInput, isAlarm, lacks, offered, tokenKept, type HomeDraft } from "./homeDraft";
 import { CheckRow, FieldRow, Note, Row, SelectRow, Ticks } from "./rows";
 import toggled from "./toggled";
 import type { Problem } from "./securityDraft";
@@ -54,7 +54,7 @@ export default function SecurityHome({ agent, saved, home, noAi, cameras, onHome
         button="Test"
         busy={test.kind === "testing" && "Testing…"}
         disabled={!ready}
-        well={test.kind === "ok" && `Connected. Found ${listed.length} ${listed.length === 1 ? "entity" : "entities"}.`}
+        well={test.kind === "ok" && found(listed, home)}
         failed={test.kind === "failed" ? test.message : null}
         onRun={() => void run(() => testSecurityHome(homeInput(home)))}
       />
@@ -101,6 +101,11 @@ export default function SecurityHome({ agent, saved, home, noAi, cameras, onHome
             options={[{ value: "", label: "None" }, ...(home.alarm && !alarms.some(({ id }) => id === home.alarm) ? [{ value: home.alarm, label: home.alarm }] : []), ...alarms.map(({ id, name }) => ({ value: id, label: name }))]}
             onChange={(alarm) => onHome({ alarm })}
           />
+          {test.kind === "ok" && lacks(listed, home.alarm) && (
+            <Row stacked>
+              <Note warning>Home Assistant does not have this alarm, so Ruru does not notice when it is on. Choose your alarm again.</Note>
+            </Row>
+          )}
           {noAi && home.alarm !== "" && (
             <Row stacked>
               <Note warning>No AI is chosen, so nothing is checked and Threat detected is unavailable. Choose one under Looks while it happens.</Note>

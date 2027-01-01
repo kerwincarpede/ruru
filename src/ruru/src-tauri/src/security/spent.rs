@@ -25,7 +25,8 @@ use crate::host_controls::write_private;
 
 const RECORD: &str = "calls.jsonl";
 const LONGEST: u64 = 64 * 1024;
-const WAITING: usize = 1024;
+// The tests run side by side and share one queue, which together they can fill.
+const WAITING: usize = if cfg!(test) { 64 * 1024 } else { 1024 };
 const WHOLE: u32 = 0o600;
 const SHORT: u32 = 0o700;
 

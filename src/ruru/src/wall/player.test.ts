@@ -24,6 +24,7 @@ import {
   WEBRTC_TIMEOUT_MS,
   forgetFailures,
   isUndecodable,
+  playsAnyVideo,
   retryDelay,
   supportedMseCodecs,
   targetLag,
@@ -399,6 +400,21 @@ describe("Go2rtcPlayer", () => {
     }
     expect(states).toEqual(["connecting", "playing"]);
     expect(FakeSocket.all).toHaveLength(1);
+    player.stop();
+  });
+
+  it("gives up without asking Frigate when the webview can play no codec", () => {
+    vi.stubGlobal("MediaSource", class extends FakeMediaSource {
+      static isTypeSupported() {
+        return false;
+      }
+    });
+    const player = make();
+    player.start();
+    expect(playsAnyVideo()).toBe(false);
+    expect(states).toEqual(["connecting", "failed"]);
+    expect(FakeSocket.all).toHaveLength(0);
+    expect(isUndecodable("https://frigate.test", "garage_sub")).toBe(false);
     player.stop();
   });
 
