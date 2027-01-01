@@ -105,6 +105,7 @@ Test on a disposable Ubuntu GNOME Wayland machine with an MQTT 5 broker, Home As
 - The display state, after local input as well as after a command.
 - Opening Ruru locally, a remote stop then start, and all three ways to update. The service's main PID changes once per relaunch and stays inside `ruru.service`, and CPU sampling starts over.
 - Turning the feature off restores the previous service and GNOME autostart files.
+- `sudo apt remove ruru` with the display off. The agent reports itself offline, turns the display on and stops. After an update or a downgrade it starts again instead, by exiting with an error, which the unit's `Restart=on-failure` picks up.
 
 To diagnose a failure, use `systemctl --user status ruru.service ruru-host-agent.service` and the user journal.
 

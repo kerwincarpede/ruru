@@ -264,6 +264,10 @@ pub(super) fn check_managed_wall(packaged_unit: &std::path::Path) -> Result<(), 
     Ok(())
 }
 
+pub(super) fn program_deleted() -> bool {
+    env::current_exe().is_ok_and(|path| path.to_string_lossy().ends_with(" (deleted)"))
+}
+
 pub(super) fn agent_pid() -> Option<u32> {
     ctl(&["show", "--property=MainPID", "--value", AGENT])
         .ok()?

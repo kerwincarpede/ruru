@@ -152,6 +152,8 @@ The button becomes unavailable during reboot. It returns when you sign in and th
 
 Turn off **Enable host reboot** to stop accepting MQTT reboot commands and remove **Reboot host** when the broker is reachable. Keep the reboot ACL in place until the button disappears from Home Assistant. If cleanup fails, Ruru retries when the host agent reconnects. The local administrator’s approval is saved separately so Ruru can reuse it. To revoke it, an administrator can delete `/etc/polkit-1/rules.d/90-ruru-reboot-<desktop UID>.rules`. The desktop account’s UID is shown by `id -u`. This also applies if you remove the package.
 
+If you remove the package, the host agent turns the display on and stops within a few seconds, and Home Assistant shows its entities as unavailable. After an update it starts again on the new version by itself.
+
 ## Streams
 
 Turn the **Streams** switch off to stop every tile's stream, such as overnight when nobody is watching. The wall shows a sleeping Ruru owl that says the streams are off and how to turn them back on, and Ruru stops pulling video and snapshots from Frigate, which saves network, CPU and power. Turn it on to start them all again. Pair it with the **Display** switch to turn the wall off at night without shutting the computer down.
