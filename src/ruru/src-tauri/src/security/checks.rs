@@ -222,7 +222,7 @@ impl Checks {
 
     fn usable(&self, mut stills: Vec<Still>, past: bool, now: u64) -> Vec<Still> {
         stills.retain(|still| {
-            self.since.is_none_or(|since| still.shows >= since)
+            self.since.is_none_or(|since| still.shows > since)
                 && (past || now < still.shows + RECENT)
         });
         stills

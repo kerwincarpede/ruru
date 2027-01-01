@@ -2249,7 +2249,7 @@ impl Agent {
             Subject::Camera(camera) => {
                 let (mut seen, mut own) = (seen_on(&incident, camera, check.after), Vec::new());
                 own.extend(own_pictures(&incident, camera, &seen.moments, now));
-                own.retain(|still| since.is_none_or(|at| still.shows >= at));
+                own.retain(|still| since.is_none_or(|at| still.shows > at));
                 let near = |at: u64| {
                     own.iter()
                         .any(|still: &Still| still.shows.abs_diff(at) <= 1)
@@ -2260,7 +2260,7 @@ impl Agent {
             Subject::Scan { cameras, .. } => {
                 let wanted = |still: &Still| {
                     cameras.contains(&still.camera)
-                        && since.is_none_or(|at| still.shows >= at)
+                        && since.is_none_or(|at| still.shows > at)
                         && now < still.shows + RECENT
                 };
                 let earlier = if check.more.is_empty() {
@@ -4426,6 +4426,33 @@ mod tests {
         let (_, again) = taken(&mut agent, &mut events, now() + 61).await;
         assert!(oldest(&again) >= armed, "only from after that");
         assert!(detected(&agent, now()), "someone who is there now");
+    }
+
+    #[tokio::test]
+    async fn a_picture_from_the_second_the_alarm_turned_on_is_left_out() {
+        let dir = TestDir::new();
+        let (mut agent, mut events) = asked_about_five_minutes(&dir, ["yes"; 4]).await;
+        agent.heard_home(alarm("armed_away"));
+        let armed = agent.memory.armed_since.unwrap();
+        let incident = agent.engine.open().unwrap().id.clone();
+        let store = Store::open(agent.files.incidents()).unwrap();
+        let mut save = |shows| {
+            let token = store.save_still(&incident, JPEG).unwrap();
+            let still = Still {
+                token: token.clone(),
+                camera: "gate".into(),
+                shows,
+                saved: shows,
+                close: false,
+            };
+            agent.engine.add_stills(&incident, &[still]);
+            token
+        };
+        let (leaving, after) = (save(armed), save(armed + 1));
+        let (_, stills) = taken(&mut agent, &mut events, now() + 3).await;
+        let has = |token: &str| stills.iter().any(|still| still.token == token);
+        assert!(!has(&leaving) && has(&after));
+        assert!(detected(&agent, now()));
     }
 
     #[tokio::test]

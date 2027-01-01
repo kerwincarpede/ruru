@@ -137,7 +137,7 @@ impl Taker {
     }
 
     async fn recorded(&self, camera: &str, at: u64) -> Option<(u64, Vec<u8>)> {
-        if self.since.is_some_and(|since| at < since) || now() >= at + RECENT {
+        if self.since.is_some_and(|since| at <= since) || now() >= at + RECENT {
             return None;
         }
         timeout(EARLIER_WAIT, self.frame(camera, Some(at)))
