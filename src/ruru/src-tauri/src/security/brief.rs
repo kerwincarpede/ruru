@@ -260,7 +260,7 @@ pub fn assessed(incident: &Incident, new: &Assessed, answers: Option<&str>) -> W
     let newest = |stills: &[Still]| stills.iter().max_by_key(|still| still.shows).cloned();
     let picture = newest(&new.stills).or_else(|| newest(&incident.stills));
     let time = picture.as_ref().map_or(result.at, |still| still.shows);
-    let seen = format!("Seen on {} at {}.", on(&incident.cameras), at(time));
+    let seen = format!("Seen on {} at {}.", on(new.place(incident)), at(time));
     let (prose, last) = match result.confidence {
         Some(confidence) => {
             let sure = match confidence {
@@ -410,6 +410,7 @@ mod tests {
     use super::*;
     use crate::security::{
         Assessment,
+        incident::About,
         report::{Written, tests as reports},
     };
 
@@ -504,6 +505,23 @@ mod tests {
         );
         assert!(words.body.starts_with("The AI did not answer. Seen on"));
         assert!(words.body.ends_with("does not mean it is safe."));
+    }
+
+    #[test]
+    fn a_changed_threat_names_only_the_camera_it_is_about() {
+        let mut incident = incident();
+        incident.cameras.push("yard".into());
+        let mut new = answer(Some(Threat::High));
+        new.about = Some(About {
+            cameras: vec!["yard".into()],
+            requests: 0,
+        });
+        let words = assessed(&incident, &new, None);
+        assert!(words.body.contains("Seen on Yard at"), "{}", words.body);
+        new.about.as_mut().unwrap().cameras = incident.cameras.clone();
+        new.result.camera = Some("front_gate".into());
+        let words = assessed(&incident, &new, None);
+        assert!(words.body.contains("Seen on Front gate at"));
     }
 
     #[test]

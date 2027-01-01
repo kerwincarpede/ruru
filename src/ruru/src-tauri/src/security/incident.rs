@@ -230,6 +230,14 @@ fn highest(answers: Vec<&Assessed>) -> Option<&Assessed> {
 }
 
 impl Assessed {
+    pub fn place<'a>(&'a self, incident: &'a Incident) -> &'a [String] {
+        match (&self.result.camera, &self.about) {
+            (Some(camera), _) => std::slice::from_ref(camera),
+            (None, Some(about)) => &about.cameras,
+            (None, None) => &incident.cameras,
+        }
+    }
+
     fn is_assessed(&self) -> bool {
         self.result.threat.is_some()
     }

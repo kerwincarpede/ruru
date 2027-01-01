@@ -97,13 +97,6 @@ fn causes(incident: &Incident, requests: &[usize]) -> String {
     causes.join(" ")
 }
 
-fn place(incident: &Incident, new: &Assessed) -> String {
-    match &new.result.camera {
-        Some(camera) => on(std::slice::from_ref(camera)),
-        None => on(&incident.cameras),
-    }
-}
-
 fn what(new: &Assessed) -> Option<String> {
     let result = &new.result;
     if result.title.is_empty() {
@@ -147,8 +140,8 @@ pub fn announce(
     }
     let lead = match before {
         _ if !untold.is_empty() => causes(incident, &untold),
-        None => format!("Seen on {}.", place(incident, new)),
-        Some(_) => format!("Update from {}.", place(incident, new)),
+        None => format!("Seen on {}.", on(new.place(incident))),
+        Some(_) => format!("Update from {}.", on(new.place(incident))),
     };
     let sure = match result.confidence {
         Some(Confidence::Low) => ", not very sure",
@@ -371,6 +364,15 @@ mod tests {
         let yard = looked(answer(Seen::No, Threat::None), &["yard"], 1);
         let said = house.says(yard, 1020).unwrap();
         assert!(said.starts_with("Yard beam. No threat."), "{said}");
+    }
+
+    #[test]
+    fn only_the_camera_the_ai_looked_at_is_named() {
+        let mut house = House::camera();
+        house.0.get_mut("a").unwrap().cameras.push("yard".into());
+        let yard = looked(answer(Seen::Yes, Threat::High), &["yard"], 0);
+        let said = house.says(yard, 1010).unwrap();
+        assert!(said.starts_with("Seen on Yard. High threat."), "{said}");
     }
 
     #[test]
