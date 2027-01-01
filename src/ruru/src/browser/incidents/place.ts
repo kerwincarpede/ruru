@@ -350,8 +350,7 @@ export function createPlace({ detailOf, moved, panel = false }: Outside) {
     },
     now: () => shown,
     see: (next: IncidentItem[]) => {
-      const known = new Set(items.map(({ id }) => id));
-      for (const item of next) if (!known.has(item.id) && ofKind(state.kind, item)) passed.add(item.id);
+      for (const item of next) if (ofKind(state.kind, item)) passed.add(item.id);
       items = next;
       refresh();
     },

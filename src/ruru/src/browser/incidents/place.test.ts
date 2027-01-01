@@ -399,6 +399,16 @@ describe("which incidents are listed", () => {
     expect(store.now()).toMatchObject({ kind: "all", item: { id: "2-a" }, time: 910, camera: "bins" });
   });
 
+  it("gain one that is shown already when its alarm goes off later, and keep one that no longer fits", () => {
+    const { store } = place("1-a");
+    store.filterBy("alarm");
+    store.see([gate, { ...cat, alarms: [{ at: 940, mode: null, sensors: [] }] }, dog]);
+    expect(store.now().incidents.map(({ id }) => id)).toEqual(["2-a", "1-a"]);
+    store.see([gate, cat, dog]);
+    expect(store.now().incidents.map(({ id }) => id)).toEqual(["2-a", "1-a"]);
+    expect(store.now().item?.id).toBe("1-a");
+  });
+
   it("tell of every change once, and of none when nothing moved", () => {
     const { store } = place();
     const heard = vi.fn();
