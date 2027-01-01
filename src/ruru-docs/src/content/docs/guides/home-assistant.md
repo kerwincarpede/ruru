@@ -68,7 +68,7 @@ The **Display** switch turns the computer's screen off and on, such as from an a
 | X11 | `xset dpms force off` and `xset dpms force on`. | `xset`, from the `x11-xserver-utils` package on Debian and Ubuntu, and an X server with DPMS. |
 | Wayland | `wlopm --off '*'` and `wlopm --on '*'`. | `wlopm`, from the `wlopm` package, and a wlroots compositor that can turn its outputs off, such as labwc or Sway. |
 
-Ruru checks when it connects. Where the tool is missing, or the compositor can't turn its outputs off, such as KDE on Wayland, or GNOME without host controls, the switch is not offered and Ruru says why in its log. Install the tool, then restart Ruru or save **Settings → Home Assistant** again, to get the switch. Whether cage can turn its outputs off is not yet verified.
+Ruru checks when it connects. Where the tool is missing, or the compositor can't turn its outputs off, such as KDE on Wayland, or GNOME without host controls, the switch is not offered and Ruru says why in its log. Install the tool, then restart Ruru to get the switch. Whether cage can turn its outputs off is not yet verified.
 
 Without Ubuntu host controls, the switch shows what Ruru last did. Touching the mouse or keyboard may wake the screen without the switch knowing, so it can show off while the screen is on. Turn it on, or off and on again, to match.
 

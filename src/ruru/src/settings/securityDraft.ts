@@ -168,8 +168,8 @@ export function problemFrom(message: string, draft: SecurityDraft, saved?: Secur
 
 const and = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
 
-export function watchNow({ everyCamera, chosen, alerts, detections }: SecurityDraft, analysis: boolean): string {
-  if (!analysis) return "Paused. Only requests start an incident";
+export function watchNow({ everyCamera, chosen, alerts, detections, home }: SecurityDraft, analysis: boolean): string {
+  if (!analysis) return home.alarm ? "Paused. Only requests and checks for the alarm run" : "Paused. Only requests start an incident";
   const what = [alerts && "alerts", detections && "detections"].filter((name) => name !== false);
   if (what.length === 0) return "Nothing chosen";
   const where = everyCamera ? "every camera" : chosen.length === 0 ? "no camera" : chosen.length < 3 ? and(chosen.map(cameraLabel)) : `${chosen.length} cameras`;

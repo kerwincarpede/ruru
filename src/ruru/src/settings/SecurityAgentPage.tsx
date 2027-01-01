@@ -263,7 +263,7 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
           <SwitchRow
             id="security-analysis"
             label="Incident analysis"
-            hint="Starts an incident when Frigate reports one. Turned off, only requests run."
+            hint="Starts an incident when Frigate reports one. Turned off, only requests run, and checks for the alarm while it is on."
             checked={analysis}
             onChange={(next) => change({ analysis: next === agent.analysis ? null : next })}
           />
@@ -314,11 +314,11 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
           <dl className="settings-sent">
             <dt>Home Assistant</dt>
             <dd>
-              The newest picture, the incident’s cameras, objects and reasons, the AI’s assessment, whether a threat is detected, any fault{report.homeAssistant && ", and the last report with one picture"}, through
+              The newest picture, the incident’s cameras, objects and reasons, the sensor that set off the alarm, the AI’s assessment, whether a threat is detected, a short message to read out, any fault{report.homeAssistant && ", and the last report with one picture"}, through
               your MQTT broker. Ruru only reads the entities you choose there, and never controls anything.
             </dd>
             <dt>Gotify</dt>
-            <dd>The cameras, objects, reason, AI’s assessment{report.gotify && " and report"}, to each person’s server, with links to pictures when a link address is set.</dd>
+            <dd>The cameras, objects, reason, sensor that set off the alarm, AI’s assessment{report.gotify && " and report"}, to each person’s server, with links to pictures when a link address is set.</dd>
             <dt>Email</dt>
             <dd>{report.email ? "Each report with its pictures, through your mail server to the addresses you entered." : "Nothing."}</dd>
             <dt>AI</dt>
@@ -331,7 +331,7 @@ function SecurityAgentForm({ agent, saved, cameras, onClose, onSaved, remote = f
             <dt>Second AI</dt>
             <dd>{report.review && writer !== "none" ? reviewerGets(writer) : "Nothing. No second AI checks the reports."}</dd>
             <dt>{remote ? "Ruru’s computer" : "This computer"}</dt>
-            <dd>Every incident with its pictures, assessments and report, for the days you keep them, in files only your desktop account can read.</dd>
+            <dd>Every incident with its pictures, assessments and report, and one video of it while remote access is on, for the days you keep them, in files only your desktop account can read.</dd>
           </dl>
         </Fold>
       </Group>

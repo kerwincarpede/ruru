@@ -18,7 +18,8 @@ use tauri::{AppHandle, Emitter, Manager, State, async_runtime::JoinHandle};
 
 use crate::display::{self, Method};
 use crate::settings::{
-    self, MAX_TILES, MqttSettings, Settings, SettingsError, SharedSettings, valid_camera_name,
+    self, MAX_TILES, MqttSettings, Settings, SettingsError, SettingsStore, SharedSettings,
+    valid_camera_name,
 };
 use crate::update::{self, Installed};
 use activity::{Activity, FrigateTopics};
@@ -506,11 +507,20 @@ fn forget_activity(app: &AppHandle, generation: u64) {
     }
 }
 
+fn with_device_id(store: &mut SettingsStore) -> MqttSettings {
+    let mqtt = store.current().mqtt.clone();
+    if mqtt.enabled
+        && !mqtt.host.is_empty()
+        && mqtt.device_id.is_empty()
+        && let Err(err) = store.set_mqtt(mqtt)
+    {
+        eprintln!("Ruru: MQTT is off, because a new device id could not be saved: {err}");
+    }
+    store.current().mqtt.clone()
+}
+
 pub fn restart(app: &AppHandle) {
-    let mqtt = settings::lock(&app.state::<SharedSettings>())
-        .current()
-        .mqtt
-        .clone();
+    let mqtt = with_device_id(&mut settings::lock(&app.state::<SharedSettings>()));
     let state = app.state::<MqttState>();
     let mut inner = state.lock();
     inner.generation += 1;
@@ -1081,6 +1091,36 @@ mod tests {
             discovery_prefix: "homeassistant/".into(),
             frigate_prefix: " frigate".into(),
         }
+    }
+
+    #[test]
+    fn a_computer_without_a_device_id_gets_one_and_keeps_it() {
+        let folder = std::env::temp_dir().join(format!("ruru-device-id-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("settings.json");
+        let write = |enabled: bool| {
+            let text = format!(
+                r#"{{"mqtt": {{"enabled": {enabled}, "host": "homeassistant.local", "username": "ruru"}}}}"#
+            );
+            std::fs::write(&file, text).unwrap();
+            SettingsStore::open(Some(file.clone()))
+        };
+        assert_eq!(with_device_id(&mut write(false)).device_id, "");
+
+        let made = with_device_id(&mut write(true));
+        assert!(!made.device_id.is_empty());
+        assert_eq!(
+            (made.host.as_str(), made.username.as_str()),
+            ("homeassistant.local", "ruru")
+        );
+        let mut again = SettingsStore::open(Some(file.clone()));
+        assert_eq!(with_device_id(&mut again), made);
+
+        let mut unsaved = write(true);
+        std::fs::remove_dir_all(&folder).unwrap();
+        std::fs::write(&folder, "").unwrap();
+        assert_eq!(with_device_id(&mut unsaved).device_id, "");
+        std::fs::remove_file(&folder).unwrap();
     }
 
     #[test]
