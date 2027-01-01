@@ -1,5 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
-import { invoke } from "./bridge";
+import { invoke, invokeKept } from "./bridge";
 import type { Camera, FrigateStatus } from "./frigate";
 
 export interface AppInfo {
@@ -818,11 +818,11 @@ export interface AiCut {
 export type Video = "making" | "partial" | "gone" | "failed" | "kept";
 
 export function securityIncidents(): Promise<IncidentItem[]> {
-  return invoke<IncidentItem[]>("security_incidents");
+  return invokeKept<IncidentItem[]>("security_incidents");
 }
 
 export function securityIncident(id: string): Promise<IncidentDetail> {
-  return invoke<IncidentDetail>("security_incident", { id });
+  return invokeKept<IncidentDetail>("security_incident", { id });
 }
 
 export function makeIncidentVideo(id: string): Promise<IncidentDetail> {

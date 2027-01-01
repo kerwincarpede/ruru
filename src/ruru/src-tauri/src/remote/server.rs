@@ -57,6 +57,8 @@ const FIRST_REQUEST: Duration = if cfg!(test) {
 const IDLE_TIMEOUT: Duration = Duration::from_secs(180);
 const BODY_TIMEOUT: Duration = Duration::from_secs(30);
 const STRANGERS_BODY_TIMEOUT: Duration = Duration::from_secs(10);
+const KNOWN: header::HeaderName = header::HeaderName::from_static("ruru-known");
+const STAMP: header::HeaderName = header::HeaderName::from_static("ruru-stamp");
 const CROSS_ORIGIN: header::HeaderName =
     header::HeaderName::from_static("cross-origin-resource-policy");
 const PATIENCE: Duration = if cfg!(test) {
@@ -346,6 +348,23 @@ fn ok(value: &Value) -> Answer {
     answer(StatusCode::OK, "application/json", value.to_string())
 }
 
+fn ok_unless_known(value: &Value, known: Option<&HeaderValue>) -> Answer {
+    let Some(known) = known else {
+        return ok(value);
+    };
+    let text = value.to_string();
+    let stamp = auth::key(&text);
+    let mut answer = if known.as_bytes() == stamp.as_bytes() {
+        answer(StatusCode::NO_CONTENT, "application/json", Bytes::new())
+    } else {
+        answer(StatusCode::OK, "application/json", text)
+    };
+    if let Ok(stamp) = HeaderValue::from_str(&stamp) {
+        answer.headers_mut().insert(STAMP, stamp);
+    }
+    answer
+}
+
 fn cookie(name: &str, value: &str, seconds: u64) -> Option<HeaderValue> {
     HeaderValue::from_str(&format!(
         "{name}={value}; Path=/; Max-Age={seconds}; Secure; HttpOnly; SameSite=Strict"
@@ -471,7 +490,7 @@ async fn route<B: Backend>(shared: &Arc<Shared<B>>, request: &Parts, body: &[u8]
             return message(StatusCode::UNAUTHORIZED, SIGN_IN);
         };
         return match args {
-            Some(args) => command(shared, name, args, visitor, false).await,
+            Some(args) => command(shared, name, args, visitor, false, headers.get(KNOWN)).await,
             None => message(StatusCode::BAD_REQUEST, NOT_VALID),
         };
     }
@@ -485,7 +504,7 @@ async fn route<B: Backend>(shared: &Arc<Shared<B>>, request: &Parts, body: &[u8]
         };
         let work = shared.asked_again(&id, &visitors);
         return match work {
-            Some((visitor, work)) => wait(shared, work, visitor, Some(id)).await,
+            Some((visitor, work)) => wait(shared, work, visitor, Some(id), None).await,
             None => message(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "Ruru lost track of this. Check whether it was done before you try again.",
@@ -506,7 +525,7 @@ async fn route<B: Backend>(shared: &Arc<Shared<B>>, request: &Parts, body: &[u8]
         if let Some(refusal) = check_password(shared, password, StatusCode::FORBIDDEN).await {
             return refusal;
         }
-        return command(shared, name, args, visitor, true).await;
+        return command(shared, name, args, visitor, true, None).await;
     }
     if action == "sign-out" {
         let closed = shared.sessions().close(token, auth::now());
@@ -586,6 +605,7 @@ async fn command<B: Backend>(
     args: Value,
     visitor: Visitor,
     confirmed: bool,
+    known: Option<&HeaderValue>,
 ) -> Answer {
     let (backend, name, whose) = (shared.clone(), name.to_string(), visitor.clone());
     let (done, work) = watch::channel(None);
@@ -593,7 +613,7 @@ async fn command<B: Backend>(
         let result = backend.backend.run(&name, args, visitor, confirmed).await;
         done.send_replace(Some(result));
     });
-    wait(shared, work, whose, None).await
+    wait(shared, work, whose, None, known).await
 }
 
 async fn wait<B>(
@@ -601,6 +621,7 @@ async fn wait<B>(
     mut work: Work,
     visitor: Visitor,
     id: Option<String>,
+    known: Option<&HeaderValue>,
 ) -> Answer {
     let done = tokio::time::timeout(PATIENCE, work.wait_for(Option::is_some))
         .await
@@ -613,7 +634,7 @@ async fn wait<B>(
         Err(_) => None,
     };
     match result {
-        Some(Ok(value)) => ok(&value),
+        Some(Ok(value)) => ok_unless_known(&value, known),
         Some(Err(err)) => refused(err, "This can only be done on Ruru’s computer."),
         None => match id.map_or_else(auth::random_id, Ok) {
             Ok(id) => {
@@ -1852,6 +1873,48 @@ mod tests {
         assert_eq!(ask(&cookie, PASSWORD).await.status(), 429);
         let echo = server.ask(&cookie, "/api/command/echo", &args).await;
         assert_eq!(echo.status(), 200);
+    }
+
+    #[tokio::test]
+    async fn an_answer_the_page_already_has_is_not_sent_again() {
+        let server = start("127.0.0.1").await;
+        let sam = server.add("Sam", May::Incidents);
+        let (owner, person) = (server.cookie().await, server.device(&sam).await);
+        let code = server.code(&sam, "1000-ab");
+        let link = set_cookie(&server.open("", "1000-ab", Some(&code)).await);
+        let about = json!({ "id": "1000-ab" });
+        let ask = async |cookie: &str, path: &str, body: &Value, known: &str| {
+            let request = server.post(path, body).header("Cookie", cookie);
+            request.header("Ruru-Known", known).send().await.unwrap()
+        };
+        for cookie in [&owner, &person, &link] {
+            let first = ask(cookie, INCIDENT, &about, "").await;
+            let stamp = first.headers()["ruru-stamp"].to_str().unwrap().to_string();
+            read(first).await;
+            let same = ask(cookie, INCIDENT, &about, &stamp).await;
+            assert_eq!(same.status(), 204);
+            assert_eq!(same.headers()["ruru-stamp"], stamp.as_str());
+            assert!(same.bytes().await.unwrap().is_empty());
+        }
+        let echo = "/api/command/echo";
+        let before = ask(&owner, echo, &json!({ "doing": null }), "").await;
+        let stamp = before.headers()["ruru-stamp"].to_str().unwrap().to_string();
+        let changed = ask(&owner, echo, &json!({ "doing": "looking" }), &stamp).await;
+        assert_eq!(read(changed).await, json!({ "doing": "looking" }));
+
+        let plain = server.ask(&owner, INCIDENT, &about).await;
+        assert!(plain.headers().get("ruru-stamp").is_none(), "an older page");
+        for (cookie, status) in [(&link, 403), (&String::new(), 401)] {
+            let list = ask(
+                cookie,
+                "/api/command/security_incidents",
+                &json!({}),
+                &stamp,
+            )
+            .await;
+            assert_eq!(list.status(), status);
+            assert!(list.headers().get("ruru-stamp").is_none());
+        }
     }
 
     #[tokio::test]
