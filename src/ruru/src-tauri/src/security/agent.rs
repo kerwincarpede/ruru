@@ -4469,6 +4469,56 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_request_shows_the_ai_no_picture_from_before_incident_analysis() {
+        for just_on in [true, false] {
+            let dir = TestDir::new();
+            let (mut agent, mut events) = guarding(&dir);
+            let (base, _) = server(|_| JPEG.into()).await;
+            let reply = crate::security::testing::answer("no", "none").to_string();
+            let reply = json!({ "choices": [{ "message": { "content": reply } }] }).to_string();
+            let (ai, _) = server(move |_| reply.clone().into_bytes()).await;
+            agent.config.frigate_url = Some(base);
+            agent.config.ai.url = ai;
+            agent.change_controls(|controls| controls.analysis = false);
+            agent.change_controls(|controls| controls.analysis = true);
+            if !just_on {
+                agent.remember(Memory {
+                    analysis_since: Some(now() - 3600),
+                    ..agent.memory.clone()
+                });
+            }
+            let on = agent.on_guard_since().unwrap();
+            agent.layout = Some(Layout {
+                cameras: vec!["gate".into()],
+                ..Layout::default()
+            });
+            agent.request(&Request {
+                cameras: vec!["gate".into()],
+                minutes: 10,
+                ..request("Gate beam")
+            });
+            while agent.engine.open().unwrap().stills.len() < 4 {
+                agent.start_fetch();
+                let event = within("a picture", events.recv()).await;
+                agent.handle(event);
+            }
+            let stills = &agent.engine.open().unwrap().stills;
+            assert!(stills.iter().any(|still| still.shows + 300 < now()));
+            let check = next_check(&mut agent, now());
+            agent.ask(check, None, now());
+            let package = loop {
+                if let Event::Checked(_, checked) = within("the check", events.recv()).await {
+                    break checked.package.unwrap();
+                }
+            };
+            assert!(!package.stills.is_empty());
+            let earlier = package.stills.iter().any(|still| still.shows < now() - 300);
+            assert_eq!(earlier, !just_on);
+            assert!(package.stills.iter().all(|still| still.shows >= on));
+        }
+    }
+
+    #[tokio::test]
     async fn only_a_refusal_of_a_topic_the_agent_needs_ends_its_connection() {
         const NEEDED: &str = "ruru/0123456789ab/security/request";
         const STATUS: &str = "frigate/available";
